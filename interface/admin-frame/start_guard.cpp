@@ -9,6 +9,7 @@
 
 #include "core/numbers/whole_number.hpp"
 #include "core/text/span_writer.hpp"
+#include "core/text/trim.hpp"
 
 #include <array>
 #include <cstdint>
@@ -21,28 +22,15 @@ namespace prvsly::admin {
 
 namespace {
 
-constexpr std::string_view kBlanks = " \t\r\n";  ///< What may stand around the count's text.
+constexpr std::string_view kBlanks = " \t\r\n";  ///< What may stand around the count's text (`TrimmedText()`).
 constexpr char kSeparator = '=';                 ///< Between the key and the count.
 constexpr char kLineEnd = '\n';                  ///< Ends the count's text.
-
-/**
- * @brief The text without the blanks around it.
- * @param text Any text.
- * @return @p text without the characters of `kBlanks` at both ends.
- */
-std::string_view Trimmed(std::string_view text) {
-  const std::size_t first = text.find_first_not_of(kBlanks);
-  if (first == std::string_view::npos) {
-    return {};
-  }
-  return text.substr(first, text.find_last_not_of(kBlanks) - first + 1);
-}
 
 }  // namespace
 
 bool StartAdmin(bool setting_on, unsigned starts) { return setting_on && starts < kStartsLimit; }
 
-bool ProofReached(std::uint64_t answered, double seconds_up) { return answered > 0 && seconds_up >= kProofSeconds; }
+bool HeldOffByStarts(bool setting_on, unsigned starts) { return setting_on && !StartAdmin(setting_on, starts); }
 
 bool OffBootProven(double seconds_up) { return seconds_up >= kProofSeconds; }
 
@@ -52,7 +40,7 @@ unsigned StartsRead(std::optional<std::string_view> text) {
   if (!text) {
     return kStartsAfterProof;
   }
-  std::string_view line = Trimmed(*text);
+  std::string_view line = TrimmedText(*text, kBlanks);
   if (!line.starts_with(kStartsKey)) {
     return kStartsLimit;
   }
@@ -73,10 +61,44 @@ std::string_view StartsText(unsigned starts, std::span<char> out) {
   return writer.Failed() ? std::string_view{} : writer.Written();
 }
 
-bool ResetAdminStarts(StartsFile &file) {
+bool WriteStarts(StartsFile &file, unsigned starts) {
   std::array<char, kStartsTextBytesMax> text{};
-  const std::string_view line = StartsText(kStartsAfterProof, text);
+  const std::string_view line = StartsText(starts, text);
   return !line.empty() && file.Replace(line);
+}
+
+bool ResetAdminStarts(StartsFile &file) { return WriteStarts(file, kStartsAfterProof); }
+
+bool StartProof::Arrives() {
+  if (m_bRequested) {
+    return true;
+  }
+  m_bRequested = true;
+  // During the start's span its count, already on the card, stands for the request as well.
+  return !m_bStartProven || WriteStarts(*m_pFile, StartsAfterStart(m_nStartsRead));
+}
+
+SpanStep StartProof::Step(double seconds_up) {
+  if (m_bRequestProven) {
+    return SpanStep::kNothing;
+  }
+  if (m_bRequested) {
+    if (!m_RequestSince) {
+      m_RequestSince = seconds_up;
+    }
+    // A request's span never begins before the start's, so its end proves the start as well.
+    if (seconds_up - *m_RequestSince < kProofSeconds) {
+      return SpanStep::kNothing;
+    }
+    m_bStartProven = true;
+    m_bRequestProven = true;
+    return ResetAdminStarts(*m_pFile) ? SpanStep::kRequestProven : SpanStep::kCountNotWritten;
+  }
+  if (m_bStartProven || seconds_up < kProofSeconds) {
+    return SpanStep::kNothing;
+  }
+  m_bStartProven = true;
+  return ResetAdminStarts(*m_pFile) ? SpanStep::kStartProven : SpanStep::kCountNotWritten;
 }
 
 }  // namespace prvsly::admin

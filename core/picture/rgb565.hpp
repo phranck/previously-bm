@@ -64,8 +64,10 @@ constexpr std::uint32_t kOpaque = 0xFF000000;
  * @brief An RGB565 pixel as a 32-bit one.
  *
  * The emulator's picture reaches both boards' screens through it: the
- * direct display driver's frames (`core/picture/frame_shadow.cpp`) and the
- * Pi's framebuffer (`boards/raspberry-pi/picture/framebuffer_screen.cpp`).
+ * direct display driver's frames (`core/picture/frame_shadow.cpp`, a line at
+ * a time with `Rgb565ToArgbLine()` in `core/picture/pixel_lines.hpp`, which
+ * gives the same pixels) and the Pi's framebuffer
+ * (`boards/raspberry-pi/picture/framebuffer_screen.cpp`).
  *
  * @param pixel Any RGB565 pixel: red in bits 15:11, green in 10:5, blue in
  *              4:0.

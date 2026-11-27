@@ -30,6 +30,8 @@ constexpr std::size_t kCookieBytesMax = 160;                                  //
 constexpr std::size_t kFieldsMax = 4 + kExtraFieldsMax;                       ///< Content type, cache control, no sniff, cookie, and the fields a route adds.
 constexpr std::size_t kReplacementBytes = 64;                                 ///< Room for the body of the internal error.
 constexpr std::size_t kRetryBytesMax = 32;                                    ///< Room for a stream's first line, `retry: `, at most ten digits and two line ends.
+constexpr std::size_t kWebSocketFields = 4;                                   ///< The fields only a WebSocket's head has: `Upgrade`, `Connection`, `Sec-WebSocket-Accept` and `Sec-WebSocket-Protocol`.
+static_assert(kWebSocketFields <= kExtraFieldsMax, "a WebSocket's head goes through the room for a route's fields");
 
 /**
  * @brief Writes the body of a refusal.
@@ -55,7 +57,7 @@ struct Parts {
   std::string_view cookie;                         ///< The value of `Set-Cookie`; empty for none and by default.
   std::span<const http::HeaderField> extra;        ///< The fields a route added; none by default.
   bool closing = false;                            ///< Whether the connection ends; `false` by default.
-  bool bodyless = false;                           ///< Whether the answer is a `304`, with no content type and no length; `false` by default.
+  bool bodyless = false;                           ///< Whether the answer has no body at all, as a `304` and a `101` have, so no content type and no length are written; `false` by default.
   bool unbounded = false;                          ///< Whether the body has no end the head could name, as a stream's has, so no length is written; `false` by default.
 };
 
@@ -155,6 +157,14 @@ void Answer::OpenStream(EventStream &stream) {
   m_bClosing = true;
 }
 
+void Answer::OpenWebSocket(WebSocketChannel &channel, const http::WebSocketAccept &accept, std::string_view protocol) {
+  m_pChannel = &channel;
+  m_Accept = accept;
+  m_Protocol = protocol;
+  m_nStatus = http::kStatusSwitchingProtocols;
+  m_Reason = {};
+}
+
 void Answer::NotModified() {
   m_nStatus = http::kStatusNotModified;
   m_bBodyless = true;
@@ -170,6 +180,24 @@ bool Answer::AddField(std::string_view name, std::string_view value) {
 }
 
 std::size_t Answer::Write(std::span<char> out) const {
+  if (m_pChannel != nullptr) {
+    // A WebSocket's head says nothing about a body, a cookie or the route's fields: the connection is the channel's after it.
+    const std::array<http::HeaderField, kWebSocketFields> fields{{{.name = http::kHeaderUpgrade, .value = http::kWebSocketUpgrade},
+                                                                  {.name = http::kHeaderConnection, .value = http::kConnectionUpgrade},
+                                                                  {.name = http::kHeaderWebSocketAccept, .value = std::string_view(m_Accept.data(), m_Accept.size())},
+                                                                  {.name = http::kHeaderWebSocketProtocol, .value = m_Protocol}}};
+    return WriteParts({.status = http::kStatusSwitchingProtocols,
+                       .content_type = {},
+                       .cache_control = kCacheControl,
+                       .body = {},
+                       .length = 0,
+                       .cookie = {},
+                       .extra = fields,
+                       .closing = false,
+                       .bodyless = true,
+                       .unbounded = false},
+                      out);
+  }
   const bool streaming = m_pStream != nullptr;
   if (!streaming && m_Body.Failed()) {
     std::array<char, kReplacementBytes> replacement{};

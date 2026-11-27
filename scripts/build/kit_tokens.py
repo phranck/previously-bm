@@ -20,6 +20,7 @@ Only Python's standard library is needed (docs/adr/0008).
 import os
 import re
 import sys
+import tempfile
 
 import interface_kit
 
@@ -202,14 +203,17 @@ def tokens(stylesheet):
     return scalars | gradients
 
 
-def opening(guard, brief, origin, includes):
+def opening(guard, brief, origin, includes, generated_includes=()):
     """The lines a generated header begins with: its Doxygen block, which
     says what it holds (BRIEF) and where it came from and how it changes
-    (ORIGIN), the include guard GUARD, the standard headers INCLUDES, and
-    the opening of prvsly::kit. Doxygen gives an @file without a name to
-    the file it stands in."""
+    (ORIGIN), the include guard GUARD, the other generated headers
+    GENERATED_INCLUDES it builds on, none unless they are given, the
+    standard headers INCLUDES, and the opening of prvsly::kit. Doxygen
+    gives an @file without a name to the file it stands in."""
     return (["/**", " * @file", " * @brief %s" % brief, " *", " * %s" % origin, " */", "",
              "#ifndef %s" % guard, "#define %s" % guard, ""]
+            + ['#include "%s"' % name for name in generated_includes]
+            + ([""] if generated_includes else [])
             + ["#include <%s>" % name for name in includes]
             + ["", "namespace prvsly::kit {", ""])
 
@@ -266,14 +270,34 @@ def header(found, source):
 
 
 def write_if_changed(path, text):
-    """Writes TEXT to PATH unless PATH holds it already."""
+    """Writes TEXT to PATH unless PATH holds it already.
+
+    The text goes into a file of its own beside PATH, which then takes
+    PATH's place in one step, because scripts/gates/tidy.sh runs many makes
+    at once and each makes the headers: a header written in place could be
+    read half written by another make.
+
+    A PATH that holds TEXT already stays the same file and takes the current
+    time. make runs a generator because one of its inputs is newer than
+    PATH, so PATH has to be newer afterwards, or make finds it out of date
+    after every build and make -q, which scripts/build/release_inputs.py asks
+    before a card, never finds the kernels current.
+    """
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as existing:
             if existing.read() == text:
+                os.utime(path)
                 return
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path, "w", encoding="utf-8") as output:
-        output.write(text)
+    folder = os.path.dirname(path) or "."
+    os.makedirs(folder, exist_ok=True)
+    handle, written = tempfile.mkstemp(dir=folder, prefix=os.path.basename(path) + ".")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as output:
+            output.write(text)
+        os.replace(written, path)
+    except OSError:
+        os.unlink(written)
+        raise
 
 
 def main(arguments):

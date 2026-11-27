@@ -3,7 +3,9 @@
  * @brief Bytes as a lower-case hexadecimal `std::string`, for a test to compare.
  *
  * A host test compares a key or a digest with the text a reference gives. The
- * kernel never builds a `std::string`, so this lives with the tests.
+ * kernel's sources write the digits with `WriteHex` into a buffer of their
+ * own, so only the tests need them as a `std::string`, and this lives with
+ * the tests.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

@@ -1,0 +1,26 @@
+--- a/src/ethernet.c
++++ b/src/ethernet.c
+@@ -859,6 +859,23 @@
+     }
+ }
+ 
++/* Previously: the chip for the admin's system state, read on the emulator's
++   thread, which alone changes it (prvsly_ethernet_read() in
++   emulator/previous/host/ethernet_reading.h). */
++void prvsly_ethernet_read(struct prvsly_ethernet_reading *reading) {
++    reading->transmitter_status = enet.tx_status;
++    reading->transmitter_mask = enet.tx_mask;
++    reading->transmitter_mode = enet.tx_mode;
++    reading->receiver_status = enet.rx_status;
++    reading->receiver_mask = enet.rx_mask;
++    reading->receiver_mode = enet.rx_mode;
++    reading->reset = enet.reset;
++    reading->connection = (uint8_t)en_state;
++    reading->receiving = receiver_state == RECV_STATE_RECEIVING;
++    reading->receive_buffer_bytes = enet_rx_buffer.size > 0 ? (uint32_t)enet_rx_buffer.size : 0;
++    reading->transmit_buffer_bytes = enet_tx_buffer.size > 0 ? (uint32_t)enet_tx_buffer.size : 0;
++}
++
+ /* Packet printer and analyzer */
+ 
+ #define LOG_EN_DATA    0

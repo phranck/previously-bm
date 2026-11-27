@@ -7,12 +7,22 @@
 //
 // URL serves desk.html beside the admin's kit, as docs/f12-mockup/README.md
 // says. The Playwright it runs in is the one package.json pins, the version
-// the kit's parts were measured with. The menu, every panel, the two
-// questions, Insert Disk...'s and New Blank Disk...'s panels and the three
-// messages are measured, the attention panels with their words.
+// the kit's parts were measured with. The menu, every panel, the five
+// questions, Insert Disk...'s, New Blank Disk...'s and Choose ROM...'s panels,
+// the three messages why the NeXT stopped and the three before it starts from
+// a disk no drive holds are measured, the attention panels with their words.
+// So are the notifications of notify.html, at the NeXT's own 1120 by 832,
+// which the kernel draws into the NeXT's picture, with their words and the
+// sample in each that the kernel fills in, the admin's unclaimed and claimed.
+// The menu's entries come with their words, a slider with its unit, its
+// steps' figures and its tick marks, and a list with its rows' first words.
 // Each part is told by its class, and a part that shows or changes a
 // value by its data-f12 attribute: a Setting's name, a Setting and an
-// option's index ("Output:1"), or an Action's name.
+// option's index ("Output:1"), or an Action's name; a thing on a shelf by
+// the shelf's Setting and its place on it. A note under a switch
+// carries the switch's key and its words for on and for off (data-on,
+// data-off); a note under an entry carries the entry's key, so the kernel
+// can give it words of its own at run time.
 import { webkit } from 'playwright';
 import { writeFileSync } from 'node:fs';
 
@@ -40,6 +50,9 @@ const parts = (selector) => page.evaluate((selector) => {
   for (const element of root.querySelectorAll('*')) {
     if (!shown(element)) continue;
     if (browsers.some((browser) => browser !== element && browser.contains(element))) continue;
+    // A window's title bar and its close box are the kit's, which the kernel
+    // draws itself from the window's frame and title.
+    if (element.closest('.titlebar')) continue;
     const key = element.dataset.f12 ?? '';
     if (element.matches('nx-scroller.browser')) {
       add({ kind: 'browser', box: box(element), key });
@@ -52,15 +65,29 @@ const parts = (selector) => page.evaluate((selector) => {
       add({ kind: input.type === 'radio' ? 'radio' : 'switch', box: box(element), key: input.dataset.f12 ?? '',
             text: text(element.querySelector('span')) });
     } else if (element.matches('nx-slider')) {
-      add({ kind: 'slider', box: box(element), key });
+      // A slider: its unit beside the trough as its words, and each step's
+      // figure and tick mark, which the page's script gives it and the kit's
+      // NxSlider keeps in `steps` and `words` (its `options` and `says` only
+      // set them).
+      const steps = element.steps ?? [];
+      add({ kind: 'slider', box: box(element), key, text: element.words ?? '',
+            words: steps.map((step) => step.label), ticks: steps.map((step) => step.tick) });
     } else if (element.matches('.slid > .figure')) {
       add({ kind: 'figure', box: box(element), key });
-    } else if (element.matches('.choices')) {
-      add({ kind: 'cells', box: box(element), key, cells: [...element.querySelectorAll('.choice')].map(box) });
+    } else if (element.matches('nx-shelf[data-f12] > nx-thing')) {
+      // A thing on a shelf bound to a value: the option it stands for, its
+      // whole box, the two halves of its mark, the slot and the name, and
+      // the words under the name.
+      const shelf = element.parentElement;
+      add({ kind: 'thing', box: box(element), key: `${shelf.dataset.f12}:${[...shelf.children].indexOf(element)}`,
+            text: element.getAttribute('label') ?? '', marks: [box(element.querySelector('.slot')), box(element.querySelector('.name'))],
+            caption: box(element.querySelector('.cpu')) });
     } else if (element.matches('nx-scroller')) {
       const options = element.querySelector('.options');
+      // A list: each row's box, and the words it begins with, a drive's or a
+      // network's name.
       add({ kind: 'list', box: box(element), key: options.dataset.f12 ?? '', content: box(options),
-            rows: [...options.children].map(box) });
+            rows: [...options.children].map(box), words: [...options.children].map((row) => text(row.firstElementChild ?? row)) });
     } else if (element.matches('nx-field')) {
       add({ kind: 'reading', box: box(element), key, text: text(element) });
     } else if (element.matches('nx-row > label, .pair > b')) {
@@ -69,8 +96,11 @@ const parts = (selector) => page.evaluate((selector) => {
       add({ kind: 'entry', box: box(element), key, text: element.placeholder });
     } else if (element.matches('button')) {
       add({ kind: 'button', box: box(element), key, text: text(element) });
+    } else if (element.matches('p.note[data-on]')) {
+      // A switch's note: its words for on and for off, and the switch's key.
+      add({ kind: 'note', box: box(element), key, text: element.dataset.on, off: element.dataset.off });
     } else if (element.matches('p.note')) {
-      add({ kind: 'note', box: box(element), text: text(element) });
+      add({ kind: 'note', box: box(element), key, text: text(element) });
     } else if (element.matches('.naming > .icon')) {
       // Its picture's name, out of the kit's `var(--name)` the panel set.
       add({ kind: 'icon', box: box(element), text: element.style.backgroundImage.match(/--([\w-]+)/)?.[1] ?? '' });
@@ -101,10 +131,15 @@ layout.menu = await page.evaluate(() => {
     return [rect.x, rect.y, rect.width, rect.height].map((value) => +value.toFixed(3));
   };
   const menu = document.querySelector('nx-menu');
-  return { frame: box(menu), entries: [...menu.querySelectorAll('nx-menu-item')].map(box) };
+  const items = [...menu.querySelectorAll('nx-menu-item')];
+  return { frame: box(menu), entries: items.map(box), words: items.map((item) => item.textContent.trim().replace(/\s+/g, ' ')) };
 });
-for (const panel of ['Info', 'Disks', 'Machine', 'Startup', 'Display', 'Sound', 'Network']) {
+for (const panel of ['Info', 'Disks', 'Machine', 'Startup', 'Display', 'Sound', 'Network', 'Administration', 'Cooling']) {
   await open(`f12-${panel.toLowerCase()}`);
+  if (panel === 'Machine') {
+    // A cube without the board: its switch is shown, its group is not.
+    await page.evaluate(() => document.getElementById('machines').children[1].click());
+  }
   await page.waitForTimeout(250);
   layout.panels[panel] = await parts(`nx-window[data-f12="${panel}"]`);
 }
@@ -117,6 +152,28 @@ await page.evaluate(() => {
 });
 await page.waitForTimeout(250);
 layout.panels.DisksOtherDrive = await parts('nx-window[data-f12="Disks"]');
+// A station has no switch, then a cube holding a NeXTdimension has both.
+await open('f12-machine');
+await page.waitForTimeout(150);
+await page.evaluate(() => document.getElementById('machines').children[2].click());
+await page.waitForTimeout(250);
+layout.panels.MachineStation = await parts('nx-window[data-f12="Machine"]');
+await page.evaluate(() => {
+  document.getElementById('machines').children[1].click();
+  document.getElementById('dimension').click();
+});
+await page.waitForTimeout(250);
+layout.panels.MachineDimension = await parts('nx-window[data-f12="Machine"]');
+// The same three on a board that boosts, its ARM switch under Ethernet Connected.
+await page.evaluate(() => { document.getElementById('arm-boost').hidden = false; });
+await page.waitForTimeout(250);
+layout.panels.MachineDimensionBoost = await parts('nx-window[data-f12="Machine"]');
+await page.evaluate(() => document.getElementById('dimension').click());
+await page.waitForTimeout(250);
+layout.panels.MachineBoost = await parts('nx-window[data-f12="Machine"]');
+await page.evaluate(() => document.getElementById('machines').children[2].click());
+await page.waitForTimeout(250);
+layout.panels.MachineStationBoost = await parts('nx-window[data-f12="Machine"]');
 
 // A fresh page, as an attention panel stays until it is answered.
 const reload = async () => {
@@ -125,20 +182,30 @@ const reload = async () => {
   await page.waitForTimeout(300);
 };
 // The questions asked before an entry or a button acts, with their words:
-// Restart NeXT's, and Eject's in the Disks panel.
+// Restart NeXT's, Restart Previously's and Power Off's, Eject's in the Disks
+// panel and Set Password...'s in the Administration panel.
 layout.questions = {};
-await reload();
-await open('restart-next');
-await page.waitForTimeout(250);
-layout.questions['restart-next'] = await parts('nx-ask .panel');
+for (const entry of ['restart-next', 'restart-previously', 'power-off']) {
+  await reload();
+  await open(entry);
+  await page.waitForTimeout(250);
+  layout.questions[entry] = await parts('nx-ask .panel');
+}
 await reload();
 await open('f12-disks');
 await page.waitForTimeout(150);
 await page.evaluate(() => document.getElementById('eject').click());
 await page.waitForTimeout(250);
 layout.questions.eject = await parts('nx-ask .panel');
+await reload();
+await open('f12-administration');
+await page.waitForTimeout(150);
+await page.evaluate(() => document.getElementById('set-admin-password').click());
+await page.waitForTimeout(250);
+layout.questions['set-admin-password'] = await parts('nx-ask .panel');
 // The panels that offer something to choose before they act, with their
-// words: Insert Disk...'s browser and New Blank Disk...'s list of sizes.
+// words: Insert Disk...'s browser, New Blank Disk...'s list of sizes and
+// Choose ROM...'s list of the card's ROMs.
 layout.choosers = {};
 await reload();
 await open('f12-disks');
@@ -152,14 +219,82 @@ await page.waitForTimeout(150);
 await page.evaluate(() => document.getElementById('new-blank').click());
 await page.waitForTimeout(300);
 layout.choosers['new-blank-disk'] = await parts('nx-ask .panel');
-// The messages why the NeXT stopped, each on a page of its own, as a message
-// hides the menu for good.
+await reload();
+await open('f12-machine');
+await page.waitForTimeout(150);
+await page.evaluate(() => document.getElementById('choose-rom').click());
+await page.waitForTimeout(300);
+layout.choosers['choose-rom'] = await parts('nx-ask .panel');
+// The messages why the NeXT stopped, and the ones before it starts from a
+// disk no drive holds, each on a page of its own, as a message hides the
+// menu for good.
 layout.messages = {};
-for (const message of ['switched-off', 'halted', 'stopped']) {
+for (const message of ['switched-off', 'halted', 'stopped', 'no-start-disk', 'no-start-optical-disk', 'no-start-floppy-disk']) {
   await reload();
   await page.evaluate((message) => window.postMessage({ message }, '*'), message);
   await page.waitForTimeout(250);
   layout.messages[message] = await parts('nx-ask .panel');
 }
+// The notifications over the NeXT's picture, on a page at the NeXT's own size:
+// the stack's box, and each notification's frame, close button, sign,
+// headline and message, every line of the message as the box of its words,
+// and its words as notify.html gives them, a code the kernel fills in
+// among them. The page shows the admin unclaimed as it opens, and claimed
+// with CLAIMED, so it is measured both ways: the stack and every
+// notification as it opens, and those it only shows claimed from there.
+// The query notify.html shows the admin claimed with.
+const CLAIMED = '?claimed';
+const notifying = await browser.newPage({ viewport: { width: 1120, height: 832 } });
+// The stack and the notifications notify.html shows, opened with a query.
+const notifications = async (query) => {
+  await notifying.goto(`${base}/notify.html${query}`);
+  await notifying.evaluate(() => document.fonts.ready);
+  await notifying.waitForTimeout(300);
+  return notifying.evaluate(() => {
+    const box = (element) => {
+      const rect = element.getBoundingClientRect();
+      return [rect.x, rect.y, rect.width, rect.height].map((value) => +value.toFixed(3));
+    };
+    // A message's lines, each the box of its words: the rects of its text,
+    // those on one row joined, since a kept line break has a rect of its own
+    // at the end of the row it ends.
+    const lineBoxes = (rects) => {
+      const rows = [];
+      for (const rect of rects) {
+        const row = rows.at(-1);
+        if (row && row.y === rect.y) {
+          const right = Math.max(row.x + row.width, rect.x + rect.width);
+          row.x = Math.min(row.x, rect.x);
+          row.width = right - row.x;
+        } else {
+          rows.push({ x: rect.x, y: rect.y, width: rect.width, height: rect.height });
+        }
+      }
+      return rows.map((row) => [row.x, row.y, row.width, row.height].map((value) => +value.toFixed(3)));
+    };
+    const stack = document.querySelector('nx-notifications');
+    const notices = {};
+    for (const words of window.notices) {
+      const shown = stack.querySelector(`nx-notification[data-name="${words.name}"]`);
+      if (!shown) continue;
+      const message = shown.querySelector('.message');
+      const range = document.createRange();
+      range.selectNodeContents(message);
+      notices[words.name] = {
+        art: words.art, headline: words.headline, message: words.message, sample: words.sample, code: words.code ?? '',
+        frame: box(shown), close: box(shown.querySelector('.close')), sign: box(shown.querySelector('.sign')),
+        headline_box: box(shown.querySelector('.headline')), message_box: box(message),
+        lines: lineBoxes([...range.getClientRects()]),
+      };
+    }
+    return { view: [window.innerWidth, window.innerHeight], stack: box(stack), notices };
+  });
+};
+const opened = await notifications('');
+const claimed = await notifications(CLAIMED);
+for (const [name, notice] of Object.entries(claimed.notices)) {
+  if (!(name in opened.notices)) opened.notices[name] = notice;
+}
+layout.notifications = opened;
 writeFileSync(out, JSON.stringify(layout, null, 1) + '\n');
 await browser.close();

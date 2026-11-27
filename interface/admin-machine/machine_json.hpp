@@ -20,6 +20,7 @@
 #define PRVSLY_INTERFACE_ADMIN_MACHINE_MACHINE_JSON_HPP_
 
 #include "interface/admin-json/json_reader.hpp"
+#include "interface/admin-json/json_values.hpp"
 #include "interface/admin-json/json_writer.hpp"
 #include "interface/admin-machine/machine_catalogue.hpp"
 #include "interface/admin-machine/machine_editor.hpp"
@@ -52,18 +53,11 @@ namespace prvsly::admin {
 [[nodiscard]] std::int64_t WholeOf(const std::optional<json::Value> &value, std::int64_t fallback);
 
 /**
- * @brief A JSON string's text.
- * @param value Any value, `std::nullopt` for a member that is not there.
- * @return The text, its escapes resolved; `std::nullopt` for anything that is
- *         no string.
- */
-[[nodiscard]] std::optional<std::string> TextOf(const std::optional<json::Value> &value);
-
-/**
  * @brief A machine from its values, as the Python admin's `as_machine()`
  *        reads them, before `Settle()`.
  *
- * `kind` reads as `WholeOf()` with `kNextCube`; `turbo`, `colour` as
+ * `kind` reads as `WholeOf()` with `MachineTypeNumber(MachineType::kNextCube)`
+ * and becomes `MachineTypeFrom()` of that number; `turbo` and `colour` read as
  * `Truthy()`. `mhz` reads as `WholeOf()` with `0`; an entry without it that
  * holds a true `nitro`, from before the clock was a value, is at `kNitroMhz`.
  * `dimensions` and `banks` are arrays, each element read as `WholeOf()` with

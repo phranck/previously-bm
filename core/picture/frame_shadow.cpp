@@ -7,7 +7,7 @@
 
 #include "core/picture/frame_shadow.hpp"
 
-#include "core/picture/rgb565.hpp"
+#include "core/picture/pixel_lines.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -69,8 +69,7 @@ kms::LineRange FrameShadow::Draw(unsigned buffer, const SourcePicture &source, s
       }
       std::ranges::copy(pixels, seen.begin());
     }
-    std::ranges::transform(pixels, target.subspan(std::size_t{line} * pitch, source.view.width).begin(),
-                           Rgb565ToArgb);
+    Rgb565ToArgbLine(pixels, target.subspan(std::size_t{line} * pitch, source.view.width));
     first = std::min(first, line);
     last = line;
     any = true;

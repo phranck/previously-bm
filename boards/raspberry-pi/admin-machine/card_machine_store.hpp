@@ -2,7 +2,7 @@
  * @file card_machine_store.hpp
  * @brief The two files of the machine's configuration, kept on the card: `previous.cfg` and the configurations somebody saved.
  *
- * `previous.cfg` is at the card's root where `PRVSLY_NEXT_CONFIG_FILE` names it, the same place the emulator reads it at start. The saved configurations are in `previously-machines.json` at the root. Both are replaced whole through `card::WriteReplaced()`, so a power cut leaves the old text or the new one.
+ * `previous.cfg` is at the card's root where `PRVSLY_NEXT_CONFIG_FILE` names it, the same place the emulator reads it at start. The saved configurations are in `previously-machines.json` at the root. Both are replaced whole through `card::WriteReplaced()`, so a power cut leaves the old text or the new one, and both are read and written holding the turn at the files the emulator writes too (`core/storage/shared_files.hpp`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -47,6 +47,14 @@ public:
    * @return `true` once the new file is in place; `false` if the text is too long or the card refuses a step.
    */
   [[nodiscard]] bool Replace(admin::StoredFile file, std::string_view text) override;
+
+  /**
+   * @brief Replaces one file on the card only where it still holds what was read, through `card::ReplaceIfUnchanged()`.
+   * @param file Which file.
+   * @param change The file's text as `Read()` found it, and the new bytes, at most `admin::kStoredBytesMax`.
+   * @return `Replacement::kReplaced` once the new file is in place; `kChanged` where the card's file holds anything else now; `kFailed` if the new text is too long or the card refuses a step.
+   */
+  [[nodiscard]] Replacement ReplaceIfUnchanged(admin::StoredFile file, const TextChange &change) override;
 
   /**
    * @brief When one file on the card was last written.

@@ -16,12 +16,15 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_FRAME_INSTALLED_SYSTEMS_HPP_
 #define PRVSLY_INTERFACE_ADMIN_FRAME_INSTALLED_SYSTEMS_HPP_
 
+#include <optional>
+#include <string_view>
+
 namespace prvsly::admin {
 
 /// Whether the emulator is on the machine: `true` for every admin there is, because the Pi's kernel has Previous linked in and the desktop simulator drives its stand-in. `GET /api/setup` answers it as `emulator.here` (`setup_fields.cpp`), the status as `ready.emulator`.
 inline constexpr bool kEmulatorInstalled = true;
 
-/** @brief Whether a system's disk is on the machine. */
+/** @brief Whether a system's disk is on the machine, and which system the machine boots. */
 class InstalledSystems {
 public:
   InstalledSystems() = default;
@@ -36,6 +39,12 @@ public:
    * @return `true` once one has; `false` if none has, which is a machine nothing has been installed on.
    */
   [[nodiscard]] virtual bool AnySystemHere() = 0;
+
+  /**
+   * @brief The system whose disk the machine boots, which decides the software the File Viewer offers (`interface/admin-software/software_routes.hpp`) and what `GET /api/software` answers as `booted`.
+   * @return The identifier of the known system whose disk is the one the machine boots, a view of the table of systems that stays valid; none if the machine boots no disk, or one that is no known system's.
+   */
+  [[nodiscard]] virtual std::optional<std::string_view> BootedSystem() = 0;
 };
 
 }  // namespace prvsly::admin

@@ -6,7 +6,9 @@
 // ratio add up to the true length, a dry output gets longer pieces, the
 // fill Previous is told and the silence that keeps the output half full,
 // frames stretched by interpolation, a step across the whole range among
-// them, big endian samples, and the volume.
+// them, big endian samples, and the volume; and the test tone made a piece
+// at a time (emulator/previous/sound/test_tone.hpp), so the menu goes on
+// between its pieces.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -15,9 +17,11 @@
 
 #include "core/testing/check.hpp"
 #include "emulator/previous/sound/sound_pacing.hpp"
+#include "emulator/previous/sound/test_tone.hpp"
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace {
@@ -104,6 +108,40 @@ void TestSamples() {
   Check(loud == std::array<std::int16_t, 2>{}, name, "no volume, silence");
 }
 
+void TestToneInPieces() {
+  const char *name = "tone";
+  prvsly::TestTone tone;
+  Check(!tone.Playing() && tone.Left() == 0, name, "a tone not started plays nothing");
+  tone.Start(kHdmiRate);
+  Check(tone.Playing() && tone.Left() == kHdmiRate * prvsly::kToneSeconds, name, "a started tone has its two seconds left");
+  std::array<std::int16_t, kSoundPieceFrames * prvsly::kSoundChannels> piece{};
+  unsigned total = 0;
+  unsigned fills = 0;
+  while (tone.Playing()) {
+    total += tone.Fill(piece);
+    ++fills;
+  }
+  Check(total == kHdmiRate * prvsly::kToneSeconds && fills == (total + kSoundPieceFrames - 1) / kSoundPieceFrames, name,
+        "it comes a piece at a time, each call returns, and the pieces add up to its two seconds");
+  Check(tone.Fill(piece) == 0, name, "once played, it fills nothing more");
+
+  prvsly::TestTone whole;
+  whole.Start(kHdmiRate);
+  std::array<std::int16_t, kSoundPieceFrames * prvsly::kSoundChannels> at_once{};
+  static_cast<void>(whole.Fill(at_once));
+  prvsly::TestTone halves;
+  halves.Start(kHdmiRate);
+  std::array<std::int16_t, kSoundPieceFrames * prvsly::kSoundChannels> in_halves{};
+  const std::span<std::int16_t> both{in_halves};
+  static_cast<void>(halves.Fill(both.first(both.size() / 2)));
+  static_cast<void>(halves.Fill(both.subspan(both.size() / 2)));
+  Check(in_halves == at_once && at_once.at(2) != 0, name, "a piece goes on from where the last one ended");
+
+  prvsly::TestTone silent;
+  silent.Start(0);
+  Check(!silent.Playing(), name, "without an output's rate it plays nothing");
+}
+
 }  // namespace
 
 int main() {
@@ -112,5 +150,6 @@ int main() {
   TestFill();
   TestResample();
   TestSamples();
+  TestToneInPieces();
   return prvsly::test::Finish();
 }

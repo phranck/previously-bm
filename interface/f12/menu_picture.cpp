@@ -8,11 +8,12 @@
 #include "interface/f12/menu_picture.hpp"
 
 #include "core/memory/span_at.hpp"
+#include "core/next/next_choices.hpp"
 #include "core/text/text_line.hpp"
+#include "core/text/utf8.hpp"
 #include "interface/f12/menu_layout.hpp"
 #include "interface/nextstep/browser.hpp"
 #include "interface/nextstep/button.hpp"
-#include "interface/nextstep/choices.hpp"
 #include "interface/nextstep/edges.hpp"
 #include "interface/nextstep/field.hpp"
 #include "interface/nextstep/frame.hpp"
@@ -24,6 +25,7 @@
 #include "interface/nextstep/scroller.hpp"
 #include "interface/nextstep/slider.hpp"
 #include "interface/nextstep/text.hpp"
+#include "interface/nextstep/thing.hpp"
 #include "interface/nextstep/two_state.hpp"
 #include "interface/nextstep/window.hpp"
 
@@ -53,34 +55,34 @@ using nextstep::TextStyle;
 /// Previously's name: the menu's title, and the portrait's caption while the
 /// running machine gives no version.
 constexpr std::string_view kProductName = "Previously";
-/// The type of a panel's note: `11` px, `.note`'s `font-size` in the kit
-/// (`admin/interface/nextstep.css`), which writes it as a number rather than
-/// a token.
-constexpr int kNoteSize = 11;
-/// The space between the buttons of a row: `8` px, `.buttons`'s `gap` in the
-/// kit, written as a number as well.
-constexpr int kButtonsGap = 8;
-/// An attention panel's name stands at 14/11 of the kit's text, as
-/// `nx-ask .name` sets it: its capitals 14 pixels tall where the message's
-/// are 11. The numerator and the denominator of that share.
-constexpr int kNameScaleOver = 14;
-constexpr int kNameScaleUnder = 11;  ///< As `kNameScaleOver`.
-/// The name's size in whole pixels: the share of the kit's text, rounded.
-constexpr int kNameSize = ((kit::kTextSize * kNameScaleOver) + (kNameScaleUnder / 2)) / kNameScaleUnder;
 /// What a password entry shows for each character: `"•"`, U+2022, in UTF-8,
 /// as WebKit draws `type="password"`.
 constexpr std::string_view kPasswordDot = "\xE2\x80\xA2";
-/// The most bytes of dots a password's characters take: three a dot for
-/// each of the `kTextMax` characters it may have.
-constexpr std::size_t kDotsMax = kTextMax * 3;
-/// The two bits that tell a UTF-8 continuation byte, `0xC0`.
-constexpr unsigned kContinuationMask = 0xC0U;
-/// What those bits are in a continuation byte, `0x80`: `10`.
-constexpr unsigned kContinuation = 0x80U;
-/// What separates the words of a note.
-constexpr char kSpace = ' ';
-/// The menu's entries, as many as `Entries()` gives.
-constexpr std::size_t kMenuEntries = 11;
+/// The most bytes of dots a password's characters take: a `kPasswordDot`
+/// for each of the `kTextMax` characters it may have.
+constexpr std::size_t kDotsMax = kTextMax * kPasswordDot.size();
+/// The kit's picture of a cube, which the Machine panel's shelf and Choose
+/// ROM...'s panel show for the NeXT Computer and the NeXTcubes: `"nextcube"`,
+/// as `--nextcube` names it.
+constexpr std::string_view kCubePicture = "nextcube";
+/// The kit's picture of a NeXTstation, which they show for the NeXTstations:
+/// `"nextstation"`, as the approved mockup shows it.
+constexpr std::string_view kStationPicture = "nextstation";
+/// Between a board's processor and its clock under its name on the shelf:
+/// `", "`, as the mockup's `68040, 33 MHz`.
+constexpr std::string_view kClockAfter = ", ";
+/// After the clock: `" MHz"`.
+constexpr std::string_view kMegahertz = " MHz";
+/// The slot's place among a thing's boxes (`Part::boxes`): `0`.
+constexpr std::size_t kSlotBox = 0;
+/// The name's mark's place: `1`, after the slot.
+constexpr std::size_t kNameBox = 1;
+/// What Insert Disk...'s subtitle says before the drive: `"into "`, as the
+/// mockup's `into SCSI Disk 0`.
+constexpr std::string_view kIntoDrive = "into ";
+/// What Choose ROM...'s subtitle says before the machine: `"for the "`, as
+/// the mockup's `for the NeXTstation Turbo Color`.
+constexpr std::string_view kForMachine = "for the ";
 
 /** @brief Where words stand across their box. */
 enum class Align : std::uint8_t {
@@ -149,25 +151,12 @@ void DrawReading(Canvas &canvas, const Box &box, std::string_view text) {
  * @param text Its words, separated by single spaces.
  */
 void DrawNote(Canvas &canvas, const Box &box, std::string_view text) {
-  const TextStyle style{.size = kNoteSize};
+  const TextStyle style{.size = kit::kNoteSize};
   float top = box.top;
   std::string_view rest = text;
   while (!rest.empty()) {
-    // The most words that fit, or the first word alone where none does.
-    std::size_t end = rest.find(kSpace);
-    std::size_t fits = end == std::string_view::npos ? rest.size() : end;
-    while (end != std::string_view::npos) {
-      const std::size_t next = rest.find(kSpace, end + 1);
-      const std::size_t candidate = next == std::string_view::npos ? rest.size() : next;
-      if (nextstep::TextWidth(rest.substr(0, candidate), style) > box.width) {
-        break;
-      }
-      fits = candidate;
-      end = next;
-    }
-    DrawWords(canvas, {.left = box.left, .top = top, .width = box.width, .height = kit::kLine},
-              {.text = rest.substr(0, fits), .style = style});
-    rest = fits < rest.size() ? rest.substr(fits + 1) : std::string_view{};
+    const std::string_view line = nextstep::NextLine(rest, style, box.width);
+    DrawWords(canvas, {.left = box.left, .top = top, .width = box.width, .height = kit::kLine}, {.text = line, .style = style});
     top += static_cast<float>(kit::kLine);
   }
 }
@@ -179,6 +168,17 @@ struct Scene {
   const MenuValues *values = nullptr;  ///< What the controls show; never null once set.
   const MenuTexts *texts = nullptr;    ///< What the readings show; never null once set.
 };
+
+/**
+ * @brief Whether a part's control is drawn disabled.
+ * @param scene The values.
+ * @param control The control the part draws; none for a part drawing none.
+ * @return `true` where the control can't be used now (`IsEnabled()`);
+ *         `false` for no control.
+ */
+bool IsDrawnDisabled(const Scene &scene, const Control *control) {
+  return control != nullptr && !IsEnabled(*control, *scene.values);
+}
 
 /**
  * @brief Whether the keyboard is at a part.
@@ -226,6 +226,28 @@ std::string_view ReadingOf(const Scene &scene, const Part &part) {
 }
 
 /**
+ * @brief A note's words.
+ * @param scene The values and the texts.
+ * @param part The note.
+ * @return For a note bound to a value, the words the running machine gives
+ *         for it (`MenuTexts::notes`), as how the admin password's request
+ *         stands; where it gives none, a switch's words for off while the
+ *         switch is off; the mockup's words otherwise, for the panel's note
+ *         and for a bound note without words for off, as the admin
+ *         password's rule.
+ */
+std::string_view NoteOf(const Scene &scene, const Part &part) {
+  if (part.setting == Setting::None) {
+    return part.text;
+  }
+  const std::string_view given = At(std::span{scene.texts->notes}, static_cast<std::size_t>(part.setting));
+  if (!given.empty()) {
+    return given;
+  }
+  return part.off_text.empty() || scene.values->On(part.setting) ? part.text : part.off_text;
+}
+
+/**
  * @brief Draws a group: its groove and its legend, the chosen drive's name
  *        for the Disks panel's drive group.
  * @param canvas Where.
@@ -245,8 +267,10 @@ void DrawGroupPart(Canvas &canvas, const Scene &scene, const Part &part) {
 }
 
 /**
- * @brief Draws a switch or a radio button, and the ring round it while the
- *        keyboard is at it: round a radio group's chosen button.
+ * @brief Draws a switch or a radio button, disabled where it can't be used
+ *        now or its option isn't offered now, as a model the board doesn't
+ *        come in, and the ring round it while the keyboard is at it: round a
+ *        radio group's chosen button.
  * @param canvas Where.
  * @param scene The panel, the values and the focus.
  * @param part The switch or the radio button.
@@ -254,9 +278,13 @@ void DrawGroupPart(Canvas &canvas, const Scene &scene, const Part &part) {
 void DrawTwoStatePart(Canvas &canvas, const Scene &scene, const Part &part) {
   const bool radio = part.kind == PartKind::Radio;
   const bool on = radio ? scene.values->Choice(part.setting) == part.option : scene.values->On(part.setting);
+  const Control *control = ControlOf(scene.panel, part.setting);
+  const bool not_offered =
+      radio && control != nullptr && part.option >= 0 && static_cast<std::size_t>(part.option) >= Offered(*control, *scene.values);
   const nextstep::TwoState button{.label = part.text,
                                   .kind = radio ? nextstep::TwoStateKind::Radio : nextstep::TwoStateKind::Switch,
-                                  .on = on};
+                                  .on = on,
+                                  .disabled = IsDrawnDisabled(scene, control) || not_offered};
   const Point top_left = TopLeft(part.box);
   nextstep::DrawTwoState(canvas, top_left, button);
   if (HasFocus(scene, part) && (!radio || on)) {
@@ -269,7 +297,7 @@ void DrawTwoStatePart(Canvas &canvas, const Scene &scene, const Part &part) {
 
 /**
  * @brief Draws a slider as its value stands, or the words beside it saying
- *        what it is set to.
+ *        what it is set to, at the left of their column.
  * @param canvas Where.
  * @param scene The panel, the values and the focus.
  * @param part The slider or its figure.
@@ -283,53 +311,59 @@ void DrawSliderPart(Canvas &canvas, const Scene &scene, const Part &part) {
   // offered, as the memory a machine takes, and shows only their ticks.
   const std::size_t offered = std::max<std::size_t>(Offered(*control, *scene.values), 1);
   const auto at = std::min(static_cast<std::size_t>(scene.values->Choice(part.setting)), offered - 1);
+  const bool disabled = IsDrawnDisabled(scene, control);
   if (part.kind == PartKind::Figure) {
-    DrawWords(canvas, part.box, {.text = At(control->options, at), .align = Align::Right});
+    // At the left of its column, right after the slider, as `.slid .figure`;
+    // gray while the slider can't be used, as a disabled switch's words.
+    DrawWords(canvas, part.box, {.text = At(control->options, at), .style = {.color = disabled ? kit::kDark : kit::kBlack}});
     return;
   }
   nextstep::DrawSlider(canvas, Snapped(part.box),
                        {.ticks = control->ticks.first(std::min(offered, control->ticks.size())),
                         .at = at,
                         .unit = control->unit,
-                        .focused = HasFocus(scene, part)});
+                        .focused = HasFocus(scene, part),
+                        .disabled = disabled});
 }
 
 /**
- * @brief Draws the Config Editor's cells, row by row as the mockup wraps
- *        them, the chosen one white.
+ * @brief Draws what stands beside each row of a list at the row's right, in
+ *        the small type, on the line the row's name stands on: the disk in
+ *        each drive, the machines each ROM starts, each network's note.
  * @param canvas Where.
- * @param scene The panel, the values and the focus.
- * @param part The cells.
+ * @param view The list's rows' view, as `DrawScrolledList()` gives it.
+ * @param scrolled How far the list is scrolled, in pixels.
+ * @param notes Each row's words, by row; an empty one gives @p none.
+ * @param none What a row without words says: `kNoDisk` for a drive, empty
+ *        for nothing.
+ * @param color The words' color, `0xRRGGBB`: `kit::kDark` for the disks and
+ *        the ROMs' machines, as `.option .in` sets them, `kit::kBlack` for
+ *        the networks' notes, as `.networks .option .strength` sets them.
  */
-void DrawCellsPart(Canvas &canvas, const Scene &scene, const Part &part) {
-  const Control *control = ControlOf(scene.panel, part.setting);
-  if (control == nullptr || control->options.size() != part.boxes.size()) {
-    return;
-  }
-  const auto chosen = static_cast<std::size_t>(scene.values->Choice(part.setting));
-  const bool focused = HasFocus(scene, part);
-  std::array<nextstep::Choice, kMenuEntries> row{};
-  std::size_t first = 0;
-  while (first < part.boxes.size()) {
-    // A row: the cells standing on the first one's line.
-    std::size_t end = first;
-    std::size_t count = 0;
-    while (end < part.boxes.size() && At(part.boxes, end).top == At(part.boxes, first).top && count < row.size()) {
-      At(std::span{row}, count++) = {.label = At(control->options, end), .chosen = end == chosen};
-      end++;
+void DrawRowNotes(Canvas &canvas, const Rect &view, int scrolled, std::span<const std::string_view> notes, std::string_view none,
+                  std::uint32_t color) {
+  Canvas inside = canvas.Clipped(view);
+  const TextStyle style{.size = kit::kStatusSize, .color = color};
+  for (std::size_t at = 0; at < notes.size(); at++) {
+    const std::string_view note = At(notes, at).empty() ? none : At(notes, at);
+    if (note.empty()) {
+      continue;
     }
-    std::optional<std::size_t> ring;
-    if (focused && chosen >= first && chosen < end) {
-      ring = chosen - first;
-    }
-    nextstep::DrawChoices(canvas, TopLeft(At(part.boxes, first)), std::span{row}.first(count), ring);
-    first = end;
+    const Rect row = nextstep::ListRow(view, at, scrolled);
+    const nextstep::TextLine line = nextstep::ListRowLine(row);
+    DrawWords(inside,
+              {.left = static_cast<float>(row.left),
+               .top = line.top,
+               .width = static_cast<float>(row.width - kit::kListInset),
+               .height = static_cast<float>(line.height)},
+              {.text = note, .style = style, .align = Align::Right});
   }
 }
 
 /**
  * @brief Draws a scroller and the selection list in it: the drives, each
- *        with the disk in it at the row's right, or the Wi-Fi networks.
+ *        with the disk in it at the row's right, or the Wi-Fi networks, each
+ *        with its note there.
  * @param canvas Where.
  * @param scene The panel, the values, the texts and the focus.
  * @param part The list.
@@ -343,25 +377,25 @@ void DrawListPart(Canvas &canvas, const Scene &scene, const Part &part) {
                                                {.rows = rows,
                                                 .chosen = rows.empty() ? std::nullopt : std::optional<std::size_t>{chosen},
                                                 .focused = HasFocus(scene, part)});
-  if (part.setting != Setting::Drive) {
-    return;
+  // The disk in each drive, `"empty"` for none; each network's note.
+  if (part.setting == Setting::Drive) {
+    const std::span<const std::string_view> disks = scene.texts->drive_disks;
+    DrawRowNotes(canvas, view, 0, disks.first(std::min(rows.size(), disks.size())), kNoDisk, kit::kDark);
+  } else if (part.setting == Setting::WifiNetwork) {
+    const std::span<const std::string_view> notes = scene.texts->network_notes;
+    DrawRowNotes(canvas, view, 0, notes.first(std::min(rows.size(), notes.size())), {}, kit::kBlack);
   }
-  Canvas inside = canvas.Clipped(view);
-  const std::span<const std::string_view> disks = scene.texts->drive_disks;
-  // The disk in each drive, in the small type and dark gray on every row, on
-  // the line the drive's name stands on, as `.option .in` sets it.
-  const TextStyle style{.size = kit::kStatusSize, .color = kit::kDark};
-  for (std::size_t at = 0; at < rows.size(); at++) {
-    const Rect row = nextstep::ListRow(view, at, 0);
-    const nextstep::TextLine line = nextstep::ListRowLine(row);
-    const std::string_view disk = at < disks.size() && !At(disks, at).empty() ? At(disks, at) : kNoDisk;
-    DrawWords(inside,
-              {.left = static_cast<float>(row.left),
-               .top = line.top,
-               .width = static_cast<float>(row.width - kit::kListInset),
-               .height = static_cast<float>(line.height)},
-              {.text = disk, .style = style, .align = Align::Right});
-  }
+}
+
+/**
+ * @brief Whether an entry holds a password, which it shows as dots, as WebKit
+ *        draws `type="password"`.
+ * @param setting The entry's value.
+ * @return `true` for the Wi-Fi password and both admin password entries;
+ *         `false` for every other value.
+ */
+constexpr bool IsPassword(Setting setting) {
+  return setting == Setting::WifiPassword || setting == Setting::AdminPassword || setting == Setting::AdminPasswordAgain;
 }
 
 /**
@@ -374,16 +408,13 @@ void DrawListPart(Canvas &canvas, const Scene &scene, const Part &part) {
 void DrawEntryPart(Canvas &canvas, const Scene &scene, const Part &part) {
   std::string_view text = scene.values->Text(part.setting);
   std::array<char, kDotsMax> dots{};
-  if (part.setting == Setting::WifiPassword) {
+  if (IsPassword(part.setting)) {
+    // One dot for each character, as many as the dots' room holds.
+    const std::size_t shown = std::min(CountCodePoints(text), dots.size() / kPasswordDot.size());
     std::size_t length = 0;
-    for (const char byte : text) {
-      // One dot for each character: the bytes that begin one, which are
-      // all but UTF-8's continuation bytes.
-      if ((static_cast<unsigned>(static_cast<unsigned char>(byte)) & kContinuationMask) != kContinuation &&
-          length + kPasswordDot.size() <= dots.size()) {
-        std::ranges::copy(kPasswordDot, std::span{dots}.subspan(length).begin());
-        length += kPasswordDot.size();
-      }
+    for (std::size_t dot = 0; dot < shown; ++dot) {
+      std::ranges::copy(kPasswordDot, std::span{dots}.subspan(length).begin());
+      length += kPasswordDot.size();
     }
     text = {dots.data(), length};
   }
@@ -394,7 +425,6 @@ void DrawEntryPart(Canvas &canvas, const Scene &scene, const Part &part) {
                        .caret = focused ? std::optional<std::size_t>{text.size()} : std::nullopt,
                        .focused = focused});
 }
-
 
 /**
  * @brief Draws the Info panel's portrait: its well, the drawing of the board
@@ -421,8 +451,7 @@ void DrawPortraitPart(Canvas &canvas, const Scene &scene, const Part &part) {
  */
 void DrawButtonPart(Canvas &canvas, const Scene &scene, const Part &part) {
   const Point top_left = TopLeft(part.box);
-  const Control *control = ButtonOf(scene.panel, part.action);
-  const bool disabled = control != nullptr && !IsEnabled(*control, *scene.values);
+  const bool disabled = IsDrawnDisabled(scene, ButtonOf(scene.panel, part.action));
   const nextstep::Button button{.label = part.text, .state = disabled ? nextstep::ButtonState::Disabled : nextstep::ButtonState::Plain};
   nextstep::DrawButton(canvas, top_left, button);
   if (HasFocus(scene, part)) {
@@ -433,17 +462,13 @@ void DrawButtonPart(Canvas &canvas, const Scene &scene, const Part &part) {
   }
 }
 
-/** @brief A picture an attention panel's icon shows, by the name the mockup gives it. */
-struct IconPicture {
-  std::string_view name{};                 ///< The kit's name for it, as `--Workspace`'s `Workspace`; empty by default.
-  const kit::Picture *picture = nullptr;   ///< The picture; none by default.
-};
-
 /// The pictures the attention panels show: the Workspace's, which the
-/// questions and the messages show, and the hard disk's, which Insert Disk...
-/// shows.
-constexpr std::array<IconPicture, 2> kIconPictures{{{.name = "Workspace", .picture = &kit::kWorkspace},
-                                                    {.name = "winchester", .picture = &kit::kWinchester}}};
+/// questions and the messages show, the hard disk's, which Insert Disk...
+/// shows, and the machines', which Choose ROM... shows.
+constexpr std::array<nextstep::NamedPicture, 4> kIconPictures{{{.name = "Workspace", .picture = &kit::kWorkspace},
+                                                               {.name = "winchester", .picture = &kit::kWinchester},
+                                                               {.name = kCubePicture, .picture = &kit::kNextcube},
+                                                               {.name = kStationPicture, .picture = &kit::kNextstation}}};
 
 /**
  * @brief An attention panel's icon's picture.
@@ -451,8 +476,48 @@ constexpr std::array<IconPicture, 2> kIconPictures{{{.name = "Workspace", .pictu
  * @return The picture named; the Workspace's for a name the menu has none of.
  */
 const kit::Picture &IconPictureNamed(std::string_view name) {
-  const auto found = std::ranges::find(kIconPictures, name, &IconPicture::name);
-  return found != kIconPictures.end() ? *found->picture : kit::kWorkspace;
+  const kit::Picture *found = nextstep::PictureNamed(kIconPictures, name);
+  return found != nullptr ? *found : kit::kWorkspace;
+}
+
+/**
+ * @brief The name of a board's picture.
+ * @param model The board.
+ * @return `kStationPicture` for the NeXTstation, `kCubePicture` for the NeXT
+ *         Computer and the NeXTcube.
+ */
+std::string_view PictureNameOf(next::Model model) { return model == next::Model::Station ? kStationPicture : kCubePicture; }
+
+/**
+ * @brief Draws a thing on the Machine panel's shelf: a board's picture and
+ *        name, the white mark round them while it is the one chosen, and the
+ *        processor and clock it has under its name.
+ *
+ * The shelf has no keyboard ring: the white mark shows the board chosen,
+ * which the arrows move while the keyboard is at the shelf.
+ *
+ * The clock is the board's in the model it would take if it were chosen now
+ * (`next::MachineFor()`), so a Turbo's 33 MHz shows under every board that
+ * comes in a Turbo while one is chosen.
+ *
+ * @param canvas Where.
+ * @param scene The panel, the values and the focus.
+ * @param part The thing.
+ */
+void DrawThingPart(Canvas &canvas, const Scene &scene, const Part &part) {
+  if (part.boxes.size() <= kNameBox || part.option < 0 || static_cast<std::size_t>(part.option) >= next::kModels.size()) {
+    return;
+  }
+  const next::Model model = At(std::span{next::kModels}, static_cast<std::size_t>(part.option));
+  const bool chosen = scene.values->Choice(part.setting) == part.option;
+  nextstep::DrawThing(canvas, {.slot = Snapped(At(part.boxes, kSlotBox)), .name = Snapped(At(part.boxes, kNameBox))},
+                      {.picture = &IconPictureNamed(PictureNameOf(model)), .name = part.text, .chosen = chosen});
+  const next::Machine &taken = At(std::span{next::kMachines},
+                                  next::MachineFor(model, static_cast<std::size_t>(scene.values->Choice(Setting::Variant))));
+  TextLine processor;
+  processor << next::ProcessorOf(model) << kClockAfter << next::MegahertzOf(taken) << kMegahertz;
+  DrawWords(canvas, part.caption,
+            {.text = processor.View(), .style = {.size = kit::kStatusSize, .color = kit::kDark}, .align = Align::Center});
 }
 
 /**
@@ -493,7 +558,8 @@ void DrawAttentionPart(Canvas &canvas, const Part &part) {
       DrawIconPart(canvas, part);
       break;
     case PartKind::Name:
-      DrawWords(canvas, part.box, {.text = part.text, .style = {.weight = nextstep::Weight::Bold, .size = kNameSize}});
+      DrawWords(canvas, part.box,
+                {.text = part.text, .style = {.weight = nextstep::Weight::Bold, .size = nextstep::kAttentionNameSize}});
       break;
     case PartKind::Line:
       DrawReading(canvas, part.box, part.text);
@@ -536,8 +602,8 @@ void DrawPart(Canvas &canvas, const Scene &scene, const Part &part) {
     case PartKind::Figure:
       DrawSliderPart(canvas, scene, part);
       break;
-    case PartKind::Cells:
-      DrawCellsPart(canvas, scene, part);
+    case PartKind::Thing:
+      DrawThingPart(canvas, scene, part);
       break;
     case PartKind::List:
       DrawListPart(canvas, scene, part);
@@ -561,7 +627,7 @@ void DrawPart(Canvas &canvas, const Scene &scene, const Part &part) {
       DrawButtonPart(canvas, scene, part);
       break;
     case PartKind::Note:
-      DrawNote(canvas, part.box, part.text);
+      DrawNote(canvas, part.box, NoteOf(scene, part));
       break;
     case PartKind::Portrait:
       DrawPortraitPart(canvas, scene, part);
@@ -629,16 +695,19 @@ std::string_view ChosenDriveName(const MenuValues &values) {
 }
 
 /**
- * @brief Draws a chooser, the attention panel holding what Insert Disk... or
- *        New Blank Disk... chooses from: its frame, icon, name, the line under
- *        the name, the groove, the browser of disk images or the list of
- *        sizes, and Cancel and the acting button at the right, the acting
+ * @brief Draws a chooser, the attention panel holding what Insert Disk...,
+ *        New Blank Disk... or Choose ROM... chooses from: its frame, icon,
+ *        name, the line under the name, the groove, the browser of disk
+ *        images, the list of sizes or the list of ROMs with the machines each
+ *        starts, and Cancel and the acting button at the right, the acting
  *        button disabled while nothing can be done (`MenuInput::CanAct()`),
  *        the ring round the browser's active column or the button the
  *        keyboard is at.
  *
- * While the panel writes a disk (`MenuTexts::writing`) it says so under the
- * name, both buttons are disabled, and no ring shows.
+ * Insert Disk...'s line under the name names the drive the Disks panel
+ * shows; Choose ROM...'s the machine the Machine panel has chosen, whose
+ * picture it wears. While the panel writes a disk (`MenuTexts::writing`) it
+ * says so under the name, both buttons are disabled, and no ring shows.
  *
  * @param canvas Where.
  * @param scene The input for the focus and what is chosen, the values for the
@@ -652,11 +721,16 @@ void DrawChooser(Canvas &canvas, const Scene &scene, Action action) {
   const bool writing = !scene.texts->writing.empty();
   const bool choices_focused = input.ChooserAt() == ChooserFocus::Choices && !writing;
   nextstep::DrawAttentionPanel(canvas, Snapped(layout.frame));
+  const next::Machine &machine = ChosenMachine(*scene.values);
   TextLine subtitle;
   if (writing) {
     subtitle << scene.texts->writing;
+  } else if (action == Action::ChooseDimensionRom) {
+    subtitle << "for the NeXTdimension";
+  } else if (IsRomChooser(action)) {
+    subtitle << kForMachine << machine.name;
   } else {
-    subtitle << "into " << ChosenDriveName(*scene.values);
+    subtitle << kIntoDrive << ChosenDriveName(*scene.values);
   }
   for (const Part &part : layout.parts) {
     if (part.kind == PartKind::Button) {
@@ -668,16 +742,18 @@ void DrawChooser(Canvas &canvas, const Scene &scene, Action action) {
       continue;
     }
     if (part.kind == PartKind::List) {
-      nextstep::DrawScrolledList(canvas, Snapped(part.box),
-                                 {.rows = input.BlankNames(),
-                                  .chosen = input.Sizes().Chosen(),
-                                  .scrolled = static_cast<int>(input.Sizes().Top()) * kit::kListRow,
-                                  .focused = choices_focused});
+      const int scrolled = static_cast<int>(input.ListChoice().Top()) * kit::kListRow;
+      const Rect view = nextstep::DrawScrolledList(
+          canvas, Snapped(part.box),
+          {.rows = input.ListNames(), .chosen = input.ListChoice().Chosen(), .scrolled = scrolled, .focused = choices_focused});
+      DrawRowNotes(canvas, view, scrolled, input.ListNotes(), {}, kit::kDark);
       continue;
     }
     Part drawn = part;
-    if (part.kind == PartKind::Subtitle && (writing || action == Action::InsertDisk)) {
+    if (part.kind == PartKind::Subtitle && (writing || action == Action::InsertDisk || IsRomChooser(action))) {
       drawn.text = subtitle.CString();
+    } else if (part.kind == PartKind::Icon && IsRomChooser(action)) {
+      drawn.text = PictureNameOf(machine.model);
     }
     DrawAttentionPart(canvas, drawn);
   }
@@ -725,6 +801,15 @@ std::size_t ChooserRowsInView(const PanelLayout &layout) {
   return static_cast<std::size_t>(std::max(rows, 1));
 }
 
+std::size_t PanelListRowsInView(PanelId panel, Setting setting) {
+  const std::span<const Part> parts = LayoutOf(panel).parts;
+  const auto list = std::ranges::find_if(parts, [setting](const Part &part) { return part.kind == PartKind::List && part.setting == setting; });
+  if (list == parts.end()) {
+    return 0;
+  }
+  return static_cast<std::size_t>(std::max(nextstep::ScrolledListRowsInView(Snapped(list->box)), 0));
+}
+
 QuestionButtons QuestionButtonsOf(const PanelLayout &layout, const Question &question) {
   const std::span<const Part> parts = layout.parts;
   const auto last = std::ranges::find_if(parts | std::views::reverse,
@@ -738,26 +823,44 @@ QuestionButtons QuestionButtonsOf(const PanelLayout &layout, const Question &que
   const int top = static_cast<int>(std::lround(last->box.top));
   const int acting = nextstep::ButtonWidth({.label = question.confirm, .returns = question.returns});
   const int safe = nextstep::ButtonWidth({.label = question.safe});
-  return {.safe = {.left = right - acting - kButtonsGap - safe, .top = top, .width = safe, .height = nextstep::ButtonHeight()},
+  return {.safe = {.left = right - acting - kit::kButtonsGap - safe, .top = top, .width = safe, .height = nextstep::ButtonHeight()},
           .acting = {.left = right - acting, .top = top, .width = acting, .height = nextstep::ButtonHeight()}};
 }
 
-void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const MenuValues &values, const MenuTexts &texts) {
-  canvas.Fill({.left = 0, .top = 0, .width = kPictureWidth, .height = kPictureHeight}, Color565(kit::kDesktop));
+namespace {
 
-  std::array<nextstep::MenuEntry, kMenuEntries> entries{};
-  const std::span<const Entry> listed = Entries();
-  for (std::size_t at = 0; at < entries.size() && at < listed.size(); at++) {
-    At(std::span{entries}, at) = {.text = At(listed, at).label,
-                                  .state = static_cast<int>(at) == input.Lit() ? nextstep::EntryState::Lit
-                                                                               : nextstep::EntryState::Plain};
+/**
+ * @brief The picture as a question, a chooser or a message is drawn into:
+ *        their layouts are measured in the mockup's picture, so its corner
+ *        moves by `AttentionOffset()`.
+ * @param canvas The whole picture.
+ * @return The same picture, its `0`, `0` where the mockup's would stand.
+ */
+nextstep::Canvas AttentionCanvas(const nextstep::Canvas &canvas) {
+  return canvas.Shifted(AttentionOffset({.width = canvas.Width(), .height = canvas.Height()}));
+}
+
+}  // namespace
+
+void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const MenuValues &values, const MenuTexts &texts) {
+  canvas.Fill({.left = 0, .top = 0, .width = canvas.Width(), .height = canvas.Height()}, Color565(kit::kDesktop));
+
+  // Only the entries there now, one row each, so the menu's window is as
+  // tall as they need and an entry left out takes no room.
+  std::array<nextstep::MenuEntry, kEntryCount> entries{};
+  const ShownEntries shown = ShownEntriesOf(values);
+  for (std::size_t row = 0; row < shown.count; row++) {
+    const std::size_t index = At(std::span{shown.indexes}, row);
+    At(std::span{entries}, row) = {.text = At(Entries(), index).label,
+                                   .state = static_cast<int>(index) == input.Lit() ? nextstep::EntryState::Lit
+                                                                                   : nextstep::EntryState::Plain};
   }
-  nextstep::DrawMenu(canvas, TopLeft(MenuFrame()), kProductName, std::span{entries}.first(std::min(entries.size(), listed.size())));
+  nextstep::DrawMenu(canvas, TopLeft(MenuFrame()), kProductName, std::span{entries}.first(shown.count));
 
   const std::optional<PanelId> panel = input.OpenPanel();
   const Scene scene{.panel = panel.value_or(PanelId::Info), .input = &input, .values = &values, .texts = &texts};
   if (panel) {
-    const PanelLayout &layout = LayoutOf(*panel, !IsScsiDrive(values.Choice(Setting::Drive)));
+    const PanelLayout &layout = ShownLayoutOf(*panel, values);
     nextstep::DrawWindow(canvas, Snapped(layout.frame), layout.title,
                          input.Where() == Place::Panel && texts.writing.empty() ? nextstep::WindowState::Active
                                                                                 : nextstep::WindowState::Inactive);
@@ -765,22 +868,24 @@ void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const Men
       DrawPart(canvas, scene, part);
     }
   }
+  nextstep::Canvas attention = AttentionCanvas(canvas);
   if (const std::optional<Action> asking = input.Asking()) {
     if (const std::optional<Question> question = QuestionFor(*asking)) {
-      DrawQuestion(canvas, QuestionLayout(*asking), *question, input.ActingFocused());
+      DrawQuestion(attention, QuestionLayout(*asking), *question, input.ActingFocused());
     }
   }
   // New Blank Disk... has closed as it writes, and its panel stays up
   // showing how far.
   const std::optional<Action> choosing = texts.writing.empty() ? input.Choosing() : std::optional<Action>{Action::NewBlankDisk};
   if (choosing) {
-    DrawChooser(canvas, scene, *choosing);
+    DrawChooser(attention, scene, *choosing);
   }
 }
 
 void DrawMessagePicture(nextstep::Canvas &canvas, const PanelLayout &layout, const Question &message, bool acting_focused) {
-  canvas.Fill({.left = 0, .top = 0, .width = kPictureWidth, .height = kPictureHeight}, Color565(kit::kDesktop));
-  DrawQuestion(canvas, layout, message, acting_focused);
+  canvas.Fill({.left = 0, .top = 0, .width = canvas.Width(), .height = canvas.Height()}, Color565(kit::kDesktop));
+  nextstep::Canvas attention = AttentionCanvas(canvas);
+  DrawQuestion(attention, layout, message, acting_focused);
 }
 
 }  // namespace prvsly::f12

@@ -11,6 +11,7 @@
 #include "core/numbers/whole_number.hpp"
 #include "interface/admin-access/memory_password_file.hpp"
 #include "interface/admin-access/source_address.hpp"
+#include "interface/admin-frame/body_sink.hpp"
 #include "interface/admin-frame/body_source.hpp"
 #include "interface/admin-frame/connection.hpp"
 #include "interface/admin-frame/event_stream.hpp"
@@ -53,9 +54,20 @@ inline constexpr std::size_t kRigStatusOffset = 9;
 /// The digits of a status.
 inline constexpr std::size_t kRigStatusDigits = 3;
 
-/** @brief The working memory the hash needs, made once because it is 16 MiB. @return The memory. */
+/**
+ * The cost the rig's password hashes at: `crypto::kScryptLeastCost`, the
+ * cheapest scrypt takes. The tests over the rig test the frame and its
+ * routes, which hash a password only on their way to something else; at the
+ * shipped cost (`crypto::ScryptCost{}`, 16 MiB) the hashes are about 90% of
+ * the time `frame_test` and `connection_test` run. `password_test.cpp`,
+ * `stored_hash_test.cpp` and `scrypt_test.cpp` test the hash at the shipped
+ * cost.
+ */
+inline constexpr crypto::ScryptCost kRigScryptCost = crypto::kScryptLeastCost;
+
+/** @brief The working memory the rig's hash needs at `kRigScryptCost`, made once. @return The memory. */
 inline std::vector<std::uint8_t> &Workspace() {
-  static std::vector<std::uint8_t> workspace(prvsly::crypto::ScryptWorkspaceBytes({}));
+  static std::vector<std::uint8_t> workspace(prvsly::crypto::ScryptWorkspaceBytes(kRigScryptCost));
   return workspace;
 }
 
@@ -77,8 +89,17 @@ inline constexpr std::string_view kRigPathSecret = "/api/test/secret";
 /// The route that opens the rig's stream of events, for `GET` and without a session.
 inline constexpr std::string_view kRigPathStream = "/api/test/stream";
 
-/// The bytes of the big body: `10000`, which takes four pieces of the wire.
-inline constexpr std::size_t kRigBigBytes = 10000;
+/// The route whose body the rig's sink takes as it arrives (`RecordingSink`), for `POST` and without a session, whatever the body's size.
+inline constexpr std::string_view kRigPathSink = "/api/test/sink";
+
+/// The pieces of the wire (`kWireBytesMax`) the big body fills whole: `3`. With its head in the first piece and its last bytes in a piece of their own, it goes out in four, which the tests of an answer in pieces count on.
+inline constexpr std::size_t kRigBigWholePieces = 3;
+
+/// The bytes of the big body after its whole pieces: `16384`, a quarter of the wire.
+inline constexpr std::size_t kRigBigRestBytes = 16384;
+
+/// The bytes of the big body: `212992`, `kRigBigWholePieces` pieces of the wire and `kRigBigRestBytes`.
+inline constexpr std::size_t kRigBigBytes = (kRigBigWholePieces * kWireBytesMax) + kRigBigRestBytes;
 
 /// The bytes the broken source gives before it stops: `100`.
 inline constexpr std::size_t kRigBrokenReadable = 100;
@@ -131,6 +152,29 @@ public:
   }
 };
 
+/** @brief A sink that keeps the body it takes and counts how it was called. */
+struct RecordingSink final : public BodySink {
+  std::string taken;      ///< The bytes taken, in order; empty at the start.
+  unsigned pieces = 0;    ///< The calls to `Take()`; `0` at the start.
+  unsigned finishes = 0;  ///< The calls to `Finish()`; `0` at the start.
+  unsigned abandons = 0;  ///< The calls to `Abandon()`; `0` at the start.
+
+  /** @brief Keeps bytes of the body. @param bytes The bytes. */
+  void Take(std::span<const char> bytes) override {
+    taken.append(bytes.data(), bytes.size());
+    ++pieces;
+  }
+
+  /** @brief Answers `{"ok":true}`. @param answer Where the answer goes. */
+  void Finish(Answer &answer) override {
+    ++finishes;
+    answer.Succeed();
+  }
+
+  /** @brief Counts the end of a connection before the body was whole. */
+  void Abandon() override { ++abandons; }
+};
+
 /** @brief The routes the tests of the frame and the connection add to the frame. */
 class RigRoutes final : public Routes {
 public:
@@ -145,14 +189,31 @@ public:
    * @brief Which routes the set has.
    * @param method The method.
    * @param path The path.
-   * @return `kPublic` for the files, `kSession` for the secret route with `GET` or `POST`, `kNone` otherwise.
+   * @return `kPublic` for the files and for `POST` of the sink's route, `kSession` for the secret route with `GET` or `POST`, `kNone` otherwise.
    */
   [[nodiscard]] RouteAccess AccessOf(http::Method method, std::string_view path) const override {
     if (method == http::Method::kGet && (path == kRigPathBig || path == kRigPathEmpty || path == kRigPathSame || path == kRigPathBroken)) {
       return RouteAccess::kPublic;
     }
+    if (method == http::Method::kPost && path == kRigPathSink) {
+      return RouteAccess::kPublic;
+    }
     return path == kRigPathSecret ? RouteAccess::kSession : RouteAccess::kNone;
   }
+
+  /**
+   * @brief Whether a route takes a body that follows its head unread.
+   * @param method The method.
+   * @param path The path.
+   * @return `true` for `POST` of the sink's route; `false` otherwise.
+   */
+  [[nodiscard]] bool TakesBody(http::Method method, std::string_view path) const override { return method == http::Method::kPost && path == kRigPathSink; }
+
+  /**
+   * @brief The sink the sink's route leaves its answers to.
+   * @return It, to read what it took.
+   */
+  [[nodiscard]] RecordingSink &Sink() { return m_Sink; }
 
   /**
    * @brief Answers a route of the set.
@@ -173,6 +234,8 @@ public:
       (void)answer.AddField("ETag", kRigEtag);
     } else if (path == kRigPathBroken) {
       answer.SetSource(m_Broken, "application/octet-stream");
+    } else if (path == kRigPathSink) {
+      answer.TakeBody(m_Sink);
     } else {
       answer.Succeed();
     }
@@ -201,6 +264,7 @@ private:
   BytesBody m_BigSource;            ///< The big body, as a source.
   BytesBody m_EmptySource;          ///< A body of no bytes.
   BrokenBody m_Broken;              ///< A source that stops early.
+  RecordingSink m_Sink;             ///< The sink the sink's route leaves its answers to.
   unsigned m_nHandled = 0;          ///< The requests answered; `0` at the start.
   unsigned m_nTicks = 0;            ///< The calls to `Tick()`; `0` at the start.
 };
@@ -326,7 +390,7 @@ struct Rig {
   std::optional<Frame> frame;  ///< The frame, made once the platform is set up.
 
   /** @brief A rig. @param options How it is set up. */
-  explicit Rig(const RigOptions &options = {}) : password(file, Workspace(), nullptr), attempts(options.allowed, kWrongWindowSeconds) {
+  explicit Rig(const RigOptions &options = {}) : password(file, Workspace(), nullptr, kRigScryptCost), attempts(options.allowed, kWrongWindowSeconds) {
     platform.SetRandom(options.random);
     frame.emplace(platform, options.has_password ? &password : nullptr, sessions, attempts, route_sets);
   }
@@ -409,6 +473,7 @@ struct RigRequest {
   std::string host{kRigHost};           ///< The `Host` header; `kRigHost`, this machine's own page, by default.
   std::string origin;                   ///< The `Origin` header; none if empty, which is the default.
   std::string cookie;                   ///< The `Cookie` header, as `CookieOf()` makes it; none if empty, which is the default.
+  std::string extra_headers;            ///< Additional complete header lines, each ended by CRLF; none by default.
   std::string body;                     ///< The body handed over with the head; empty by default.
   std::string declared_length;          ///< The `Content-Length` to declare, any text; if empty, the default, the body's size for a `POST` and none for any other method.
   SourceAddress source = kRigSource;    ///< Where it comes from; `kRigSource` by default.
@@ -450,10 +515,11 @@ inline RigRequest RigPost(std::string_view target, std::string_view body = {}, s
 /**
  * @brief The head of a request as it goes over the wire.
  * @param request The request.
- * @return The request line, `Host`, then `Origin`, `Cookie` and `Content-Length` where the request has them, and the blank line; the body is not part of it.
+ * @return The request line, `Host`, `extra_headers`, then `Origin`, `Cookie` and `Content-Length` where the request has them, and the blank line; the body is not part of it.
  */
 inline std::string RequestText(const RigRequest &request) {
   std::string raw = request.method + " " + request.target + " HTTP/1.1\r\nHost: " + request.host + "\r\n";
+  raw += request.extra_headers;
   if (!request.origin.empty()) {
     raw += "Origin: " + request.origin + "\r\n";
   }
@@ -476,7 +542,7 @@ struct RigSent {
 };
 
 /**
- * @brief Sends a request through the rig's frame, as the connection hands one over, and gives a body read piece by piece back once it is read, as the connection does.
+ * @brief Sends a request through the rig's frame, as the connection hands one over: gives a sink the answer is left to the body and takes its answer, and gives a body read piece by piece back once it is read, as the connection does.
  * @param rig The rig.
  * @param request The request.
  * @return Whether its head was read, the answer's bytes, the body of a source, the stream it opened, and what it asks the machine to do.
@@ -487,8 +553,21 @@ inline RigSent SendThrough(Rig &rig, const RigRequest &request) {
   RigSent sent;
   sent.parsed = http::ParseRequestHead(raw, head).state == http::HeadState::kComplete;
   std::array<char, kAnswerBodyBytesMax> body_buffer{};
-  Answer answer(body_buffer);
-  rig.frame->Handle(Request{.head = &head, .body = request.body, .source = request.source, .now = request.now}, answer);
+  Answer handled(body_buffer);
+  // A body that follows its head is not handed over with it, as the connection does not wait for it.
+  const std::string_view handed = sent.parsed && BodyFollows(head) ? std::string_view{} : std::string_view(request.body);
+  rig.frame->Handle(Request{.head = &head, .body = handed, .source = request.source, .now = request.now}, handled);
+  std::array<char, kAnswerBodyBytesMax> sink_buffer{};
+  Answer from_sink(sink_buffer);
+  if (BodySink *sink = handled.Sink()) {
+    // As the connection gives the sink the body and has it write the answer once the body is whole.
+    sink->Take(std::span<const char>(request.body.data(), request.body.size()));
+    if (handled.Closing()) {
+      from_sink.CloseConnection();
+    }
+    sink->Finish(from_sink);
+  }
+  const Answer &answer = handled.Sink() != nullptr ? from_sink : handled;
   std::array<char, kWireBytesMax> out{};
   sent.reply = ReadReply({out.data(), answer.Write(out)});
   sent.reply.closing = answer.Closing();
@@ -517,18 +596,36 @@ public:
   void Write(std::string_view line) override { static_cast<void>(line); }
 };
 
+/** @brief The lines of a log, kept. */
+class CollectedLog final : public LogSink {
+public:
+  /** @brief Keeps a line. @param line The line. */
+  void Write(std::string_view line) override { lines.emplace_back(line); }
+
+  std::vector<std::string> lines;  ///< The lines written, in order; none by default.
+};
+
+/**
+ * @brief Puts bytes into a connection as far as there is room, as the socket's reading would.
+ * @param link The connection.
+ * @param bytes The bytes.
+ * @param now The time in seconds.
+ * @return How many bytes the connection took; fewer than @p bytes holds where its room ends.
+ */
+inline std::size_t FeedBytes(Connection &link, std::string_view bytes, double now) {
+  const std::span<char> room = link.Space();
+  const std::size_t count = std::min(room.size(), bytes.size());
+  std::copy_n(bytes.begin(), count, room.begin());
+  link.Received(count, now);
+  return count;
+}
+
 /**
  * @brief Hands a request to a connection, as the socket's reading would.
  * @param link The connection, idle.
  * @param request The request, its body sent with its head.
  */
-inline void FeedRequest(Connection &link, const RigRequest &request) {
-  const std::string raw = RequestText(request) + request.body;
-  const std::span<char> room = link.Space();
-  const std::size_t count = std::min(room.size(), raw.size());
-  std::copy_n(raw.begin(), count, room.begin());
-  link.Received(count, request.now);
-}
+inline void FeedRequest(Connection &link, const RigRequest &request) { static_cast<void>(FeedBytes(link, RequestText(request) + request.body, request.now)); }
 
 /**
  * @brief Takes what a connection has to send, as the socket's writing would.

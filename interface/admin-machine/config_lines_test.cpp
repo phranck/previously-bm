@@ -6,7 +6,9 @@
 // previous_config.hpp). The cases are those of the Python admin's
 // tests/test_config.py about write(), and every expected text is what the
 // Python admin's config.write() made of the same text, run with python3 -I in
-// an empty folder on 2 November 2026.
+// an empty folder on 2 November 2026. And how the emulator's save after the
+// F12 menu closes keeps a machine the admin wrote meanwhile whole
+// (KeptText() in core/settings/config_text.hpp).
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -17,6 +19,8 @@
 #include "core/settings/config_text.hpp"
 #include "core/testing/check.hpp"
 
+#include <algorithm>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -325,6 +329,48 @@ void TestMachines() {
   Check(cube.text.find("szRom") == std::string::npos, kName, "choosing the next machine names no ROM either, so each starts on its own kind");
 }
 
+/// The ROM keys as Previous's save writes them, one of each kind, which the
+/// admin's write takes out (`ForgetRoms()`).
+constexpr std::string_view kSavedRoms =
+    "\n[ROM]\nszRom030FileName = roms/Rev_1.0_v41.BIN\nszRom040FileName = roms/Rev_2.5_v66.BIN\n"
+    "szRomTurboFileName = roms/Rev_1.0_v41.BIN\n";
+
+/**
+ * @brief The keys of the machine's sections in a text, as one text.
+ * @param text A configuration's text.
+ * @return Each key of `kMachineSections` as `section/key=value`, a line each,
+ *         in the text's order.
+ */
+std::string MachineKeys(std::string_view text) {
+  const Settings settings = prvsly::ParseConfig(text).settings.value_or(Settings{});
+  std::string machine;
+  for (const prvsly::Setting &setting : settings.entries) {
+    if (std::ranges::find(prvsly::kMachineSections, setting.section) != prvsly::kMachineSections.end()) {
+      machine += std::string(setting.section) + "/" + std::string(setting.key) + "=" + setting.value + "\n";
+    }
+  }
+  return machine;
+}
+
+/** @brief The F12 menu's close saves Previous's machine over the file, and the admin's machine written meanwhile stays whole. */
+void TestCloseAfterAdmin() {
+  // Previous runs a NeXTcube and saved it, its ROMs named; the admin then
+  // chooses the NeXTstation Turbo Color; the F12 menu closes on a NeXT
+  // Computer and Previous saves that, its ROMs named again.
+  const std::string read = Written("", "nextcube").text + std::string(kSavedRoms);
+  const std::string current = Written(read, "nextstation-turbo-color").text;
+  const std::string own = Written(read, "next-computer").text + std::string(kSavedRoms);
+  const std::optional<AppliedConfig> saved =
+      prvsly::KeptText({.read = read, .written = read, .current = current, .own = own}, prvsly::kMachineSections);
+  Check(saved && MachineKeys(saved->text) == MachineKeys(current) && saved->text.find("szRom") == std::string::npos, kName,
+        "a machine the admin wrote meanwhile stays whole through the save after the menu closes, its ROMs forgotten");
+  const std::optional<AppliedConfig> alone =
+      prvsly::KeptText({.read = read, .written = read, .current = read, .own = own}, prvsly::kMachineSections);
+  Check(alone && alone->changed == 0 && alone->text == own, kName, "where nobody wrote the file meanwhile, the menu's machine is saved whole");
+  Check(!prvsly::KeptText({.read = read, .written = read, .current = "a line before any header\n", .own = own}, prvsly::kMachineSections),
+        kName, "a file that does not read as a configuration is left as Previous saved it");
+}
+
 void TestKeys() {
   const AppliedConfig lacking =
       ApplySettings("[Screen]\nbFullScreen = TRUE\n\n[Printer]\nbPrinterConnected = FALSE\n", Keys("Screen", "nSingleModeSlot", "2"));
@@ -363,6 +409,7 @@ void TestKeys() {
 
 int main() {
   TestMachines();
+  TestCloseAfterAdmin();
   TestKeys();
   return prvsly::test::Finish();
 }

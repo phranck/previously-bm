@@ -7,8 +7,10 @@
  * `/disks/backups` and the discs in `/disks/discs`, as the Python admin keeps
  * them beside each other. A system's disk is `/disks/<identifier>.dd`, or the
  * first large file in the folder its archive unpacks into, which is where the
- * archive leaves it. Every path here is built from these folders and from the
- * table of systems, or from a name the card listed, so a name a request sends
+ * archive leaves it. That is where the setup looks for a system's disk; the
+ * system the machine boots is read from inside its disk, whatever the disk is
+ * named (`disk_release.hpp`). Every path here is built from these folders and
+ * from the table of systems, or from a name the card listed, so a name a request sends
  * is matched against a listing and never joined into a path. Pure but for
  * the store it is given, so `disk_routes_test.cpp` tests it on the host with
  * one in memory.
@@ -60,6 +62,7 @@ inline constexpr std::string_view kIsoSignature = "CD001";
 struct Listings {
   next::CardFolder folder;   ///< A folder of copies or discs; empty at the start.
   next::CardFolder systems;  ///< A system's own folder; empty at the start.
+  next::CardFolder disks;    ///< `kDisksPath` as `AnySystemOnCard()` reads it, apart from `folder`, so a status written into an answer leaves the folder a route goes through as it was; empty at the start.
 };
 
 /**
@@ -78,6 +81,13 @@ struct Listings {
 [[nodiscard]] std::optional<TextLine> UnfinishedPath(std::string_view path);
 
 /**
+ * @brief Where a system's disk lies under the system's own name: `/disks/<identifier>.dd`, the file a fetch writes and the first place `DiskOf()` looks.
+ * @param system The system.
+ * @return The path; none if it is longer than a `TextLine` holds.
+ */
+[[nodiscard]] std::optional<TextLine> NamedDiskPath(const KnownSystem &system);
+
+/**
  * @brief Where a system's disk is.
  * @param store The machine.
  * @param system The system.
@@ -85,6 +95,23 @@ struct Listings {
  * @return `/disks/<identifier>.dd` if that is a file; otherwise the first file of at least `kSmallestDiskBytes` in the folder its archive unpacks into, by name; none if the system is not on the card.
  */
 [[nodiscard]] std::optional<TextLine> DiskOf(DiskStore &store, const KnownSystem &system, next::CardFolder &scratch);
+
+/**
+ * @brief Whether any system's disk is on the card, as `DiskOf()` finds one, with one listing of `kDisksPath` in place of a look for each name.
+ *
+ * On the card a look for a name that is not there reads the whole folder, so
+ * looking for each system's file and folder reads `kDisksPath` twelve times on
+ * a card without a system. Here the folder is listed once, and `DiskOf()` is
+ * asked only for a system whose file or folder the listing holds, by name in
+ * any case, as the card's FAT finds names. Where the listing is not complete
+ * (`next::CardFolder::Complete()`) or the folder cannot be listed, every
+ * system is asked, so the answer is `DiskOf()`'s in every case.
+ *
+ * @param store The machine.
+ * @param listings Where `kDisksPath` is listed (`Listings::disks`) and a system's own folder (`Listings::systems`); their rows are lost.
+ * @return `true` if `DiskOf()` finds a disk for one of `kKnownSystems`.
+ */
+[[nodiscard]] bool AnySystemOnCard(DiskStore &store, Listings &listings);
 
 /** @brief What a copy's name says. */
 struct CopyName {

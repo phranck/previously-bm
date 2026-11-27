@@ -2,22 +2,29 @@
 // machine_test.cpp
 //
 // Tests what the NeXT's machine works out without Previous
-// (emulator/previous/machine/machine_rules.hpp): a ROM's kind by its size
+// (emulator/previous/machine/machine_rules.hpp): the kind of ROM each
+// machine starts from and the kinds that start it, a ROM's kind by its size
 // and name, a ROM's file name, the newer of two ROMs, a path on the card
 // that fits or doesn't, a frame due once a refresh and again from now after
 // a pause, a display's refresh rate and its measure with a refresh missed,
-// the NeXT's speed, and a share in percent.
+// the NeXT's speed, the cycles a counter ran, the NeXT's speed and its
+// i860's share between two readings, and a share in percent.
 //
 //   make -f scripts/build/host_tests.mk test
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
 
+#include "core/next/next_choices.hpp"
 #include "core/testing/check.hpp"
 #include "emulator/previous/machine/machine_rules.hpp"
+#include "emulator/previous/machine/state.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -33,12 +40,43 @@ constexpr std::uint64_t kLargeRom = 128U * 1024U;  ///< The others'.
 
 void TestRoms() {
   const char *name = "ROMs";
+  const auto kind_of = [](std::string_view machine) {
+    return prvsly::RomKindOf(*std::ranges::find(prvsly::next::kMachines, machine, &prvsly::next::Machine::name));
+  };
+  Check(kind_of("NeXT Computer") == RomKind::k68030 && kind_of("NeXTcube") == RomKind::k68040 &&
+            kind_of("NeXTstation Color") == RomKind::k68040,
+        name, "the NeXT Computer starts from the 68030's ROM, the other machines without a Turbo from the 68040's");
+  Check(kind_of("NeXTcube Turbo") == RomKind::kTurbo && kind_of("NeXTstation Turbo Color") == RomKind::kTurbo, name,
+        "a Turbo starts from the Turbos' ROM");
+  Check(prvsly::RomMachines(RomKind::k68030) == "NeXT Computer" &&
+            prvsly::RomMachines(RomKind::k68040) == "NeXTcube, NeXTstation, NeXTstation Color" &&
+            prvsly::RomMachines(RomKind::kTurbo) == "Turbos and Color",
+        name, "each kind names the machines it starts, in the mockup's words");
+  const auto starts = [](RomKind kind, std::string_view machine) {
+    return prvsly::RomStarts(kind, *std::ranges::find(prvsly::next::kMachines, machine, &prvsly::next::Machine::name));
+  };
+  Check(starts(RomKind::k68030, "NeXT Computer") && !starts(RomKind::k68040, "NeXT Computer") &&
+            !starts(RomKind::kTurbo, "NeXT Computer"),
+        name, "the NeXT Computer starts from the 68030's ROM alone");
+  Check(starts(RomKind::k68040, "NeXTcube") && !starts(RomKind::kTurbo, "NeXTcube") && starts(RomKind::k68040, "NeXTstation") &&
+            !starts(RomKind::k68030, "NeXTstation"),
+        name, "the NeXTcube and the NeXTstation from the 68040's alone");
+  Check(starts(RomKind::k68040, "NeXTstation Color") && starts(RomKind::kTurbo, "NeXTstation Color") &&
+            !starts(RomKind::k68030, "NeXTstation Color"),
+        name, "the NeXTstation Color from the 68040's and the Turbos', as card/roms.txt says");
+  Check(starts(RomKind::kTurbo, "NeXTcube Turbo") && !starts(RomKind::k68040, "NeXTcube Turbo") &&
+            starts(RomKind::kTurbo, "NeXTstation Turbo Color") && !starts(RomKind::k68040, "NeXTstation Turbo Color"),
+        name, "a Turbo from the Turbos' alone");
   Check(KindOfRom("Rev_1.0_v41.BIN", kSmallRom) == RomKind::k68030, name, "64K is the 68030's");
   Check(KindOfRom("Rev_2.5_v66.BIN", kLargeRom) == RomKind::k68040 && KindOfRom("Rev_3.3_v74.BIN", kLargeRom) == RomKind::kTurbo,
         name, "128K: 2.x is the 68040's and 3.x the Turbos'");
   Check(KindOfRom("turbo_v74.rom", kLargeRom) == RomKind::kTurbo && KindOfRom("next.rom", kLargeRom) == RomKind::k68040, name,
         "without a revision, v74 is the Turbos', and anything else the 68040's");
   Check(KindOfRom("Rev_3_3.bin", kLargeRom) == RomKind::kTurbo, name, "a revision with '_' counts too");
+  Check(KindOfRom("ND_step1_v43.BIN", kLargeRom) == RomKind::kDimension &&
+            KindOfRom("nd_step1_v43.rom", kLargeRom) == RomKind::kDimension &&
+            prvsly::RomMachines(RomKind::kDimension) == "NeXTdimension" && !starts(RomKind::kDimension, "NeXTcube"),
+        name, "the NeXTdimension's 128K ROM is its own kind, in any letter case, and starts no CPU board");
   Check(!KindOfRom("Rev_3.3_v74.BIN", kLargeRom + 1).has_value(), name, "another size is no ROM");
   Check(prvsly::IsRomName("Rev_3.3_v74.BIN") && prvsly::IsRomName("x.Rom") && !prvsly::IsRomName("bin") &&
             !prvsly::IsRomName("rom.txt"),
@@ -98,8 +136,67 @@ void TestSpeed() {
   Check(prvsly::SpeedFactor(66000000, 33.0, 2000000) == 1.0, name, "33 MHz's cycles in a second are its speed");
   Check(prvsly::SpeedFactor(33000000, 33.0, 2000000) == 0.5, name, "half of them half of it");
   Check(prvsly::SpeedFactor(1, 33.0, 0) == 1.0, name, "no time, the machine's speed");
+  Check(prvsly::CyclesSince(70000000, 4000000) == 66000000 && prvsly::CyclesSince(5, 5) == 0, name,
+        "a counter ran the cycles between two readings");
+  Check(prvsly::CyclesSince(3000000, 4000000) == 3000000, name, "a counter that started again ran all it reads");
+  Check(prvsly::Percent(prvsly::SpeedFactor(prvsly::CyclesSince(70000000, 4000000), 33.0, 10000000)) == 20, name,
+        "66 million cycles in 10 s are 20% of a 33 MHz clock");
   Check(prvsly::Percent(1.0) == 100 && prvsly::Percent(0.0) == 0, name, "all of it is 100%, none 0%");
   Check(prvsly::Percent(0.336) == 34 && prvsly::Percent(0.334) == 33, name, "rounded to the nearest percent");
+}
+
+/// Both clocks of the readings `TestShares()` measures between: `33` MHz.
+constexpr int kMegahertz = 33;
+/// The earlier reading's time: `1000000` microseconds.
+constexpr std::uint64_t kBeforeMicroseconds = 1000000;
+/// The later's: `11000000`, ten seconds after it.
+constexpr std::uint64_t kAfterMicroseconds = 11000000;
+/// The m68k's count in the earlier reading: `4000000`.
+constexpr std::uint64_t kBeforeM68k = 4000000;
+/// In the later: `70000000`, 66 million cycles on, 20% of a 33 MHz clock in
+/// ten seconds.
+constexpr std::uint64_t kAfterM68k = 70000000;
+/// The i860's count in the earlier reading: `1000000`.
+constexpr std::uint64_t kBeforeI860 = 1000000;
+/// In the later: `166000000`, 165 million cycles on, half of its clock.
+constexpr std::uint64_t kAfterI860 = 166000000;
+/// The i860's count in a later reading whose board the earlier had not:
+/// `33000000`, a tenth of its clock in ten seconds.
+constexpr std::uint64_t kNewBoardI860 = 33000000;
+/// The m68k's count in a later reading after the NeXT started again:
+/// `3300000`, below the earlier reading's, a hundredth of its clock.
+constexpr std::uint64_t kRestartedM68k = 3300000;
+
+/**
+ * @brief `SharesBetween()` with the figures `SharesTest` in
+ *        `tests/pi/checks_test.py` gives its Python twin, `shares_between()`
+ *        in `tests/pi/checks.py`, so the two measure alike.
+ */
+void TestShares() {
+  const char *name = "shares";
+  const prvsly::machine::SpeedReading before{.uptime_microseconds = kBeforeMicroseconds,
+                                             .m68k_cycles = kBeforeM68k,
+                                             .m68k_megahertz = kMegahertz,
+                                             .i860_cycles = kBeforeI860,
+                                             .i860_megahertz = kMegahertz};
+  prvsly::machine::SpeedReading after = before;
+  after.uptime_microseconds = kAfterMicroseconds;
+  after.m68k_cycles = kAfterM68k;
+  after.i860_cycles = kAfterI860;
+  const prvsly::SpeedShares shares = prvsly::SharesBetween(before, after);
+  Check(prvsly::Percent(shares.next) == 20 && shares.i860 && prvsly::Percent(*shares.i860) == 50, name,
+        "each counter's cycles in the time between two readings, against its own clock");
+  after.i860_cycles = std::nullopt;
+  Check(!prvsly::SharesBetween(before, after).i860, name, "no i860 share where the later reading has no board");
+  prvsly::machine::SpeedReading without_board = before;
+  without_board.i860_cycles = std::nullopt;
+  after.i860_cycles = kNewBoardI860;
+  const std::optional<double> new_board = prvsly::SharesBetween(without_board, after).i860;
+  Check(new_board && prvsly::Percent(*new_board) == 10, name, "a board the earlier reading had not counts from 0");
+  after.m68k_cycles = kRestartedM68k;
+  Check(prvsly::Percent(prvsly::SharesBetween(before, after).next) == 1, name, "a counter that started again counts all it reads");
+  after.uptime_microseconds = kBeforeMicroseconds;
+  Check(prvsly::SharesBetween(before, after).next == 1.0, name, "no time between the readings is the clock's own speed");
 }
 
 }  // namespace
@@ -110,5 +207,6 @@ int main() {
   TestFrames();
   TestRefreshRate();
   TestSpeed();
+  TestShares();
   return prvsly::test::Finish();
 }

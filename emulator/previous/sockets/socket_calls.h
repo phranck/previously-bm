@@ -220,8 +220,12 @@ ssize_t prvsly_socket_recvfrom(int fd, void *data, size_t length, int flags, str
                                socklen_t *from_length);
 
 /**
- * @brief `shutdown()`: ends a 127.0.0.1 connection's sending, so the other
- *        end reads to its end.
+ * @brief `shutdown()`: ends a TCP connection's sending, so the other end
+ *        reads to its end, and keeps the socket for receiving.
+ *
+ * A connection on 127.0.0.1 ends inside the socket table; a connection out
+ * ends the sending of the machine's connection (`SocketTable::Shutdown()`).
+ *
  * @param fd The socket.
  * @param how `SHUT_WR` or `SHUT_RDWR` end the sending; `SHUT_RD` does
  *        nothing.

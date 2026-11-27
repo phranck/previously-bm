@@ -11,7 +11,7 @@ import importlib.util
 import json
 import pathlib
 import re
-import shutil
+import subprocess
 
 import pytest
 
@@ -35,12 +35,12 @@ def build():
 def built(build, tmp_path_factory):
     """What the sources produce now, written somewhere of its own.
 
-    Skipped where esbuild or node is absent, because then there is nothing to
-    compare with rather than something that differs. The workflow installs
-    both, so the comparison is made on every run that matters.
+    Skipped where a tool the build runs is absent, the pinned esbuild in
+    node_modules or node, because then there is nothing to compare with
+    rather than something that differs.
     """
-    for tool in ("esbuild", "node"):
-        if shutil.which(tool) is None:
+    for tool in build.TOOLS:
+        if not build.available(tool):
             pytest.skip(f"{tool} is not on this machine")
     return build.build(tmp_path_factory.mktemp("web"))
 
@@ -52,6 +52,26 @@ def markup():
 
 def test_the_builder_is_where_the_tests_look_for_it():
     assert BUILDER.is_file()
+
+
+#: How package.json names one exact version: no range, so `npm install` can
+#: never take a newer esbuild than the one the committed files were built with.
+EXACT_VERSION = r"\d+\.\d+\.\d+"
+
+
+def test_the_build_runs_the_esbuild_package_json_pins(build):
+    """Another esbuild minifies into other bytes, so the build runs the one in
+    node_modules, at the exact version package.json names."""
+    manifest = json.loads((INTERFACE.parent / "package.json").read_text(encoding="utf-8"))
+    pinned = manifest["devDependencies"]["esbuild"]
+
+    assert re.fullmatch(EXACT_VERSION, pinned), pinned
+    assert build.ESBUILD == INTERFACE.parent / "node_modules" / ".bin" / "esbuild"
+    if not build.available("esbuild"):
+        pytest.skip("npm ci has not run")
+    answer = subprocess.run([build.need("esbuild"), "--version"],
+                            capture_output=True, text=True, check=True)
+    assert answer.stdout.strip() == pinned
 
 
 @pytest.mark.parametrize("name", ["index.html", "previously.js", "previously.css"])

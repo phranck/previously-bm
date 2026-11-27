@@ -2,10 +2,11 @@
 // nextstep_test.cpp
 //
 // Tests drawing in Previously's NeXTSTEP look (interface/nextstep/): a
-// canvas keeps every write inside its picture and refuses a shape its
-// buffer can't hold, and the kit's three edges are laid round a box pixel
+// canvas keeps every write inside its picture, also seen from another
+// corner, and refuses a shape its buffer can't hold, the kit's four edges are laid round a box pixel
 // for pixel as the admin lays their pictures, the corners and the clear
-// pixels included, and none round a box too small for them.
+// pixels included, and none round a box too small for them, and a
+// paragraph wraps between its words as a browser wraps it.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -24,6 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 namespace {
 
@@ -79,6 +81,26 @@ void TestCanvas() {
   Check(small.Width() == 0 && small.Height() == 0, kName, "a shape the buffer can't hold is an empty canvas");
 }
 
+void TestShifted() {
+  Picture picture;
+  Canvas moved = picture.canvas.Shifted({.column = 3, .row = 2});
+  moved.Set({.column = 0, .row = 0}, kBlack);
+  moved.Fill({.left = 5, .top = 4, .width = 9, .height = 9}, kWhite);
+  Check(moved.Width() == kWidth - 3 && moved.Height() == kHeight - 2 && picture.At(3, 2) == kBlack, kName,
+        "a shifted canvas draws its 0, 0 at the corner it was shifted to");
+  Check(std::ranges::count(picture.pixels, kWhite) == 4 && picture.At(8, 6) == kWhite && picture.At(9, 7) == kWhite, kName,
+        "and keeps its writes inside the picture, cut at its right and bottom");
+  Canvas clipped = picture.canvas.Clipped({.left = 4, .top = 0, .width = 2, .height = kHeight}).Shifted({.column = 3, .row = 0});
+  clipped.Fill({.left = -3, .top = 0, .width = kWidth, .height = 1}, kDark);
+  Check(std::ranges::count(picture.pixels, kDark) == 2 && picture.At(4, 0) == kDark && picture.At(5, 0) == kDark, kName,
+        "a clip stays where it was in the picture");
+  Check(picture.canvas.Shifted({.column = -1, .row = 0}).Width() == 0 && picture.canvas.Shifted({.column = kWidth, .row = 0}).Width() == 0,
+        kName, "a corner outside the picture gives an empty canvas");
+  std::array<std::uint16_t, (2 * kWidth) + 3> rows{};
+  Canvas tight{rows, {.width = 3, .height = 3, .pitch = kWidth}};
+  Check(tight.Width() == 3, kName, "a buffer that ends with its last row's pixels holds the shape");
+}
+
 void TestRaised() {
   Picture picture;
   DrawEdge(picture.canvas, {.left = 1, .top = 1, .width = 8, .height = 6}, Edge::Raised);
@@ -102,6 +124,19 @@ void TestSunkenAndGroove() {
   Check(groove.At(0, 0) == kDark && groove.At(1, 1) == kWhite && groove.At(kWidth - 2, kHeight - 2) == kDark &&
             groove.At(kWidth - 1, 1) == kWhite,
         kName, "groove: dark gray then white on the top and left, white then dark gray below and right");
+}
+
+
+void TestSlot() {
+  Picture slot;
+  DrawEdge(slot.canvas, {.left = 0, .top = 0, .width = kWidth, .height = kHeight}, Edge::Slot);
+  Check(slot.At(0, 0) == kBlack && slot.At(kWidth - 1, 0) == kBlack && slot.At(0, kHeight - 1) == kBlack &&
+            slot.At(0, 2) == kBlack,
+        kName, "slot: black on the top and the left, the top right and bottom left corners included");
+  Check(slot.At(kWidth - 1, 1) == kWhite && slot.At(kWidth - 1, kHeight - 1) == kWhite && slot.At(2, kHeight - 1) == kWhite,
+        kName, "slot: white on the right and the bottom");
+  Check(slot.At(1, 1) == kLight && slot.At(kWidth - 2, kHeight - 2) == kLight && slot.At(2, 2) == kLight, kName,
+        "slot: one line, and the box keeps its own gray inside it");
 }
 
 void TestTooSmall() {
@@ -221,6 +256,22 @@ void TestBaseline() {
   Check(all, kName, "a line's baseline falls on the row WebKit sets it on");
 }
 
+void TestWrap() {
+  using prvsly::nextstep::TextWidth;
+  using prvsly::nextstep::WrapParagraph;
+  const prvsly::nextstep::TextStyle style{};
+  const float room = TextWidth("ab cd", style);
+  std::array<std::string_view, 3> lines{};
+  Check(WrapParagraph("ab cd ef", style, room, lines) == 2 && lines[0] == "ab cd" && lines[1] == "ef", kName,
+        "a paragraph wraps after the most words that fit, the space between the lines left out");
+  Check(WrapParagraph("abcdefghijklmnop q", style, room, lines) == 2 && lines[0] == "abcdefghijklmnop" && lines[1] == "q", kName,
+        "a word wider than the room stands on a line of its own");
+  Check(WrapParagraph("", style, room, lines) == 0, kName, "an empty paragraph has no lines");
+  std::array<std::string_view, 1> one{};
+  Check(WrapParagraph("ab cd ef gh ij", style, room, one) == 3 && one[0] == "ab cd", kName,
+        "every line is counted, and as many written as there is room for");
+}
+
 void TestBlend() {
   Picture picture;
   picture.canvas.Blend({.column = 0, .row = 0}, {.color = kBlack, .coverage = 0});
@@ -233,11 +284,14 @@ void TestBlend() {
 
 int main() {
   TestCanvas();
+  TestShifted();
   TestRaised();
   TestSunkenAndGroove();
+  TestSlot();
   TestTooSmall();
   TestBlend();
   TestText();
   TestBaseline();
+  TestWrap();
   return prvsly::test::Finish();
 }

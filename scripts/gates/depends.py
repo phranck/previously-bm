@@ -16,6 +16,9 @@ Reads the tree it sits in and fails, naming each problem, when
   that its "depends" doesn't name, or "depends" names one they don't
   include; and the same for its tests and "test_depends";
 - a module depends on a layer above its own (LAYERS);
+- a file outside the boards and the tests includes one of Circle's headers
+  or mbed TLS's (<circle/...>, <circle-mbedtls/...>, <mbedtls/...>,
+  CIRCLE_LAYERS);
 - the modules depend on each other in a circle;
 - code under a module root sits in no module.
 
@@ -42,6 +45,7 @@ LAYERS = {
     "interface": {"core", "host", "emulator", "interface"},
     "boards": {"core", "host", "emulator", "interface", "boards"},
     "patches": {"core"},
+    "tests": {"core"},
 }
 # The makefiles that write headers no tree holds: the test build's switch
 # (kernel.mk's prvsly_write_if_changed), and the kit's headers and the F12
@@ -61,6 +65,15 @@ SKIPPED = {"third_party", "build", "build-sanitize", "out"}
 SOURCE_SUFFIX = ".cpp"
 TEST_SUFFIX = "_test.cpp"
 INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.M)
+# An include of one of Circle's own headers, or of mbed TLS's and the glue
+# circle-stdlib puts between the two, in angle brackets: the kernel build
+# hands every file their include paths (scripts/build/kernel.mk), so only
+# this gate keeps them in the layers that may know Circle.
+CIRCLE_INCLUDE = re.compile(r"^\s*#\s*include\s*<((?:circle|circle-mbedtls|mbedtls)/[^>]+)>", re.M)
+# The layers whose files may include Circle's headers: the boards, which
+# wrap Circle for the layers above, and the tests of Circle's own code
+# (tests/circle).
+CIRCLE_LAYERS = ("boards", "tests")
 ASSIGNMENT = re.compile(r"^([\w./+-]+)\s*(?:\+=|:=|=)\s*(.*)$")
 # A module.mk's first line: the module's name and what it holds.
 SUMMARY = re.compile(r"^#\s*([\w./-]+):\s*(.+)$")
@@ -122,13 +135,23 @@ def read_module_file(root, path, modules):
         module = modules.setdefault(name, Module(name))
         module.sources.update(declared.get(name + ".sources", []))
         module.tests.update(test + SOURCE_SUFFIX for test in declared.get(name + ".tests", []))
-        module.tests.update(test + SOURCE_SUFFIX for test in declared.get("CUSTOM_TESTS", [])
-                            if os.path.dirname(test) == name)
+        for test in declared.get("CUSTOM_TESTS", []):
+            if os.path.dirname(test) == name:
+                module.tests.update(custom_test_files(declared, test))
         module.depends.update(declared.get(name + ".depends", []))
         module.test_depends.update(declared.get(name + ".test_depends", []))
         module.interface.update(declared.get(name + ".interface", []))
         module.boards.update(declared.get(name + ".raspi", []))
         module.summary = summaries.get(name, module.summary)
+
+
+def custom_test_files(declared, test):
+    """The test files the custom test TEST builds from, which its module's
+    folder has to hold: the ones its "<test>.sources" names, as for a test
+    built twice from one file with other flags, or else TEST's own name
+    with SOURCE_SUFFIX. DECLARED is what the module.mk assigns, by key."""
+    named = [path for path in declared.get(test + ".sources", []) if path.endswith(TEST_SUFFIX)]
+    return named or [test + SOURCE_SUFFIX]
 
 
 @functools.cache
@@ -257,6 +280,19 @@ def check_interfaces(root, modules, problems):
                 problems.append("%s: includes %s, which %s keeps private" % (path, name, theirs))
 
 
+def check_circle_includes(root, problems):
+    """Reports every include of one of Circle's headers from a file outside
+    the CIRCLE_LAYERS, whether in a module or outside them all."""
+    for path in code_files(root):
+        if layer(path) in CIRCLE_LAYERS:
+            continue
+        with open(os.path.join(root, path), encoding="utf-8", errors="replace") as source:
+            text = source.read()
+        for name in CIRCLE_INCLUDE.findall(text):
+            problems.append("%s: includes <%s>, a header of Circle or mbed TLS, which only %s may include"
+                            % (path, name, " and ".join(CIRCLE_LAYERS)))
+
+
 def check_orphans(root, roots, modules, problems):
     """Reports code under one of the module roots ROOTS that belongs to no
     module."""
@@ -287,6 +323,7 @@ def check(root):
     check_layers(modules, problems)
     check_circles(modules, problems)
     check_interfaces(root, modules, problems)
+    check_circle_includes(root, problems)
     check_orphans(root, roots, modules, problems)
     return problems, len(modules)
 
@@ -299,7 +336,8 @@ def main():
     if problems:
         return 1
     print("Dependencies: each of the %d modules includes what its %s declares, nothing above its layer,"
-          " and no other module's private header." % (count, MODULE_FILE))
+          " and no other module's private header; only %s include Circle's and mbed TLS's headers."
+          % (count, MODULE_FILE, " and ".join(CIRCLE_LAYERS)))
     return 0
 
 

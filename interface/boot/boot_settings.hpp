@@ -1,7 +1,7 @@
 /**
  * @file boot_settings.hpp
- * @brief The boot screen's two settings, as the boot screen reads them and
- *        the F12 menu's Display panel shows and writes them.
+ * @brief The boot screen's switch and how long it stands, as the boot screen
+ *        reads them and the F12 menu's Startup panel shows them.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -9,35 +9,26 @@
 #ifndef PRVSLY_INTERFACE_BOOT_BOOT_SETTINGS_HPP_
 #define PRVSLY_INTERFACE_BOOT_BOOT_SETTINGS_HPP_
 
-#include "core/settings/settings.h"
-
 namespace prvsly::boot {
 
-/** @brief What the boot screen shows, and how long. */
-struct BootSettings {
-  /// What it shows, as `prvsly_boot_screen()` reads `boot_screen`:
-  /// `PRVSLY_BOOT_NONE`, `PRVSLY_BOOT_STILL` or `PRVSLY_BOOT_ANIMATED`;
-  /// animated, the setting's default, by default.
-  enum prvsly_boot_screen kind = PRVSLY_BOOT_ANIMATED;
-  /// How long it stands, in seconds, as `prvsly_boot_screen_time()` reads
-  /// `boot_screen_time`: `2` to `6` in steps of `0.5`;
-  /// `PRVSLY_SETTING_BOOT_SCREEN_TIME_DEFAULT`, `3.5`, by default.
-  double time = PRVSLY_SETTING_BOOT_SCREEN_TIME_DEFAULT;
-
-  /**
-   * @brief Whether two hold the same.
-   * @param other The other.
-   * @return `true` where both settings are the same.
-   */
-  bool operator==(const BootSettings &other) const = default;
-};
+/**
+ * @brief Whether the boot screen shows, as `boot_screen` stands
+ *        (`host/settings.h`).
+ * @return As `prvsly_boot_screen_on()` reads the setting: `true` without it,
+ *         as its default is.
+ */
+[[nodiscard]] bool BootScreenOn();
 
 /**
- * @brief The boot screen's settings as they stand (`host/settings.h`).
- * @return Both, each its default without the setting and taken into its
- *         range as `core/settings/settings.h` reads it.
+ * @brief How long the boot screen's photo and wordmark stand whole, as
+ *        `boot_screen_seconds` stands (`host/settings.h`).
+ * @return In whole seconds, as `prvsly_boot_screen_seconds()` reads the
+ *         setting: `PRVSLY_BOOT_SCREEN_SECONDS_MIN` to
+ *         `PRVSLY_BOOT_SCREEN_SECONDS_MAX`, and
+ *         `PRVSLY_SETTING_BOOT_SCREEN_SECONDS_DEFAULT` without it or with a
+ *         value outside them.
  */
-[[nodiscard]] BootSettings ReadBootSettings();
+[[nodiscard]] int BootScreenSeconds();
 
 }  // namespace prvsly::boot
 

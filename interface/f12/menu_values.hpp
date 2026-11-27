@@ -3,7 +3,7 @@
  * @brief What every control of the F12 menu shows now.
  *
  * One row a `Setting` (`menu_structure.hpp`): the choice of a radio group, a
- * slider, the cells, a list or a stepper; whether a switch is on; an
+ * slider, a shelf, a list or a stepper; whether a switch is on; an
  * entry's text; how many rows a list filled at run time has. The menu's
  * input changes them as keys come (`menu_input.hpp`), and the menu's panels
  * in the kernel (P068) fill them from where each value lives and write the
@@ -25,17 +25,12 @@
 
 namespace prvsly::f12 {
 
-/// The most bytes an entry's text holds: `63`, the longest Wi-Fi password
-/// (WPA's passphrase is 8 to 63 characters) and more than a network's name,
-/// a country code or the web UI's PIN take.
-constexpr std::size_t kTextMax = 63;
-
 /** @brief Every control's present value, by `Setting`. */
 class MenuValues {
 public:
   /**
-   * @brief A choice: the option chosen of a radio group, a slider, the
-   *        cells, a list or a stepper.
+   * @brief A choice: the option chosen of a radio group, a slider, a shelf,
+   *        a list or a stepper.
    * @param setting The value, any.
    * @return The option's index, from `0`; `0` until set.
    */
@@ -80,15 +75,36 @@ public:
   bool SetText(Setting setting, std::string_view text);
 
   /**
-   * @brief Types a character at the end of an entry's text.
+   * @brief Overwrites every byte an entry's text can hold with zeroes and
+   *        makes it empty, so a password typed into it is not left in
+   *        memory (`ClearTextSecurely()`).
    * @param setting The value, any.
+   */
+  void ClearText(Setting setting);
+
+  /**
+   * @brief Types a character at the end of an entry's text.
+   * @param entry The entry: its value (`Control::setting`), the most bytes
+   *        its text takes (`Control::length_max`), of which more than
+   *        `kTextMax` takes `kTextMax`, and the most code points it takes
+   *        (`Control::code_points_max`), `0` for no count.
    * @param code_point The character, a Unicode code point from `0x20`, below
    *        `0x110000` and not a surrogate.
    * @return `true` once it is added as UTF-8; `false` for a control
-   *         character, an invalid code point, or no room left in `kTextMax`
-   *         bytes, which leave the text as it was.
+   *         character, an invalid code point, no room left in the entry's
+   *         bytes for all of the character, or an entry that holds its most
+   *         code points already, which leave the text as it was.
    */
-  bool Type(Setting setting, char32_t code_point);
+  bool Type(const Control &entry, char32_t code_point);
+
+  /**
+   * @brief Types a character at the end of a value's text, as `Type()` above
+   *        does for an entry that takes `kTextMax` bytes.
+   * @param setting The value, any.
+   * @param code_point The character, as above.
+   * @return As above.
+   */
+  bool Type(Setting setting, char32_t code_point) { return Type(Control{.setting = setting}, code_point); }
 
   /**
    * @brief Deletes the last character of an entry's text.
@@ -100,8 +116,8 @@ public:
   /**
    * @brief How many rows a list filled at run time has, the Wi-Fi networks
    *        in reach; or how many of a control's own options it offers now,
-   *        the first ones, as the memory a machine takes (`Offered()` in
-   *        `menu_input.hpp`).
+   *        the first ones, as the memory a machine takes and the models a
+   *        board comes in (`Offered()` in `menu_input.hpp`).
    * @param setting The value, any.
    * @return The rows, from `0`; `0` until set, which for a control with
    *         options of its own offers all of them.
@@ -129,6 +145,34 @@ public:
    * @param applies `true` where it does.
    */
   void SetResolutionChoice(bool applies) { m_bResolutionChoice = applies; }
+
+  /**
+   * @brief Whether the board can boost and `config.txt` has the line to turn,
+   *        so the Machine panel shows its ARM switch (`Shown::ArmBoost`).
+   * @return `true` once set so; `false` at the start.
+   */
+  [[nodiscard]] bool ArmBoostChoice() const { return m_bArmBoostChoice; }
+
+  /**
+   * @brief Sets whether the Machine panel shows its ARM switch, from
+   *        `prvsly_arm_boost()`.
+   * @param offered `true` where it answers other than `PRVSLY_ARM_BOOST_NONE`.
+   */
+  void SetArmBoostChoice(bool offered) { m_bArmBoostChoice = offered; }
+
+  /**
+   * @brief Whether the board has a fan connector, so the menu shows its
+   *        Cooling entry (`Shown::FanConnector`).
+   * @return `true` once set so; `false` at the start.
+   */
+  [[nodiscard]] bool FanChoice() const { return m_bFanChoice; }
+
+  /**
+   * @brief Sets whether the menu shows its Cooling entry, from
+   *        `prvsly_fan_connector()`.
+   * @param offered `true` where it answers other than `0`.
+   */
+  void SetFanChoice(bool offered) { m_bFanChoice = offered; }
 
   /**
    * @brief Whether the drive the Disks panel shows has a disk in it
@@ -168,9 +212,22 @@ private:
   [[nodiscard]] const Slot &SlotOf(Setting setting) const;
 
   std::array<Slot, kSettings> m_Slots{};  ///< Every value's row; all at their start.
+  /// Whether each board on the shelf holds a NeXTdimension. The station's
+  /// stays off; the two cubes' choices survive switching between them.
+  std::array<bool, next::kModels.size()> m_Dimensions{};
   bool m_bResolutionChoice = false;       ///< Whether the resolution applies; `false` at the start.
+  bool m_bArmBoostChoice = false;         ///< Whether the ARM switch is shown; `false` at the start.
+  bool m_bFanChoice = false;              ///< Whether the Cooling entry is shown; `false` at the start.
   bool m_bDiskInDrive = false;            ///< Whether the drive shown has a disk in it; `false` at the start.
 };
+
+/**
+ * @brief The machine the Machine panel has chosen (`Setting::Machine`), whose
+ *        ROMs Choose ROM... lists and whose picture and name its panel shows.
+ * @param values The values.
+ * @return Its entry in `next::kMachines`; the first for a choice past them.
+ */
+[[nodiscard]] const next::Machine &ChosenMachine(const MenuValues &values);
 
 }  // namespace prvsly::f12
 

@@ -19,6 +19,7 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_ACCESS_PASSWORD_HPP_
 #define PRVSLY_INTERFACE_ADMIN_ACCESS_PASSWORD_HPP_
 
+#include "core/text/utf8.hpp"
 #include "interface/admin-access/password_file.hpp"
 #include "interface/admin-access/stored_hash.hpp"
 #include "interface/admin-crypto/scrypt.hpp"
@@ -35,6 +36,9 @@ inline constexpr std::size_t kPasswordShortest = 8;
 
 /// The most code points a password has: `128`.
 inline constexpr std::size_t kPasswordLongest = 128;
+
+/// The most bytes a password has when every code point takes UTF-8's widest form: `512`.
+inline constexpr std::size_t kPasswordBytesMax = kPasswordLongest * kUtf8BytesMax;
 
 /// Whether the machine has a password.
 enum class PasswordState : std::uint8_t {
@@ -57,12 +61,16 @@ public:
    * @brief A password kept in a file.
    * @param file Where the line is kept; it outlives the password.
    * @param workspace Working memory for the hash, at least
-   *        `crypto::ScryptWorkspaceBytes({})` bytes (16 MiB); it outlives the
-   *        password, and its contents after a call are the password's work.
+   *        `crypto::ScryptWorkspaceBytes(cost)` bytes, 16 MiB at the shipped
+   *        cost; it outlives the password, and its contents after a call are
+   *        the password's work.
    * @param yield What the hash calls now and then to give the processor back; none, a null pointer, is fine.
+   * @param cost The cost every hash is made and checked at, which the stored line names (`stored_hash.hpp`): the
+   *        shipped cost, `crypto::ScryptCost{}`, by default and on every machine; a test that does not test the hash
+   *        passes a cheaper one (`kRigScryptCost` in `interface/admin-frame/frame_rig.hpp`).
    */
-  Password(PasswordFile &file, std::span<std::uint8_t> workspace, crypto::ScryptYield yield)
-      : m_pFile(&file), m_Workspace(workspace), m_Yield(yield) {}
+  Password(PasswordFile &file, std::span<std::uint8_t> workspace, crypto::ScryptYield yield, crypto::ScryptCost cost = {})
+      : m_pFile(&file), m_Workspace(workspace), m_Yield(yield), m_Cost(cost) {}
 
   /**
    * @brief Whether the machine has a password.
@@ -124,6 +132,7 @@ private:
   PasswordFile *m_pFile;                 ///< Where the line is kept; never null.
   std::span<std::uint8_t> m_Workspace;   ///< Working memory for the hash.
   crypto::ScryptYield m_Yield;           ///< Called by the hash now and then; may be null.
+  crypto::ScryptCost m_Cost;             ///< The cost of every hash and of the stored line, from the constructor.
 };
 
 }  // namespace prvsly::admin

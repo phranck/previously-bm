@@ -1,25 +1,39 @@
 #!/usr/bin/env python3
 """Tests of testloop.py's requests and shutdown on a slow emulator, of the
 address it reaches a Pi at when the Pi's name also resolves to an old one, of
-the session the admin asks for, of the kernel sent in pieces, of a kernel
-built from uncommitted changes, which is never deployed, of its power
+the session the admin asks for and the password it signs in with, from a
+variable, a file it names or the test Pis' own file, of the kernel sent whole
+in one request, of a kernel
+built from uncommitted changes or named for another Pi, which is never
+deployed, of the line a deploy without a shutdown prints only where NeXTSTEP
+is not shut down cleanly, of a native Previous action, of its power
 key, which is never pressed on a NeXT that is off or starting, of an open F12
-menu closed before the power key, of a restart that comes without a
-reply to the reboot request, and of the lease of tests/pi/pilock.py that every
-command reaching a Pi, status aside, needs before it sends anything.
+menu closed before the power key, of a NeXT that switches itself off while the
+Pi's log file starts anew, of a restart that comes without a reply to the
+reboot request, of restart() alone, which sends no kernel, of the log's text
+from the last start on, from the current log or the older one, of the older log
+the admin serves or does not have, of the card's config.txt read and replaced, of the lease of tests/pi/pilock.py that every command
+reaching a Pi, status aside, needs before it sends anything, of the names
+the other scripts take from testloop, which have to be defined in it, and of
+the keys' usages and the F12 menu's entries testloop names, which have to be
+the kernel's, of a key pressed with Shift held, which lets Shift go also
+where the key fails, and of the run's screenshot, which goes into build/ of
+the tree wherever the run starts and makes build/ where it is missing.
 
     python3 tests/pi/testloop_test.py
 
 An admin that answers late or resets connections is played by a local HTTP
 server; the Power panel by stand-ins for the key presses, the screen and the
-log. The waits are shortened so the tests take a second or two.
+status. The waits are shortened so the tests take a second or two.
 """
 
+import ast
 import contextlib
 import http.server
 import io
 import json
 import os
+import re
 import shutil
 import socket
 import socketserver
@@ -38,16 +52,22 @@ QUICK_RETRY_SECONDS = 2.0
 QUICK_GIVE_UP_SECONDS = 0.3
 QUICK_PANEL_WAIT_SECONDS = 0.5
 QUICK_KEY_REPEAT_SECONDS = 0.1
+# How long claim_code() waits for a code in a test, in seconds: `0.2`, many of QUICK_PAUSE_SECONDS.
+QUICK_CLAIM_CODE_WAIT_SECONDS = 0.2
 QUICK_SHUTDOWN_WAIT_SECONDS = 0.5
 # A deadline is missed by at most this much: the longest pause plus slack.
 LATE_SECONDS = 1.0
+# How often a stand-in server looks whether it is to stop, in seconds: `0.01`. Its shutdown() waits for that look, so
+# socketserver's own interval of 0.5 s would add up to half a second to each test that starts a server.
+SERVER_POLL_SECONDS = 0.01
 # More resets than a handful of retries outlasts: only retrying until the
 # deadline gets through them.
 MANY_RESETS = 6
 # An admin that never answers.
 ALWAYS_RESETS = 10 ** 6
-# An HTTP error, which is an answer.
+# An HTTP error, which is an answer, and one that says a file is not there.
 FORBIDDEN = 403
+NOT_FOUND = 404
 # The boots a restarting Pi reports in its status: before the restart, then after it.
 BOOT_BEFORE = "the boot before the restart"
 BOOT_AFTER = "the boot after the restart"
@@ -56,23 +76,81 @@ PRESSES_UNTIL_PANEL = 3
 # The password the stand-in admin accepts, and one it does not.
 PASSWORD = "a test password"
 WRONG_PASSWORD = "not the password"
-# The bytes of a piece of the kernel in the tests, and how many pieces the
-# kernel they send has; the last is shorter.
-TEST_PIECE_BYTES = 10
-TEST_PIECES = 3
-TEST_LAST_PIECE_BYTES = 4
-# The status the stand-in admin refuses with.
+# The name give_password() gives testloop.DEFAULT_PASSWORD_FILE in a folder of the test's own, which holds no file until
+# the test writes one: `test-admin-password`.
+DEFAULT_PASSWORD_NAME = "test-admin-password"
+# The bytes of the kernel the tests send.
+TEST_KERNEL_BYTES = 24
+# The status the stand-in admin refuses with, and a reason the admin gives it
+# with (kReasonSavedNameTaken in interface/admin-frame/reasons.hpp).
 CONFLICT = 409
-# The Pi's admin listens on HTTP's own port, and on its fallback where it
-# cannot (kAdminPort and kAdminFallbackPort in
-# boards/raspberry-pi/admin/admin_start.hpp).
-ADMIN_PORT = 80
+REASON_CONFLICT = "saved.name-taken"
+# The Pi's admin listens on its port, and on its fallback where it cannot
+# (kAdminPort and kAdminFallbackPort in core/network/web_address.hpp, which
+# test_the_admin_ports_are_the_kernels compares them with).
+ADMIN_PORT = 8810
 ADMIN_FALLBACK_PORT = 8080
-# The admin's route that installs a kernel in pieces, which every build has
-# (kKernelRoute in interface/admin-kernel/kernel_routes.hpp).
+# The header that defines the admin's ports for the kernel and the desktop
+# simulator, relative to the repository's root.
+WEB_ADDRESS_HEADER = os.path.join("core", "network", "web_address.hpp")
+# How the header defines a port: `inline constexpr std::uint16_t NAME = PORT;`.
+PORT_DEFINITION = r"inline constexpr std::uint16_t %s = (\d+);"
+# The header that names the keys the kernel does something by, relative to the repository's root, and how it defines
+# the one testloop names USAGE_NAME: `#define PRVSLY_USAGE_NAME 0xHEX`.
+USAGES_HEADER = os.path.join("core", "input", "usages.h")
+USAGE_DEFINITION = r"#define PRVSLY_%s\s+(0x[0-9A-Fa-f]+)\b"
+# What the name of each of testloop's keys begins with, and the keys among them the header does not name: the letter
+# A and the digit 1, which the kernel does nothing by.
+USAGE_PREFIX = "USAGE_"
+USAGES_OUTSIDE_THE_HEADER = ("USAGE_A", "USAGE_ONE")
+# The file that maps the US keyboard's keys to characters, relative to the repository's root, how it defines the first
+# letter's and the first digit's usage, `constexpr std::uint8_t NAME = 0xHEX;`, and how it defines the digits' row,
+# `constexpr std::string_view kDigits = "DIGITS";`.
+US_LAYOUT_SOURCE = os.path.join("core", "input", "us_layout.cpp")
+LAYOUT_USAGE_DEFINITION = r"constexpr std::uint8_t %s = (0x[0-9A-Fa-f]+);"
+LAYOUT_DIGITS_DEFINITION = r'constexpr std::string_view kDigits = "([0-9]+)";'
+# How us_layout.cpp defines the digits' row with Shift, `constexpr std::string_view kShiftedDigits = "ROW";`, and one
+# of its symbol keys, `{.plain = 'C', .shifted = 'C', .usage = 0xHEX}`, each character maybe escaped by a backslash.
+LAYOUT_SHIFTED_DIGITS_DEFINITION = r'constexpr std::string_view kShiftedDigits = "([^"]+)";'
+LAYOUT_SYMBOL_DEFINITION = r"\{\.plain = '(\\?.)', \.shifted = '(\\?.)', \.usage = (0x[0-9A-Fa-f]+)\}"
+# The backslash C++ escapes a character literal's quote and backslash with.
+ESCAPE = "\\"
+# Each of testloop's first keys of a run of typed characters, by its name, with the name us_layout.cpp gives it.
+LAYOUT_USAGES = (("USAGE_A", "kUsageA"), ("USAGE_ONE", "kUsageOne"))
+# The letters a US keyboard types without Shift, in the order of their keys: `26`, as kLetters in us_layout.cpp.
+LETTER_KEYS = 26
+# Text typed without Shift, and the usages of its keys: the first and the last letter, and the first and the last digit
+# of the digits' row, whose last is 0.
+TYPED_TEXT = "az10"
+TYPED_USAGES = [0x04, 0x1D, 0x1E, 0x27]
+# Characters that take Shift, which typing_usages() refuses.
+SHIFTED_CHARACTERS = ("A", "!", "_")
+# A character no key of a US keyboard types, which typed_keys() refuses.
+UNTYPED_CHARACTER = "é"
+# Text with a key of each kind, and its keys: a capital, a space, a character above a digit and one above a symbol
+# with Shift, and a symbol and a digit without.
+SHIFTED_TEXT = "Z !?-0"
+SHIFTED_KEYS = [(0x1D, True), (0x2C, False), (0x1E, True), (0x38, True), (0x2D, False), (0x27, False)]
+# The file that lists the F12 menu's entries, relative to the repository's root, what begins and ends its list
+# kEntries, and how the list names an entry: `Entry{.label = "LABEL"`.
+MENU_STRUCTURE_SOURCE = os.path.join("interface", "f12", "menu_structure.cpp")
+ENTRIES_START = "constexpr std::array kEntries{"
+ENTRIES_END = "};"
+ENTRY_LABEL = r'Entry\{\.label = "([^"]+)"'
+# Each of testloop's entries by its name, with the label the menu shows for it.
+ENTRY_LABELS = (("ENTRY_INFO", "Info..."), ("ENTRY_DISKS", "Disks..."), ("ENTRY_MACHINE", "Machine..."),
+                ("ENTRY_STARTUP", "Startup..."), ("ENTRY_DISPLAY", "Display..."), ("ENTRY_SOUND", "Sound..."),
+                ("ENTRY_NETWORK", "Network..."), ("ENTRY_ADMINISTRATION", "Administration..."),
+                ("ENTRY_COOLING", "Cooling..."), ("ENTRY_RESTART_NEXT", "Restart NeXT"),
+                ("ENTRY_RESTART_PREVIOUSLY", "Restart Previously"), ("ENTRY_POWER_OFF", "Power Off"), ("ENTRY_HIDE", "Hide"))
+# Models /api/status names that have no fan connector although their names start like one that has: the Pi 500 and
+# the CM5 Lite (ShownBoardName() in boards/raspberry-pi/kernel/shown_board_name.hpp).
+MODELS_WITHOUT_FAN = ("Raspberry Pi 500", "Raspberry Pi CM5 Lite", "Raspberry Pi 4 Model B")
+# The admin password the password tests give the stand-in admin in place of PASSWORD.
+NEW_PASSWORD = "a new test password"
+# The admin's route that installs a kernel sent as the body of one request,
+# which every build has (kKernelRoute in interface/admin-kernel/kernel_routes.hpp).
 KERNEL_ROUTE = "/api/kernel"
-# What the admin answers a piece that continues no kernel with.
-REASON_OUT_OF_ORDER = "kernel.upload-out-of-order"
 # Where a test build's admin answers the claim code its screen shows
 # (interface/admin-test/test_routes.hpp), and the code the stand-in shows.
 CLAIM_CODE_ROUTE = "/api/test/claim-code"
@@ -112,9 +190,59 @@ REQUEST_BYTES = 64 * 1024
 # for resolving a name.
 QUICK_ANSWER_DEADLINE_SECONDS = 0.3
 QUICK_RESOLVE_SECONDS = 0.3
+# The seconds a request in the timeout tests gives its answer of its own:
+# `0.9`, three times QUICK_ANSWER_DEADLINE_SECONDS and below HUNG_SECONDS.
+OWN_ANSWER_SECONDS = 0.9
 # How long a timeout test waits for a call that should have ended, in
 # seconds, before it counts the call as hung: `5`.
 HUNG_SECONDS = 5.0
+# The characters of the log before the shutdown in the rotation test: `1000`,
+# more than the file the log starts anew with holds.
+LOG_BEFORE_ROTATION_CHARACTERS = 1000
+# The log before that shutdown: one line of LOG_BEFORE_ROTATION_CHARACTERS
+# characters.
+LOG_BEFORE_ROTATION = "x" * (LOG_BEFORE_ROTATION_CHARACTERS - 1) + "\n"
+# The log file the Pi starts anew once the one before it is full (LogRotation
+# in core/log/log_rotation.hpp), holding only the line of the switch-off.
+ROTATED_LOG = "Nov 11 07:32:08.87 prvsly: %s\n" % testloop.SWITCHED_OFF
+# What deploy() prints without a shutdown where NeXTSTEP is not shut down
+# cleanly.
+NOT_SHUT_DOWN_LINE = "NeXTSTEP is not shut down: its next start checks the disk."
+# The models the test Pis' status names (/api/status): next4's, next5's and
+# next500's, as each answered on 2026-11-19, and one of a board Previously
+# has no kernel for.
+MODEL_PI4 = "Raspberry Pi 4 Model B"
+MODEL_PI5 = "Raspberry Pi 5"
+MODEL_PI500 = "Raspberry Pi 500"
+MODEL_WITHOUT_KERNEL = "Raspberry Pi 3 Model B"
+# A kernel's file named for no Pi, as a scratch series named one.
+UNLOADED_KERNEL = "div2.img"
+# The reason the admin gives a native action while an earlier request waits
+# (kReasonPreviousBusy in interface/admin-utcp/system_routes.cpp).
+REASON_PREVIOUS_BUSY = "previous_busy"
+# A native action the tests ask for.
+ACTION_ROUTE = "/api/test/restart-next"
+# The folders whose scripts take names from testloop: tests/pi, and tests/desktop, whose run.py imports its keys.
+IMPORTER_FOLDERS = (os.path.join(testloop.ROOT, "tests", "pi"), os.path.join(testloop.ROOT, "tests", "desktop"))
+# The module those scripts import, by the name `import` gives it.
+TESTLOOP_MODULE = "testloop"
+# The ending of a Python script's file.
+SCRIPT_SUFFIX = ".py"
+
+
+def previous_state(running, dialog):
+    """A structured state whose Previous runs the NeXT where RUNNING and waits
+    in DIALOG, as the admin writes it."""
+    return {testloop.PREVIOUS_MEMBER: {testloop.RUNNING_MEMBER: running, testloop.DIALOG_MEMBER: dialog}}
+
+
+# The state of a NeXTSTEP that is up, and of a NeXT that is switched off.
+NEXTSTEP_UP = previous_state(True, testloop.NO_DIALOG)
+NEXT_OFF = previous_state(False, testloop.SWITCHED_OFF_DIALOG)
+# A log in which NeXTSTEP switched the NeXT off, and one in which the admin
+# switched it off at once after that.
+CLEAN_OFF_LOG = "prvsly: speed 100%%\nprvsly: %s\n" % testloop.SWITCHED_OFF
+AT_ONCE_LOG = CLEAN_OFF_LOG + "prvsly: %s\n" % testloop.SWITCHED_OFF_AT_ONCE
 
 
 def write_kernel(folder, banner, name="previously-pi5.img"):
@@ -124,6 +252,25 @@ def write_kernel(folder, banner, name="previously-pi5.img"):
     with open(path, "wb") as kernel:
         kernel.write(KERNEL_PADDING + banner.encode("ascii") + KERNEL_PADDING)
     return path
+
+
+def give_password(test, password):
+    """Gives TEST, a unittest.TestCase being set up, PASSWORD as the admin password in testloop.PASSWORD_VARIABLE
+    until it ends, without testloop.PASSWORD_FILE_VARIABLE, and with testloop.DEFAULT_PASSWORD_FILE named
+    DEFAULT_PASSWORD_NAME in an empty folder of its own, so that no test reads the password file of the machine it runs
+    on. Returns that path, where the test may write a file. The environment and the path are put back, and the folder
+    removed, once TEST ends."""
+    environment = unittest.mock.patch.dict(os.environ, {testloop.PASSWORD_VARIABLE: password})
+    environment.start()
+    test.addCleanup(environment.stop)
+    os.environ.pop(testloop.PASSWORD_FILE_VARIABLE, None)
+    folder = tempfile.TemporaryDirectory(prefix="testloop-test-password-")
+    test.addCleanup(folder.cleanup)
+    default_file = os.path.join(folder.name, DEFAULT_PASSWORD_NAME)
+    patched = unittest.mock.patch.object(testloop, "DEFAULT_PASSWORD_FILE", default_file)
+    patched.start()
+    test.addCleanup(patched.stop)
+    return default_file
 
 
 class ResettingServer:
@@ -155,7 +302,8 @@ class ResettingServer:
 
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.host = "127.0.0.1:%d" % self.httpd.server_address[1]
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.httpd.serve_forever,
+                                       kwargs={"poll_interval": SERVER_POLL_SECONDS}, daemon=True)
 
     def __enter__(self):
         self.thread.start()
@@ -191,7 +339,8 @@ class TricklingServer:
         self.tcp = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
         self.tcp.daemon_threads = True
         self.host = "127.0.0.1:%d" % self.tcp.server_address[1]
-        self.thread = threading.Thread(target=self.tcp.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.tcp.serve_forever,
+                                       kwargs={"poll_interval": SERVER_POLL_SECONDS}, daemon=True)
 
     def __enter__(self):
         self.thread.start()
@@ -224,14 +373,24 @@ def ends(test, function, *arguments):
 
 
 class StandInAdmin:
-    """An admin on 127.0.0.1 that signs in the PASSWORD, wants the session it
-    handed out on every other route, and can forget its sessions as a
-    restart does. CALLS lists what it was asked, as (method, path, body,
-    Origin, Cookie). BODIES maps a route's path without its query to the body
-    it answers a signed-in request with; every other route answers "ok"."""
+    """An admin on 127.0.0.1 that signs in its PASSWORD, PASSWORD at first,
+    wants the session it handed out on every other route, and can forget its
+    sessions as a restart does. GET /api/session says whether the machine is
+    claimed and whether the request's session holds. POST /api/password takes
+    the claim code on a machine that is not claimed, and a session on one that
+    is, whose sessions it then all ends, as the admin does; either way the
+    body's password becomes PASSWORD and a new session is handed out. POST
+    /api/session/end ends the request's session alone. CALLS
+    lists what it was asked, as (method, path, body, Origin, Cookie). BODIES
+    maps a route's path without its query to the body it answers a signed-in
+    request with; every other route answers "ok". A machine that is not
+    claimed answers CLAIM_CODE_ROUTE with testloop.REASON_NO_CLAIM_CODE for its
+    first HIDDEN asks, as the admin does until its next look shows the code."""
 
-    def __init__(self, claimed=True, bodies=None):
+    def __init__(self, claimed=True, bodies=None, hidden=0):
         self.claimed = claimed
+        self.hidden = hidden
+        self.password = PASSWORD
         self.bodies = bodies or {}
         self.sessions = set()
         self.calls = []
@@ -262,24 +421,36 @@ class StandInAdmin:
                 cookie = (self.headers.get("Cookie") or "").partition("=")[2]
                 server.calls.append((self.command, self.path, body, self.headers.get("Origin"), cookie))
                 if self.path == "/api/session" and self.command == "GET":
-                    self.answer(200, json.dumps({"claimed": server.claimed}).encode("utf-8"))
+                    self.answer(200, json.dumps({"claimed": server.claimed,
+                                                 "signed_in": cookie in server.sessions}).encode("utf-8"))
                 elif self.path == "/api/session":
-                    if json.loads(body).get("password") == PASSWORD:
+                    if json.loads(body).get("password") == server.password:
                         self.open_session()
                     else:
                         self.refuse(FORBIDDEN, "password.refused")
+                elif self.path == CLAIM_CODE_ROUTE and not server.claimed and server.hidden:
+                    server.hidden -= 1
+                    self.refuse(NOT_FOUND, testloop.REASON_NO_CLAIM_CODE)
+                elif self.path == testloop.SESSION_END_ROUTE:
+                    server.sessions.discard(cookie)
+                    self.answer(200, b'{"ok":true}')
                 elif self.path == CLAIM_CODE_ROUTE and not server.claimed:
                     self.answer(200, json.dumps({"code": CLAIM_CODE}).encode("utf-8"))
                 elif self.path == "/api/password":
                     if not server.claimed and json.loads(body).get("code") != CLAIM_CODE:
                         self.refuse(FORBIDDEN, "claim.code-refused")
                         return
+                    if server.claimed and cookie not in server.sessions:
+                        self.refuse(FORBIDDEN, "password.required")
+                        return
+                    server.sessions.clear()
                     server.claimed = True
+                    server.password = json.loads(body).get("password")
                     self.open_session()
                 elif cookie not in server.sessions:
                     self.refuse(FORBIDDEN, "password.required")
                 elif self.path == "/api/conflict":
-                    self.refuse(CONFLICT, REASON_OUT_OF_ORDER)
+                    self.refuse(CONFLICT, REASON_CONFLICT)
                 else:
                     self.answer(200, server.bodies.get(self.path.partition("?")[0], b"ok"))
 
@@ -291,7 +462,8 @@ class StandInAdmin:
 
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.host = "127.0.0.1:%d" % self.httpd.server_address[1]
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.httpd.serve_forever,
+                                       kwargs={"poll_interval": SERVER_POLL_SECONDS}, daemon=True)
 
     def forget(self):
         """Forgets every session, as a restart does."""
@@ -310,15 +482,76 @@ class StandInAdmin:
         self.httpd.server_close()
 
 
+#: The body a TruncatingServer answers with once it stops cutting answers short.
+TRUNCATING_BODY = b"0123456789"
+#: The bytes of that body the first answer sends before the connection closes.
+TRUNCATED_BYTES = 4
+#: A key request as the record tests send it, and the query in it, which a record never shows.
+RECORDED_QUERY = "usage=4"
+RECORDED_PATH = "/api/test/key?" + RECORDED_QUERY
+#: The clock of the attempt the record tests time, in seconds: its start, its head, its two pieces, its end ten seconds
+#: (the admin's kWriteSeconds) after the last piece.
+RECORDED_TIMES = (0.0, 1.0, 1.5, 4.5, 14.5)
+#: The bytes its head promises, and the sizes of its two pieces.
+RECORDED_BYTES = 65536
+RECORDED_PIECES = (1000, 2000)
+#: Its longest wait, three seconds after its first 1000 bytes, and the seconds from its last piece to its end.
+RECORDED_LONGEST_WAIT = (3.0, 1000)
+RECORDED_TAIL_SECONDS = 10.0
+
+
+class TruncatingServer:
+    """An admin on 127.0.0.1 whose first answer promises TRUNCATING_BODY and
+    closes after TRUNCATED_BYTES of it, as a Pi does that is restarting in the
+    middle of a screenshot. Its later answers are whole."""
+
+    def __init__(self):
+        self.requests = 0
+        server = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802 (BaseHTTPRequestHandler's name)
+                server.requests += 1
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(TRUNCATING_BODY)))
+                self.end_headers()
+                if server.requests == 1:
+                    self.wfile.write(TRUNCATING_BODY[:TRUNCATED_BYTES])
+                    self.wfile.flush()
+                    self.close_connection = True
+                    return
+                self.wfile.write(TRUNCATING_BODY)
+
+            do_POST = do_GET  # noqa: N815
+
+            def log_message(self, *arguments):
+                pass
+
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.host = "127.0.0.1:%d" % self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever,
+                                       kwargs={"poll_interval": SERVER_POLL_SECONDS}, daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exception):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
 class Quick(unittest.TestCase):
-    """Shortens testloop's waits for a test, gives it the admin password, and
-    puts everything back after."""
+    """Shortens testloop's waits for a test, gives it the admin password and
+    no password file of the machine it runs on (give_password()), and puts
+    everything back after."""
 
     NAMES = ("RETRY_SECONDS", "RETRY_PAUSE_FIRST_SECONDS", "PANEL_WAIT_SECONDS",
              "POWER_KEY_REPEAT_SECONDS", "SHUTDOWN_WAIT_SECONDS", "key", "wait_for_screen", "shows",
-             "switched_off_since", "require_test_build", "read_log", "status", "put", "shutdown",
-             "request", "RESTART_GRACE_SECONDS", "POLL_SECONDS", "addresses", "UPLOAD_PIECE_BYTES",
-             "tree_commit", "RESTART_WAIT_SECONDS", "exchange")
+             "runs", "require_test_build", "read_log", "status", "put", "shutdown",
+             "request", "POLL_SECONDS", "STATUS_POLL_SECONDS", "addresses",
+             "tree_commit", "RESTART_WAIT_SECONDS", "exchange", "read_older_log",
+             "CLAIM_CODE_WAIT_SECONDS", "CLAIM_CODE_POLL_SECONDS")
 
     def setUp(self):
         self.saved = {name: getattr(testloop, name) for name in self.NAMES if hasattr(testloop, name)}
@@ -327,14 +560,17 @@ class Quick(unittest.TestCase):
         testloop.PANEL_WAIT_SECONDS = QUICK_PANEL_WAIT_SECONDS
         testloop.POWER_KEY_REPEAT_SECONDS = QUICK_KEY_REPEAT_SECONDS
         testloop.SHUTDOWN_WAIT_SECONDS = QUICK_SHUTDOWN_WAIT_SECONDS
+        testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
+        testloop.STATUS_POLL_SECONDS = QUICK_PAUSE_SECONDS
+        testloop.CLAIM_CODE_WAIT_SECONDS = QUICK_CLAIM_CODE_WAIT_SECONDS
+        testloop.CLAIM_CODE_POLL_SECONDS = QUICK_PAUSE_SECONDS
         testloop.SESSIONS.clear()
-        environment = unittest.mock.patch.dict(os.environ, {testloop.PASSWORD_VARIABLE: PASSWORD})
-        environment.start()
-        self.addCleanup(environment.stop)
-        os.environ.pop(testloop.PASSWORD_FILE_VARIABLE, None)
+        testloop.PASSWORDS.clear()
+        self.default_password_file = give_password(self, PASSWORD)
 
     def tearDown(self):
         testloop.SESSIONS.clear()
+        testloop.PASSWORDS.clear()
         for name, value in self.saved.items():
             setattr(testloop, name, value)
 
@@ -362,9 +598,51 @@ class RequestTest(Quick):
 
     def test_an_http_error_is_an_answer(self):
         with ResettingServer(resets=0, status=FORBIDDEN) as server:
-            with self.assertRaises(testloop.TestLoopError) as raised:
+            with self.assertRaises(testloop.Refused) as raised:
                 testloop.exchange(server.host, "/api/reboot", b"", "POST")
-            self.assertNotIsInstance(raised.exception, testloop.NoAnswer)
+            self.assertEqual(raised.exception.status, FORBIDDEN)
+
+    def test_a_body_cut_short_is_repeated_like_a_reset(self):
+        with TruncatingServer() as server:
+            self.assertEqual(testloop.exchange(server.host, "/api/test/screen")[0], TRUNCATING_BODY)
+            self.assertEqual(server.requests, 2)
+
+    def test_a_body_cut_short_of_a_request_not_safe_to_repeat_is_no_answer(self):
+        with TruncatingServer() as server:
+            with self.assertRaises(testloop.NoAnswer):
+                testloop.exchange(server.host, "/api/reboot", b"", "POST")
+            self.assertEqual(server.requests, 1)
+
+    def test_a_record_holds_each_attempt_with_its_pieces_and_without_the_query(self):
+        """The record a check keeps of a host's answers has the attempt cut short, with where its body stopped, and the
+        whole one after it; a route's query, which holds the key a key request presses, is not in it."""
+        self.addCleanup(testloop.RECORDS.clear)
+        with TruncatingServer() as server:
+            record = testloop.RECORDS[server.host] = testloop.AnswerRecord()
+            testloop.exchange(server.host, RECORDED_PATH)
+        cut, whole = record.attempts
+        self.assertTrue(cut.cut())
+        self.assertEqual((cut.received, cut.expected), (TRUNCATED_BYTES, len(TRUNCATING_BODY)))
+        self.assertIn("IncompleteRead", cut.outcome)
+        self.assertEqual(whole.outcome, testloop.OUTCOME_COMPLETE)
+        self.assertFalse(whole.cut())
+        self.assertNotIn(RECORDED_QUERY, record.text())
+        self.assertIn("pieces (bytes in so far@seconds): %d@" % TRUNCATED_BYTES, record.text())
+        self.assertIn("2 request attempts, 1 cut short", record.summary())
+
+    def test_an_attempt_waits_longest_where_its_pieces_lie_furthest_apart(self):
+        """The longest wait counts from the head, and the end from the last piece."""
+        times = iter(RECORDED_TIMES)
+        clock = unittest.mock.Mock(monotonic=lambda: next(times))
+        with unittest.mock.patch.object(testloop, "time", clock):
+            attempt = testloop.AnswerAttempt("GET", RECORDED_PATH)
+            attempt.headed(RECORDED_BYTES)
+            for size in RECORDED_PIECES:
+                attempt.piece(size)
+            attempt.end(testloop.OUTCOME_FAILED_FORMAT % ("IncompleteRead", "cut"))
+        self.assertEqual(attempt.longest_wait(), RECORDED_LONGEST_WAIT)
+        self.assertEqual(attempt.tail_seconds(), RECORDED_TAIL_SECONDS)
+        self.assertTrue(attempt.cut())
 
 
 class TimeoutTest(Quick):
@@ -386,6 +664,21 @@ class TimeoutTest(Quick):
         with TricklingServer() as server:
             raised = ends(self, testloop.exchange, server.host, "/api/test/screen")
         self.assertIsInstance(raised, testloop.NoAnswer)
+
+    def test_an_answer_given_its_own_seconds_ends_at_them(self):
+        """A request given seconds of its own for its answer waits that long
+        rather than ANSWER_DEADLINE_SECONDS, and names them when it ends."""
+        with TricklingServer() as server:
+            def download():
+                """The request with OWN_ANSWER_SECONDS."""
+                testloop.exchange(server.host, "/api/test/profile", answer_seconds=OWN_ANSWER_SECONDS)
+
+            started = time.monotonic()
+            raised = ends(self, download)
+            waited = time.monotonic() - started
+        self.assertIsInstance(raised, testloop.NoAnswer)
+        self.assertGreaterEqual(waited, OWN_ANSWER_SECONDS)
+        self.assertIn("within %s s" % OWN_ANSWER_SECONDS, str(raised))
 
     def test_a_name_that_never_resolves_is_no_answer(self):
         released = threading.Event()
@@ -449,6 +742,17 @@ class AddressTest(Quick):
         self.assertEqual(addresses("127.0.0.1"), [("127.0.0.1", ADMIN_PORT)])
         self.assertEqual(addresses("127.0.0.1:%d" % ADMIN_FALLBACK_PORT), [("127.0.0.1", ADMIN_FALLBACK_PORT)])
 
+    def test_the_admin_ports_are_the_kernels(self):
+        """The ports this test reaches the admin at are those the kernel's
+        admin listens on, so testloop.py follows a change of the header."""
+        with open(os.path.join(testloop.ROOT, WEB_ADDRESS_HEADER), encoding="utf-8") as header:
+            text = header.read()
+        for name, port in (("kAdminPort", ADMIN_PORT), ("kAdminFallbackPort", ADMIN_FALLBACK_PORT)):
+            found = re.search(PORT_DEFINITION % name, text)
+            self.assertIsNotNone(found, "%s is defined in %s" % (name, WEB_ADDRESS_HEADER))
+            self.assertEqual(int(found.group(1)), port, name)
+        self.assertEqual(testloop.DEFAULT_ADMIN_PORT, ADMIN_PORT)
+
 
 def port_of(server):
     """The port a ResettingServer listens on."""
@@ -494,7 +798,7 @@ class SessionTest(Quick):
         with StandInAdmin() as admin:
             with self.assertRaises(testloop.Refused) as raised:
                 testloop.request(admin.host, "/api/conflict", b"", "POST")
-            self.assertEqual(raised.exception.reason, REASON_OUT_OF_ORDER)
+            self.assertEqual(raised.exception.reason, REASON_CONFLICT)
             self.assertEqual(admin.paths("POST").count("/api/conflict"), 1)
 
     def test_the_password_comes_from_the_variable_or_from_a_file(self):
@@ -508,6 +812,27 @@ class SessionTest(Quick):
             os.environ[testloop.PASSWORD_FILE_VARIABLE] = password_file.name
             self.assertEqual(testloop.admin_password(), PASSWORD)
 
+
+    def test_without_either_variable_the_password_comes_from_the_default_file(self):
+        del os.environ[testloop.PASSWORD_VARIABLE]
+        with self.assertRaises(testloop.TestLoopError) as raised:
+            testloop.admin_password()
+        self.assertIn(self.default_password_file, str(raised.exception))
+        with open(self.default_password_file, "w", encoding="utf-8") as password_file:
+            password_file.write("%s\nsecond line\n" % PASSWORD)
+        self.assertEqual(testloop.admin_password(), PASSWORD)
+
+    def test_either_variable_comes_before_the_default_file(self):
+        with open(self.default_password_file, "w", encoding="utf-8") as password_file:
+            password_file.write(WRONG_PASSWORD + "\n")
+        self.assertEqual(testloop.admin_password(), PASSWORD)
+        del os.environ[testloop.PASSWORD_VARIABLE]
+        with tempfile.NamedTemporaryFile("w", suffix=".password") as named_file:
+            named_file.write(PASSWORD + "\n")
+            named_file.flush()
+            os.environ[testloop.PASSWORD_FILE_VARIABLE] = named_file.name
+            self.assertEqual(testloop.admin_password(), PASSWORD)
+
     def test_a_pi_without_a_password_is_given_one_and_signed_in(self):
         with StandInAdmin(claimed=False) as admin:
             self.assertTrue(testloop.claim(admin.host))
@@ -517,43 +842,202 @@ class SessionTest(Quick):
             claims = [call for call in admin.calls if call[1] == "/api/password"]
             self.assertEqual(json.loads(claims[0][2]), {"password": PASSWORD, "code": CLAIM_CODE})
 
+    def test_a_claim_code_the_screen_shows_a_moment_later_is_waited_for(self):
+        with StandInAdmin(claimed=False, hidden=2) as admin:
+            self.assertEqual(testloop.claim_code(admin.host), CLAIM_CODE)
+            self.assertEqual(admin.paths("GET"), [CLAIM_CODE_ROUTE] * 3)
+
+    def test_a_claim_code_that_never_shows_is_refused_at_the_deadline(self):
+        with StandInAdmin(claimed=False, hidden=1000) as admin:
+            with self.assertRaises(testloop.Refused) as raised:
+                testloop.claim_code(admin.host)
+            self.assertEqual(raised.exception.reason, testloop.REASON_NO_CLAIM_CODE)
+            self.assertGreater(len(admin.paths("GET")), 1)
+
     def test_a_pi_with_a_password_is_left_alone(self):
         with StandInAdmin(claimed=True) as admin:
             self.assertFalse(testloop.claim(admin.host))
             self.assertEqual(admin.paths("POST"), [])
 
 
+class PasswordTest(Quick):
+    """A check signs in with a password of its own, tells a refused password from a session that ended, chooses a new
+    password with a session, and has the requests after it sign in with the password it gave the Pi."""
+
+    def test_a_sign_in_hands_out_a_session_that_holds_and_is_not_kept(self):
+        with StandInAdmin() as admin:
+            cookie = testloop.sign_in(admin.host, PASSWORD)
+            self.assertTrue(testloop.signed_in(admin.host, cookie))
+            self.assertEqual(testloop.SESSIONS, {})
+            self.assertEqual(json.loads(admin.calls[0][2]), {"password": PASSWORD})
+
+    def test_signing_out_another_session_leaves_the_kept_one_signed_in(self):
+        with StandInAdmin() as admin:
+            kept = testloop.session(admin.host)
+            another = testloop.another_session(admin.host)
+            self.assertNotEqual(another, kept)
+            self.assertEqual(testloop.SESSIONS, {admin.host: kept})
+            testloop.sign_out(admin.host, another)
+            self.assertFalse(testloop.signed_in(admin.host, another))
+            self.assertTrue(testloop.signed_in(admin.host, kept))
+            ends = [call for call in admin.calls if call[1] == testloop.SESSION_END_ROUTE]
+            self.assertEqual([(call[0], call[4]) for call in ends], [("POST", another.partition("=")[2])])
+
+    def test_a_wrong_password_is_refused_and_told_apart_from_the_right_one(self):
+        with StandInAdmin() as admin:
+            self.assertTrue(testloop.password_refused(admin.host, WRONG_PASSWORD))
+            self.assertFalse(testloop.password_refused(admin.host, PASSWORD))
+            with self.assertRaises(testloop.Refused) as raised:
+                testloop.sign_in(admin.host, WRONG_PASSWORD)
+            self.assertEqual(raised.exception.reason, testloop.REASON_PASSWORD_REFUSED)
+
+    def test_a_refusal_for_another_reason_is_no_refused_password(self):
+        with ResettingServer(resets=0, body=json.dumps({"reason": REASON_CONFLICT}).encode("utf-8"),
+                             status=CONFLICT) as server:
+            with self.assertRaises(testloop.Refused):
+                testloop.password_refused(server.host, PASSWORD)
+
+    def test_a_session_the_admin_never_handed_out_does_not_hold(self):
+        with StandInAdmin() as admin:
+            self.assertFalse(testloop.signed_in(admin.host, "previously_session=never"))
+
+    def test_a_new_password_ends_every_session_and_refuses_the_old_password(self):
+        with StandInAdmin() as admin:
+            before = testloop.sign_in(admin.host, PASSWORD)
+            after = testloop.choose_password(admin.host, before, NEW_PASSWORD)
+            self.assertFalse(testloop.signed_in(admin.host, before))
+            self.assertTrue(testloop.signed_in(admin.host, after))
+            self.assertTrue(testloop.password_refused(admin.host, PASSWORD))
+            self.assertFalse(testloop.password_refused(admin.host, NEW_PASSWORD))
+            chosen = [call for call in admin.calls if call[1] == testloop.PASSWORD_ROUTE]
+            self.assertEqual([(json.loads(call[2]), call[4]) for call in chosen],
+                             [({"password": NEW_PASSWORD}, before.partition("=")[2])])
+
+    def test_a_new_password_without_a_session_is_refused_and_sent_once(self):
+        with StandInAdmin() as admin:
+            with self.assertRaises(testloop.Refused) as raised:
+                testloop.choose_password(admin.host, "previously_session=never", NEW_PASSWORD)
+            self.assertEqual(raised.exception.reason, testloop.REASON_PASSWORD_REQUIRED)
+            self.assertEqual(admin.paths("POST"), [testloop.PASSWORD_ROUTE])
+            self.assertEqual(admin.password, PASSWORD)
+
+    def test_the_requests_after_a_new_password_sign_in_with_the_one_the_check_gave(self):
+        with StandInAdmin() as admin:
+            testloop.request(admin.host, "/api/status")
+            testloop.choose_password(admin.host, testloop.SESSIONS[admin.host], NEW_PASSWORD)
+            testloop.PASSWORDS[admin.host] = NEW_PASSWORD
+            self.assertEqual(testloop.request(admin.host, "/api/status"), b"ok")
+            sign_ins = [json.loads(call[2]) for call in admin.calls if call[:2] == ("POST", testloop.SESSION_ROUTE)]
+            self.assertEqual(sign_ins, [{"password": PASSWORD}, {"password": NEW_PASSWORD}])
+
+
+class TypingTest(unittest.TestCase):
+    """Text is typed with one key a character, with Shift where the US keyboard takes it, and a character no key types
+    is refused."""
+
+    def test_letters_and_digits_are_their_keys(self):
+        self.assertEqual(testloop.typing_usages(TYPED_TEXT), TYPED_USAGES)
+        self.assertEqual(testloop.typing_usages(""), [])
+
+    def test_a_character_that_takes_shift_is_refused_without_it(self):
+        for character in SHIFTED_CHARACTERS:
+            with self.subTest(character=character), self.assertRaises(testloop.TestLoopError):
+                testloop.typing_usages("a" + character)
+
+    def test_capitals_and_symbols_take_shift_where_the_layout_does(self):
+        self.assertEqual(testloop.typed_keys(SHIFTED_TEXT), SHIFTED_KEYS)
+
+    def test_a_character_no_key_types_is_refused(self):
+        with self.assertRaises(testloop.TestLoopError):
+            testloop.typed_keys("a" + UNTYPED_CHARACTER)
+
+    def test_text_is_typed_with_shift_held_where_it_takes_it(self):
+        sent = []
+        with unittest.mock.patch.object(testloop, "key", lambda host, usage, pressed=testloop.KEY_TAPPED:
+                                        sent.append((usage, pressed))):
+            testloop.type_text(LEASED_PI, "aB")
+        self.assertEqual(sent, [(0x04, testloop.KEY_TAPPED), (testloop.USAGE_LEFT_SHIFT, testloop.KEY_PRESSED),
+                                (0x05, testloop.KEY_TAPPED), (testloop.USAGE_LEFT_SHIFT, testloop.KEY_RELEASED)])
+
+
+class KeyWithShiftTest(unittest.TestCase):
+    """A key is pressed while Shift is held, and Shift is let go also where the key's request fails."""
+
+    def sent_keys(self, failing_usage=None):
+        """The (usage, pressed) pairs key_with_shift() sends for Tab, where the request for FAILING_USAGE fails."""
+        sent = []
+
+        def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            query = dict(pair.split("=") for pair in path.partition("?")[2].split("&"))
+            usage, pressed = int(query["usage"]), int(query["pressed"])
+            sent.append((usage, pressed))
+            if usage == failing_usage:
+                raise testloop.TestLoopError("the key was not taken")
+            return b""
+
+        with unittest.mock.patch.object(testloop, "request", request):
+            try:
+                testloop.key_with_shift(LEASED_PI, testloop.USAGE_TAB)
+            except testloop.TestLoopError:
+                pass
+        return sent
+
+    def test_shift_is_held_around_the_key(self):
+        self.assertEqual(self.sent_keys(), [(testloop.USAGE_LEFT_SHIFT, testloop.KEY_PRESSED),
+                                            (testloop.USAGE_TAB, testloop.KEY_TAPPED),
+                                            (testloop.USAGE_LEFT_SHIFT, testloop.KEY_RELEASED)])
+
+    def test_shift_is_let_go_where_the_key_fails(self):
+        self.assertEqual(self.sent_keys(testloop.USAGE_TAB)[-1], (testloop.USAGE_LEFT_SHIFT, testloop.KEY_RELEASED))
+
+
 class PutTest(Quick):
-    def test_the_kernel_goes_in_pieces_in_order(self):
-        testloop.UPLOAD_PIECE_BYTES = TEST_PIECE_BYTES
-        kernel = bytes(range(TEST_PIECE_BYTES * (TEST_PIECES - 1) + TEST_LAST_PIECE_BYTES))
+    def test_the_kernel_goes_whole_in_one_request(self):
+        kernel = bytes(range(TEST_KERNEL_BYTES))
         with tempfile.NamedTemporaryFile(suffix=".img") as kernel_file, StandInAdmin() as admin:
             kernel_file.write(kernel)
             kernel_file.flush()
             testloop.put(admin.host, kernel_file.name)
-            pieces = [call for call in admin.calls if call[1].startswith(KERNEL_ROUTE + "?")]
-        total = len(kernel)
-        self.assertEqual([call[1] for call in pieces],
-                         [KERNEL_ROUTE + "?offset=%d&total=%d" % (offset, total)
-                          for offset in range(0, total, TEST_PIECE_BYTES)])
-        self.assertEqual(b"".join(call[2] for call in pieces), kernel)
-        self.assertEqual(len(pieces), TEST_PIECES)
+            sent = [call for call in admin.calls if call[1].partition("?")[0] == KERNEL_ROUTE]
+        self.assertEqual([(call[0], call[1], call[2]) for call in sent], [("POST", KERNEL_ROUTE, kernel)])
+
+
+class BoardTest(unittest.TestCase):
+    """The board and kernel file of each test Pi, by the model its status names."""
+
+    def test_each_test_pi_gets_its_boards_kernel(self):
+        for model, expected in ((MODEL_PI4, ("4", "previously-pi4.img")), (MODEL_PI5, ("5", "previously-pi5.img")),
+                                (MODEL_PI500, ("5", "previously-pi5.img"))):
+            with self.subTest(model=model):
+                self.assertEqual(testloop.board(model), expected)
+
+    def test_a_model_without_a_kernel_is_refused(self):
+        with self.assertRaises(testloop.TestLoopError):
+            testloop.board(MODEL_WITHOUT_KERNEL)
 
 
 class DeployTest(Quick):
-    def stand_ins(self, reboot_error):
+    def stand_ins(self, reboot_error, state=None, log=""):
         """A Pi 5 that restarts on the reboot request, whose reply is
-        REBOOT_ERROR raised, or a reply for None. Returns the paths
+        REBOOT_ERROR raised, or a reply for None, whose structured state is
+        STATE ({} for None) and whose log is LOG. Returns the paths
         requested."""
         requested = []
         restarted = []
 
         def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            if path == testloop.STATUS_ROUTE:
+                # The wait for the new boot asks for the status with a single attempt (testloop.status_once()).
+                return json.dumps(status(host)).encode("utf-8")
             requested.append(path)
+            if path == testloop.SYSTEM_STATE_ROUTE:
+                return json.dumps(state or {}).encode("utf-8")
             restarted.append(True)
             if reboot_error is not None:
                 raise reboot_error
             return b"{}"
+
+        testloop.read_log = lambda host: log
 
         def status(host):
             boot = BOOT_AFTER if restarted else BOOT_BEFORE
@@ -563,8 +1047,6 @@ class DeployTest(Quick):
         testloop.status = status
         testloop.put = lambda host, path: None
         testloop.shutdown = lambda host: None
-        testloop.RESTART_GRACE_SECONDS = 0
-        testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
         return requested
 
     def setUp(self):
@@ -586,6 +1068,62 @@ class DeployTest(Quick):
         with self.assertRaises(testloop.TestLoopError):
             testloop.deploy("next5", self.kernel, expected_git="abc")
 
+    def without_shutdown(self, state, log=""):
+        """What deploy() without a shutdown prints on a Pi whose structured
+        state is STATE and whose log is LOG."""
+        self.stand_ins(None, state, log)
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            testloop.deploy("next5", self.kernel, without_shutdown=True)
+        return printed.getvalue()
+
+    def test_without_a_shutdown_a_line_says_where_nextstep_is_up(self):
+        self.assertIn(NOT_SHUT_DOWN_LINE, self.without_shutdown(NEXTSTEP_UP))
+
+    def test_without_a_shutdown_no_line_after_nextstep_switched_the_next_off(self):
+        self.assertNotIn(NOT_SHUT_DOWN_LINE, self.without_shutdown(NEXT_OFF, CLEAN_OFF_LOG))
+
+    def test_without_a_shutdown_a_line_after_the_admin_switched_the_next_off_at_once(self):
+        # The state says switched off either way, and only the log tells that
+        # NeXTSTEP did not shut down.
+        self.assertIn(NOT_SHUT_DOWN_LINE, self.without_shutdown(NEXT_OFF, AT_ONCE_LOG))
+
+    def test_a_kernel_the_firmware_does_not_load_is_refused_before_anything_but_its_status(self):
+        requested = self.stand_ins(None)
+        reached = []
+        testloop.put = lambda host, path: reached.append("put")
+        testloop.shutdown = lambda host: reached.append("shutdown")
+        with tempfile.TemporaryDirectory() as folder:
+            kernel = write_kernel(folder, CLEAN_BANNER, UNLOADED_KERNEL)
+            with self.assertRaises(testloop.TestLoopError) as raised:
+                testloop.deploy("next5", kernel)
+        self.assertIn("previously-pi5.img", str(raised.exception))
+        self.assertEqual((requested, reached), ([], []))
+
+
+class NativeActionTest(Quick):
+    """A native Previous action is posted once and says whether Previous took it."""
+
+    def answered(self, answer):
+        """What native_action() returns where the admin answers ANSWER, and the
+        requests it sent, as (path, data, method, repeatable)."""
+        sent = []
+
+        def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            sent.append((path, data, method, repeatable))
+            return json.dumps(answer).encode("utf-8")
+
+        testloop.request = request
+        return testloop.native_action("next5", ACTION_ROUTE), sent
+
+    def test_a_taken_request_is_accepted_and_sent_once_without_repeats(self):
+        returned, sent = self.answered({testloop.ACCEPTED_MEMBER: True})
+        self.assertEqual(returned, (True, None))
+        self.assertEqual(sent, [(ACTION_ROUTE, b"", "POST", None)])
+
+    def test_a_refused_request_gives_its_reason(self):
+        returned, _ = self.answered({testloop.ACCEPTED_MEMBER: False, testloop.REASON_MEMBER: REASON_PREVIOUS_BUSY})
+        self.assertEqual(returned, (False, REASON_PREVIOUS_BUSY))
+
 
 class DirtyKernelTest(Quick):
     def stand_ins(self):
@@ -595,9 +1133,7 @@ class DirtyKernelTest(Quick):
         testloop.shutdown = lambda host: reached.append("shutdown")
         testloop.put = lambda host, path: reached.append("put")
         testloop.request = lambda host, path, *arguments, **named: reached.append(path) or b"{}"
-        testloop.RESTART_GRACE_SECONDS = 0
         testloop.RESTART_WAIT_SECONDS = QUICK_GIVE_UP_SECONDS
-        testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
         return reached
 
     def test_a_dirty_kernel_is_refused_before_anything_reaches_the_pi(self):
@@ -778,11 +1314,11 @@ class LeaseTest(Leased):
 
 class PowerPanelTest(Quick):
     def stand_ins(self, shows_after, workspace=True, off_after=None, menu_open=False):
-        """The keys, the screen and the log: the panel shows once the power
-        key was pressed SHOWS_AFTER times (never for None), the screen shows
-        the Workspace with nothing in front of it if WORKSPACE, the log
-        tells that the NeXT switched itself off once OFF_AFTER keys were
-        pressed (never for None), and the F12 menu shows if MENU_OPEN until
+        """The keys, the screen and the status: the panel shows once the
+        power key was pressed SHOWS_AFTER times (never for None), the screen
+        shows the Workspace with nothing in front of it if WORKSPACE, the
+        NeXT stops running once OFF_AFTER keys were pressed (never for None,
+        and from the start for 0), and the F12 menu shows if MENU_OPEN until
         its key is pressed."""
         presses = []
 
@@ -805,27 +1341,27 @@ class PowerPanelTest(Quick):
                 return menu_open and testloop.USAGE_F12 not in presses
             return workspace
 
-        def switched_off_since(host, log_before):
-            return off_after is not None and len(presses) >= off_after
+        def runs(host):
+            """False once OFF_AFTER keys were pressed, True for None."""
+            return off_after is None or len(presses) < off_after
 
         testloop.key = key
         testloop.wait_for_screen = wait_for_screen
         testloop.shows = shows
-        testloop.switched_off_since = switched_off_since
+        testloop.runs = runs
         testloop.require_test_build = lambda host: None
-        testloop.read_log = lambda host: ""
         return presses
 
     def test_the_power_key_is_pressed_again_until_the_panel_shows(self):
         presses = self.stand_ins(shows_after=PRESSES_UNTIL_PANEL)
-        self.assertTrue(testloop.open_power_panel("next4", 0))
+        self.assertTrue(testloop.open_power_panel("next4"))
         self.assertEqual(presses, [testloop.USAGE_F10] * PRESSES_UNTIL_PANEL)
 
     def test_no_panel_gives_up_at_the_deadline(self):
         presses = self.stand_ins(shows_after=None)
         started = time.monotonic()
         with self.assertRaises(testloop.TestLoopError):
-            testloop.open_power_panel("next4", 0)
+            testloop.open_power_panel("next4")
         self.assertLess(time.monotonic() - started, QUICK_PANEL_WAIT_SECONDS + LATE_SECONDS)
         self.assertGreaterEqual(len(presses), 2)
 
@@ -834,14 +1370,14 @@ class PowerPanelTest(Quick):
         # the NeXT starts: another press could switch it off.
         presses = self.stand_ins(shows_after=None, workspace=False)
         with self.assertRaises(testloop.TestLoopError):
-            testloop.open_power_panel("next4", 0)
+            testloop.open_power_panel("next4")
         self.assertEqual(presses, [testloop.USAGE_F10])
 
     def test_the_power_key_is_not_pressed_again_once_the_next_is_off(self):
-        # The log is asked before the screen: a key switches a NeXT that is
-        # off on again, whatever the screen shows.
+        # The status is asked before the screen: a key switches a NeXT that
+        # is off on again, whatever the screen shows.
         presses = self.stand_ins(shows_after=None, off_after=1)
-        self.assertFalse(testloop.open_power_panel("next4", 0))
+        self.assertFalse(testloop.open_power_panel("next4"))
         self.assertEqual(presses, [testloop.USAGE_F10])
 
     def test_shutdown_confirms_the_panel(self):
@@ -854,6 +1390,13 @@ class PowerPanelTest(Quick):
         testloop.shutdown("next4")
         self.assertEqual(presses, [testloop.USAGE_F10])
 
+    def test_shutdown_presses_nothing_on_a_next_that_is_off(self):
+        # A key switches a NeXT that is off on again, Return on its Switched
+        # Off panel too.
+        presses = self.stand_ins(shows_after=1, off_after=0, menu_open=True)
+        testloop.shutdown("next4")
+        self.assertEqual(presses, [])
+
     def test_shutdown_closes_an_open_f12_menu_first(self):
         # The menu takes every key while it is open, the power key too.
         presses = self.stand_ins(shows_after=1, off_after=3, menu_open=True)
@@ -864,6 +1407,393 @@ class PowerPanelTest(Quick):
         presses = self.stand_ins(shows_after=1, off_after=2)
         testloop.shutdown("next4")
         self.assertNotIn(testloop.USAGE_F12, presses)
+
+
+class RotatedLogTest(Quick):
+    """A NeXT that switches itself off while the Pi's log file rotates, so
+    the file after the shutdown is shorter than the one before it."""
+
+    def test_shutdown_sees_a_switch_off_while_the_log_rotated(self):
+        presses = []
+
+        def switched_off():
+            """True once Return has confirmed the Power panel."""
+            return testloop.USAGE_RETURN in presses
+
+        testloop.key = lambda host, usage: presses.append(usage)
+        testloop.shows = lambda host, name: name == "power_panel"
+        testloop.require_test_build = lambda host: None
+        testloop.read_log = lambda host: ROTATED_LOG if switched_off() else LOG_BEFORE_ROTATION
+        testloop.status = lambda host: {"test_build": True, "running": not switched_off()}
+        testloop.shutdown("next4")
+        self.assertEqual(presses, [testloop.USAGE_RETURN])
+
+
+class RestartTest(Quick):
+    """restart() is the restart half of restart_into(): it sends no kernel."""
+
+    def stand_ins(self):
+        """A Pi that restarts on the reboot request and whose kernel goes onto its card in pieces; returns the list of
+        the steps taken in order."""
+        steps = []
+
+        def status(host):
+            return {"boot": BOOT_AFTER if "/api/reboot" in steps else BOOT_BEFORE, "commit": "abc", "test_build": True}
+
+        def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            if path == testloop.STATUS_ROUTE:
+                # The wait for the new boot asks for the status with a single attempt (testloop.status_once()).
+                return json.dumps(status(host)).encode("utf-8")
+            steps.append(path)
+            return b"{}"
+
+        testloop.request = request
+        testloop.status = status
+        testloop.put = lambda host, path: steps.append("put")
+        return steps
+
+    def test_restart_alone_sends_no_kernel(self):
+        steps = self.stand_ins()
+        after = testloop.restart("next5", "abc")
+        self.assertEqual(after["boot"], BOOT_AFTER)
+        self.assertEqual(steps, ["/api/reboot"])
+
+    def test_restart_into_puts_the_kernel_and_then_restarts(self):
+        steps = self.stand_ins()
+        after = testloop.restart_into("next5", "previously-pi5.img", "abc")
+        self.assertEqual(after["boot"], BOOT_AFTER)
+        self.assertEqual(steps, ["put", "/api/reboot"])
+
+    def test_restart_refuses_another_kernel_than_the_one_expected(self):
+        self.stand_ins()
+        with self.assertRaises(testloop.TestLoopError) as raised:
+            testloop.restart("next5", "another")
+        self.assertIn("another", str(raised.exception))
+
+
+# The banner a start of the Pi writes, as the log holds it with its time (boards/raspberry-pi/kernel/pi_kernel.cpp), and
+# the line of the first start's banner and of the second's in the logs the tests make.
+FIRST_START_BANNER = "Nov 11 07:00:00.00 prvsly: Previously 0.2.0 (abc, Previous r1858)"
+SECOND_START_BANNER = "Nov 11 08:00:00.00 prvsly: Previously 0.2.0 (def, Previous r1858)"
+# A line of the log that is no banner.
+BODY_LINE = "Nov 11 07:00:01.00 prvsly: the NeXT starts"
+# The route of the admin's older log (kEntryLogOlder in interface/admin-listed-files/listed_files.hpp) and the reason it
+# gives where there is none (kReasonListedFileUnavailable in interface/admin-listed-files/listed_file_routes.hpp).
+OLDER_LOG_ROUTE = "/api/file/log-older"
+REASON_FILE_UNAVAILABLE = "file.unavailable"
+
+
+def log_text(*lines):
+    """LINES as the text of a log file: each line ends with a line end."""
+    return "".join(line + "\n" for line in lines)
+
+
+class LogSinceStartTest(Quick):
+    """The log's text from the last start on, from the current file or, where that begins after the start, from the
+    older one and the current one."""
+
+    def test_the_text_begins_at_the_banner_in_the_current_log(self):
+        current = log_text(BODY_LINE, FIRST_START_BANNER, BODY_LINE)
+        self.assertEqual(testloop.text_since_start(current, ""), log_text(FIRST_START_BANNER, BODY_LINE))
+
+    def test_the_last_of_several_banners_counts(self):
+        current = log_text(FIRST_START_BANNER, BODY_LINE, SECOND_START_BANNER, BODY_LINE)
+        self.assertEqual(testloop.text_since_start(current, ""), log_text(SECOND_START_BANNER, BODY_LINE))
+
+    def test_a_current_log_without_a_banner_continues_the_last_start_of_the_older_one(self):
+        older = log_text(FIRST_START_BANNER, BODY_LINE, SECOND_START_BANNER, BODY_LINE)
+        current = log_text(BODY_LINE, "Nov 11 09:00:00.00 prvsly: later")
+        self.assertEqual(testloop.text_since_start(current, older),
+                         log_text(SECOND_START_BANNER, BODY_LINE) + current)
+
+    def test_no_banner_in_either_log_raises(self):
+        with self.assertRaises(testloop.TestLoopError) as raised:
+            testloop.text_since_start(log_text(BODY_LINE), log_text(BODY_LINE))
+        self.assertIn(testloop.START_BANNER_MARK, str(raised.exception))
+
+    def test_a_banner_alone_on_the_last_line_without_a_line_end_counts(self):
+        self.assertEqual(testloop.text_since_start(BODY_LINE + "\n" + FIRST_START_BANNER, ""), FIRST_START_BANNER)
+
+    def test_the_older_log_is_asked_only_where_the_current_one_has_no_banner(self):
+        asked = []
+        testloop.read_log = lambda host: log_text(FIRST_START_BANNER, BODY_LINE)
+        testloop.read_older_log = lambda host: asked.append(host) or ""
+        self.assertEqual(testloop.log_since_start("next5"), log_text(FIRST_START_BANNER, BODY_LINE))
+        self.assertEqual(asked, [])
+        testloop.read_log = lambda host: log_text(BODY_LINE)
+        older_log = log_text(FIRST_START_BANNER)
+        testloop.read_older_log = lambda host: asked.append(host) or older_log
+        self.assertEqual(testloop.log_since_start("next5"), older_log + log_text(BODY_LINE))
+        self.assertEqual(asked, ["next5"])
+
+
+class OlderLogTest(Quick):
+    """The older log comes through the admin's route for it, signed in, and is empty where the Pi has none."""
+
+    def test_the_older_log_is_its_text(self):
+        with StandInAdmin(bodies={OLDER_LOG_ROUTE: log_text(FIRST_START_BANNER).encode("utf-8")}) as admin:
+            self.assertEqual(testloop.read_older_log(admin.host), log_text(FIRST_START_BANNER))
+            self.assertEqual(admin.paths("GET"), [OLDER_LOG_ROUTE])
+
+    def test_a_pi_without_an_older_log_gives_an_empty_one(self):
+        def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            raise testloop.Refused(method, path, NOT_FOUND, json.dumps({"ok": False, "reason": REASON_FILE_UNAVAILABLE}))
+
+        testloop.request = request
+        self.assertEqual(testloop.read_older_log("next5"), "")
+
+    def test_any_other_refusal_is_passed_on(self):
+        def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            raise testloop.Refused(method, path, FORBIDDEN, json.dumps({"ok": False, "reason": "password.refused"}))
+
+        testloop.request = request
+        with self.assertRaises(testloop.Refused):
+            testloop.read_older_log("next5")
+
+
+# The config.txt the stand-in Pi holds, and the one a test sends in its place: each with the prefix line a kernel install
+# needs (CardConfigReady() in interface/admin-kernel/kernel_place.hpp).
+FIRMWARE_CONFIG = "[all]\n#os_prefix=kernel\n"
+NEW_FIRMWARE_CONFIG = "[pi4]\narm_boost=1\n[all]\n#os_prefix=kernel\n"
+
+
+class FirmwareConfigTest(Quick):
+    """The card's config.txt is read as text, and replaced whole and read back."""
+
+    def stand_in(self, keeps=True):
+        """A Pi whose config.txt is FIRMWARE_CONFIG until a replacement, which it keeps where KEEPS. Returns the
+        requests sent, as (path, data, method, repeatable)."""
+        sent = []
+        held = [FIRMWARE_CONFIG]
+
+        def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            sent.append((path, data, method, repeatable))
+            if method == "POST" and keeps:
+                held[0] = data.decode("utf-8")
+            return held[0].encode("utf-8") if method == "GET" else b'{"ok":true}'
+
+        testloop.request = request
+        return sent
+
+    def test_the_file_is_read_as_text(self):
+        sent = self.stand_in()
+        self.assertEqual(testloop.firmware_config("next4"), FIRMWARE_CONFIG)
+        self.assertEqual(sent, [(testloop.FIRMWARE_CONFIG_ROUTE, None, "GET", None)])
+
+    def test_a_replacement_goes_whole_and_is_read_back(self):
+        sent = self.stand_in()
+        testloop.replace_firmware_config("next4", NEW_FIRMWARE_CONFIG)
+        self.assertEqual(sent, [(testloop.FIRMWARE_CONFIG_ROUTE, NEW_FIRMWARE_CONFIG.encode("utf-8"), "POST", True),
+                                (testloop.FIRMWARE_CONFIG_ROUTE, None, "GET", None)])
+
+    def test_a_file_read_back_that_differs_fails(self):
+        self.stand_in(keeps=False)
+        with self.assertRaises(testloop.TestLoopError):
+            testloop.replace_firmware_config("next4", NEW_FIRMWARE_CONFIG)
+
+
+def testloop_names(path):
+    """The names the Python script at PATH takes from testloop, as (line, name) in the order they stand: each NAME of
+    `testloop.NAME`, under whatever name `import testloop as` gives the module, and each name of `from testloop import`.
+    A script that does not import testloop gives none."""
+    with open(path, encoding="utf-8") as script:
+        tree = ast.parse(script.read(), path)
+    aliases = {alias.asname or alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
+               for alias in node.names if alias.name == TESTLOOP_MODULE}
+    names = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in aliases:
+            names.append((node.lineno, node.attr))
+        elif isinstance(node, ast.ImportFrom) and node.module == TESTLOOP_MODULE:
+            names.extend((node.lineno, alias.name) for alias in node.names)
+    return sorted(names)
+
+
+class ImporterTest(unittest.TestCase):
+    """Every name a script in IMPORTER_FOLDERS takes from testloop is defined in it. The parts of a script that act on
+    a Pi run only against a test Pi, so a name testloop.py no longer has would otherwise first fail there, half way
+    through a shutdown."""
+
+    def test_every_name_taken_from_testloop_is_defined_in_it(self):
+        missing = []
+        for folder in IMPORTER_FOLDERS:
+            for entry in sorted(os.listdir(folder)):
+                path = os.path.join(folder, entry)
+                if not entry.endswith(SCRIPT_SUFFIX) or os.path.samefile(path, testloop.__file__):
+                    continue
+                missing.extend("%s:%d %s" % (os.path.relpath(path, testloop.ROOT), line, name)
+                               for line, name in testloop_names(path) if not hasattr(testloop, name))
+        self.assertEqual(missing, [])
+
+    def test_the_names_are_found_however_the_script_takes_them(self):
+        with tempfile.NamedTemporaryFile("w", suffix=SCRIPT_SUFFIX) as script:
+            script.write("import testloop as loop\nfrom testloop import USAGE_F10\nloop.key(1)\nother.key(2)\n")
+            script.flush()
+            self.assertEqual(testloop_names(script.name), [(2, "USAGE_F10"), (3, "key")])
+
+
+class KernelValuesTest(unittest.TestCase):
+    """The keys' usages and the F12 menu's entries testloop gives the tests are the kernel's, so a change of the header
+    or of the menu fails here rather than on a Pi or in the desktop simulator's run."""
+
+    def read(self, relative):
+        """The text of the file at RELATIVE, a path from the repository's root."""
+        with open(os.path.join(testloop.ROOT, relative), encoding="utf-8") as source:
+            return source.read()
+
+    def test_the_usages_are_the_kernels(self):
+        text = self.read(USAGES_HEADER)
+        names = [name for name in dir(testloop) if name.startswith(USAGE_PREFIX) and name not in USAGES_OUTSIDE_THE_HEADER]
+        self.assertTrue(names)
+        for name in names:
+            with self.subTest(usage=name):
+                found = re.search(USAGE_DEFINITION % name, text)
+                self.assertIsNotNone(found, "PRVSLY_%s is defined in %s" % (name, USAGES_HEADER))
+                self.assertEqual(int(found.group(1), 16), getattr(testloop, name))
+
+    def test_the_typed_keys_are_the_layouts(self):
+        text = self.read(US_LAYOUT_SOURCE)
+        for name, layout_name in LAYOUT_USAGES:
+            with self.subTest(usage=name):
+                found = re.search(LAYOUT_USAGE_DEFINITION % layout_name, text)
+                self.assertIsNotNone(found, "%s is defined in %s" % (layout_name, US_LAYOUT_SOURCE))
+                self.assertEqual(int(found.group(1), 16), getattr(testloop, name))
+        digits = re.search(LAYOUT_DIGITS_DEFINITION, text)
+        self.assertIsNotNone(digits, "kDigits is defined in %s" % US_LAYOUT_SOURCE)
+        self.assertEqual(digits.group(1), testloop.DIGITS_ROW)
+        shifted = re.search(LAYOUT_SHIFTED_DIGITS_DEFINITION, text)
+        self.assertIsNotNone(shifted, "kShiftedDigits is defined in %s" % US_LAYOUT_SOURCE)
+        self.assertEqual(shifted.group(1), testloop.SHIFTED_DIGITS_ROW)
+        symbols = tuple((plain.removeprefix(ESCAPE), above.removeprefix(ESCAPE), int(usage, 16))
+                        for plain, above, usage in re.findall(LAYOUT_SYMBOL_DEFINITION, text))
+        self.assertEqual(symbols, testloop.SYMBOL_KEYS)
+        self.assertEqual(len(testloop.LETTERS), LETTER_KEYS)
+        self.assertEqual(testloop.LETTERS, "".join(sorted(set(testloop.LETTERS))))
+
+    def test_the_entries_are_the_menus(self):
+        text = self.read(MENU_STRUCTURE_SOURCE)
+        start = text.index(ENTRIES_START)
+        labels = re.findall(ENTRY_LABEL, text[start:text.index(ENTRIES_END, start)])
+        for name, label in ENTRY_LABELS:
+            with self.subTest(entry=name):
+                self.assertEqual(labels[getattr(testloop, name)], label)
+        self.assertEqual(len(labels) - testloop.ENTRY_COOLING, testloop.UPS_TO_COOLING)
+
+    def test_the_downs_count_the_rows_that_show(self):
+        self.assertEqual(testloop.downs_to(testloop.ENTRY_ADMINISTRATION), testloop.ENTRY_ADMINISTRATION + 1)
+        self.assertEqual(testloop.downs_to(testloop.ENTRY_ADMINISTRATION, True), testloop.ENTRY_ADMINISTRATION + 1)
+        self.assertEqual(testloop.downs_to(testloop.ENTRY_COOLING, True), testloop.ENTRY_COOLING + 1)
+        self.assertEqual(testloop.downs_to(testloop.ENTRY_RESTART_NEXT, True), testloop.ENTRY_RESTART_NEXT + 1)
+        self.assertEqual(testloop.downs_to(testloop.ENTRY_RESTART_NEXT), testloop.ENTRY_RESTART_NEXT)
+        with self.assertRaises(testloop.TestLoopError):
+            testloop.downs_to(testloop.ENTRY_COOLING)
+
+    def test_the_keys_to_an_entry_count_the_cooling_row(self):
+        self.assertEqual(testloop.keys_to_open(testloop.ENTRY_HIDE, True),
+                         [testloop.USAGE_DOWN] * (testloop.ENTRY_HIDE + 1) + [testloop.USAGE_RETURN])
+        self.assertEqual(testloop.keys_to_open(testloop.ENTRY_HIDE),
+                         [testloop.USAGE_DOWN] * testloop.ENTRY_HIDE + [testloop.USAGE_RETURN])
+
+    def test_only_the_fan_boards_have_a_fan_connector(self):
+        for model in testloop.FAN_CONNECTOR_MODELS:
+            with self.subTest(model=model):
+                self.assertTrue(testloop.fan_connector(model))
+        for model in MODELS_WITHOUT_FAN:
+            with self.subTest(model=model):
+                self.assertFalse(testloop.fan_connector(model))
+
+
+class StandInRun(Quick):
+    """Runs the run command against stand-ins for the build, the deploy, the
+    Pi's screen and the evidence it records, for the tests of what a run
+    leaves behind."""
+
+    # The commit the stand-in build is made from, and the content the
+    # stand-in history has of a declared source.
+    COMMIT = "abc1234"
+    BLOBS = {"boards/raspberry-pi/storage/card.cpp": "0123abcd"}
+
+    def recorded(self, workspace_shows=True, state=None):
+        """What run records on a Pi 5 whose Workspace shows where
+        WORKSPACE_SHOWS, and whose structured state is STATE ({} for None),
+        as the arguments of each call of evidence.record(). The paths it
+        saves the screenshot into go to self.screenshot_paths."""
+        calls = []
+        self.screenshot_paths = []
+
+        def wait(host, name, seconds):
+            if not workspace_shows:
+                raise testloop.TestLoopError("the Workspace did not show")
+            return b"P6"
+
+        stand_ins = {"status": lambda host: {"model": "Raspberry Pi 5"},
+                     "build_test_kernel": lambda raspi: ("previously-pi5.img", self.COMMIT),
+                     "deploy": lambda host, path, expected_git=None: {"commit": expected_git},
+                     "wait_for_screen": wait, "system_state": lambda host: state or {},
+                     "save": lambda path, data: self.screenshot_paths.append(path)}
+        with contextlib.ExitStack() as stack, contextlib.redirect_stdout(io.StringIO()):
+            for name, stand_in in stand_ins.items():
+                stack.enter_context(unittest.mock.patch.object(testloop, name, stand_in))
+            stack.enter_context(unittest.mock.patch.object(testloop.evidence, "committed_blobs",
+                                                           lambda paths, commit, root: dict(self.BLOBS)))
+            stack.enter_context(unittest.mock.patch.object(testloop.evidence, "record",
+                                                           lambda *arguments: calls.append(arguments)))
+            try:
+                testloop.run_run("next5", [])
+            except testloop.TestLoopError:
+                pass
+        return calls
+
+
+class RunEvidenceTest(StandInRun):
+    """run writes its board's artifact for the coverage gate, with the
+    scenarios it passed, and as passed only where it got through."""
+
+    def test_a_run_that_gets_through_passes_its_scenarios(self):
+        self.assertEqual(self.recorded(), [("pi5", self.COMMIT, [testloop.SCENARIO_DEPLOY, testloop.SCENARIO_WORKSPACE],
+                                            True, self.BLOBS, testloop.ROOT)])
+
+    def test_a_running_dimension_is_a_scenario_of_its_own(self):
+        state = {testloop.DIMENSION_MEMBER: {testloop.HALTED_MEMBER: False}}
+        self.assertIn(testloop.SCENARIO_DIMENSION, self.recorded(state=state)[0][2])
+        halted = {testloop.DIMENSION_MEMBER: {testloop.HALTED_MEMBER: True}}
+        self.assertNotIn(testloop.SCENARIO_DIMENSION, self.recorded(state=halted)[0][2])
+
+    def test_a_run_that_fails_records_a_failure(self):
+        """The deploy held, and the run still failed, so it proves nothing."""
+        self.assertEqual(self.recorded(workspace_shows=False),
+                         [("pi5", self.COMMIT, [testloop.SCENARIO_DEPLOY], False, self.BLOBS, testloop.ROOT)])
+
+
+# The screenshot a run saves where it is given no file, as a path from the
+# tree's root (tests/pi/testloop.py's SCREENSHOT_FILE).
+DEFAULT_SCREENSHOT = os.path.join("build", "screen.ppm")
+# The bytes a test saves, and the folders below a temporary one that do not
+# exist yet, as the build/ of a tree that was never built.
+SAVED_BYTES = b"P6 screenshot"
+MISSING_FOLDERS = os.path.join("never", "built")
+
+
+class ScreenshotTest(StandInRun):
+    """A run given no file saves its screenshot into build/ of the tree,
+    whatever folder it starts in, and saving makes a folder that is missing."""
+
+    def test_a_run_given_no_file_saves_under_build_wherever_it_starts(self):
+        started_in = os.getcwd()
+        with tempfile.TemporaryDirectory() as elsewhere:
+            os.chdir(elsewhere)
+            try:
+                self.recorded()
+            finally:
+                os.chdir(started_in)
+        self.assertEqual(self.screenshot_paths, [os.path.join(testloop.ROOT, DEFAULT_SCREENSHOT)])
+
+    def test_saving_makes_a_missing_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, MISSING_FOLDERS, "screen.ppm")
+            testloop.save(path, SAVED_BYTES)
+            with open(path, "rb") as saved:
+                self.assertEqual(saved.read(), SAVED_BYTES)
 
 
 if __name__ == "__main__":

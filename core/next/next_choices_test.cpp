@@ -2,7 +2,8 @@
 // next_choices_test.cpp
 //
 // Tests the choices a NeXT's settings offer (core/next/next_choices.hpp):
-// the machine Previous's settings describe, the memory each machine takes
+// the machine Previous's settings describe, the models each board comes in
+// and the processor and clock each machine has, the memory each machine takes
 // and how it lies in the banks as Previous's own dialog lays it out, the
 // mouse's speed nearest a scale, and the device the NeXT starts from.
 //
@@ -36,6 +37,30 @@ void TestMachines() {
         kName, "each machine Previous describes is one of the seven");
   Check(!next::MachineOf(next::Model::Cube040, false, true) && !next::MachineOf(next::Model::Cube030, true, false), kName,
         "a Color cube and a Turbo NeXT Computer are none");
+}
+
+void TestModelsAndVariants() {
+  Check(next::VariantsOf(next::Model::Cube030) == 1 && next::VariantsOf(next::Model::Cube040) == 2 &&
+            next::VariantsOf(next::Model::Station) == next::kVariants.size(),
+        kName, "the NeXT Computer comes in one model, the NeXTcube in Standard and Turbo, the NeXTstation in all four");
+  bool every = true;
+  for (std::size_t machine = 0; machine < next::kMachines.size(); ++machine) {
+    const next::Machine &each = next::kMachines[machine];
+    every = every && next::MachineOf(each.model, next::VariantOf(each)) == machine &&
+            next::VariantOf(each) < next::VariantsOf(each.model) && next::kModels[next::ModelPlaceOf(each.model)] == each.model;
+  }
+  Check(every, kName, "each of the seven machines is a board in one of the models it comes in, and back");
+  Check(!next::MachineOf(next::Model::Cube040, 2) && !next::MachineOf(next::Model::Station, next::kVariants.size()), kName,
+        "a model the board doesn't come in, and one past the models, is no machine");
+  Check(next::MachineFor(next::Model::Cube040, 1) == kCubeTurbo && next::MachineFor(next::Model::Cube040, 3) == kCube &&
+            next::MachineFor(next::Model::Station, 2) == kStationColor && next::MachineFor(next::Model::Cube030, 1) == 0,
+        kName, "a board chosen while a model is takes it where it comes in it, and is its Standard where not");
+  Check(next::ModelNameOf(next::Model::Cube030) == "NeXT Computer" && next::ModelNameOf(next::Model::Cube040) == "NeXTcube" &&
+            next::ModelNameOf(next::Model::Station) == "NeXTstation",
+        kName, "each board is called by the name of its Standard model");
+  Check(next::ProcessorOf(next::Model::Cube030) == "68030" && next::ProcessorOf(next::Model::Station) == "68040" &&
+            next::MegahertzOf(next::kMachines[kCube]) == 25 && next::MegahertzOf(next::kMachines[kCubeTurbo]) == 33,
+        kName, "the NeXT Computer has a 68030, the others a 68040, at 25 MHz and 33 MHz for a Turbo");
 }
 
 void TestMemory() {
@@ -79,6 +104,7 @@ void TestMouseAndStart() {
 
 int main() {
   TestMachines();
+  TestModelsAndVariants();
   TestMemory();
   TestMouseAndStart();
   return prvsly::test::Finish();

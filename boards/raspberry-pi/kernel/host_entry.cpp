@@ -5,7 +5,7 @@
  * Each passes the call on to the part of the kernel that does the work:
  * the settings (`boards/raspberry-pi/settings/`), the picture and sound
  * (`host_av.hpp`), the input devices (`boards/raspberry-pi/input/`), the
- * log and the system. A test build's web UI keyboard and mouse
+ * log, the SCSI activity LED and the system. A test build's web UI keyboard and mouse
  * (`interface/test-api/testapi.hpp`) join the USB ones here. The `host/`
  * headers say what each call gives on the Pi.
  *
@@ -15,30 +15,41 @@
 #include "host/settings.h"
 #include "host/clock.h"
 #include "host/picture.h"
+#include "host/scsi_activity.h"
 #include "host/sound_output.h"
 #include "host/input.h"
 #include "host/networking.h"
 #include "host/log.h"
+#include "host/spare_core.h"
 #include "host/system.h"
 
 #include "boards/raspberry-pi/admin/shown_claim_code.hpp"
+#include "boards/raspberry-pi/admin/shown_port.hpp"
 #include "boards/raspberry-pi/circle/clock.hpp"
+#include "boards/raspberry-pi/circle/core0_call.hpp"
+#include "boards/raspberry-pi/circle/core_event.hpp"
+#include "boards/raspberry-pi/circle/task_sleep.hpp"
 #include "boards/raspberry-pi/kernel/idle_wait.hpp"
 #include "boards/raspberry-pi/kernel/pi_kernel.hpp"
 #include "boards/raspberry-pi/kernel/log_source.hpp"
+#include "boards/raspberry-pi/kernel/shown_board_name.hpp"
 #include "boards/raspberry-pi/network/link.hpp"
 #include "boards/raspberry-pi/network/name.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "core/memory/span_at.hpp"
+#include "core/sound/sound_state.hpp"
+#include "interface/admin-board/live_readings.hpp"
 #include "interface/test-api/testapi.hpp"
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
+#include "interface/admin-access/claim_code.hpp"
+
+#if PRVSLY_TEST_API
+#include "boards/raspberry-pi/storage/card_hold.hpp"
+#endif
 
 #include <circle/cputhrottle.h>
 #include <circle/machineinfo.h>
-#include <circle/sched/scheduler.h>
-#include <circle/sched/task.h>
-
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -49,10 +60,9 @@
 
 namespace {
 
-/// How long `prvsly_sleep_us()` waits at a time before Circle's tasks run
-/// again: `1` ms. Each round beats `Sleeping`, lets the tasks run and writes
-/// the log out, so a shorter step lets the network and the web UI run more
-/// often during a long wait, and a wait never ends sooner than asked.
+/// How long `prvsly_sleep_us()` waits at a time before it writes the log out
+/// again: `1` ms. Each round also beats `Sleeping`, and a wait never ends
+/// sooner than asked. Circle's tasks run on core 0, not on this core.
 constexpr std::chrono::milliseconds kSleepStep{1};
 
 /// The connection's name in front of the address with Ethernet:
@@ -75,28 +85,6 @@ constexpr const char *kUnnamedBoard = "Raspberry Pi";
 prvsly::Kernel &RunningKernel() { return *prvsly::Kernel::Get(); }
 
 /**
- * @brief Runs a C function once, as a Circle task; the scheduler deletes it
- *        when it ends. `prvsly_run_in_background()` makes one.
- */
-class BackgroundTask : public CTask {
-public:
-  /**
-   * @brief Registers the task with Circle's scheduler, which runs it the
-   *        next time core 1 lets the tasks run.
-   * @param function The function, not `NULL`.
-   * @param argument What it gets, any.
-   */
-  BackgroundTask(void (*function)(void *), void *argument) : m_pFunction(function), m_pArgument(argument) {}
-
-  /** @brief Runs the function, once. */
-  void Run() override { m_pFunction(m_pArgument); }
-
-private:
-  void (*m_pFunction)(void *);  ///< The function, from the constructor.
-  void *m_pArgument;            ///< What it gets, from the constructor.
-};
-
-/**
  * @brief The next key change from the USB keyboards, else from a test
  *        build's web UI.
  * @param kernel The kernel.
@@ -111,6 +99,40 @@ std::optional<input::KeyChange> NextKey(prvsly::Kernel &kernel) {
   }
 #endif
   return change;
+}
+
+/**
+ * @brief The output playing, as `prvsly_sound_playing()` tells it.
+ * @param port The output, as the sound's state names it; none while nothing
+ *        plays.
+ * @return `PRVSLY_PLAYS_USB`, `PRVSLY_PLAYS_HDMI` or
+ *         `PRVSLY_PLAYS_HEADPHONE_JACK` for the output; `PRVSLY_PLAYS_NOTHING`
+ *         for none.
+ */
+enum prvsly_sound_plays PlaysOf(std::optional<prvsly::SoundPort> port) {
+  if (!port) {
+    return PRVSLY_PLAYS_NOTHING;
+  }
+  switch (*port) {
+    case prvsly::SoundPort::Usb:
+      return PRVSLY_PLAYS_USB;
+    case prvsly::SoundPort::Hdmi:
+      return PRVSLY_PLAYS_HDMI;
+    case prvsly::SoundPort::HeadphoneJack:
+      return PRVSLY_PLAYS_HEADPHONE_JACK;
+  }
+  return PRVSLY_PLAYS_NOTHING;
+}
+
+/**
+ * @brief The calling core waits for the cores' event (`WaitForEvent()`), and
+ *        the wait is its idle time in the admin's figures.
+ * @param core The calling core: `prvsly::kSpareCore` in the spare core's
+ *        function, `prvsly::kEmulatorCore` on core 1.
+ */
+void WaitForEventIdle(std::size_t core) {
+  const prvsly::IdleWait wait(RunningKernel().GetMeters(), core);
+  WaitForEvent();
 }
 
 }  // namespace
@@ -147,12 +169,11 @@ int prvsly_settings_save(void) {
 double prvsly_time(void) { return Seconds(ClockNow()); }
 
 void prvsly_sleep_us(unsigned us) {
-  // In small steps, so Circle's tasks keep running.
+  // In small steps, so the log keeps moving and the watch sees the wait.
   prvsly::Kernel &kernel = RunningKernel();
   const ClockTicks end = ClockNow() + std::chrono::microseconds{us};
   for (;;) {
     kernel.GetCore1Beat().Beat(Core1Stage::Sleeping);
-    CScheduler::Get()->Yield();
     kernel.DrainLog();
     const ClockTicks now = ClockNow();
     if (now >= end) {
@@ -181,12 +202,7 @@ void prvsly_picture_show(int wait_vsync) { RunningKernel().GetAv().Present(wait_
 
 int prvsly_picture_ready(void) { return RunningKernel().GetAv().FrameReady() ? 1 : 0; }
 
-void prvsly_picture_times(double *tasks, double *log, double *picture) {
-  const PresentTimes times = RunningKernel().GetAv().TakePresentTimes();
-  *tasks = times.tasks;
-  *log = times.log;
-  *picture = times.picture;
-}
+void prvsly_picture_times(struct prvsly_show_times *times) { *times = RunningKernel().GetAv().TakePresentTimes(); }
 
 void prvsly_display_size(int *width, int *height) {
   const DisplaySize size = RunningKernel().GetAv().Display();
@@ -208,6 +224,14 @@ unsigned prvsly_sound_latency_frames(void) { return RunningKernel().GetAv().Soun
 unsigned prvsly_sound_free_frames(void) { return RunningKernel().GetAv().SoundFreeFrames(); }
 
 void prvsly_sound_write(const int16_t *samples, unsigned frames) { RunningKernel().GetAv().SoundWrite(samples, frames); }
+
+enum prvsly_sound_plays prvsly_sound_playing(char *name, unsigned size) {
+  const prvsly::SoundState state = RunningKernel().GetAv().Sound().State();
+  if (name != nullptr && size != 0) {
+    prvsly::CopyText(state.name.View(), std::span<char>{name, size});
+  }
+  return PlaysOf(state.port);
+}
 
 int prvsly_key_event(int *usage, int *pressed) {
   prvsly::Kernel &kernel = RunningKernel();
@@ -245,6 +269,11 @@ int prvsly_mouse_read(int *dx, int *dy, int *buttons) {
   input::Mouse &mouse = RunningKernel().GetMouse();
   input::MouseMotion motion = mouse.Take();
 #if PRVSLY_TEST_API
+  // A hold of the card the test loop asked for (`card::HoldIfRequested()`), taken here because the input poll reads the
+  // mouse on every tick of the NeXT, 200 times a second of its time, and holds no lock of the card. Previous sleeps only
+  // while it runs ahead of real time (`Timing_Sync()` in `third_party/previous/src/timing.c`), and without a display a
+  // frame comes a few times a second, so neither of those turns comes soon enough.
+  prvsly::card::HoldIfRequested();
   // The web UI's mouse is always there in a test build.
   const input::MouseMotion injected = prvsly::TestApiMouseTake();
   motion.dx += injected.dx;
@@ -264,20 +293,27 @@ void prvsly_reboot(void) { RunningKernel().Reboot(); }
 
 void prvsly_power_off(void) { RunningKernel().PowerOff(); }
 
-const char *prvsly_network_name(void) { return prvsly::NetworkName(); }
+const char *prvsly_network_name(void) {
+  static std::array<char, prvsly::TextLine::kLengthMax + 1> name{};
+  prvsly::CallOnCore0([&] { prvsly::CopyText(prvsly::NetworkName(), name); });
+  return name.data();
+}
 
 int prvsly_network_address(char *address, unsigned size) {
   return prvsly::NetworkAddress(std::span<char>{address, size}) ? 1 : 0;
 }
 
 int prvsly_admin_claim_code(char *code, unsigned size) {
-  const std::optional<std::string_view> shown = prvsly::PublishedClaimCode();
-  if (!shown || size == 0) {
+  std::array<char, prvsly::admin::kClaimCodeDigits> digits{};
+  const std::size_t length = prvsly::PublishedClaimCode(digits);
+  if (length == 0 || size == 0) {
     return 0;
   }
-  prvsly::CopyText(*shown, std::span<char>{code, size});
+  prvsly::CopyText(std::string_view{digits.data(), length}, std::span<char>{code, size});
   return 1;
 }
+
+unsigned prvsly_admin_port(void) { return prvsly::PublishedAdminPort(); }
 
 void prvsly_network_status(char *text, unsigned size) {
   const std::span<char> out{text, size};
@@ -296,30 +332,23 @@ int prvsly_wifi_scan(struct prvsly_wifi_network *aps, int max) {
   std::array<prvsly::AccessPoint, kScanNetworksMax> found{};
   const std::span<prvsly::AccessPoint> room =
       std::span<prvsly::AccessPoint>{found}.first(std::min<std::size_t>(found.size(), max > 0 ? static_cast<std::size_t>(max) : 0));
-  const int count = prvsly::ScanWifi(room, prvsly_sleep_us);
+  const int count = prvsly::ScanWifi(room, prvsly::SleepAsATask);
   const std::span<prvsly_wifi_network> out{aps, room.size()};
   for (std::size_t index = 0; count > 0 && index < static_cast<std::size_t>(count); ++index) {
     const prvsly::AccessPoint &point = prvsly::At(room, index);
     prvsly_wifi_network &ap = prvsly::At(out, index);
-    prvsly::CopyText(point.ssid.data(), ap.ssid);
+    std::copy_n(point.ssid.begin(), point.ssid_length, std::span{ap.ssid}.begin());
+    prvsly::At(std::span{ap.ssid}, point.ssid_length) = '\0';
+    ap.ssid_length = static_cast<unsigned>(point.ssid_length);
     ap.signal = point.signal;
     ap.secure = point.secure ? 1 : 0;
   }
   return count;
 }
 
-// Circle's scheduler owns a task once it is constructed, and deletes it when
-// it ends, which the analyzer can't see.
-// NOLINTBEGIN(cppcoreguidelines-owning-memory,clang-analyzer-cplusplus.NewDeleteLeaks)
-int prvsly_run_in_background(void (*fn)(void *arg), void *arg) {
-  static_cast<void>(new BackgroundTask(fn, arg));
-  return 1;
-}
-// NOLINTEND(cppcoreguidelines-owning-memory,clang-analyzer-cplusplus.NewDeleteLeaks)
-
 const char *prvsly_board_name(void) {
   const char *name = CMachineInfo::Get()->GetMachineName();
-  return name != nullptr ? name : kUnnamedBoard;
+  return name != nullptr ? prvsly::ShownBoardName(name) : kUnnamedBoard;
 }
 
 enum prvsly_board prvsly_which_board(void) {
@@ -337,13 +366,49 @@ enum prvsly_board prvsly_which_board(void) {
   }
 }
 
+int prvsly_fan_connector(void) {
+  const enum prvsly_board board = prvsly_which_board();
+  return board == PRVSLY_BOARD_PI5 || board == PRVSLY_BOARD_CM5 ? 1 : 0;
+}
+
 void prvsly_cpu_status(unsigned *mhz, unsigned *celsius) {
   CCPUThrottle *throttle = CCPUThrottle::Get();
   *mhz = throttle != nullptr ? throttle->GetClockRate() / kHzPerMHz : 0;
   *celsius = throttle != nullptr ? throttle->GetTemperature() : 0;
 }
 
+void prvsly_live_readings_tick(void) { prvsly::f12::UpdateLiveReadings(prvsly_time()); }
+
 void prvsly_log(const char *message) { prvsly::LogText(prvsly::kKernelLogSource, LogNotice, message); }
+
+void prvsly_scsi_activity(void) { RunningKernel().GetScsiActivity().Trigger(); }
+
+int prvsly_spare_core_available(void) { return 1; }
+
+int prvsly_spare_core_start(void (*run)(void *context), void *context) {
+  if (!RunningKernel().GetSpareTask().Give(run, context)) {
+    return 0;
+  }
+  prvsly::WakeWaitingCores();
+  return 1;
+}
+
+void prvsly_spare_core_wait(void) { WaitForEventIdle(prvsly::kSpareCore); }
+
+void prvsly_spare_core_wake(void) { prvsly::WakeWaitingCores(); }
+
+void prvsly_emulator_core_wait(void) { WaitForEventIdle(prvsly::kEmulatorCore); }
+
+void prvsly_emulator_core_wake(void) { prvsly::WakeWaitingCores(); }
+
+void prvsly_spare_core_join(void) {
+  // The function returns within a few of its rounds once it is told to and woken, so core 1 looks until it has.
+  const prvsly::CoreTask &task = RunningKernel().GetSpareTask();
+  while (task.Busy()) {
+  }
+}
+
+int prvsly_spare_core_current(void) { return CMultiCoreSupport::ThisCore() == prvsly::kSpareCore ? 1 : 0; }
 
 }  // extern "C"
 // NOLINTEND(bugprone-easily-swappable-parameters)

@@ -8,6 +8,8 @@
 #include "emulator/previous/screen/screen_copy.hpp"
 
 #include "core/memory/span_at.hpp"
+#include "core/picture/pixel_lines.hpp"
+#include "core/picture/rgb565.hpp"
 
 #include <algorithm>
 #include <array>
@@ -16,10 +18,6 @@ namespace prvsly {
 
 namespace {
 
-/// The pixels more on each line of a machine that isn't a Turbo: `32`, so
-/// its lines are 1152 pixels apart in video memory (`LineBytes()`), 288
-/// bytes in monochrome and 2304 in colour.
-constexpr std::size_t kUnshownPixels = 32;
 /// Monochrome pixels a byte of video memory holds: `4`, so a shown line is
 /// 280 bytes.
 constexpr std::size_t kGreyPixelsPerByte = 4;
@@ -49,27 +47,17 @@ constexpr unsigned kChannelMask = 0xFU;
 /// A 4-bit channel's step on 8 bits: `0x11`, so `0x0` is `0x00` and `0xF` is
 /// `0xFF`.
 constexpr unsigned kChannelStep = 0x11U;
-/// The 5 of red's 8 bits RGB565 keeps, its top ones: `0xF8`.
-constexpr unsigned kRed565Mask = 0xF8U;
-/// Where they go: up `8`, to bits 11 to 15.
-constexpr unsigned kRed565Shift = 8;
-/// The 6 of green's 8 bits RGB565 keeps, its top ones: `0xFC`.
-constexpr unsigned kGreen565Mask = 0xFCU;
-/// Where they go: up `3`, to bits 5 to 10.
-constexpr unsigned kGreen565Shift = 3;
-/// Blue's 8 bits shifted down to their top 5: `3`, to bits 0 to 4.
-constexpr unsigned kBlue565Shift = 3;
 
 /**
- * @brief A colour as RGB565.
+ * @brief A colour as RGB565, as `av::Rgb565FromRgb()` makes it.
  * @param red Red, `0` to `255`; its top 5 bits are kept.
  * @param green Green, `0` to `255`; its top 6 bits are kept.
  * @param blue Blue, `0` to `255`; its top 5 bits are kept.
  * @return The pixel: red in bits 15 to 11, green in 10 to 5, blue in 4 to 0.
  */
 constexpr std::uint16_t Rgb565(unsigned red, unsigned green, unsigned blue) {
-  return static_cast<std::uint16_t>(((red & kRed565Mask) << kRed565Shift) | ((green & kGreen565Mask) << kGreen565Shift) |
-                                    (blue >> kBlue565Shift));
+  return av::Rgb565FromRgb(static_cast<std::uint8_t>(red), static_cast<std::uint8_t>(green),
+                           static_cast<std::uint8_t>(blue));
 }
 
 /// The four monochrome pixels of a byte of video memory, as RGB565.
@@ -105,23 +93,29 @@ constexpr std::array<std::uint16_t, kColorValues> kColors = [] {
 
 /**
  * @brief The bytes of a line of video memory that are shown.
- * @param color `true` if the display is in colour, `false` for monochrome.
- * @return The bytes: `2240` in colour, `280` in monochrome.
+ * @param format The display's format.
+ * @return The bytes: `4480` on a NeXTdimension, `2240` in color and `280` in monochrome.
  */
-constexpr std::size_t ShownBytes(bool color) {
-  return color ? kNextScreenWidth * kColorBytesPerPixel : kNextScreenWidth / kGreyPixelsPerByte;
+constexpr std::size_t ShownBytes(const VideoFormat &format) {
+  if (format.dimension) {
+    return kNextScreenWidth * kDimensionBytesPerPixel;
+  }
+  return format.color ? kNextScreenWidth * kColorBytesPerPixel : kNextScreenWidth / kGreyPixelsPerByte;
 }
 
 /**
  * @brief The bytes from one line of video memory to the next.
  * @param format The display's format.
- * @return The bytes: on a Turbo the shown bytes, `ShownBytes()`; on the
- *         others `2304` in colour and `288` in monochrome, with
- *         `kUnshownPixels` more.
+ * @return The bytes: on a NeXTdimension `kDimensionLineBytes`; on a Turbo
+ *         the shown bytes, `ShownBytes()`; on the others `2304` in colour
+ *         and `288` in monochrome, with `kUnshownPixels` more.
  */
 constexpr std::size_t LineBytes(VideoFormat format) {
+  if (format.dimension) {
+    return kDimensionLineBytes;
+  }
   if (format.turbo) {
-    return ShownBytes(format.color);
+    return ShownBytes(format);
   }
   const std::size_t pixels = kNextScreenWidth + kUnshownPixels;
   return format.color ? pixels * kColorBytesPerPixel : pixels / kGreyPixelsPerByte;
@@ -135,7 +129,7 @@ void ScreenCopy::Attach(std::span<std::uint16_t> pixels, std::size_t pitch) {
   m_bValid = false;
 }
 
-bool ScreenCopy::Copy(std::span<const std::uint8_t> video, VideoFormat format, bool force) {
+bool ScreenCopy::Copy(std::span<const std::uint8_t> video, VideoFormat format, bool force, ScreenRowMarks *stored) {
   if (m_nPitch < kNextScreenWidth || m_Pixels.size() < m_nPitch * kNextScreenHeight) {
     return false;
   }
@@ -147,29 +141,36 @@ bool ScreenCopy::Copy(std::span<const std::uint8_t> video, VideoFormat format, b
     }
     return blank;
   }
-  const std::size_t shown = ShownBytes(format.color);
+  const std::size_t shown = ShownBytes(format);
   const std::size_t stride = LineBytes(format);
   if (video.size() < (stride * (kNextScreenHeight - 1)) + shown) {
     return false;
   }
-  if (m_Seen.Empty() && !m_Seen.Allocate(ShownBytes(true) * kNextScreenHeight)) {
+  const bool marked = stored != nullptr;
+  if (!marked && m_Seen.Empty() && !m_Seen.Allocate(ShownBytes(VideoFormat{.dimension = true}) * kNextScreenHeight)) {
     return false;
   }
-  if (format.color != m_Format.color || format.turbo != m_Format.turbo || force) {
+  if (format.color != m_Format.color || format.turbo != m_Format.turbo || format.dimension != m_Format.dimension ||
+      marked != m_bMarked || force) {
     m_Format = format;
+    m_bMarked = marked;
     m_bValid = false;
   }
-  const std::size_t redraw_from = kNextScreenHeight - std::min(m_nBottom, kNextScreenHeight);
-  m_nBottom = 0;
+  const std::size_t redraw_from = std::min(m_nRedrawFirst, kNextScreenHeight);
+  const std::size_t redraw_to = redraw_from + std::min(m_nRedrawCount, kNextScreenHeight - redraw_from);
+  m_nRedrawFirst = 0;
+  m_nRedrawCount = 0;
   bool copied = false;
   for (std::size_t y = 0; y < kNextScreenHeight; ++y) {
     const std::span<const std::uint8_t> line = video.subspan(y * stride, shown);
-    const std::span<std::uint8_t> seen = m_Seen.Span().subspan(y * shown, shown);
-    if (m_bValid && y < redraw_from && std::ranges::equal(line, seen)) {
+    const bool redrawn = y >= redraw_from && y < redraw_to;
+    // Asked first for every line, so a line converted for another reason
+    // has its mark taken as well, before it is read.
+    const bool changed = Changed(y, line, stored);
+    if (m_bValid && !redrawn && !changed) {
       continue;
     }
-    std::ranges::copy(line, seen.begin());
-    Convert(line, format.color, m_Pixels.subspan(y * m_nPitch, kNextScreenWidth));
+    Convert(line, format, m_Pixels.subspan(y * m_nPitch, kNextScreenWidth));
     copied = true;
   }
   m_bValid = true;
@@ -180,12 +181,29 @@ void ScreenCopy::Invalidate() {
   m_bValid = false;
 }
 
-void ScreenCopy::RedrawBottom(std::size_t lines) {
-  m_nBottom = lines;
+void ScreenCopy::RedrawRows(std::size_t first, std::size_t count) {
+  m_nRedrawFirst = first;
+  m_nRedrawCount = count;
 }
 
-void ScreenCopy::Convert(std::span<const std::uint8_t> line, bool color, std::span<std::uint16_t> out) {
-  if (color) {
+bool ScreenCopy::Changed(std::size_t row, std::span<const std::uint8_t> line, ScreenRowMarks *stored) {
+  if (stored != nullptr) {
+    return stored->Take(row);
+  }
+  const std::span<std::uint8_t> seen = m_Seen.Span().subspan(row * line.size(), line.size());
+  if (std::ranges::equal(line, seen)) {
+    return false;
+  }
+  std::ranges::copy(line, seen.begin());
+  return true;
+}
+
+void ScreenCopy::Convert(std::span<const std::uint8_t> line, const VideoFormat &format, std::span<std::uint16_t> out) {
+  if (format.dimension) {
+    av::BgraToRgb565(line, out.first(kNextScreenWidth));
+    return;
+  }
+  if (format.color) {
     for (std::size_t pixel = 0; pixel < kNextScreenWidth; ++pixel) {
       const unsigned high = At(line, pixel * kColorBytesPerPixel);
       const unsigned low = At(line, (pixel * kColorBytesPerPixel) + 1);

@@ -15,17 +15,15 @@
 #include "core/network/time_zone.hpp"
 #include "core/next/next_ufs.hpp"
 #include "core/settings/settings.h"
+#include "core/storage/open_file.hpp"
 #include "core/text/text_line.hpp"
 #include "emulator/previous/machine/machine_internal.hpp"
 #include "host/log.h"
 #include "host/settings.h"
 
-#include <sys/types.h>
-
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <span>
 
 #include <configuration.h>
@@ -35,55 +33,38 @@ namespace {
 /// Where NeXTSTEP keeps its time zone in its root file system:
 /// `"/private/etc/zoneinfo/localtime"`.
 constexpr const char *kZonePath = "/private/etc/zoneinfo/localtime";
-/// The mode a disk image is opened in to change bytes of it: `"rb+"`, as
-/// Previous opens a disk the NeXT writes to.
-constexpr const char *kUpdateMode = "rb+";
 
-/** @brief A disk image on the card, a file opened for reading and writing. */
+/**
+ * @brief A disk image on the card, opened for reading and changing in place,
+ *        as Previous opens a disk the NeXT writes to.
+ *
+ * It closes when it ends, which pushes what was written out to the card.
+ */
 class ImageFile final : public prvsly::next::ImageStorage {
 public:
   /**
    * @brief Opens a disk image.
    * @param path The image's path, as Previous opens it.
    */
-  explicit ImageFile(const char *path) : m_File(std::fopen(path, kUpdateMode)) {}
-
-  ImageFile(const ImageFile &) = delete;
-  ImageFile &operator=(const ImageFile &) = delete;
-  ImageFile(ImageFile &&) = delete;
-  ImageFile &operator=(ImageFile &&) = delete;
-
-  /** @brief Closes the image, which pushes what was written out to the card. */
-  ~ImageFile() override {
-    if (m_File != nullptr) {
-      static_cast<void>(std::fclose(m_File));  // NOLINT(cppcoreguidelines-owning-memory): stdio's FILE, opened in the constructor
-    }
-  }
+  explicit ImageFile(const char *path) : m_File(path, prvsly::FileUse::Update) {}
 
   /**
    * @brief Whether the image could be opened.
    * @return `true` if it is open, `false` if the file is not there or could
    *         not be opened for writing.
    */
-  [[nodiscard]] bool IsOpen() const { return m_File != nullptr; }
+  [[nodiscard]] bool IsOpen() const { return m_File.IsOpen(); }
 
   [[nodiscard]] bool Read(std::uint64_t offset, std::span<std::byte> out) override {
-    return Seek(offset) && std::fread(out.data(), 1, out.size(), m_File) == out.size();
+    return m_File.Seek(offset) && m_File.Read(out) == out.size();
   }
 
   [[nodiscard]] bool Write(std::uint64_t offset, std::span<const std::byte> data) override {
-    return Seek(offset) && std::fwrite(data.data(), 1, data.size(), m_File) == data.size();
+    return m_File.Seek(offset) && m_File.Write(data);
   }
 
 private:
-  /**
-   * @brief Moves to a place in the image.
-   * @param offset The place in bytes from the image's start.
-   * @return `true` once there.
-   */
-  [[nodiscard]] bool Seek(std::uint64_t offset) { return m_File != nullptr && fseeko(m_File, static_cast<off_t>(offset), SEEK_SET) == 0; }
-
-  std::FILE *m_File = nullptr;  ///< The open image; `nullptr` if it did not open.
+  prvsly::OpenFile m_File;  ///< The image, open from the constructor on unless it did not open.
 };
 
 /**

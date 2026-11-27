@@ -11,6 +11,7 @@
 #ifndef PRVSLY_CORE_TEXT_TEXT_BYTES_HPP_
 #define PRVSLY_CORE_TEXT_TEXT_BYTES_HPP_
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -35,6 +36,16 @@ namespace prvsly {
 [[nodiscard]] inline std::string_view TextOfBytes(std::span<const std::uint8_t> bytes) {
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes are characters
   return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
+}
+
+/**
+ * @brief Bytes to be filled, as characters to be filled, for a reader that writes characters into them.
+ * @param bytes Any bytes, also none.
+ * @return A view of the same memory; it lives as long as @p bytes do.
+ */
+[[nodiscard]] inline std::span<char> CharsOfBytes(std::span<std::byte> bytes) {
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes are characters
+  return {reinterpret_cast<char *>(bytes.data()), bytes.size()};
 }
 
 }  // namespace prvsly

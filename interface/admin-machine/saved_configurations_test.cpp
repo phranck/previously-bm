@@ -181,7 +181,7 @@ std::vector<SavedMachine> Read(std::string_view text) { return admin::ParseSaved
 void TestReading() {
   const SavedChange kept = Keep({}, "\"Meine Kiste\"");
   const std::vector<SavedMachine> back = Read(admin::SerializeSaved(kept.machines).value_or(""));
-  Check(back.size() == 1 && back.front().name == "Meine Kiste" && back.front().machine.Get().kind == admin::kNextStation &&
+  Check(back.size() == 1 && back.front().name == "Meine Kiste" && back.front().machine.Get().kind == admin::MachineType::kNextStation &&
             back.front().machine.Get().turbo && back.front().machine.Get().colour && back.front().machine.Get().banks == admin::Banks{32, 32, 32, 32},
         kName, "what was saved comes back as a machine, its name its identifier");
   std::vector<SavedMachine> three;
@@ -349,14 +349,17 @@ void TestValues() {
   const Body odd(R"({"kind": "2", "turbo": 1, "mhz": "40", "colour": "yes", "dimensions": "64", "banks": [true, "8", null, [1], 5, 6],
                      "dsp": 1, "dsp_memory": 24.0, "floppy": null, "optical": [], "ethernet": 0, "socket": "Twisted-Pair", "printer": {}})");
   const Machine machine = admin::MachineFromValues(Values(odd));
-  Check(machine.kind == admin::kNextStation && machine.turbo && machine.mhz == 40 && machine.colour && machine.dimensions == admin::kNoBoards &&
+  Check(machine.kind == admin::MachineType::kNextStation && machine.turbo && machine.mhz == 40 && machine.colour && machine.dimensions == admin::kNoBoards &&
             machine.banks == admin::Banks{1, 8, 0, 0} && !machine.dsp && machine.dsp_memory == 0 && !machine.floppy && !machine.optical &&
             !machine.ethernet && !machine.socket && !machine.printer,
         kName, "values of another kind are read as the Python admin reads them, and a text where an array belongs, or a fraction, falls back");
   const Machine none = admin::MachineFromValues(std::nullopt);
-  Check(none.kind == admin::kNextCube && none.mhz == 0 && none.floppy && none.ethernet && !none.optical && !none.printer &&
+  Check(none.kind == admin::MachineType::kNextCube && none.mhz == 0 && none.floppy && none.ethernet && !none.optical && !none.printer &&
             none.dimensions == admin::kNoBoards && !none.dsp && none.socket == admin::Socket::kThinWire,
         kName, "no values at all is a cube with what an entry of before the choices was saved with");
+  const Body unknown(R"({"kind": 99})");
+  Check(admin::MachineFromValues(Values(unknown)).kind == admin::MachineType::kUnknown, kName,
+        "an unknown JSON machine number has no valid machine meaning");
   std::array<char, 1024> buffer{};
   prvsly::json::Writer writer(buffer);
   writer.BeginObject();

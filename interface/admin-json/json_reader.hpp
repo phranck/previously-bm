@@ -131,6 +131,16 @@ public:
    */
   [[nodiscard]] std::optional<std::size_t> Text(std::span<char> out) const;
 
+  /**
+   * @brief The bytes a string takes between its quotes, as written.
+   *
+   * Its text after the escapes takes no more, so a buffer of this size always
+   * holds what `Text()` writes.
+   *
+   * @return The count; `0` for any value that is no string.
+   */
+  [[nodiscard]] std::size_t WrittenBytes() const;
+
 private:
   const DocumentBase *m_Document;  ///< The document the value belongs to.
   std::size_t m_nIndex;            ///< Its place in the document's nodes.
@@ -160,10 +170,14 @@ public:
    * failed to parse holds nothing.
    *
    * @param text The body, any bytes.
+   * @param string_bytes_max The most bytes of a string value between its
+   *        quotes, as written: `kStringBytesMax` by default, more for a
+   *        document from elsewhere whose texts run longer. A key keeps
+   *        `kKeyBytesMax` whatever this says.
    * @return `true` if it is one JSON value within the limits and within
    *         `Capacity()` values, `false` for anything else.
    */
-  [[nodiscard]] bool Parse(std::string_view text);
+  [[nodiscard]] bool Parse(std::string_view text, std::size_t string_bytes_max = kStringBytesMax);
 
   /**
    * @brief The body's value.

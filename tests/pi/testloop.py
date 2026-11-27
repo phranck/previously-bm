@@ -10,9 +10,13 @@ cleanly before every restart, and tells what the screen shows through
 tests/pi/screens.py, which tests/desktop/run.py uses too.
 
 HOST is a name or an address with an optional :PORT; the admin's port,
-80, is the default. The admin asks for its password: set
-PRVSLY_ADMIN_PASSWORD to it, or PRVSLY_ADMIN_PASSWORD_FILE to a file whose
-first line it is. A Pi that has no password yet takes it from claim.
+8810 (DEFAULT_ADMIN_PORT), is the default. The admin asks for its password. It is
+PRVSLY_ADMIN_PASSWORD where that is set, or the first line of the file
+PRVSLY_ADMIN_PASSWORD_FILE names. Without either it is the first line of
+~/.local/share/previously/test-admin-password (DEFAULT_PASSWORD_FILE),
+which holds the password the test Pis (pilock.HOSTS) take. A test that
+changes a Pi's password sets it back to that one before it releases the
+Pi's lease. A Pi that has no password yet takes it from claim.
 
     testloop.py status HOST
     testloop.py claim HOST --who NAME
@@ -21,6 +25,7 @@ first line it is. A Pi that has no password yet takes it from claim.
     testloop.py mouse HOST DX DY [BUTTONS] --who NAME
     testloop.py card HOST on|off --who NAME
     testloop.py log HOST [FILE] --who NAME
+    testloop.py firmware-config HOST [FILE] --who NAME
     testloop.py wait HOST SCREEN [SECONDS] --who NAME
     testloop.py shutdown HOST --who NAME
     testloop.py put HOST KERNEL --who NAME
@@ -45,13 +50,21 @@ card shows the test card in place of the NeXT's picture, in the middle of
 a black display at a whole multiple of its size, as the F12 menu's picture
 is shown, or shows the NeXT's picture again.
 
+firmware-config prints the card's config.txt, or replaces it with the text
+of FILE and reads it back; the firmware reads it at the Pi's next start.
+The admin takes only a file with the prefix line a kernel install needs.
+
 build makes a test build of the kernel for a board, with make pi4 or make
 pi5, and prints its path. put copies a kernel to the card without
 restarting. deploy refuses a kernel built from uncommitted changes, whose
 banner names a commit ending in -dirty, before anything reaches the Pi.
 run builds the kernel for the Pi at HOST, deploys it, checks that the Pi
 runs exactly that build, waits for the Workspace and saves a screenshot;
-it refuses a tree with uncommitted changes before it builds.
+it refuses a tree with uncommitted changes before it builds. Done or not, it
+writes the run's artifact for the coverage gate, build/evidence/pi4.json or
+pi5.json (scripts/gates/evidence.py): the commit, whether the run passed,
+which of its scenarios did (SCENARIO_DEPLOY, SCENARIO_WORKSPACE,
+SCENARIO_DIMENSION), and the content of each source declared for the board.
 
 Only Python's standard library is needed (docs/adr/0008).
 """
@@ -68,37 +81,163 @@ import sys
 import threading
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 
 import pilock
 import screens
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.append(os.path.join(ROOT, "scripts", "build"))
+sys.path.append(os.path.join(ROOT, "scripts", "gates"))
 
-# USB HID usages of the keys this tool presses.
-USAGE_F10 = 0x43  # the NeXT's power key (docs/USER_GUIDE.md)
+import evidence  # noqa: E402  (scripts/gates: what a run proves for the coverage gate)
+import kernel_build  # noqa: E402  (scripts/build: a kernel's banner and build, as check_card.py reads them)
+
+# USB HID usages of the keys this tool, tests/pi/checks.py and
+# tests/desktop/run.py press. Each is the value of its PRVSLY_USAGE_ in
+# core/input/usages.h where that header names the key, which
+# test_the_usages_are_the_kernels in testloop_test.py compares them with.
+USAGE_F10 = 0x43  # the NeXT's power key (docs/guide.md)
 USAGE_F12 = 0x45  # the F12 menu's key, which closes it wherever its focus is
-USAGE_RETURN = 0x28
-USAGE_ESCAPE = 0x29
+USAGE_RETURN = 0x28  # Return, which opens the F12 menu's entry that is lit and presses the button with the focus
+USAGE_ESCAPE = 0x29  # Escape, back in the F12 menu: from a panel to the menu, and from the menu out of it
+USAGE_A = 0x04  # the letter A, which usages.h does not name, as the kernel does nothing by it
+USAGE_DOWN = 0x51  # the down arrow: the F12 menu's next entry, and a list's next row
+USAGE_UP = 0x52  # the up arrow: the F12 menu's entry before, and a list's row before
+USAGE_RIGHT = 0x4F  # the right arrow: the next of a choice's options
+USAGE_LEFT = 0x50  # the left arrow: the option before of a choice's options
+USAGE_TAB = 0x2B  # the F12 menu's next control
+USAGE_SPACE = 0x2C  # the F12 menu's press of the control or button with the focus
+USAGE_DELETE = 0x4C  # the forward Delete key, which empties the F12 menu's entry with the focus
+# The left Shift key: `0xE1`. Held with Tab, it turns the F12 menu's Tab back (kShift in interface/f12/menu_input.cpp),
+# as the test API's held keys answer prvsly_key_modifiers() (boards/raspberry-pi/kernel/host_entry.cpp).
+USAGE_LEFT_SHIFT = 0xE1
+# The digit 1, the first key of the digits' row, which usages.h does not name either: `0x1E`. The row's keys follow it
+# in the order of DIGITS_ROW (kUsageOne and kDigits in core/input/us_layout.cpp, which
+# test_the_typed_keys_are_the_layouts in testloop_test.py compares them with).
+USAGE_ONE = 0x1E
+# The lower case letters, whose keys follow USAGE_A in this order, and the digits' row, whose keys follow USAGE_ONE in
+# this order: `"1234567890"` (typing_usages()).
+LETTERS = "abcdefghijklmnopqrstuvwxyz"
+DIGITS_ROW = "1234567890"
+# The capitals, the keys of LETTERS with Shift, in the same order.
+CAPITALS = LETTERS.upper()
+# The digits' row with Shift, in the order of its keys: `"!@#$%^&*()"` (kShiftedDigits in core/input/us_layout.cpp).
+SHIFTED_DIGITS_ROW = "!@#$%^&*()"
+# The US keyboard's symbol keys outside the digits' row as (character without Shift, character with Shift, USB HID
+# usage), from minus at `0x2D` to slash at `0x38` (kSymbols in core/input/us_layout.cpp, which
+# test_the_typed_keys_are_the_layouts in testloop_test.py compares them with).
+SYMBOL_KEYS = (("-", "_", 0x2D), ("=", "+", 0x2E), ("[", "{", 0x2F), ("]", "}", 0x30), ("\\", "|", 0x31),
+               (";", ":", 0x33), ("'", '"', 0x34), ("`", "~", 0x35), (",", "<", 0x36), (".", ">", 0x37),
+               ("/", "?", 0x38))
 
-# Each Pi by the model name /api/status gives: its RASPPI (Circle's
-# Config.mk) and the kernel file its firmware loads (sdcard/config.txt).
+# The F12 menu's entries, by their place from the top (kEntries in
+# interface/f12/menu_structure.cpp, which test_the_entries_are_the_menus in
+# testloop_test.py compares them with). A menu opened with no entry lit
+# lights Info at the first Down (downs_to()), and Return opens the entry lit
+# (keys_to_open()). ENTRY_COOLING shows only on a board with a fan connector
+# (fan_connector()), so the entries after it stand one row higher on any
+# other board.
+ENTRY_INFO = 0
+ENTRY_DISKS = 1
+ENTRY_MACHINE = 2
+ENTRY_STARTUP = 3
+ENTRY_DISPLAY = 4
+ENTRY_SOUND = 5
+ENTRY_NETWORK = 6
+ENTRY_ADMINISTRATION = 7
+ENTRY_COOLING = 8
+ENTRY_RESTART_NEXT = 9
+ENTRY_RESTART_PREVIOUSLY = 10
+ENTRY_POWER_OFF = 11
+ENTRY_HIDE = 12
+# The Ups that light ENTRY_COOLING in a menu opened with no entry lit on a
+# board with a fan connector: the first Up lights the last row, Hide, and the
+# next ones Power Off, Restart Previously, Restart NeXT and Cooling..., `5`
+# (MenuInput::MenuKey() in interface/f12/menu_input.cpp, kEntries in
+# interface/f12/menu_structure.cpp). On a board without one the same Ups light
+# Administration..., as Cooling... does not show there.
+UPS_TO_COOLING = 5
+# The models /api/status names that have a fan connector, exactly as it names
+# them: the Pi 5 and the Compute Module 5 (prvsly_fan_connector() in
+# boards/raspberry-pi/kernel/host_entry.cpp, ShownBoardName() in
+# boards/raspberry-pi/kernel/shown_board_name.hpp). The Pi 500 and the CM5
+# Lite have none, so a name is compared whole rather than by its start.
+FAN_CONNECTOR_MODELS = ("Raspberry Pi 5", "Raspberry Pi CM5")
+# The Tabs from the Administration panel's first control, Activate Web UI, to
+# its entry New Password, in the order Tab walks the panel's controls
+# (FocusableOf() in interface/f12/menu_input.cpp, kRemoteControl and
+# kAdminPassword in interface/f12/menu_structure.cpp): past Activate Web UI,
+# Show Address at Start and UTCP, `3`. Return in New Password goes on to Repeat
+# Password, and one Tab from there to Set Password....
+TABS_TO_NEW_PASSWORD = 3
+# The Tabs from the Administration panel's first control to its switch UTCP,
+# in the same order: past Activate Web UI and Show Address at Start, `2`.
+# Space there turns the switch, which takes effect at once.
+TABS_TO_UTCP = 2
+# The Tabs from the Network panel's first control, its connection, to its
+# entry Name, in the order Tab walks the panel's controls (FocusableOf() in
+# interface/f12/menu_input.cpp, kNetworkGroups in
+# interface/f12/menu_structure.cpp): past the connection, the time zone and
+# the list of networks, `3`. The address above them is a reading, which takes
+# no focus. Return in Name goes on to Country, Return there to Password, and
+# one Tab from Password to Scan.
+TABS_TO_WIFI_NAME = 3
+# The Tabs from the Sound panel's first control, its volume, to each of its
+# buttons, in the order Tab walks the panel's controls (FocusableOf() in
+# interface/f12/menu_input.hpp, kSoundGroups and kSoundButtons in
+# interface/f12/menu_structure.cpp): past the volume and the output to Play
+# NeXT Tone, `2`, and one more to Play Test Tone, `3`. The output playing now
+# is a reading, which takes no focus.
+TABS_TO_NEXT_TONE = 2
+TABS_TO_TEST_TONE = 3
+
+# Each Pi by the start of the model name /api/status gives: its RASPPI
+# (Circle's Config.mk) and the kernel file its firmware loads
+# (card/config.txt). board() compares the start, so the Pi 500, which
+# names itself `Raspberry Pi 500`, takes the Pi 5's kernel, as its firmware
+# does under `[pi5]`.
 BOARDS = {
     "Raspberry Pi 5": ("5", "previously-pi5.img"),
     "Raspberry Pi 4": ("4", "previously-pi4.img"),
 }
+# What a board's name is made of before its RASPPI, as make names its target
+# and its folder: "pi" (PRVSLY_BOARDS in scripts/build/libraries.mk).
+BOARD_PREFIX = "pi"
+# The folder of the tree that every build writes into (/build/ in .gitignore).
+BUILD_FOLDER = "build"
+# The file the run command saves the Workspace's screenshot into where it is
+# given none: build/screen.ppm of the tree, whatever folder the run starts in,
+# so the screenshot never lands in the tree's root or beside the caller.
+SCREENSHOT_FILE = os.path.join(ROOT, BUILD_FOLDER, "screen.ppm")
+# How a test build is made, as a refusal of a kernel that is not one names it.
+TEST_BUILD_COMMAND = "make pi4|pi5 PRVSLY_TEST_API=1"
 
+# The line the kernel logs once the NeXT switched itself off (kSwitchedOffLine
+# in emulator/previous/machine/previous_run.cpp), which tests/pi/dialogwatch.py
+# looks for.
 SWITCHED_OFF = "the NeXT switched itself off"
-
-# The banner every kernel carries and logs as its first line, "Previously
-# VERSION (COMMIT, Previous rN)" (boards/raspberry-pi/kernel/pi_kernel.cpp);
-# the group is the commit.
-BANNER = re.compile(rb"Previously [^ ()]+ \(([^,()]+), Previous [^()]*\)")
-# What the commit of a build of uncommitted changes ends in (DIRTY_SUFFIX in
-# scripts/build/version.py); a run once added "+" and the time after it.
-DIRTY_SUFFIX = "-dirty"
-TIME_SEPARATOR = "+"
+# What the log says when the admin switched the NeXT off at once, without
+# NeXTSTEP shutting down, which leaves its disks as a power cut does
+# (kSwitchedOffNowLine in emulator/previous/machine/previous_run.cpp).
+SWITCHED_OFF_AT_ONCE = "the NeXT is switched off at once, as asked"
+# The field of /api/status that tells whether the NeXT runs: true from its
+# start until it switches itself off, is switched off or halts, false
+# otherwise (EmulatorRoutes::WriteStatus() in
+# interface/admin-emulator/emulator_routes.cpp).
+RUNNING_FIELD = "running"
+# What every start of the Pi writes into its log, in the line of its banner:
+# the log's source name and the banner's first word (pi_kernel.cpp), as in
+# `prvsly: Previously 0.2.0 (abc1234, Previous r1858)`.
+START_BANNER_MARK = "prvsly: Previously "
+# The admin's route that downloads the older log, the file the kernel renames
+# the log to once it is full (kEntryLogOlder in
+# interface/admin-listed-files/listed_files.hpp); it needs a session. Without
+# an older log the admin answers 404 with REASON_FILE_UNAVAILABLE
+# (kReasonListedFileUnavailable in
+# interface/admin-listed-files/listed_file_routes.hpp).
+OLDER_LOG_ROUTE = "/api/file/log-older"
+REASON_FILE_UNAVAILABLE = "file.unavailable"
 
 # The longest a request waits for one read or write on its connection, in
 # seconds: `20`, unless the caller gives another (UPLOAD_TIMEOUT_SECONDS).
@@ -125,22 +264,98 @@ RETRY_PAUSE_LONGEST_SECONDS = 5
 # harmless (interface/test-api/testapi.hpp). Each run starts somewhere else, so it
 # never repeats the id a Pi last saw from the run before.
 REQUEST_ID_LIMIT = 2 ** 31
-# The bytes of the kernel one request carries: half of what the admin takes
-# in a body (kBodyBytesMax, interface/admin-frame/request.hpp).
-UPLOAD_PIECE_BYTES = 32 * 1024
-# What one piece of the kernel may take to be kept on the card.
+# The longest the request that carries a kernel waits for one read or write,
+# in seconds: `60`. Its answer comes once the card has the whole kernel and the
+# admin has read it back and put it in place.
 UPLOAD_TIMEOUT_SECONDS = 60
-# The admin's route that installs a kernel in pieces, which a release has as
-# well (interface/admin-kernel/kernel_routes.hpp).
+# The admin's route that installs a kernel sent as the body of one request,
+# which a release has as well (interface/admin-kernel/kernel_routes.hpp).
 KERNEL_ROUTE = "/api/kernel"
 # Where a test build's admin answers the claim code its screen shows, without
 # a session (interface/admin-test/test_routes.hpp).
 CLAIM_CODE_ROUTE = "/api/test/claim-code"
-# The key endpoint's pressed= for a key pressed and let go in one request
-# (interface/test-api/testapi.cpp).
+# The member of CLAIM_CODE_ROUTE's answer that holds the code, a text of
+# digits (kKeyCode in interface/admin-test/test_routes.cpp).
+CLAIM_CODE_MEMBER = "code"
+# The reason CLAIM_CODE_ROUTE gives while the screen shows no code
+# (kReasonNoClaimCode in interface/admin-test/test_routes.cpp).
+REASON_NO_CLAIM_CODE = "test.no-claim-code"
+# How long claim_code() waits for a code to show, in seconds: `5`. The admin
+# shows the code of a Pi without a password at its next look, once every
+# second (kClaimCodeLookSeconds in boards/raspberry-pi/admin/admin_task.hpp),
+# so a Pi that lost its password a moment ago shows one within a second.
+CLAIM_CODE_WAIT_SECONDS = 5
+# How often claim_code() asks again while no code shows, in seconds: `0.2`,
+# a fifth of the admin's look.
+CLAIM_CODE_POLL_SECONDS = 0.2
+# A test build's route for the card's firmware settings, config.txt: GET
+# answers the file, POST replaces it whole with its body, which the admin
+# takes only with the prefix line a kernel install needs
+# (interface/admin-test/test_routes.hpp).
+FIRMWARE_CONFIG_ROUTE = "/api/test/firmware-config"
+# The admin's structured state of the kernel, Previous and the NeXT, which
+# every build answers while its utcp setting is on
+# (interface/admin-utcp/system_routes.hpp).
+SYSTEM_STATE_ROUTE = "/api/test/system-state"
+# The member of the structured state that holds Previous's state
+# (WriteState() in interface/admin-utcp/system_routes.cpp), and in it whether
+# the NeXT runs, switched on; how often it has started; and the dialog it
+# waits in: NO_DIALOG while none waits, SWITCHED_OFF_DIALOG once it is
+# switched off (DialogName() in emulator/previous/machine/state.cpp).
+PREVIOUS_MEMBER = "previous"
+RUNNING_MEMBER = "running"
+STARTS_MEMBER = "starts"
+DIALOG_MEMBER = "dialog"
+NO_DIALOG = "none"
+SWITCHED_OFF_DIALOG = "switched_off"
+# The member of Previous's state that says whether a request of the admin's waits for the emulator's next tick
+# (prvsly_next_pending_requests() in emulator/previous/machine/next_machine.h), such as the disk the NeXT boots: true
+# while one waits, and every native action under /api/test/ is refused with `previous_busy` until it is taken.
+PENDING_REQUESTS_MEMBER = "pending_requests"
+# The member of Previous's state that names what NeXTSTEP shows, in the
+# structured state and in every state event of tests/pi/events.py alike
+# (ScreenName() in core/next/next_screen.cpp): WORKSPACE_SCREEN where the
+# Workspace is the active application, its menu's title bar at the top
+# left, POWER_PANEL_SCREEN where NeXTSTEP's Power panel shows, and `other`
+# for anything else, and also while the NeXT does not run or waits in a
+# dialog of Previous's. The emulator looks once a second, and every change
+# of the run or its dialog sets it back to `other`.
+SCREEN_MEMBER = "screen"
+WORKSPACE_SCREEN = "workspace"
+POWER_PANEL_SCREEN = "power_panel"
+# The members of the answer to a native Previous action under /api/test/
+# (WriteAction() in interface/admin-utcp/system_routes.cpp): whether Previous
+# took the request, and the reason it did not, such as `previous_busy`.
+ACCEPTED_MEMBER = "accepted"
+REASON_MEMBER = "reason"
+# The member of the structured state that names the NeXTdimension's i860,
+# null while no board is active, and in it whether the i860 is halted
+# (WriteDimensionMember() in interface/admin-utcp/system_state.cpp).
+DIMENSION_MEMBER = "dimension"
+HALTED_MEMBER = "halted"
+# The scenarios of run, as the coverage gate's declarations name them
+# (scripts/gates/coverage_exempt.txt): the test build taken by the admin and
+# the Pi restarted into it, NeXTSTEP up to its Workspace, and the
+# NeXTdimension's i860 running at the Workspace.
+SCENARIO_DEPLOY = "deploy"
+SCENARIO_WORKSPACE = "workspace"
+SCENARIO_DIMENSION = "dimension"
+# The key endpoint's pressed= values (kKeyReleased, kKeyPressed and kKeyTapped
+# in interface/test-api/testapi.cpp): `0` lets the key go, `1` presses it and
+# keeps it down until a request lets it go, and `2` presses it and lets it go
+# in one request.
+KEY_RELEASED = 0
+KEY_PRESSED = 1
 KEY_TAPPED = 2
+# The least time from the start of one screenshot of a wait to the start of the
+# next, in seconds: `2`. A screenshot of 2.8 MB took 5.7 s on next4 and 3.5 s on
+# next5 (2026-11-17), so the next one starts as soon as the one before is in.
 POLL_SECONDS = 2
-# A screenshot is 2.8 MB and is fetched every POLL_SECONDS, and a slow
+# How often a wait for the status or the structured state asks again, in
+# seconds: `0.2`. Either answer took under 0.1 s on next4 and next5
+# (2026-11-17), so a wait learns of a change within about a fifth of a second.
+STATUS_POLL_SECONDS = 0.2
+# A screenshot is 2.8 MB, and a slow
 # emulator takes minutes to show the Power panel. It may also lose a press
 # of the power key, so the key is pressed again this often while the
 # Workspace shows with no panel in front of it.
@@ -150,10 +365,13 @@ SHUTDOWN_WAIT_SECONDS = 180
 # The F12 menu closes at the next round of its loop, once a display refresh.
 MENU_CLOSE_SECONDS = 10
 RESTART_WAIT_SECONDS = 120
-# The admin still answers for a moment after the reboot request (the
-# emulator writes the disk images out first), with the old boot.
-RESTART_GRACE_SECONDS = 10
 WORKSPACE_WAIT_SECONDS = 300
+# The admin's status, which every build answers and which names the boot the
+# Pi runs (kPathStatus in interface/admin-frame/machine_routes.cpp).
+STATUS_ROUTE = "/api/status"
+# The admin's route that restarts the Pi once its answer is out, which every
+# build has (kPathReboot in interface/admin-frame/machine_routes.cpp).
+REBOOT_ROUTE = "/api/reboot"
 
 
 # A Pi's name can resolve to more than one address, some of them old: the
@@ -163,29 +381,74 @@ WORKSPACE_WAIT_SECONDS = 300
 # within CONNECT_PROBE_SECONDS, and that address is kept for the requests
 # after until a connection to it fails.
 CONNECT_PROBE_SECONDS = 2
-# The admin's port where the host names none: 80, HTTP's own, which the Pi's
-# admin listens on (kAdminPort in boards/raspberry-pi/admin/admin_start.hpp).
-# A Pi whose admin had to fall back is named with :8080.
-DEFAULT_HTTP_PORT = 80
+# The admin's port where the host names none: 8810, which the Pi's admin
+# listens on (kAdminPort in core/network/web_address.hpp). A Pi whose admin
+# had to fall back is named with :8080.
+DEFAULT_ADMIN_PORT = 8810
 # Where the admin's password is read from: the variable holds it, or the file
-# the second names holds it on its first line.
+# the second names holds it on its first line (admin_password()).
 PASSWORD_VARIABLE = "PRVSLY_ADMIN_PASSWORD"
 PASSWORD_FILE_VARIABLE = "PRVSLY_ADMIN_PASSWORD_FILE"
+# The file that holds the password the test Pis (pilock.HOSTS) take, on its
+# first line: `~/.local/share/previously/test-admin-password`. admin_password()
+# reads it where neither variable is set, so every session signs in with the
+# same password without being told where it is.
+DEFAULT_PASSWORD_FILE = os.path.join(os.path.expanduser("~"), ".local", "share", "previously", "test-admin-password")
 # The name of the cookie that holds a session (interface/admin-http/cookie.cpp).
 SESSION_COOKIE_FIELD = "Set-Cookie"
-# The reason the admin gives a request that needs a session it has not.
+# The admin's route of the session, which every build has (kPathSession in
+# interface/admin-frame/frame.cpp): GET says whether the machine has a
+# password and whether the request's session holds (SIGNED_IN_MEMBER), and
+# POST signs in with the password its body names. Neither needs a session.
+SESSION_ROUTE = "/api/session"
+# The admin's route that signs out (kPathSessionEnd in interface/admin-frame/frame.cpp): POST ends the session the
+# request carries (AccessRoutes::SignOut() in interface/admin-frame/access_routes.cpp), and every Terminal it opened.
+SESSION_END_ROUTE = "/api/session/end"
+# The member of GET SESSION_ROUTE's answer that says whether the session the
+# request carries holds, true or false (kKeySignedIn in
+# interface/admin-frame/access_routes.cpp).
+SIGNED_IN_MEMBER = "signed_in"
+# The member of GET SESSION_ROUTE's answer that says whether the machine has a
+# password, true or false, which the admin reads from the card at each request
+# (kKeyClaimed in interface/admin-frame/access_routes.cpp).
+CLAIMED_MEMBER = "claimed"
+# The admin's route that chooses the password (kPathPassword in
+# interface/admin-frame/frame.cpp): with the claim code on a machine without
+# one, and with a session on a machine that has one, which then ends every
+# session and hands out a new one (AccessRoutes::ChoosePassword() in
+# interface/admin-frame/access_routes.cpp).
+PASSWORD_ROUTE = "/api/password"
+# The reason the admin gives a request that needs a session it has not
+# (kReasonPasswordRequired in interface/admin-frame/reasons.hpp).
 REASON_PASSWORD_REQUIRED = "password.required"
+# The reason it gives a sign-in with another password than the machine's
+# (kReasonPasswordRefused there), which it counts against the source.
+REASON_PASSWORD_REFUSED = "password.refused"
+# The reason it gives every sign-in from a source that guessed wrong too often,
+# for the rest of the window it counts over (kReasonTooManyAttempts there and
+# kWrongWindowSeconds in interface/admin-access/attempts.hpp). It counts none of
+# them as another attempt.
+REASON_TOO_MANY_ATTEMPTS = "password.too-many-attempts"
 JSON_HEADERS = {"Content-Type": "application/json"}
-# Each host as the requests were given it, to the "address:port" it answers
-# at; empty at the start.
+# Each host as the requests were given it, to the (address, port) it answers
+# at (answering_address()); empty at the start.
 ANSWERING = {}
 # Each host as the requests were given it, to the Cookie header of the session
 # the admin gave this run; empty at the start. A restart ends the sessions.
 SESSIONS = {}
+# Each host as the requests were given it, to the admin password a check has
+# given it for the time being, which session() signs in with in place of
+# admin_password(); empty at the start, and empty again once the check has set
+# the Pi's own password back (tests/pi/checks.py admin-password).
+PASSWORDS = {}
 # Each host main() acts on, to the name of the session whose lease every
 # request to it needs (require_lease()); empty at the start, and for a caller
 # that imports this module and holds no lease, such as tests/pi/dialogwatch.py.
 LEASES = {}
+# Each host as the requests were given it, to the AnswerRecord that every attempt of a request to it is added to
+# (exchange()); empty at the start, so nothing is recorded until a check sets one, as the wifi check does
+# (tests/pi/checks.py check_wifi()).
+RECORDS = {}
 
 # The option that names the session a command acts for, the NAME it holds the
 # Pi's lease under in tests/pi/pilock.py.
@@ -217,12 +480,13 @@ class NoAnswer(TestLoopError):
 
 
 class Refused(TestLoopError):
-    """A request the admin answered with an HTTP error. REASON is the name
-    the admin gives it (interface/admin-frame/reasons.hpp), None where the
-    body names none."""
+    """A request the admin answered with an HTTP error. STATUS is the
+    answer's status code, such as `404`. REASON is the name the admin gives
+    it (interface/admin-frame/reasons.hpp), None where the body names none."""
 
     def __init__(self, method, path, status, body):
         super().__init__("%s %s: %d %s" % (method, path, status, body))
+        self.status = status
         try:
             self.reason = json.loads(body).get("reason")
         except (ValueError, AttributeError):
@@ -251,12 +515,21 @@ def next_request_id():
     return next(_request_ids) % REQUEST_ID_LIMIT
 
 
+def sleep_rest(started, interval):
+    """Sleeps for what is left of INTERVAL seconds since STARTED, a time of
+    time.monotonic(), and not at all where INTERVAL has passed already. A
+    wait whose request takes longer than its interval asks again at once."""
+    left = interval - (time.monotonic() - started)
+    if left > 0:
+        time.sleep(left)
+
+
 def split_port(host):
     """HOST, a name or an address with an optional :PORT, as its name and its
-    port, DEFAULT_HTTP_PORT where it names none. An IPv6 address, which holds
+    port, DEFAULT_ADMIN_PORT where it names none. An IPv6 address, which holds
     more than one colon, names no port."""
     name, _, port = host.rpartition(":") if host.count(":") == 1 else (host, "", "")
-    return name, int(port) if port else DEFAULT_HTTP_PORT
+    return name, int(port) if port else DEFAULT_ADMIN_PORT
 
 
 def resolve(name, port):
@@ -292,22 +565,162 @@ def addresses(host):
     return [info[4][:2] for info in resolve(name, port)]
 
 
-def read_answer(response, deadline):
+# How an attempt of a request ended, in the record of its answers (AnswerAttempt.end()): OUTCOME_COMPLETE where the
+# whole answer came; OUTCOME_REFUSED_FORMAT, with the status, where the admin refused the request; and
+# OUTCOME_FAILED_FORMAT, with the error's type and text, where anything else ended it, such as an answer cut short
+# (`IncompleteRead`), a reset, or a read that waited past its timeout.
+OUTCOME_COMPLETE = "complete"
+OUTCOME_REFUSED_FORMAT = "refused %d"
+OUTCOME_FAILED_FORMAT = "%s: %s"
+# How one piece of a body stands in the record of an attempt that did not complete (AnswerAttempt.lines()): the
+# bytes of the body in so far, and the seconds since the attempt began when the piece came.
+PIECE_FORMAT = "%d@%.3f"
+
+
+class AnswerAttempt:
+    """One attempt of a request, and how its answer came: when its head was in, the bytes the head promised, every
+    piece of the body with the time it came, and how the attempt ended (OUTCOME_COMPLETE and the formats beside it).
+
+    The route is kept without its query, which holds the key a key request presses, so a record never shows what
+    was typed, a password included. The times are seconds on the monotonic clock."""
+
+    def __init__(self, method, path):
+        """An attempt of METHOD on PATH that begins now, with no head, no piece and no outcome yet."""
+        self.method = method
+        self.route = path.partition("?")[0]
+        self.started = time.monotonic()
+        # The seconds from the start to the head; None until the head is in (headed()), and for a refused request.
+        self.head_seconds = None
+        # The bytes the head promised (Content-Length); None where it promised none, and until it is in.
+        self.expected = None
+        # The bytes of the body in so far; `0` at the start.
+        self.received = 0
+        # Each piece as it came: (the bytes in so far, the seconds since the start); empty at the start.
+        self.pieces = []
+        # How the attempt ended, and the seconds from its start to then; None while it runs.
+        self.outcome = None
+        self.ended_seconds = None
+
+    def seconds(self):
+        """The seconds since the attempt began."""
+        return time.monotonic() - self.started
+
+    def headed(self, expected):
+        """Notes that the head is in now, and the bytes EXPECTED it promised, None for none."""
+        self.head_seconds = self.seconds()
+        self.expected = expected
+
+    def piece(self, size):
+        """Notes that a piece of SIZE bytes of the body came now."""
+        self.received += size
+        self.pieces.append((self.received, self.seconds()))
+
+    def end(self, outcome):
+        """Notes that the attempt ended now with OUTCOME (OUTCOME_COMPLETE or one of the formats beside it)."""
+        self.outcome = outcome
+        self.ended_seconds = self.seconds()
+
+    def cut(self):
+        """Whether the head came and the attempt ended before its whole body did; False while it runs."""
+        return self.head_seconds is not None and self.outcome not in (None, OUTCOME_COMPLETE)
+
+    def longest_wait(self):
+        """The longest the body waited between the head and a piece or between two pieces, as (seconds, the bytes in
+        before the wait); (0, 0) where the head never came or no piece did."""
+        if self.head_seconds is None:
+            return 0.0, 0
+        longest, before = 0.0, 0
+        last_seconds, last_bytes = self.head_seconds, 0
+        for received, seconds in self.pieces:
+            if seconds - last_seconds > longest:
+                longest, before = seconds - last_seconds, last_bytes
+            last_seconds, last_bytes = seconds, received
+        return longest, before
+
+    def tail_seconds(self):
+        """The seconds from the last piece, or from the head where no piece came, to the end; None while the attempt
+        runs or where no head came. It is how long the client waited after its last byte, not how long the admin
+        waited: a Pi's socket still sends what it queued after the admin ends the connection, so the cause of a cut
+        is the Pi's log line for it (kCutBefore in interface/admin-frame/request_log.cpp)."""
+        if self.ended_seconds is None or self.head_seconds is None:
+            return None
+        return self.ended_seconds - (self.pieces[-1][1] if self.pieces else self.head_seconds)
+
+    def lines(self, since):
+        """The attempt in the record's text, SINCE being the monotonic time the record began: one line with when it
+        began, the method and route, how it ended, the bytes in of those promised, the head's time, the longest wait
+        and the time from the last piece to the end. An attempt that was cut short (cut()) adds a line with every
+        piece (PIECE_FORMAT), which says where the body stopped."""
+        longest, before = self.longest_wait()
+        tail = self.tail_seconds()
+        text = ["+%.3f s %s %s: %s; %d of %s bytes in %d pieces; head after %s; longest wait %.3f s after byte %d; "
+                "end %s after the last piece; %s in all"
+                % (self.started - since, self.method, self.route, self.outcome or "still running", self.received,
+                   "?" if self.expected is None else self.expected, len(self.pieces),
+                   "-" if self.head_seconds is None else "%.3f s" % self.head_seconds, longest, before,
+                   "-" if tail is None else "%.3f s" % tail,
+                   "-" if self.ended_seconds is None else "%.3f s" % self.ended_seconds)]
+        if self.cut():
+            text.append("    pieces (bytes in so far@seconds): "
+                        + " ".join(PIECE_FORMAT % piece for piece in self.pieces))
+        return text
+
+
+class AnswerRecord:
+    """Every attempt of the requests to one host, in the order they began (exchange()), as a check keeps it in
+    RECORDS to find where and how answers stall or end early."""
+
+    def __init__(self):
+        """A record that begins now and holds no attempt."""
+        self.started = time.monotonic()
+        self.attempts = []
+
+    def begin(self, method, path):
+        """A new attempt of METHOD on PATH (AnswerAttempt), added to the record."""
+        attempt = AnswerAttempt(method, path)
+        self.attempts.append(attempt)
+        return attempt
+
+    def text(self):
+        """The record as text, one attempt after the other (AnswerAttempt.lines()), each line ending in a line end."""
+        return "".join(line + "\n" for attempt in self.attempts for line in attempt.lines(self.started))
+
+    def summary(self):
+        """The record in one clause: how many attempts it holds and how many were cut short, the longest wait of a
+        body, and the route whose attempts took the most seconds in all, with those seconds and their count."""
+        cut = sum(1 for attempt in self.attempts if attempt.cut())
+        longest = max((attempt.longest_wait()[0] for attempt in self.attempts), default=0.0)
+        routes = {}
+        for attempt in self.attempts:
+            seconds, count = routes.get(attempt.route, (0.0, 0))
+            routes[attempt.route] = (seconds + (attempt.ended_seconds or 0.0), count + 1)
+        busiest = max(routes.items(), key=lambda item: item[1][0], default=None)
+        return ("%d request attempts, %d cut short, the longest wait of a body %.1f s%s"
+                % (len(self.attempts), cut, longest,
+                   "" if busiest is None else ", the most time on %s: %.1f s in %d attempts"
+                   % (busiest[0], busiest[1][0], busiest[1][1])))
+
+
+def read_answer(response, deadline, seconds, attempt):
     """The whole body of RESPONSE, an http.client.HTTPResponse, read
     READ_PIECE_BYTES at most at a time, each piece in one read of the
-    connection. Raises TimeoutError once the monotonic time DEADLINE passes
-    before the body is in, and http.client.IncompleteRead where the
-    connection ends before the Content-Length the answer gave."""
+    connection, and each noted in ATTEMPT (AnswerAttempt) with the head before
+    them. Raises TimeoutError once the monotonic time DEADLINE, SECONDS
+    after the request began, passes before the body is in, and
+    http.client.IncompleteRead where the connection ends before the
+    Content-Length the answer gave."""
+    expected = response.headers.get("Content-Length")
+    attempt.headed(None if expected is None else int(expected))
     pieces = []
     while True:
         if time.monotonic() > deadline:
-            raise TimeoutError("the answer was not in within %s s" % ANSWER_DEADLINE_SECONDS)
+            raise TimeoutError("the answer was not in within %s s" % seconds)
         piece = response.read1(READ_PIECE_BYTES)
         if not piece:
             break
+        attempt.piece(len(piece))
         pieces.append(piece)
     body = b"".join(pieces)
-    expected = response.headers.get("Content-Length")
     if expected is not None and len(body) < int(expected):
         raise http.client.IncompleteRead(body, int(expected) - len(body))
     return body
@@ -332,8 +745,8 @@ def require_lease(host, who):
                       % (who, name, "held by %s" % holding if holding else "nobody holds it with time left"))
 
 
-def answering(host):
-    """HOST as the "address:port" of its first address that takes a
+def answering_address(host):
+    """HOST as the (address, port) of its first address that takes a
     connection within CONNECT_PROBE_SECONDS, looked up once and kept in
     ANSWERING. Raises OSError if none does."""
     if host not in ANSWERING:
@@ -343,14 +756,22 @@ def answering(host):
                     pass
             except OSError:
                 continue
-            ANSWERING[host] = ("[%s]:%d" if ":" in address else "%s:%d") % (address, port)
+            ANSWERING[host] = (address, port)
             break
         else:
             raise OSError("no address of %s takes a connection" % host)
     return ANSWERING[host]
 
 
-def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None, headers=None):
+def answering(host):
+    """HOST as the "address:port" of the address it answers at
+    (answering_address()), an IPv6 address in brackets. Raises OSError if
+    none answers."""
+    address, port = answering_address(host)
+    return ("[%s]:%d" if ":" in address else "%s:%d") % (address, port)
+
+
+def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None, headers=None, answer_seconds=None):
     """Sends one request to the admin on HOST and returns the body and the
     header fields of the answer.
 
@@ -360,23 +781,29 @@ def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None,
     fails, for up to RETRY_SECONDS; an HTTP error is never repeated. Every
     attempt ends: its name resolves within RESOLVE_TIMEOUT_SECONDS, no read
     or write waits longer than TIMEOUT seconds (HTTP_TIMEOUT_SECONDS where
-    None), and the whole answer is in within ANSWER_DEADLINE_SECONDS, or the
-    attempt counts as a failed connection, as an answer cut short does.
+    None), and the whole answer is in within ANSWER_SECONDS
+    (ANSWER_DEADLINE_SECONDS where None), or the attempt counts as a failed
+    connection, as an answer cut short does.
     Raises Refused on an HTTP error, and NoAnswer on a failed connection once
     the request is not, or no longer, repeated. HOST is reached at the
     address of it that answers (answering()). HEADERS are sent besides.
     Where main() acts on HOST for a session (LEASES), every attempt first
     checks that the session still holds the Pi's lease, and raises NoLease
-    before anything reaches HOST when not.
+    before anything reaches HOST when not. Where a check keeps a record of
+    HOST's answers (RECORDS), every attempt is added to it with the timing of
+    its head and of each piece of its body, and how it ended.
     """
     if repeatable is None:
         repeatable = method == "GET"
+    if answer_seconds is None:
+        answer_seconds = ANSWER_DEADLINE_SECONDS
     deadline = time.monotonic() + RETRY_SECONDS
     pause = RETRY_PAUSE_FIRST_SECONDS
     while True:
         if host in LEASES:
             require_lease(host, LEASES[host])
-        answer_deadline = time.monotonic() + ANSWER_DEADLINE_SECONDS
+        answer_deadline = time.monotonic() + answer_seconds
+        attempt = RECORDS[host].begin(method, path) if host in RECORDS else AnswerAttempt(method, path)
         try:
             address = answering(host)
             sent = dict(headers or {})
@@ -384,13 +811,18 @@ def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None,
                 sent["Origin"] = "http://" + address
             call = urllib.request.Request("http://%s%s" % (address, path), data=data, method=method, headers=sent)
             with urllib.request.urlopen(call, timeout=HTTP_TIMEOUT_SECONDS if timeout is None else timeout) as response:
-                return read_answer(response, answer_deadline), response.headers
+                body = read_answer(response, answer_deadline, answer_seconds, attempt)
+                attempt.end(OUTCOME_COMPLETE)
+                return body, response.headers
         except urllib.error.HTTPError as error:
+            attempt.end(OUTCOME_REFUSED_FORMAT % error.code)
             with error:
                 body = error.read().decode("utf-8", "replace").strip()
             raise Refused(method, path, error.code, body)
         except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
-            # The address kept may be one the Pi no longer has.
+            attempt.end(OUTCOME_FAILED_FORMAT % (type(error).__name__, error))
+            # The address kept may be one the Pi no longer has. An answer cut
+            # short (IncompleteRead) is no answer either, as a reset is not.
             ANSWERING.pop(host, None)
             if not repeatable or time.monotonic() + pause > deadline:
                 raise NoAnswer("%s %s: %s" % (method, path, error))
@@ -400,39 +832,130 @@ def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None,
 
 def admin_password():
     """The admin password of the Pis: PRVSLY_ADMIN_PASSWORD, or the first
-    line of the file PRVSLY_ADMIN_PASSWORD_FILE names. Raises TestLoopError
-    where neither gives one."""
+    line of the file PRVSLY_ADMIN_PASSWORD_FILE names, or, where neither
+    variable is set, the first line of DEFAULT_PASSWORD_FILE. Raises
+    TestLoopError where none gives one, and OSError where the file the
+    variable names cannot be read."""
     password = os.environ.get(PASSWORD_VARIABLE)
     path = os.environ.get(PASSWORD_FILE_VARIABLE)
+    if not path and os.path.isfile(DEFAULT_PASSWORD_FILE):
+        path = DEFAULT_PASSWORD_FILE
     if not password and path:
         with open(path, encoding="utf-8") as password_file:
             password = password_file.readline().rstrip("\r\n")
     if not password:
-        raise TestLoopError("set %s, or %s to a file that holds it, to the admin password of the Pis"
-                            % (PASSWORD_VARIABLE, PASSWORD_FILE_VARIABLE))
+        raise TestLoopError("set %s, or %s to a file that holds it, to the admin password of the Pis, or write it "
+                            "into %s" % (PASSWORD_VARIABLE, PASSWORD_FILE_VARIABLE, DEFAULT_PASSWORD_FILE))
     return password
 
 
-def keep_session(host, fields):
-    """Remembers the session an answer from HOST hands out, and returns it as
+def handed_session(host, fields):
+    """The session the answer from HOST with the header FIELDS hands out, as
     a Cookie header. Raises TestLoopError if the answer hands out none."""
     cookie = fields.get(SESSION_COOKIE_FIELD)
     if not cookie:
         raise TestLoopError("%s gave no session" % host)
-    SESSIONS[host] = cookie.split(";")[0]
+    return cookie.split(";")[0]
+
+
+def keep_session(host, fields):
+    """Remembers the session an answer from HOST hands out (handed_session())
+    in SESSIONS, and returns it as a Cookie header."""
+    SESSIONS[host] = handed_session(host, fields)
     return SESSIONS[host]
+
+
+def sign_in(host, password):
+    """Signs in to HOST's admin with PASSWORD (SESSION_ROUTE) and returns the
+    new session as a Cookie header, without keeping it in SESSIONS. Raises
+    Refused where the admin refuses PASSWORD, with REASON_PASSWORD_REFUSED,
+    which it counts against this Mac."""
+    _, fields = exchange(host, SESSION_ROUTE, json.dumps({"password": password}).encode("utf-8"), "POST",
+                         repeatable=True, headers=JSON_HEADERS)
+    return handed_session(host, fields)
+
+
+def password_refused(host, password):
+    """Whether HOST's admin refuses to sign in with PASSWORD
+    (REASON_PASSWORD_REFUSED), False where it signs in, whose session is not
+    kept. Raises Refused for any other refusal."""
+    try:
+        sign_in(host, password)
+    except Refused as refused:
+        if refused.reason != REASON_PASSWORD_REFUSED:
+            raise
+        return True
+    return False
+
+
+def signed_in(host, cookie):
+    """Whether the session COOKIE, a Cookie header, still holds on HOST, as
+    GET SESSION_ROUTE answers it in SIGNED_IN_MEMBER; a session the admin has
+    ended or never handed out does not."""
+    body, _ = exchange(host, SESSION_ROUTE, headers={"Cookie": cookie})
+    return json.loads(body).get(SIGNED_IN_MEMBER) is True
+
+
+def choose_password(host, cookie, password):
+    """Gives HOST's admin PASSWORD as its new password for the session COOKIE,
+    a Cookie header (PASSWORD_ROUTE), and returns the session the admin hands
+    out with it, as a Cookie header. The admin ends every session first, so
+    the request is sent once: a repeat would carry a session that ended.
+    Raises Refused where the admin refuses it."""
+    _, fields = exchange(host, PASSWORD_ROUTE, json.dumps({"password": password}).encode("utf-8"), "POST",
+                         repeatable=False, headers=dict(JSON_HEADERS, Cookie=cookie))
+    return handed_session(host, fields)
 
 
 def session(host):
-    """The Cookie header of HOST's session, signing in with the admin
-    password the first time. Raises Refused where the admin refuses the
-    password; it is not tried twice, since the admin locks a source out
-    that guesses wrong too often."""
+    """The Cookie header of HOST's session, signing in the first time with
+    the password a check has given HOST for the time being (PASSWORDS), or
+    else with the admin password (admin_password()). Raises Refused where
+    the admin refuses the password; it is not tried twice, since the admin
+    locks a source out that guesses wrong too often."""
     if host not in SESSIONS:
-        _, fields = exchange(host, "/api/session", json.dumps({"password": admin_password()}).encode("utf-8"),
-                             "POST", repeatable=True, headers=JSON_HEADERS)
-        keep_session(host, fields)
+        SESSIONS[host] = another_session(host)
     return SESSIONS[host]
+
+
+def claimed(host):
+    """Whether HOST's admin has a password, as GET SESSION_ROUTE answers it in
+    CLAIMED_MEMBER without a session. The admin reads it from the card, so it
+    is false as soon as the password file is gone, before any restart."""
+    body, _ = exchange(host, SESSION_ROUTE)
+    return json.loads(body).get(CLAIMED_MEMBER) is True
+
+
+def claim_code(host):
+    """The claim code HOST's screen shows while its admin has no password, as
+    a test build answers it at CLAIM_CODE_ROUTE in CLAIM_CODE_MEMBER without a
+    session. Each start draws one, and a claim spends it until the next
+    start. The admin shows the code only at its next look, so while HOST
+    answers REASON_NO_CLAIM_CODE it is asked again every
+    CLAIM_CODE_POLL_SECONDS, up to CLAIM_CODE_WAIT_SECONDS from the call.
+    Raises Refused where HOST still shows none then, or refuses for another
+    reason."""
+    deadline = time.monotonic() + CLAIM_CODE_WAIT_SECONDS
+    while True:
+        try:
+            body, _ = exchange(host, CLAIM_CODE_ROUTE)
+            return json.loads(body)[CLAIM_CODE_MEMBER]
+        except Refused as refused:
+            if refused.reason != REASON_NO_CLAIM_CODE or time.monotonic() >= deadline:
+                raise
+        time.sleep(CLAIM_CODE_POLL_SECONDS)
+
+
+def another_session(host):
+    """A new session on HOST as a Cookie header, signed in with the password session() signs in with, and not kept in
+    SESSIONS, so that ending it leaves session() signed in. Raises Refused where the admin refuses the password."""
+    return sign_in(host, PASSWORDS.get(host) or admin_password())
+
+
+def sign_out(host, cookie):
+    """Ends the session COOKIE, a Cookie header, on HOST (SESSION_END_ROUTE). The request is sent once, since the
+    session it carries ends with it."""
+    exchange(host, SESSION_END_ROUTE, b"", "POST", repeatable=False, headers={"Cookie": cookie})
 
 
 def claim(host):
@@ -441,21 +964,19 @@ def claim(host):
 
     A Pi without a password takes one only with the claim code its screen
     shows. A test build answers that code at CLAIM_CODE_ROUTE, so the test
-    loop reads it there as somebody at the screen would."""
-    body, _ = exchange(host, "/api/session")
-    if json.loads(body).get("claimed"):
+    loop reads it there as somebody at the screen would (claim_code())."""
+    if claimed(host):
         return False
-    code_body, _ = exchange(host, CLAIM_CODE_ROUTE)
-    code = json.loads(code_body)["code"]
-    _, fields = exchange(host, "/api/password", json.dumps({"password": admin_password(), "code": code}).encode("utf-8"),
-                         "POST", headers=JSON_HEADERS)
+    password_body = json.dumps({"password": admin_password(), "code": claim_code(host)}).encode("utf-8")
+    _, fields = exchange(host, PASSWORD_ROUTE, password_body, "POST", headers=JSON_HEADERS)
     keep_session(host, fields)
     return True
 
 
-def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+def request(host, path, data=None, method="GET", timeout=None, repeatable=None, answer_seconds=None):
     """Sends one request to the admin on HOST, signed in, and returns the
-    body (exchange() says how it is sent and when it is repeated).
+    body (exchange() says how it is sent, when it is repeated and how long
+    its answer may take).
 
     A Pi that restarted has forgotten the session, which its answer says
     (REASON_PASSWORD_REQUIRED); the request signs in again and is sent once
@@ -463,7 +984,8 @@ def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
     """
     for signed_in_before in (True, False):
         try:
-            return exchange(host, path, data, method, timeout, repeatable, {"Cookie": session(host)})[0]
+            return exchange(host, path, data, method, timeout, repeatable, {"Cookie": session(host)},
+                            answer_seconds)[0]
         except Refused as refused:
             if refused.reason != REASON_PASSWORD_REQUIRED or not signed_in_before:
                 raise
@@ -471,14 +993,84 @@ def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
 
 
 def status(host):
-    """The admin's /api/status as a dict."""
-    return json.loads(request(host, "/api/status"))
+    """The admin's /api/status as a dict (STATUS_ROUTE)."""
+    return json.loads(request(host, STATUS_ROUTE))
+
+
+def status_once(host):
+    """HOST's status as status() gives it, from a single attempt, or None
+    where that attempt gets no answer or a refusal, as while the Pi restarts.
+    It is not sent again, so a wait that asks every STATUS_POLL_SECONDS learns
+    of the Pi's answer at its next ask rather than after a retry's pause."""
+    try:
+        return json.loads(request(host, STATUS_ROUTE, repeatable=False))
+    except TestLoopError:
+        return None
+
+
+def system_state(host):
+    """The admin's structured state on HOST (SYSTEM_STATE_ROUTE) as a dict:
+    the kernel, Previous and its dialog, the display, the latest reading of
+    the counters the NeXT's speed is measured by, whether the F12 menu shows,
+    the disk the NeXT starts from and the drives."""
+    return json.loads(request(host, SYSTEM_STATE_ROUTE))
+
+
+def next_switched_off(state):
+    """Whether the structured STATE says the NeXT is switched off: it does not
+    run, and Previous shows that it is switched off (SWITCHED_OFF_DIALOG),
+    whether NeXTSTEP switched it off or the admin did at once."""
+    previous = state.get(PREVIOUS_MEMBER, {})
+    return previous.get(RUNNING_MEMBER) is False and previous.get(DIALOG_MEMBER) == SWITCHED_OFF_DIALOG
+
+
+def next_running(state):
+    """Whether the structured STATE says the NeXT runs, switched on
+    (RUNNING_MEMBER)."""
+    return state.get(PREVIOUS_MEMBER, {}).get(RUNNING_MEMBER) is True
+
+
+def requests_taken(state):
+    """Whether the structured STATE says no request of the admin's waits for the emulator (PENDING_REQUESTS_MEMBER),
+    so the settings it asked for are in previous.cfg and Previous takes a native action again."""
+    return state.get(PREVIOUS_MEMBER, {}).get(PENDING_REQUESTS_MEMBER) is False
+
+
+def nextstep_shut_down(host):
+    """Whether NeXTSTEP on HOST is shut down cleanly, so that its next start
+    checks no disk: the structured state says the NeXT is switched off
+    (next_switched_off()), and the log's last switch-off is NeXTSTEP's own
+    (SWITCHED_OFF) rather than the admin's at once (SWITCHED_OFF_AT_ONCE),
+    which the state does not tell apart. False where the admin refuses the
+    state, with its utcp setting off, or the log, as a release does, since
+    NeXTSTEP may be up then."""
+    try:
+        if not next_switched_off(system_state(host)):
+            return False
+        log = read_log(host)
+    except Refused:
+        return False
+    return log.rfind(SWITCHED_OFF) > log.rfind(SWITCHED_OFF_AT_ONCE)
+
+
+def native_action(host, route):
+    """Asks HOST's admin for the native Previous action at ROUTE that takes
+    no input, such as /api/test/restart-next, once: a request that loses its
+    connection is not sent again, as the action may have been taken. The
+    request is a POST with an empty body, because the admin refuses any body
+    for such an action, `{}` included, as request.unreadable (NoInput() in
+    interface/admin-utcp/json_response.hpp). Returns
+    (accepted, reason): whether Previous took the request, a claim of no more
+    than that, and the reason the admin gives where it did not, None where it
+    did or gives none."""
+    answer = json.loads(request(host, route, b"", "POST"))
+    return answer.get(ACCEPTED_MEMBER) is True, answer.get(REASON_MEMBER)
 
 
 def require_test_build(host):
     """Raises TestLoopError unless HOST runs a test build."""
     if not status(host).get("test_build"):
-        raise TestLoopError("%s does not run a test build (make pi4|pi5 PRVSLY_TEST_API=1)" % host)
+        raise TestLoopError("%s does not run a test build (%s)" % (host, TEST_BUILD_COMMAND))
 
 
 def screenshot(host):
@@ -496,26 +1088,125 @@ def wait_for_screen(host, name, seconds):
 
     Returns the screenshot that showed it; raises TestLoopError after
     SECONDS. A Pi that is restarting and does not answer counts as not
-    showing it yet.
+    showing it yet. A screenshot starts POLL_SECONDS after the one before
+    started, or at once where that one took longer (sleep_rest()).
     """
-    deadline = time.time() + seconds
-    while time.time() < deadline:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        started = time.monotonic()
         try:
             ppm = screenshot(host)
             if screens.shows(ppm, name):
                 return ppm
         except TestLoopError:
             pass
-        time.sleep(POLL_SECONDS)
+        sleep_rest(started, POLL_SECONDS)
     raise TestLoopError("%s did not show %s within %d s" % (host, name, seconds))
 
 
-def key(host, usage):
-    """Presses and releases the key with USB HID USAGE on HOST, in one
-    request (pressed=2), so a late second request can't leave it down for
-    the menu to repeat."""
+def downs_to(entry, fan_connector=False):
+    """The Down presses that light the F12 menu's entry ENTRY (ENTRY_DISKS
+    and the like) in a menu opened with no entry lit (MenuInput::Open() in
+    interface/f12/menu_input.cpp): one more than its row, as the first
+    lights Info (MenuInput::MenuKey() there). FAN_CONNECTOR says whether the
+    board has a fan connector (fan_connector()), False by default as on the
+    desktop: without one ENTRY_COOLING does not show, so an entry after it
+    stands one row higher. Raises TestLoopError for ENTRY_COOLING without a
+    fan connector."""
+    if entry == ENTRY_COOLING and not fan_connector:
+        raise TestLoopError("the F12 menu shows no Cooling... without a fan connector")
+    return entry + 1 - (1 if entry > ENTRY_COOLING and not fan_connector else 0)
+
+
+def fan_connector(model):
+    """Whether the Pi called MODEL in /api/status has a fan connector, so its
+    F12 menu shows Cooling... (FAN_CONNECTOR_MODELS)."""
+    return model in FAN_CONNECTOR_MODELS
+
+
+def keys_to_open(entry, fan_connector=False):
+    """The keys, as USB HID usages in the order they are pressed, that open
+    the F12 menu's entry ENTRY (ENTRY_DISKS and the like) in a menu opened
+    with no entry lit: the Downs that light it (downs_to(), with
+    FAN_CONNECTOR, False by default) and Return, which opens a panel with the
+    focus on its first control (MenuInput::OpenLit() in
+    interface/f12/menu_input.cpp), asks the question of an entry that
+    restarts or powers off, and closes the menu for Hide."""
+    return [USAGE_DOWN] * downs_to(entry, fan_connector) + [USAGE_RETURN]
+
+
+def typed_keys(text):
+    """The keys that type TEXT on a US keyboard, one key a character, in
+    order, as the F12 menu reads them (input::UsCharacter() in
+    core/input/us_layout.cpp): a (usage, shift) pair for each, SHIFT True
+    where Shift is held with the key. A letter's key follows USAGE_A in the
+    order of LETTERS, a capital's is the same key with Shift (CAPITALS); a
+    digit's follows USAGE_ONE in the order of DIGITS_ROW, and the character
+    above it (SHIFTED_DIGITS_ROW) is the same key with Shift; a space is
+    USAGE_SPACE; a symbol is its key of SYMBOL_KEYS, with Shift for the
+    character above. Raises TestLoopError for any other character, which no
+    key of the layout types."""
+    keys = []
+    for character in text:
+        if character in LETTERS:
+            keys.append((USAGE_A + LETTERS.index(character), False))
+        elif character in CAPITALS:
+            keys.append((USAGE_A + CAPITALS.index(character), True))
+        elif character == " ":
+            keys.append((USAGE_SPACE, False))
+        elif character in DIGITS_ROW:
+            keys.append((USAGE_ONE + DIGITS_ROW.index(character), False))
+        elif character in SHIFTED_DIGITS_ROW:
+            keys.append((USAGE_ONE + SHIFTED_DIGITS_ROW.index(character), True))
+        else:
+            symbol = next((each for each in SYMBOL_KEYS if character in each[:2]), None)
+            if symbol is None:
+                raise TestLoopError("%r is typed by no key of a US keyboard" % character)
+            keys.append((symbol[2], character == symbol[1]))
+    return keys
+
+
+def typing_usages(text):
+    """The usages of the keys that type TEXT on a US keyboard without Shift
+    (typed_keys()), in order. Raises TestLoopError for a character that takes
+    Shift and for one that no key types."""
+    usages = []
+    for character, (usage, shift) in zip(text, typed_keys(text)):
+        if shift:
+            raise TestLoopError("%r takes Shift, which these keys leave out" % character)
+        usages.append(usage)
+    return usages
+
+
+def type_text(host, text):
+    """Types TEXT on HOST with the keys typed_keys() gives, each one alone
+    (key()) or with Shift held (key_with_shift()). Raises TestLoopError before
+    the first key where a character has no key."""
+    for usage, shift in typed_keys(text):
+        if shift:
+            key_with_shift(host, usage)
+        else:
+            key(host, usage)
+
+
+def key(host, usage, pressed=KEY_TAPPED):
+    """Changes the key with USB HID USAGE on HOST as PRESSED says: KEY_TAPPED,
+    the default, presses and releases it in one request, so a late second
+    request can't leave it down for the menu to repeat; KEY_PRESSED keeps it
+    down and KEY_RELEASED lets it go."""
     request(host, "/api/test/key?usage=%d&pressed=%d&id=%d"
-            % (usage, KEY_TAPPED, next_request_id()), b"", "POST", repeatable=True)
+            % (usage, pressed, next_request_id()), b"", "POST", repeatable=True)
+
+
+def key_with_shift(host, usage):
+    """Presses and releases the key with USB HID USAGE on HOST while the left
+    Shift key (USAGE_LEFT_SHIFT) is held, and lets Shift go afterwards, also
+    where the key's request fails (key())."""
+    key(host, USAGE_LEFT_SHIFT, KEY_PRESSED)
+    try:
+        key(host, usage)
+    finally:
+        key(host, USAGE_LEFT_SHIFT, KEY_RELEASED)
 
 
 def mouse(host, dx, dy, buttons):
@@ -536,10 +1227,82 @@ def read_log(host):
     return request(host, "/api/test/log").decode("utf-8", "replace")
 
 
-def switched_off_since(host, log_before):
-    """True if HOST's log, after its first LOG_BEFORE characters, tells
-    that the NeXT switched itself off."""
-    return SWITCHED_OFF in read_log(host)[log_before:]
+def read_older_log(host):
+    """The older log on HOST's SD card, the file the kernel renames the log to
+    once it is full (kLogFileLimitBytes in
+    boards/raspberry-pi/log/log_device.hpp), through the admin's route for it
+    (OLDER_LOG_ROUTE, which needs the session). "" where the Pi has none, as
+    the admin answers it with REASON_FILE_UNAVAILABLE before the first
+    rotation; any other refusal is raised."""
+    try:
+        return request(host, OLDER_LOG_ROUTE).decode("utf-8", "replace")
+    except Refused as refused:
+        if refused.reason != REASON_FILE_UNAVAILABLE:
+            raise
+        return ""
+
+
+def firmware_config(host):
+    """The card's firmware settings on HOST, config.txt, as the firmware reads
+    them at its next start (FIRMWARE_CONFIG_ROUTE)."""
+    return request(host, FIRMWARE_CONFIG_ROUTE).decode("utf-8")
+
+
+def replace_firmware_config(host, text):
+    """Replaces HOST's config.txt with TEXT, which the firmware reads at the
+    Pi's next start, and reads it back. Sending TEXT again writes the same
+    file, so a request whose answer got lost is repeated. Raises Refused where
+    the admin refuses TEXT, and TestLoopError where the file read back is not
+    TEXT."""
+    request(host, FIRMWARE_CONFIG_ROUTE, text.encode("utf-8"), "POST", repeatable=True)
+    if firmware_config(host) != text:
+        raise TestLoopError("%s holds another config.txt than the one sent" % host)
+
+
+def source_string(relative, name, root=ROOT):
+    """The text of the C++ string constant NAME, written `NAME = "TEXT"`, in the file RELATIVE to ROOT, so a check
+    looks for the line the code writes rather than a copy of it; None where the file defines no such constant, or
+    only one with a quote or a backslash in its text. Raises OSError where the file cannot be read."""
+    with open(os.path.join(root, relative), encoding="utf-8") as source:
+        found = re.search(r"\b%s = \"([^\"\\]*)\"" % re.escape(name), source.read())
+    return None if found is None else found.group(1)
+
+
+def text_since_start(current, older):
+    """The text of the logs CURRENT, the file the kernel writes now, and OLDER,
+    the file before it ("" for none), from the line of the last start's banner
+    (START_BANNER_MARK) on.
+
+    The kernel renames the file once it is full and begins an empty one, so
+    CURRENT may hold no banner of the start that is running. Then the text is
+    the older file from its last banner on, followed by all of CURRENT.
+    Raises TestLoopError where neither holds a banner."""
+    for text, rest in ((current, ""), (older, current)):
+        mark = text.rfind(START_BANNER_MARK)
+        if mark >= 0:
+            return text[text.rfind("\n", 0, mark) + 1:] + rest
+    raise TestLoopError('neither log holds the banner of a start ("%s")' % START_BANNER_MARK)
+
+
+def log_since_start(host):
+    """The text of HOST's log from the line of the last start's banner on
+    (text_since_start()). The older log is read only where the current one
+    holds no banner. Raises TestLoopError where neither holds one."""
+    current = read_log(host)
+    older = "" if START_BANNER_MARK in current else read_older_log(host)
+    return text_since_start(current, older)
+
+
+def runs(host):
+    """True while the NeXT on HOST runs, False once it has switched itself
+    off, as /api/status tells in RUNNING_FIELD. The status is asked rather
+    than the log, whose file the Pi starts anew once it is full
+    (kLogFileLimitBytes in boards/raspberry-pi/log/log_device.hpp). Raises
+    TestLoopError where the status does not tell."""
+    running = status(host).get(RUNNING_FIELD)
+    if not isinstance(running, bool):
+        raise TestLoopError("the status of %s does not tell whether the NeXT runs (%s)" % (host, RUNNING_FIELD))
+    return running
 
 
 def shows_workspace(host):
@@ -551,16 +1314,15 @@ def shows_workspace(host):
         return False
 
 
-def open_power_panel(host, log_before):
+def open_power_panel(host):
     """Presses the power key on HOST until the screen shows the Power panel.
 
     The key is pressed again every POWER_KEY_REPEAT_SECONDS, but only while
     the screen shows the Workspace with nothing in front of it and the
-    NeXT has not switched itself off since LOG_BEFORE characters of its
-    log: a panel that is coming up is left to come, and on a NeXT that is
-    off or starting the power key switches it on or off. Returns True
-    once the panel shows, False if the NeXT switched itself off; raises
-    TestLoopError after PANEL_WAIT_SECONDS.
+    NeXT still runs (runs()): a panel that is coming up is left to come,
+    and on a NeXT that is off or starting the power key switches it on or
+    off. Returns True once the panel shows, False if the NeXT switched
+    itself off; raises TestLoopError after PANEL_WAIT_SECONDS.
     """
     deadline = time.monotonic() + PANEL_WAIT_SECONDS
     key(host, USAGE_F10)
@@ -571,7 +1333,7 @@ def open_power_panel(host, log_before):
             return True
         except TestLoopError:
             pass
-        if switched_off_since(host, log_before):
+        if not runs(host):
             return False
         if time.monotonic() >= deadline:
             raise TestLoopError("%s showed no Power panel within %d s" % (host, PANEL_WAIT_SECONDS))
@@ -583,15 +1345,19 @@ def close_f12_menu(host):
     """Closes the F12 menu on HOST if it shows: while it is open every key
     goes to it, the power key too, and the screen shows its picture rather
     than the Workspace. Raises TestLoopError if it still shows after
-    MENU_CLOSE_SECONDS."""
+    MENU_CLOSE_SECONDS. Each look starts POLL_SECONDS after the one before
+    started, or at once where that one took longer (sleep_rest())."""
     if not shows(host, "f12_menu"):
         return
     key(host, USAGE_F12)
     deadline = time.monotonic() + MENU_CLOSE_SECONDS
-    while shows(host, "f12_menu"):
-        if time.monotonic() >= deadline:
+    while True:
+        started = time.monotonic()
+        if not shows(host, "f12_menu"):
+            return
+        if started >= deadline:
             raise TestLoopError("%s still showed the F12 menu after %d s" % (host, MENU_CLOSE_SECONDS))
-        time.sleep(POLL_SECONDS)
+        sleep_rest(started, POLL_SECONDS)
 
 
 def shutdown(host):
@@ -599,20 +1365,22 @@ def shutdown(host):
     then Return on the Power panel, which is checked on the screen first so
     that Return never lands in another window. An open F12 menu is closed
     first, and a Power panel already open is confirmed without pressing the
-    power key again. Returns once the kernel logs that the NeXT switched
-    itself off, without pressing Return if it did so before the panel showed,
-    as a key switches it on again."""
+    power key again. Returns once the NeXT no longer runs (runs(), asked
+    every STATUS_POLL_SECONDS). A NeXT that does not run at the start gets no
+    key at all, and Return is not pressed if it switched itself off before
+    the panel showed, as a key switches it on again."""
     require_test_build(host)
+    if not runs(host):
+        return
     close_f12_menu(host)
-    log_before = len(read_log(host))
-    if not shows(host, "power_panel") and not open_power_panel(host, log_before):
+    if not shows(host, "power_panel") and not open_power_panel(host):
         return
     key(host, USAGE_RETURN)
-    deadline = time.time() + SHUTDOWN_WAIT_SECONDS
-    while time.time() < deadline:
-        if switched_off_since(host, log_before):
+    deadline = time.monotonic() + SHUTDOWN_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        if not runs(host):
             return
-        time.sleep(POLL_SECONDS)
+        time.sleep(STATUS_POLL_SECONDS)
     raise TestLoopError("NeXTSTEP on %s did not switch itself off within %d s"
                         % (host, SHUTDOWN_WAIT_SECONDS))
 
@@ -627,86 +1395,144 @@ def board(model):
 
 def put(host, kernel_path):
     """Copies the file at KERNEL_PATH to HOST's SD card in place of the
-    kernel its firmware loads, in pieces of UPLOAD_PIECE_BYTES."""
+    kernel its firmware loads, as the body of one request."""
+    # Repeatable: a kernel sent again begins afresh, and the admin drops the
+    # one a failed connection left unfinished (interface/admin-kernel/kernel_upload.hpp).
+    request(host, KERNEL_ROUTE, kernel_content(kernel_path), "POST", UPLOAD_TIMEOUT_SECONDS, repeatable=True)
+
+
+def kernel_content(kernel_path):
+    """The bytes of the kernel's file at KERNEL_PATH."""
     with open(kernel_path, "rb") as kernel_file:
-        kernel = kernel_file.read()
-    for offset in range(0, len(kernel), UPLOAD_PIECE_BYTES):
-        query = urllib.parse.urlencode({"offset": offset, "total": len(kernel)})
-        # Repeatable: the admin answers a piece it has kept already as kept
-        # (interface/admin-kernel/kernel_upload.hpp).
-        request(host, KERNEL_ROUTE + "?" + query, kernel[offset:offset + UPLOAD_PIECE_BYTES], "POST",
-                UPLOAD_TIMEOUT_SECONDS, repeatable=True)
+        return kernel_file.read()
 
 
-def is_dirty(commit):
-    """True if COMMIT names a build of uncommitted changes."""
-    return commit.partition(TIME_SEPARATOR)[0].endswith(DIRTY_SUFFIX)
+def kernel_commit(kernel_path):
+    """The commit the kernel at KERNEL_PATH was built from, as its banner
+    names it and /api/status reports it once the kernel runs; None for a
+    file that carries no banner (kernel_build.banner_commit())."""
+    return kernel_build.banner_commit(kernel_content(kernel_path))
 
 
 def refuse_dirty_kernel(kernel_path):
     """Raises TestLoopError, naming the banner, if the kernel at KERNEL_PATH
-    was built from uncommitted changes: no check needs such a kernel, and
-    the commit it reports would not say what it holds."""
-    with open(kernel_path, "rb") as kernel_file:
-        found = BANNER.search(kernel_file.read())
-    if found and is_dirty(found.group(1).decode("ascii", "replace")):
+    was built from uncommitted changes (kernel_build.dirty_banner()): no
+    check needs such a kernel, and the commit it reports would not say what
+    it holds."""
+    banner = kernel_build.dirty_banner(kernel_content(kernel_path))
+    if banner:
         raise TestLoopError('%s carries the banner "%s", a build of uncommitted changes: commit them and build '
-                            "again, it is not deployed" % (kernel_path, found.group(0).decode("ascii", "replace")))
+                            "again, it is not deployed" % (kernel_path, banner))
+
+
+def require_deployable(host, kernel_path):
+    """Raises TestLoopError where deploy() would refuse the kernel at
+    KERNEL_PATH for HOST: one built from uncommitted changes
+    (refuse_dirty_kernel()), which is refused before anything reaches HOST,
+    and a file not named as the kernel HOST's firmware loads (BOARDS, by the
+    model /api/status names). Nothing but that status request reaches HOST,
+    so a caller can ask before it changes anything on the Pi."""
+    refuse_dirty_kernel(kernel_path)
+    _, expected_name = board(status(host).get("model", ""))
+    if os.path.basename(kernel_path) != expected_name:
+        raise TestLoopError("%s loads %s, not %s: the kernel's file has to carry that name"
+                            % (host, expected_name, os.path.basename(kernel_path)))
 
 
 def deploy(host, kernel_path, expected_git=None, without_shutdown=False):
     """Puts the kernel at KERNEL_PATH on HOST's SD card and restarts into it.
 
-    A kernel built from uncommitted changes is refused before anything
-    reaches HOST (refuse_dirty_kernel()). The file name has to be the one
-    HOST's firmware loads. NeXTSTEP is shut
+    A kernel deploy would not take (require_deployable()) is refused before
+    anything changes on HOST. NeXTSTEP is shut
     down first, unless WITHOUT_SHUTDOWN, which the first test build on a Pi
-    still running a release needs (its next start then checks the disk).
-    The Pi counts as restarted once its status names a boot other than the
-    one it named just before the restart, as the admin's page tells it,
-    whether or not the reboot request was answered;
-    with EXPECTED_GIT it must then also report that version and a test
-    build, or the firmware started another kernel.
-    Returns the status of the restarted Pi.
+    still running a release needs; where NeXTSTEP is not shut down cleanly
+    then (nextstep_shut_down()), a line says that its next start checks the
+    disk.
+    restart_into() then puts the kernel on the card and restarts the Pi, and
+    returns the status of the restarted Pi, which with EXPECTED_GIT has to
+    report that version and a test build.
     """
-    refuse_dirty_kernel(kernel_path)
-    _, expected_name = board(status(host).get("model", ""))
-    if os.path.basename(kernel_path) != expected_name:
-        raise TestLoopError("%s loads %s, not %s"
-                            % (host, expected_name, os.path.basename(kernel_path)))
-    if without_shutdown:
-        print("NeXTSTEP is not shut down: its next start checks the disk.")
-    else:
+    require_deployable(host, kernel_path)
+    if not without_shutdown:
         shutdown(host)
+    elif not nextstep_shut_down(host):
+        print("NeXTSTEP is not shut down: its next start checks the disk.")
+    return restart_into(host, kernel_path, expected_git)
+
+
+def restart_into(host, kernel_path, expected_git=None):
+    """Puts the kernel at KERNEL_PATH on HOST's SD card and restarts HOST
+    into it (restart()), NeXTSTEP left as it is, which deploy() shuts down
+    first. Returns what restart() returns and raises what it raises."""
     put(host, kernel_path)
+    return restart(host, expected_git)
+
+
+def wait_for_new_boot(host, boot_before):
+    """Waits until HOST's status names a boot other than BOOT_BEFORE, the one
+    it named before a restart, as the admin's page tells a restart, and
+    returns that status.
+
+    The status is asked every STATUS_POLL_SECONDS, a single attempt each
+    (status_once()), so the old boot, which the admin still answers with for
+    a moment while the emulator writes the disk images out, is passed over
+    and the new one is seen at the first ask after it. Raises TestLoopError
+    where HOST did not come back within RESTART_WAIT_SECONDS.
+    """
+    deadline = time.monotonic() + RESTART_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        after = status_once(host)
+        if after is not None and after.get("boot") not in (None, boot_before):
+            return after
+        time.sleep(STATUS_POLL_SECONDS)
+    raise TestLoopError("%s did not come back within %d s" % (host, RESTART_WAIT_SECONDS))
+
+
+def restart(host, expected_git=None):
+    """Restarts HOST into the kernel its firmware loads, NeXTSTEP left as it
+    is, as restart_into() does after it put a kernel on the card and as a
+    series of starts does for every start after its first.
+
+    The Pi counts as restarted once its status names a boot other than the
+    one it named just before the restart (wait_for_new_boot()), whether or
+    not the reboot request was answered. With EXPECTED_GIT the Pi must then
+    also report that version and a test build, or the firmware started
+    another kernel.
+    Returns the status of the restarted Pi. Raises TestLoopError where HOST
+    did not come back within RESTART_WAIT_SECONDS, or came back with another
+    kernel than EXPECTED_GIT.
+    """
     boot_before = status(host).get("boot")
     try:
-        request(host, "/api/reboot", b"", "POST")
+        request(host, REBOOT_ROUTE, b"", "POST")
     except NoAnswer as error:
         # A Pi can restart before its reply reaches us; its boot below
         # tells whether it did.
         print("%s: waiting for the restart." % error)
-    deadline = time.time() + RESTART_WAIT_SECONDS
-    time.sleep(RESTART_GRACE_SECONDS)
-    while time.time() < deadline:
-        try:
-            after = status(host)
-        except TestLoopError:
-            after = None
-        if after is not None and after.get("boot") not in (None, boot_before):
-            if expected_git is not None and (after.get("commit") != expected_git
-                                             or not after.get("test_build")):
-                raise TestLoopError("%s restarted into %s (test build: %s), not the test build %s"
-                                    % (host, after.get("commit"), after.get("test_build"), expected_git))
-            return after
-        time.sleep(POLL_SECONDS)
-    raise TestLoopError("%s did not come back within %d s" % (host, RESTART_WAIT_SECONDS))
+    after = wait_for_new_boot(host, boot_before)
+    if expected_git is not None and (after.get("commit") != expected_git or not after.get("test_build")):
+        raise TestLoopError("%s restarted into %s (test build: %s), not the test build %s"
+                            % (host, after.get("commit"), after.get("test_build"), expected_git))
+    return after
 
 
 def tree_commit():
     """This tree's commit as scripts/build/version.py gives it."""
     return subprocess.run(["python3", "scripts/build/version.py", "--commit"], cwd=ROOT, check=True,
                           capture_output=True, text=True).stdout.strip()
+
+
+def board_name(raspi):
+    """The name make and build/ give the board with RASPPI: pi4 or pi5
+    (PRVSLY_BOARDS in scripts/build/libraries.mk)."""
+    return BOARD_PREFIX + raspi
+
+
+def build_folder(raspi):
+    """The folder a build for RASPPI writes its kernel into: build/pi4 or
+    build/pi5 (B in scripts/build/kernel.mk), a test build's and a
+    release's alike."""
+    return os.path.join(ROOT, BUILD_FOLDER, board_name(raspi))
 
 
 def build_test_kernel(raspi):
@@ -717,18 +1543,21 @@ def build_test_kernel(raspi):
     would refuse its kernel.
     """
     git = tree_commit()
-    if is_dirty(git):
+    if kernel_build.is_dirty(git):
         raise TestLoopError("this tree is %s, with uncommitted changes: commit them first, a kernel built "
                             "from them is not deployed" % git)
-    board_name = "pi" + raspi
-    subprocess.run(["make", "-j%d" % (os.cpu_count() or 1), board_name, "PRVSLY_TEST_API=1",
+    subprocess.run(["make", "-j%d" % (os.cpu_count() or 1), board_name(raspi), "PRVSLY_TEST_API=1",
                     "PRVSLY_COMMIT=" + git], cwd=ROOT, check=True)
     name = next(kernel for number, kernel in BOARDS.values() if number == raspi)
-    return os.path.join(ROOT, "build", board_name, name), git
+    return os.path.join(build_folder(raspi), name), git
 
 
 def save(path, data):
-    """Writes DATA to PATH."""
+    """Writes DATA to PATH, and first makes PATH's folder where it is missing,
+    such as build/ in a tree that was never built."""
+    folder = os.path.dirname(path)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
     with open(path, "wb") as output:
         output.write(data)
 
@@ -747,6 +1576,17 @@ def run_log(host, rest):
         sys.stdout.write(text)
 
 
+def run_firmware_config(host, rest):
+    """The firmware-config command: prints HOST's config.txt, or replaces it
+    with the text of the file REST names (replace_firmware_config())."""
+    if not rest:
+        sys.stdout.write(firmware_config(host))
+        return
+    with open(rest[0], encoding="utf-8") as config_file:
+        replace_firmware_config(host, config_file.read())
+    print("%s reads the new config.txt at its next start." % host)
+
+
 def run_deploy(host, rest):
     """The deploy command: the kernel REST names onto HOST, shut down first
     unless REST also holds --without-shutdown."""
@@ -754,16 +1594,42 @@ def run_deploy(host, rest):
     print("%s runs %s (%s)" % (host, after.get("commit"), "test build" if after.get("test_build") else "release"))
 
 
+def dimension_runs(state):
+    """Whether STATE, the admin's structured state as system_state() gives
+    it, shows a NeXTdimension whose i860 runs: True where its
+    DIMENSION_MEMBER is an object whose HALTED_MEMBER is false, False
+    otherwise, a state without a board included."""
+    board_state = state.get(DIMENSION_MEMBER)
+    return isinstance(board_state, dict) and board_state.get(HALTED_MEMBER) is False
+
+
 def run_run(host, rest):
     """The run command: builds a test kernel for HOST's board, deploys it,
     waits for the Workspace and saves the screenshot into the file REST
-    names, or screen.ppm."""
+    names, or SCREENSHOT_FILE.
+
+    Once the kernel is built, the run writes its artifact for the coverage
+    gate whether or not it gets through (evidence.record()): the scenarios it
+    passed, and the content of the sources declared for the board in the
+    commit it built."""
     raspi, _ = board(status(host).get("model", ""))
     kernel_path, git = build_test_kernel(raspi)
-    after = deploy(host, kernel_path, expected_git=git)
-    print("%s runs %s" % (host, after.get("commit")))
-    ppm = wait_for_screen(host, "workspace", WORKSPACE_WAIT_SECONDS)
-    save(rest[0] if rest else "screen.ppm", ppm)
+    test = board_name(raspi)
+    built = evidence.committed_blobs(evidence.declared_for(test, evidence.read_declarations()), git, ROOT)
+    passed = []
+    try:
+        after = deploy(host, kernel_path, expected_git=git)
+        passed.append(SCENARIO_DEPLOY)
+        print("%s runs %s" % (host, after.get("commit")))
+        ppm = wait_for_screen(host, "workspace", WORKSPACE_WAIT_SECONDS)
+        passed.append(SCENARIO_WORKSPACE)
+        if dimension_runs(system_state(host)):
+            passed.append(SCENARIO_DIMENSION)
+        save(rest[0] if rest else SCREENSHOT_FILE, ppm)
+    except BaseException:
+        evidence.record(test, git, passed, False, built, ROOT)
+        raise
+    evidence.record(test, git, passed, True, built, ROOT)
     print("The Workspace is up.")
 
 
@@ -791,6 +1657,7 @@ COMMANDS = {
                      lambda host, rest: mouse(host, int(rest[0]), int(rest[1]), int(rest[2]) if len(rest) == 3 else 0)),
     "card": Command(lambda rest: rest in (["on"], ["off"]), lambda host, rest: card(host, rest[0] == "on")),
     "log": Command(any_arguments, run_log),
+    "firmware-config": Command(lambda rest: len(rest) in (0, 1), run_firmware_config),
     "wait": Command(lambda rest: len(rest) in (1, 2),
                     lambda host, rest: wait_for_screen(host, rest[0],
                                                        int(rest[1]) if len(rest) == 2 else WORKSPACE_WAIT_SECONDS)),

@@ -41,3 +41,7 @@ admin/node_modules/
 # Working documents for the operator. They sit beside the code but are not
 # part of the project, so they are never versioned.
 Papers
+
+# The disk images and installation media the NeXT and the test Pis start
+# from. They are large, and every machine keeps its own.
+/Software/

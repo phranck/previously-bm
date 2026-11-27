@@ -9,6 +9,7 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/next/next_screen.hpp"
 #include "core/testing/check.hpp"
 #include "interface/admin-emulator/fixed_emulator.hpp"
 #include "interface/admin-emulator/kiosk.hpp"
@@ -35,6 +36,7 @@ constexpr double kShortTimeout = 3.0;             ///< A wait for the guest that
 constexpr double kLongTimeout = 60.0;             ///< A wait for the guest that does not, in seconds.
 constexpr std::uint32_t kSlowGuestWaits = 9;      ///< A guest that takes nine looks to go.
 constexpr std::uint32_t kFiveWaits = 5;           ///< A guest that takes five.
+constexpr std::uint32_t kWorkspaceWaits = 4;      ///< The looks a starting guest takes to show its Workspace, fewer than `kStillSeconds`.
 constexpr std::uint32_t kBlack = 0x000000;        ///< A color of the screen.
 constexpr std::uint32_t kGray = 0xAAAAAA;         ///< Another.
 constexpr std::uint32_t kWhite = 0xFFFFFF;        ///< And a third.
@@ -48,15 +50,11 @@ public:
   const Kiosk *kiosk = nullptr;    ///< The kiosk whose hold is read; none at the start.
   std::optional<bool> held_at_power;  ///< Whether it held the NeXT when the power key went down; none until it did.
   bool switch_on_at_wait = false;  ///< Whether somebody switches the NeXT on at the next wait; `false` at the start.
+  /// After how many waits NeXTSTEP shows its Workspace; none, never, at the start.
+  std::optional<std::uint32_t> workspace_after_waits;
 
   /** @return As the inner one. */
-  [[nodiscard]] bool Running() const override { return m_pInner->Running(); }
-  /** @return As the inner one. */
-  [[nodiscard]] bool Ready() const override { return m_pInner->Ready(); }
-  /** @return As the inner one. */
-  [[nodiscard]] std::uint32_t Starts() const override { return m_pInner->Starts(); }
-  /** @return As the inner one. */
-  [[nodiscard]] std::optional<std::uint32_t> UptimeSeconds() const override { return m_pInner->UptimeSeconds(); }
+  [[nodiscard]] prvsly::admin::EmulatorRun Run() const override { return m_pInner->Run(); }
   /** @return As the inner one, after noting the hold. */
   bool PressPower() override {
     held_at_power = kiosk != nullptr && kiosk->Held();
@@ -70,9 +68,12 @@ public:
   bool SwitchOn() override { return m_pInner->SwitchOn(); }
   /** @return As the inner one. */
   [[nodiscard]] std::optional<prvsly::png::RgbImage> Screen() override { return m_pInner->Screen(); }
-  /** @brief As the inner one, where somebody may switch the NeXT on meanwhile. @param seconds How long. */
+  /** @brief As the inner one, where somebody may switch the NeXT on meanwhile, or NeXTSTEP reach its Workspace. @param seconds How long. */
   void Wait(double seconds) override {
     m_pInner->Wait(seconds);
+    if (workspace_after_waits && m_pInner->Waits() >= *workspace_after_waits) {
+      m_pInner->SetShown(prvsly::next::Screen::Workspace);
+    }
     if (switch_on_at_wait) {
       switch_on_at_wait = false;
       m_pInner->SwitchOn();
@@ -269,6 +270,27 @@ void TestAGuestUpForMinutesGetsTheKeyAtOnce() {
   Check(FirstAsked(emulator, kAskedPower) == 0, kName, "a guest up for three minutes gets the key at once, whatever its screen does");
 }
 
+void TestAGuestAtItsWorkspaceGetsTheKeyAtOnce() {
+  FixedEmulator emulator;
+  emulator.SetUptime(kStarting);
+  emulator.SetChangingScreen();
+  emulator.SetShown(prvsly::next::Screen::Workspace);
+  Kiosk kiosk(emulator);
+  Check(kiosk.Stop().finished && FirstAsked(emulator, kAskedPower) == 0, kName,
+        "a guest that shows its Workspace gets the key at once, though a cursor blinks on its screen");
+}
+
+void TestAGuestReachingItsWorkspaceGetsTheKeyThen() {
+  FixedEmulator emulator;
+  emulator.SetUptime(kStarting);
+  emulator.SetChangingScreen();
+  Watching watching(emulator);
+  watching.workspace_after_waits = kWorkspaceWaits;
+  Kiosk kiosk(watching);
+  Check(kiosk.Stop().finished && FirstAsked(emulator, kAskedPower) == kWorkspaceWaits, kName,
+        "a guest still starting gets the key the moment its Workspace shows");
+}
+
 void TestAStartingScreenThatCannotBeReadDoesNotHoldTheKeyBack() {
   FixedEmulator emulator;
   emulator.SetUptime(kStarting);
@@ -325,6 +347,8 @@ int main() {
   TestAScreenThatCannotBeReadIsShutDownTheUsualWay();
   TestAGuestStillStartingGetsTheKeyOnceItsScreenStandsStill();
   TestAGuestUpForMinutesGetsTheKeyAtOnce();
+  TestAGuestAtItsWorkspaceGetsTheKeyAtOnce();
+  TestAGuestReachingItsWorkspaceGetsTheKeyThen();
   TestAStartingScreenThatCannotBeReadDoesNotHoldTheKeyBack();
   TestAScreenThatNeverStandsStillGetsTheKeyInTheEnd();
   TestTheHoldEndsWhenSomebodySwitchesTheNextOn();

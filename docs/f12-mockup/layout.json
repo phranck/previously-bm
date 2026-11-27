@@ -7,29 +7,29 @@
  "panels": {
   "Info": {
    "frame": [
-    164,
+    126,
     8,
     628,
-    167.594
+    318.594
    ],
    "title": "Info",
    "parts": [
     {
      "kind": "portrait",
      "box": [
-      173,
+      135,
       39,
       112,
       87.594
      ],
      "icon": [
-      193,
+      155,
       48,
       72,
       48
      ],
      "caption": [
-      186.484,
+      148.484,
       102,
       85.016,
       15.594
@@ -39,7 +39,7 @@
     {
      "kind": "row-label",
      "box": [
-      299,
+      261,
       39,
       88,
       16
@@ -49,7 +49,7 @@
     {
      "kind": "reading",
      "box": [
-      395,
+      357,
       39,
       141,
       16
@@ -60,7 +60,7 @@
     {
      "kind": "row-label",
      "box": [
-      299,
+      261,
       60,
       88,
       16
@@ -70,7 +70,7 @@
     {
      "kind": "reading",
      "box": [
-      395,
+      357,
       60,
       141,
       16
@@ -81,7 +81,7 @@
     {
      "kind": "row-label",
      "box": [
-      299,
+      261,
       81,
       88,
       16
@@ -91,7 +91,7 @@
     {
      "kind": "reading",
      "box": [
-      395,
+      357,
       81,
       141,
       16
@@ -102,7 +102,7 @@
     {
      "kind": "row-label",
      "box": [
-      546,
+      508,
       39,
       88,
       16
@@ -112,7 +112,7 @@
     {
      "kind": "reading",
      "box": [
-      642,
+      604,
       39,
       141,
       16
@@ -123,7 +123,7 @@
     {
      "kind": "row-label",
      "box": [
-      546,
+      508,
       60,
       88,
       16
@@ -133,7 +133,7 @@
     {
      "kind": "reading",
      "box": [
-      642,
+      604,
       60,
       141,
       16
@@ -144,7 +144,7 @@
     {
      "kind": "row-label",
      "box": [
-      546,
+      508,
       81,
       88,
       16
@@ -154,7 +154,7 @@
     {
      "kind": "reading",
      "box": [
-      642,
+      604,
       81,
       141,
       16
@@ -163,20 +163,290 @@
      "text": "Raspberry Pi 5"
     },
     {
+     "kind": "group",
+     "box": [
+      135,
+      126.594,
+      610,
+      151
+     ],
+     "text": "Live",
+     "key": "",
+     "legend": [
+      423.109,
+      126.594,
+      33.781,
+      16
+     ]
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      147,
+      144.594,
+      72.031,
+      16
+     ],
+     "text": "ARM"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      227.031,
+      144.594,
+      207.969,
+      16
+     ],
+     "key": "ArmClock",
+     "text": "1500 MHz"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      147,
+      165.594,
+      72.031,
+      16
+     ],
+     "text": "Temperature"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      227.031,
+      165.594,
+      207.969,
+      16
+     ],
+     "key": "Temperature",
+     "text": "52.1 °C"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      147,
+      186.594,
+      72.031,
+      16
+     ],
+     "text": "Power"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      227.031,
+      186.594,
+      207.969,
+      16
+     ],
+     "key": "Power",
+     "text": "0x00000000"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      147,
+      207.594,
+      72.031,
+      16
+     ],
+     "text": "Memory"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      227.031,
+      207.594,
+      207.969,
+      16
+     ],
+     "key": "MemoryAvailable",
+     "text": "7000 / 8192 MB free"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      147,
+      228.594,
+      72.031,
+      16
+     ],
+     "text": "Card"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      227.031,
+      228.594,
+      207.969,
+      16
+     ],
+     "key": "CardSpace",
+     "text": "20000 / 30000 MB free, 33 % used"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      147,
+      249.594,
+      72.031,
+      16
+     ],
+     "text": "Uptime"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      227.031,
+      249.594,
+      207.969,
+      16
+     ],
+     "key": "Uptime",
+     "text": "1d 01:01:01"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      445,
+      144.594,
+      51.891,
+      16
+     ],
+     "text": "Load"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      504.891,
+      144.594,
+      228.109,
+      16
+     ],
+     "key": "LoadAverage",
+     "text": "0.32 / 0.07 / 0.02"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      445,
+      165.594,
+      51.891,
+      16
+     ],
+     "text": "Core 0"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      504.891,
+      165.594,
+      228.109,
+      16
+     ],
+     "key": "Core0",
+     "text": "100 %"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      445,
+      186.594,
+      51.891,
+      16
+     ],
+     "text": "Core 1"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      504.891,
+      186.594,
+      228.109,
+      16
+     ],
+     "key": "Core1",
+     "text": "100 %"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      445,
+      207.594,
+      51.891,
+      16
+     ],
+     "text": "Core 2"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      504.891,
+      207.594,
+      228.109,
+      16
+     ],
+     "key": "Core2",
+     "text": "50 %"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      445,
+      228.594,
+      51.891,
+      16
+     ],
+     "text": "Core 3"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      504.891,
+      228.594,
+      228.109,
+      16
+     ],
+     "key": "Core3",
+     "text": "25 %"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      445,
+      249.594,
+      51.891,
+      16
+     ],
+     "text": "Emulator"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      504.891,
+      249.594,
+      228.109,
+      16
+     ],
+     "key": "EmulatorActivity",
+     "text": "100 %, 128 MB"
+    },
+    {
      "kind": "note",
      "box": [
-      173,
-      134.594,
+      135,
+      285.594,
       610,
       32
      ],
+     "key": "",
      "text": "The NeXT is emulated by Previous, by Andreas Grabher, Simon Schubiger and Gilles Fetis. Its ROM and NeXTSTEP are your own."
     }
    ]
   },
   "Disks": {
    "frame": [
-    164,
+    126,
     8,
     628,
     322
@@ -186,85 +456,97 @@
     {
      "kind": "list",
      "box": [
-      173,
+      135,
       39,
       230,
       214
      ],
      "key": "Drive",
      "content": [
-      194,
+      156,
       41,
       208,
       211
      ],
      "rows": [
       [
-       194,
+       156,
        41,
        208,
        15
       ],
       [
-       194,
+       156,
        56,
        208,
        15
       ],
       [
-       194,
+       156,
        71,
        208,
        15
       ],
       [
-       194,
+       156,
        86,
        208,
        15
       ],
       [
-       194,
+       156,
        101,
        208,
        15
       ],
       [
-       194,
+       156,
        116,
        208,
        15
       ],
       [
-       194,
+       156,
        131,
        208,
        15
       ],
       [
-       194,
+       156,
        146,
        208,
        15
       ],
       [
-       194,
+       156,
        161,
        208,
        15
       ],
       [
-       194,
+       156,
        176,
        208,
        15
       ]
+     ],
+     "words": [
+      "SCSI Disk 0",
+      "SCSI Disk 1",
+      "SCSI Disk 2",
+      "SCSI Disk 3",
+      "SCSI Disk 4",
+      "SCSI Disk 5",
+      "SCSI Disk 6",
+      "Optical Drive 0",
+      "Optical Drive 1",
+      "Floppy Drive"
      ]
     },
     {
      "kind": "group",
      "box": [
-      415,
+      377,
       39,
       368,
       214
@@ -272,7 +554,7 @@
      "text": "SCSI Disk 0",
      "key": "Drive",
      "legend": [
-      560.656,
+      522.656,
       39,
       76.688,
       16
@@ -281,7 +563,7 @@
     {
      "kind": "label",
      "box": [
-      427,
+      389,
       57,
       25.359,
       16
@@ -291,7 +573,7 @@
     {
      "kind": "reading",
      "box": [
-      460.359,
+      422.359,
       57,
       310.641,
       16
@@ -302,7 +584,7 @@
     {
      "kind": "radio",
      "box": [
-      427,
+      389,
       83,
       166,
       16
@@ -313,7 +595,7 @@
     {
      "kind": "radio",
      "box": [
-      605,
+      567,
       83,
       166,
       16
@@ -324,7 +606,7 @@
     {
      "kind": "radio",
      "box": [
-      427,
+      389,
       102,
       166,
       16
@@ -335,7 +617,7 @@
     {
      "kind": "radio",
      "box": [
-      605,
+      567,
       102,
       166,
       16
@@ -346,7 +628,7 @@
     {
      "kind": "switch",
      "box": [
-      427,
+      389,
       128,
       344,
       16
@@ -357,17 +639,18 @@
     {
      "kind": "note",
      "box": [
-      173,
+      135,
       261,
       610,
       16
      ],
+     "key": "",
      "text": "Disk images are in the disks folder on the card. Changing a hard disk restarts the NeXT."
     },
     {
      "kind": "button",
      "box": [
-      489.359,
+      451.359,
       296,
       56.688,
       25
@@ -378,7 +661,7 @@
     {
      "kind": "button",
      "box": [
-      554.047,
+      516.047,
       296,
       123.906,
       25
@@ -389,7 +672,7 @@
     {
      "kind": "button",
      "box": [
-      685.953,
+      647.953,
       296,
       97.047,
       25
@@ -401,117 +684,200 @@
   },
   "Machine": {
    "frame": [
-    164,
+    126,
     8,
     628,
-    327
+    414.594
    ],
    "title": "Machine",
    "parts": [
     {
      "kind": "group",
      "box": [
-      173,
+      135,
       39,
       610,
-      82
+      131.594
      ],
      "text": "Machine",
      "key": "",
      "legend": [
-      449.313,
+      411.313,
       39,
       57.359,
       16
      ]
     },
     {
-     "kind": "cells",
+     "kind": "thing",
      "box": [
-      185,
-      57,
-      586,
-      52
+      147,
+      59,
+      128,
+      97.594
      ],
-     "key": "Machine",
-     "cells": [
+     "key": "Model:0",
+     "text": "NeXT Computer",
+     "marks": [
       [
-       235.609,
-       57,
-       104.578,
-       26
+       178,
+       61,
+       66,
+       54
       ],
       [
-       340.188,
-       57,
-       73.609,
-       26
-      ],
-      [
-       413.797,
-       57,
-       107.219,
-       26
-      ],
-      [
-       521.016,
-       57,
-       82.891,
-       26
-      ],
-      [
-       603.906,
-       57,
-       116.484,
-       26
-      ],
-      [
-       346.297,
-       83,
-       114.891,
-       26
-      ],
-      [
-       461.188,
-       83,
-       148.5,
-       26
+       164.703,
+       115,
+       92.578,
+       21.594
       ]
+     ],
+     "caption": [
+      177.094,
+      138.594,
+      67.813,
+      16
      ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      275,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:1",
+     "text": "NeXTcube",
+     "marks": [
+      [
+       306,
+       61,
+       66,
+       54
+      ],
+      [
+       301,
+       115,
+       76,
+       21.594
+      ]
+     ],
+     "caption": [
+      305.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      403,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:2",
+     "text": "NeXTstation",
+     "marks": [
+      [
+       434,
+       61,
+       66,
+       54
+      ],
+      [
+       429,
+       115,
+       76,
+       21.594
+      ]
+     ],
+     "caption": [
+      433.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      58.797,
+      190,
+      16
+     ],
+     "key": "Variant:0",
+     "text": "Standard"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      77.797,
+      190,
+      16
+     ],
+     "key": "Variant:1",
+     "text": "Turbo"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      96.797,
+      190,
+      16
+     ],
+     "key": "Variant:2",
+     "text": "Color"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      115.797,
+      190,
+      16
+     ],
+     "key": "Variant:3",
+     "text": "Turbo Color"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      543,
+      140.797,
+      190,
+      16
+     ],
+     "key": "Dimension",
+     "text": "NeXTdimension"
     },
     {
      "kind": "group",
      "box": [
-      173,
-      131,
+      135,
+      180.594,
       300,
-      97
+      95
      ],
      "text": "ROM and Memory",
      "key": "",
      "legend": [
-      267.922,
-      131,
+      229.922,
+      180.594,
       110.141,
       16
      ]
     },
     {
-     "kind": "reading",
-     "box": [
-      185,
-      153.5,
-      155.484,
-      16
-     ],
-     "key": "Rom",
-     "text": "Rev_3.3_v74.BIN"
-    },
-    {
      "kind": "button",
      "box": [
-      348.484,
-      149,
+      147,
+      198.594,
       112.516,
       25
      ],
@@ -519,20 +885,46 @@
      "text": "Choose ROM..."
     },
     {
+     "kind": "reading",
+     "box": [
+      267.516,
+      203.094,
+      155.484,
+      16
+     ],
+     "key": "Rom",
+     "text": "Rev_2.5_v66.BIN"
+    },
+    {
      "kind": "slider",
      "box": [
-      185,
-      184,
+      147,
+      233.594,
       204,
-      32
+      30
      ],
-     "key": "Memory"
+     "key": "Memory",
+     "text": "MB",
+     "words": [
+      "8 MB",
+      "16 MB",
+      "32 MB",
+      "64 MB",
+      "128 MB"
+     ],
+     "ticks": [
+      "8",
+      "16",
+      "32",
+      "64",
+      "128"
+     ]
     },
     {
      "kind": "figure",
      "box": [
-      397,
-      200,
+      359,
+      247.594,
       64,
       16
      ],
@@ -541,16 +933,16 @@
     {
      "kind": "group",
      "box": [
-      483,
-      131,
+      445,
+      180.594,
       300,
-      88
+      95
      ],
      "text": "Keyboard and Mouse",
      "key": "",
      "legend": [
-      570.266,
-      131,
+      532.266,
+      180.594,
       125.469,
       16
      ]
@@ -558,8 +950,8 @@
     {
      "kind": "switch",
      "box": [
-      495,
-      149,
+      457,
+      198.594,
       276,
       16
      ],
@@ -569,18 +961,33 @@
     {
      "kind": "slider",
      "box": [
-      495,
-      175,
+      457,
+      224.594,
       204,
-      32
+      30
      ],
-     "key": "MouseSpeed"
+     "key": "MouseSpeed",
+     "text": "Mouse",
+     "words": [
+      "Slowest",
+      "Slow",
+      "Normal",
+      "Fast",
+      "Fastest"
+     ],
+     "ticks": [
+      "",
+      "",
+      "",
+      "",
+      ""
+     ]
     },
     {
      "kind": "figure",
      "box": [
-      707,
-      191,
+      669,
+      238.594,
       64,
       16
      ],
@@ -589,16 +996,16 @@
     {
      "kind": "group",
      "box": [
-      173,
-      238,
+      135,
+      285.594,
       610,
-      48
+      88
      ],
      "text": "Running",
      "key": "",
      "legend": [
-      449.703,
-      238,
+      411.703,
+      285.594,
       56.578,
       16
      ]
@@ -606,8 +1013,8 @@
     {
      "kind": "switch",
      "box": [
-      185,
-      258,
+      147,
+      305.594,
       287,
       16
      ],
@@ -615,10 +1022,22 @@
      "text": "Ethernet Connected"
     },
     {
+     "kind": "note",
+     "box": [
+      147,
+      329.594,
+      287,
+      32
+     ],
+     "key": "EthernetConnected",
+     "text": "The NeXT's Ethernet cable is plugged in. NeXTSTEP reaches the network and the internet through the Pi.",
+     "off": "The NeXT's Ethernet cable is unplugged. NeXTSTEP has no network."
+    },
+    {
      "kind": "switch",
      "box": [
-      484,
-      258,
+      446,
+      305.594,
       287,
       16
      ],
@@ -628,28 +1047,41 @@
     {
      "kind": "note",
      "box": [
-      173,
-      294,
+      446,
+      329.594,
+      287,
+      32
+     ],
+     "key": "VariableSpeed",
+     "text": "The NeXT is running as fast as the Pi can, no longer at its exact clock.",
+     "off": "The NeXT is keeping its exact clock, as the real machine does."
+    },
+    {
+     "kind": "note",
+     "box": [
+      135,
+      381.594,
       610,
       32
      ],
-     "text": "A change of machine, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
+     "key": "",
+     "text": "A change of machine, NeXTdimension, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
     }
    ]
   },
   "Startup": {
    "frame": [
-    164,
+    126,
     8,
     628,
-    186
+    314
    ],
    "title": "Startup",
    "parts": [
     {
      "kind": "group",
      "box": [
-      173,
+      135,
       39,
       180,
       122
@@ -657,7 +1089,7 @@
      "text": "Start From",
      "key": "",
      "legend": [
-      228.75,
+      190.75,
       39,
       68.5,
       16
@@ -666,7 +1098,7 @@
     {
      "kind": "radio",
      "box": [
-      185,
+      147,
       57,
       156,
       16
@@ -677,7 +1109,7 @@
     {
      "kind": "radio",
      "box": [
-      185,
+      147,
       76,
       156,
       16
@@ -688,7 +1120,7 @@
     {
      "kind": "radio",
      "box": [
-      185,
+      147,
       95,
       156,
       16
@@ -699,7 +1131,7 @@
     {
      "kind": "radio",
      "box": [
-      185,
+      147,
       114,
       156,
       16
@@ -710,7 +1142,7 @@
     {
      "kind": "radio",
      "box": [
-      185,
+      147,
       133,
       156,
       16
@@ -721,15 +1153,15 @@
     {
      "kind": "group",
      "box": [
-      363,
+      325,
       39,
       420,
-      105
+      122
      ],
      "text": "Tests at Power-On",
      "key": "",
      "legend": [
-      518.109,
+      480.109,
       39,
       109.766,
       16
@@ -738,7 +1170,7 @@
     {
      "kind": "switch",
      "box": [
-      375,
+      337,
       59,
       192,
       16
@@ -749,7 +1181,7 @@
     {
      "kind": "switch",
      "box": [
-      579,
+      541,
       59,
       192,
       16
@@ -760,7 +1192,7 @@
     {
      "kind": "switch",
      "box": [
-      375,
+      337,
       78,
       192,
       16
@@ -771,7 +1203,7 @@
     {
      "kind": "switch",
      "box": [
-      579,
+      541,
       78,
       192,
       16
@@ -782,7 +1214,7 @@
     {
      "kind": "switch",
      "box": [
-      375,
+      337,
       97,
       192,
       16
@@ -793,7 +1225,7 @@
     {
      "kind": "switch",
      "box": [
-      579,
+      541,
       97,
       192,
       16
@@ -804,7 +1236,7 @@
     {
      "kind": "switch",
      "box": [
-      375,
+      337,
       116,
       192,
       16
@@ -815,7 +1247,7 @@
     {
      "kind": "switch",
      "box": [
-      579,
+      541,
       116,
       192,
       16
@@ -824,38 +1256,124 @@
      "text": "Verbose"
     },
     {
-     "kind": "note",
+     "kind": "group",
      "box": [
-      173,
-      169,
+      135,
+      171,
       610,
+      102
+     ],
+     "text": "Boot Screen",
+     "key": "",
+     "legend": [
+      401.094,
+      171,
+      77.797,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      147,
+      189,
+      288,
       16
      ],
-     "text": "A change here restarts the NeXT. Its ROM monitor (NeXT>) offers more: p sets these, b starts from a device."
+     "key": "BootScreen",
+     "text": "Custom Boot-Screen"
+    },
+    {
+     "kind": "note",
+     "box": [
+      147,
+      213,
+      288,
+      48
+     ],
+     "key": "BootScreen",
+     "text": "While the NeXT starts, Previously shows it on a dark gradient: a NeXTcube or a NeXTstation, as the Machine panel sets it.",
+     "off": "The NeXT's own picture shows from the start."
+    },
+    {
+     "kind": "slider",
+     "box": [
+      445,
+      189,
+      216,
+      30
+     ],
+     "key": "BootScreenSeconds",
+     "text": "Duration",
+     "words": [
+      "1 s",
+      "2 s",
+      "3 s",
+      "4 s",
+      "5 s",
+      "6 s",
+      "7 s",
+      "8 s",
+      "9 s",
+      "10 s"
+     ],
+     "ticks": [
+      "1",
+      "",
+      "",
+      "",
+      "5",
+      "",
+      "",
+      "",
+      "",
+      "10"
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      669,
+      203,
+      64,
+      16
+     ],
+     "key": "BootScreenSeconds"
+    },
+    {
+     "kind": "note",
+     "box": [
+      135,
+      281,
+      610,
+      32
+     ],
+     "key": "",
+     "text": "A change of the start device or the tests restarts the NeXT. The boot screen changes the next time Previously starts. Its ROM monitor (NeXT>) offers more: p sets these, b starts from a device."
     }
    ]
   },
   "Display": {
    "frame": [
-    164,
+    126,
     8,
     628,
-    242
+    167
    ],
    "title": "Display",
    "parts": [
     {
      "kind": "group",
      "box": [
-      173,
+      135,
       39,
       420,
-      62
+      103
      ],
      "text": "Picture Size",
      "key": "",
      "legend": [
-      345.047,
+      307.047,
       39,
       75.906,
       16
@@ -864,18 +1382,33 @@
     {
      "kind": "slider",
      "box": [
-      185,
+      147,
       57,
       324,
-      32
+      30
      ],
-     "key": "PictureSize"
+     "key": "PictureSize",
+     "text": "%",
+     "words": [
+      "80 %",
+      "85 %",
+      "90 %",
+      "95 %",
+      "100 %"
+     ],
+     "ticks": [
+      "80",
+      "85",
+      "90",
+      "95",
+      "100"
+     ]
     },
     {
      "kind": "figure",
      "box": [
-      517,
-      73,
+      479,
+      71,
       64,
       16
      ],
@@ -884,15 +1417,15 @@
     {
      "kind": "group",
      "box": [
-      603,
+      565,
       39,
       180,
-      84
+      103
      ],
      "text": "Resolution",
      "key": "",
      "legend": [
-      658.703,
+      620.703,
       39,
       68.578,
       16
@@ -901,7 +1434,7 @@
     {
      "kind": "radio",
      "box": [
-      615,
+      577,
       57,
       156,
       16
@@ -912,7 +1445,7 @@
     {
      "kind": "radio",
      "box": [
-      615,
+      577,
       76,
       156,
       16
@@ -923,7 +1456,7 @@
     {
      "kind": "radio",
      "box": [
-      615,
+      577,
       95,
       156,
       16
@@ -932,125 +1465,50 @@
      "text": "1280 × 720"
     },
     {
-     "kind": "group",
-     "box": [
-      173,
-      133,
-      420,
-      62
-     ],
-     "text": "Boot Screen Time",
-     "key": "",
-     "legend": [
-      329.094,
-      133,
-      107.797,
-      16
-     ]
-    },
-    {
-     "kind": "slider",
-     "box": [
-      185,
-      151,
-      324,
-      32
-     ],
-     "key": "BootScreenTime"
-    },
-    {
-     "kind": "figure",
-     "box": [
-      517,
-      167,
-      64,
-      16
-     ],
-     "key": "BootScreenTime"
-    },
-    {
-     "kind": "group",
-     "box": [
-      603,
-      133,
-      180,
-      84
-     ],
-     "text": "Boot Screen",
-     "key": "",
-     "legend": [
-      654.094,
-      133,
-      77.797,
-      16
-     ]
-    },
-    {
      "kind": "radio",
      "box": [
-      615,
-      151,
+      577,
+      114,
       156,
       16
      ],
-     "key": "BootScreen:0",
-     "text": "Off"
-    },
-    {
-     "kind": "radio",
-     "box": [
-      615,
-      170,
-      156,
-      16
-     ],
-     "key": "BootScreen:1",
-     "text": "Still"
-    },
-    {
-     "kind": "radio",
-     "box": [
-      615,
-      189,
-      156,
-      16
-     ],
-     "key": "BootScreen:2",
-     "text": "Animated"
+     "key": "Resolution:3",
+     "text": "1024 × 768"
     },
     {
      "kind": "note",
      "box": [
-      173,
-      225,
+      135,
+      150,
       610,
       16
      ],
+     "key": "",
      "text": "If the screen cuts off the edges of the picture, make it smaller."
     }
    ]
   },
   "Sound": {
    "frame": [
-    164,
+    126,
     8,
     628,
-    192
+    237
    ],
    "title": "Sound",
    "parts": [
     {
      "kind": "group",
      "box": [
-      173,
+      135,
       39,
       420,
-      62
+      103
      ],
      "text": "Volume",
      "key": "",
      "legend": [
-      356.984,
+      318.984,
       39,
       52.031,
       16
@@ -1059,18 +1517,45 @@
     {
      "kind": "slider",
      "box": [
-      185,
+      147,
       57,
       324,
-      32
+      30
      ],
-     "key": "Volume"
+     "key": "Volume",
+     "text": "%",
+     "words": [
+      "Off",
+      "10 %",
+      "20 %",
+      "30 %",
+      "40 %",
+      "50 %",
+      "60 %",
+      "70 %",
+      "80 %",
+      "90 %",
+      "100 %"
+     ],
+     "ticks": [
+      "0",
+      "",
+      "",
+      "",
+      "",
+      "50",
+      "",
+      "",
+      "",
+      "",
+      "100"
+     ]
     },
     {
      "kind": "figure",
      "box": [
-      517,
-      73,
+      479,
+      71,
       64,
       16
      ],
@@ -1079,15 +1564,15 @@
     {
      "kind": "group",
      "box": [
-      603,
+      565,
       39,
       180,
-      84
+      103
      ],
      "text": "Output",
      "key": "",
      "legend": [
-      668.984,
+      630.984,
       39,
       48.031,
       16
@@ -1096,7 +1581,7 @@
     {
      "kind": "radio",
      "box": [
-      615,
+      577,
       57,
       156,
       16
@@ -1107,40 +1592,73 @@
     {
      "kind": "radio",
      "box": [
-      615,
+      577,
       76,
       156,
       16
      ],
      "key": "Output:1",
-     "text": "HDMI"
+     "text": "USB"
     },
     {
      "kind": "radio",
      "box": [
-      615,
+      577,
       95,
       156,
       16
      ],
      "key": "Output:2",
+     "text": "HDMI"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      577,
+      114,
+      156,
+      16
+     ],
+     "key": "Output:3",
      "text": "Headphone Jack"
+    },
+    {
+     "kind": "label",
+     "box": [
+      135,
+      152,
+      62.516,
+      16
+     ],
+     "text": "Playing On"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      205.516,
+      152,
+      539.484,
+      16
+     ],
+     "key": "SoundPlaying",
+     "text": "NeXT SoundBox mini (USB)"
     },
     {
      "kind": "note",
      "box": [
-      173,
-      131,
+      135,
+      176,
       610,
       16
      ],
-     "text": "Previously takes a new output after it restarts."
+     "key": "",
+     "text": "A USB sound device takes over as it is plugged in. Previously takes another choice after it restarts."
     },
     {
      "kind": "button",
      "box": [
-      550.219,
-      166,
+      512.219,
+      211,
       116.656,
       25
      ],
@@ -1150,8 +1668,8 @@
     {
      "kind": "button",
      "box": [
-      674.875,
-      166,
+      636.875,
+      211,
       108.125,
       25
      ],
@@ -1162,17 +1680,17 @@
   },
   "Network": {
    "frame": [
-    164,
+    126,
     8,
     628,
-    278
+    280
    ],
    "title": "Network",
    "parts": [
     {
      "kind": "label",
      "box": [
-      173,
+      135,
       39,
       47.906,
       16
@@ -1182,7 +1700,7 @@
     {
      "kind": "reading",
      "box": [
-      228.906,
+      190.906,
       39,
       554.094,
       16
@@ -1193,7 +1711,7 @@
     {
      "kind": "group",
      "box": [
-      173,
+      135,
       65,
       200,
       84
@@ -1201,7 +1719,7 @@
      "text": "Connection",
      "key": "",
      "legend": [
-      236.641,
+      198.641,
       65,
       72.703,
       16
@@ -1210,7 +1728,7 @@
     {
      "kind": "radio",
      "box": [
-      185,
+      147,
       83,
       176,
       16
@@ -1221,7 +1739,7 @@
     {
      "kind": "radio",
      "box": [
-      185,
+      147,
       102,
       176,
       16
@@ -1232,7 +1750,7 @@
     {
      "kind": "radio",
      "box": [
-      185,
+      147,
       121,
       176,
       16
@@ -1243,57 +1761,25 @@
     {
      "kind": "group",
      "box": [
-      173,
+      135,
       159,
       200,
-      94
+      96
      ],
-     "text": "Web UI and Time",
+     "text": "Time",
      "key": "",
      "legend": [
-      220.5,
+      215.656,
       159,
-      105,
+      38.672,
       16
      ]
     },
     {
-     "kind": "switch",
+     "kind": "row-label",
      "box": [
-      185,
+      147,
       177,
-      176,
-      16
-     ],
-     "key": "WebUi",
-     "text": "Web UI"
-    },
-    {
-     "kind": "label",
-     "box": [
-      185,
-      201,
-      20.016,
-      16
-     ],
-     "text": "PIN"
-    },
-    {
-     "kind": "entry",
-     "box": [
-      213.016,
-      199,
-      147.984,
-      20
-     ],
-     "key": "WebUiPin",
-     "text": "none"
-    },
-    {
-     "kind": "label",
-     "box": [
-      185,
-      225,
       60.016,
       16
      ],
@@ -1302,8 +1788,8 @@
     {
      "kind": "reading",
      "box": [
-      253.016,
-      225,
+      215.016,
+      177,
       107.984,
       16
      ],
@@ -1313,15 +1799,15 @@
     {
      "kind": "group",
      "box": [
-      383,
+      345,
       65,
       400,
-      187
+      190
      ],
      "text": "Wi-Fi",
      "key": "",
      "legend": [
-      563,
+      525,
       65,
       39.984,
       16
@@ -1330,51 +1816,57 @@
     {
      "kind": "list",
      "box": [
-      395,
+      357,
       83,
       376,
       100
      ],
      "key": "WifiNetwork",
      "content": [
-      416,
+      378,
       85,
       354,
       97
      ],
      "rows": [
       [
-       416,
+       378,
        85,
        354,
        15
       ],
       [
-       416,
+       378,
        100,
        354,
        15
       ],
       [
-       416,
+       378,
        115,
        354,
        15
       ],
       [
-       416,
+       378,
        130,
        354,
        15
       ]
+     ],
+     "words": [
+      "Brandstätter",
+      "Bodensee-Gast",
+      "Pfänder 5G",
+      "FRITZ!Box 7590"
      ]
     },
     {
-     "kind": "label",
+     "kind": "row-label",
      "box": [
-      395,
-      191,
-      32.859,
+      357,
+      192.5,
+      56.516,
       16
      ],
      "text": "Name"
@@ -1382,19 +1874,19 @@
     {
      "kind": "entry",
      "box": [
-      435.859,
-      189,
-      236.844,
-      20
+      421.516,
+      188,
+      191.828,
+      25
      ],
      "key": "WifiName",
      "text": ""
     },
     {
-     "kind": "label",
+     "kind": "row-label",
      "box": [
-      680.703,
-      191,
+      621.344,
+      192.5,
       46.297,
       16
      ],
@@ -1403,19 +1895,19 @@
     {
      "kind": "entry",
      "box": [
-      735,
-      189,
-      36,
-      20
+      675.641,
+      188,
+      57.359,
+      25
      ],
      "key": "WifiCountry",
      "text": ""
     },
     {
-     "kind": "label",
+     "kind": "row-label",
      "box": [
-      395,
-      219.5,
+      357,
+      222.5,
       56.516,
       16
      ],
@@ -1424,10 +1916,10 @@
     {
      "kind": "entry",
      "box": [
-      459.516,
-      217.5,
-      246.125,
-      20
+      421.516,
+      218,
+      191.828,
+      25
      ],
      "key": "WifiPassword",
      "text": ""
@@ -1435,8 +1927,8 @@
     {
      "kind": "button",
      "box": [
-      713.641,
-      215,
+      675.641,
+      218,
       57.359,
       25
      ],
@@ -1446,18 +1938,265 @@
     {
      "kind": "note",
      "box": [
-      173,
-      261,
+      135,
+      263,
       610,
       16
      ],
-     "text": "Previously takes changes here after it restarts."
+     "key": "",
+     "text": "Previously takes connection and time zone changes after it restarts."
+    }
+   ]
+  },
+  "Administration": {
+   "frame": [
+    126,
+    8,
+    628,
+    200
+   ],
+   "title": "Administration",
+   "parts": [
+    {
+     "kind": "group",
+     "box": [
+      135,
+      39,
+      200,
+      136
+     ],
+     "text": "Remote Control",
+     "key": "",
+     "legend": [
+      187.219,
+      39,
+      95.547,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      147,
+      57,
+      176,
+      16
+     ],
+     "key": "WebUi",
+     "text": "Activate Web UI"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      147,
+      78,
+      176,
+      16
+     ],
+     "key": "AdminAddress",
+     "text": "Show Address at Start"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      147,
+      99,
+      176,
+      16
+     ],
+     "key": "Utcp",
+     "text": "UTCP"
+    },
+    {
+     "kind": "group",
+     "box": [
+      345,
+      39,
+      400,
+      136
+     ],
+     "text": "Admin Password",
+     "key": "",
+     "legend": [
+      494.281,
+      39,
+      101.438,
+      16
+     ]
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      357,
+      61.5,
+      99.859,
+      16
+     ],
+     "text": "New Password"
+    },
+    {
+     "kind": "entry",
+     "box": [
+      464.859,
+      57,
+      268.141,
+      25
+     ],
+     "key": "AdminPassword",
+     "text": ""
+    },
+    {
+     "kind": "note",
+     "box": [
+      464.859,
+      87,
+      268.141,
+      16
+     ],
+     "key": "AdminPassword",
+     "text": "8 to 128 characters."
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      357,
+      112.5,
+      99.859,
+      16
+     ],
+     "text": "Repeat Password"
+    },
+    {
+     "kind": "entry",
+     "box": [
+      464.859,
+      108,
+      268.141,
+      25
+     ],
+     "key": "AdminPasswordAgain",
+     "text": ""
+    },
+    {
+     "kind": "button",
+     "box": [
+      619.563,
+      138,
+      113.438,
+      25
+     ],
+     "key": "SetAdminPassword",
+     "text": "Set Password..."
+    },
+    {
+     "kind": "note",
+     "box": [
+      135,
+      183,
+      610,
+      16
+     ],
+     "key": "",
+     "text": "Web UI and address changes take effect after Previously restarts. UTCP and a new admin password take effect at once."
+    }
+   ]
+  },
+  "Cooling": {
+   "frame": [
+    126,
+    8,
+    628,
+    160
+   ],
+   "title": "Cooling",
+   "parts": [
+    {
+     "kind": "group",
+     "box": [
+      135,
+      39,
+      610,
+      86
+     ],
+     "text": "Fan",
+     "key": "",
+     "legend": [
+      423.859,
+      39,
+      32.266,
+      16
+     ]
+    },
+    {
+     "kind": "radio",
+     "box": [
+      147,
+      57,
+      287,
+      16
+     ],
+     "key": "Fan:0",
+     "text": "Interval"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      446,
+      57,
+      287,
+      16
+     ],
+     "key": "Fan:1",
+     "text": "Continuous"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      147,
+      83,
+      514,
+      30
+     ],
+     "key": "FanOnTemp",
+     "text": "°C",
+     "words": [
+      "40 °C",
+      "45 °C",
+      "50 °C",
+      "55 °C",
+      "60 °C",
+      "65 °C",
+      "70 °C",
+      "75 °C",
+      "80 °C"
+     ],
+     "ticks": [
+      "40",
+      "",
+      "",
+      "",
+      "60",
+      "",
+      "",
+      "",
+      "80"
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      669,
+      97,
+      64,
+      16
+     ],
+     "key": "FanOnTemp"
     }
    ]
   },
   "DisksOtherDrive": {
    "frame": [
-    164,
+    126,
     8,
     628,
     322
@@ -1467,85 +2206,97 @@
     {
      "kind": "list",
      "box": [
-      173,
+      135,
       39,
       230,
       214
      ],
      "key": "Drive",
      "content": [
-      194,
+      156,
       41,
       208,
       211
      ],
      "rows": [
       [
-       194,
+       156,
        41,
        208,
        15
       ],
       [
-       194,
+       156,
        56,
        208,
        15
       ],
       [
-       194,
+       156,
        71,
        208,
        15
       ],
       [
-       194,
+       156,
        86,
        208,
        15
       ],
       [
-       194,
+       156,
        101,
        208,
        15
       ],
       [
-       194,
+       156,
        116,
        208,
        15
       ],
       [
-       194,
+       156,
        131,
        208,
        15
       ],
       [
-       194,
+       156,
        146,
        208,
        15
       ],
       [
-       194,
+       156,
        161,
        208,
        15
       ],
       [
-       194,
+       156,
        176,
        208,
        15
       ]
+     ],
+     "words": [
+      "SCSI Disk 0",
+      "SCSI Disk 1",
+      "SCSI Disk 2",
+      "SCSI Disk 3",
+      "SCSI Disk 4",
+      "SCSI Disk 5",
+      "SCSI Disk 6",
+      "Optical Drive 0",
+      "Optical Drive 1",
+      "Floppy Drive"
      ]
     },
     {
      "kind": "group",
      "box": [
-      415,
+      377,
       39,
       368,
       214
@@ -1553,7 +2304,7 @@
      "text": "Optical Drive 0",
      "key": "Drive",
      "legend": [
-      553.797,
+      515.797,
       39,
       90.391,
       16
@@ -1562,7 +2313,7 @@
     {
      "kind": "label",
      "box": [
-      427,
+      389,
       57,
       25.359,
       16
@@ -1572,7 +2323,7 @@
     {
      "kind": "reading",
      "box": [
-      460.359,
+      422.359,
       57,
       310.641,
       16
@@ -1583,7 +2334,7 @@
     {
      "kind": "switch",
      "box": [
-      427,
+      389,
       83,
       344,
       16
@@ -1594,7 +2345,7 @@
     {
      "kind": "switch",
      "box": [
-      427,
+      389,
       109,
       344,
       16
@@ -1605,17 +2356,18 @@
     {
      "kind": "note",
      "box": [
-      173,
+      135,
       261,
       610,
       16
      ],
+     "key": "",
      "text": "Disk images are in the disks folder on the card. Changing a hard disk restarts the NeXT."
     },
     {
      "kind": "button",
      "box": [
-      489.359,
+      451.359,
       296,
       56.688,
       25
@@ -1626,7 +2378,7 @@
     {
      "kind": "button",
      "box": [
-      554.047,
+      516.047,
       296,
       123.906,
       25
@@ -1637,7 +2389,7 @@
     {
      "kind": "button",
      "box": [
-      685.953,
+      647.953,
       296,
       97.047,
       25
@@ -1646,82 +2398,2277 @@
      "text": "Insert Disk..."
     }
    ]
+  },
+  "MachineStation": {
+   "frame": [
+    126,
+    8,
+    628,
+    414.594
+   ],
+   "title": "Machine",
+   "parts": [
+    {
+     "kind": "group",
+     "box": [
+      135,
+      39,
+      610,
+      131.594
+     ],
+     "text": "Machine",
+     "key": "",
+     "legend": [
+      411.313,
+      39,
+      57.359,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      147,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:0",
+     "text": "NeXT Computer",
+     "marks": [
+      [
+       178,
+       61,
+       66,
+       54
+      ],
+      [
+       164.703,
+       115,
+       92.578,
+       21.594
+      ]
+     ],
+     "caption": [
+      177.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      275,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:1",
+     "text": "NeXTcube",
+     "marks": [
+      [
+       306,
+       61,
+       66,
+       54
+      ],
+      [
+       301,
+       115,
+       76,
+       21.594
+      ]
+     ],
+     "caption": [
+      305.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      403,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:2",
+     "text": "NeXTstation",
+     "marks": [
+      [
+       434,
+       61,
+       66,
+       54
+      ],
+      [
+       429,
+       115,
+       76,
+       21.594
+      ]
+     ],
+     "caption": [
+      433.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      58.797,
+      190,
+      16
+     ],
+     "key": "Variant:0",
+     "text": "Standard"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      77.797,
+      190,
+      16
+     ],
+     "key": "Variant:1",
+     "text": "Turbo"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      96.797,
+      190,
+      16
+     ],
+     "key": "Variant:2",
+     "text": "Color"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      115.797,
+      190,
+      16
+     ],
+     "key": "Variant:3",
+     "text": "Turbo Color"
+    },
+    {
+     "kind": "group",
+     "box": [
+      135,
+      180.594,
+      300,
+      95
+     ],
+     "text": "ROM and Memory",
+     "key": "",
+     "legend": [
+      229.922,
+      180.594,
+      110.141,
+      16
+     ]
+    },
+    {
+     "kind": "button",
+     "box": [
+      147,
+      198.594,
+      112.516,
+      25
+     ],
+     "key": "ChooseRom",
+     "text": "Choose ROM..."
+    },
+    {
+     "kind": "reading",
+     "box": [
+      267.516,
+      203.094,
+      155.484,
+      16
+     ],
+     "key": "Rom",
+     "text": "Rev_2.5_v66.BIN"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      147,
+      233.594,
+      204,
+      30
+     ],
+     "key": "Memory",
+     "text": "MB",
+     "words": [
+      "8 MB",
+      "16 MB",
+      "32 MB",
+      "64 MB",
+      "128 MB"
+     ],
+     "ticks": [
+      "8",
+      "16",
+      "32",
+      "64",
+      "128"
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      359,
+      247.594,
+      64,
+      16
+     ],
+     "key": "Memory"
+    },
+    {
+     "kind": "group",
+     "box": [
+      445,
+      180.594,
+      300,
+      95
+     ],
+     "text": "Keyboard and Mouse",
+     "key": "",
+     "legend": [
+      532.266,
+      180.594,
+      125.469,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      457,
+      198.594,
+      276,
+      16
+     ],
+     "key": "SwapCommandAlternate",
+     "text": "Swap Command and Alternate"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      457,
+      224.594,
+      204,
+      30
+     ],
+     "key": "MouseSpeed",
+     "text": "Mouse",
+     "words": [
+      "Slowest",
+      "Slow",
+      "Normal",
+      "Fast",
+      "Fastest"
+     ],
+     "ticks": [
+      "",
+      "",
+      "",
+      "",
+      ""
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      669,
+      238.594,
+      64,
+      16
+     ],
+     "key": "MouseSpeed"
+    },
+    {
+     "kind": "group",
+     "box": [
+      135,
+      285.594,
+      610,
+      88
+     ],
+     "text": "Running",
+     "key": "",
+     "legend": [
+      411.703,
+      285.594,
+      56.578,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      147,
+      305.594,
+      287,
+      16
+     ],
+     "key": "EthernetConnected",
+     "text": "Ethernet Connected"
+    },
+    {
+     "kind": "note",
+     "box": [
+      147,
+      329.594,
+      287,
+      32
+     ],
+     "key": "EthernetConnected",
+     "text": "The NeXT's Ethernet cable is plugged in. NeXTSTEP reaches the network and the internet through the Pi.",
+     "off": "The NeXT's Ethernet cable is unplugged. NeXTSTEP has no network."
+    },
+    {
+     "kind": "switch",
+     "box": [
+      446,
+      305.594,
+      287,
+      16
+     ],
+     "key": "VariableSpeed",
+     "text": "Variable Speed"
+    },
+    {
+     "kind": "note",
+     "box": [
+      446,
+      329.594,
+      287,
+      32
+     ],
+     "key": "VariableSpeed",
+     "text": "The NeXT is running as fast as the Pi can, no longer at its exact clock.",
+     "off": "The NeXT is keeping its exact clock, as the real machine does."
+    },
+    {
+     "kind": "note",
+     "box": [
+      135,
+      381.594,
+      610,
+      32
+     ],
+     "key": "",
+     "text": "A change of machine, NeXTdimension, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
+    }
+   ]
+  },
+  "MachineDimension": {
+   "frame": [
+    126,
+    8,
+    628,
+    505.594
+   ],
+   "title": "Machine",
+   "parts": [
+    {
+     "kind": "group",
+     "box": [
+      135,
+      39,
+      610,
+      131.594
+     ],
+     "text": "Machine",
+     "key": "",
+     "legend": [
+      411.313,
+      39,
+      57.359,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      147,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:0",
+     "text": "NeXT Computer",
+     "marks": [
+      [
+       178,
+       61,
+       66,
+       54
+      ],
+      [
+       164.703,
+       115,
+       92.578,
+       21.594
+      ]
+     ],
+     "caption": [
+      177.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      275,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:1",
+     "text": "NeXTcube",
+     "marks": [
+      [
+       306,
+       61,
+       66,
+       54
+      ],
+      [
+       301,
+       115,
+       76,
+       21.594
+      ]
+     ],
+     "caption": [
+      305.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      403,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:2",
+     "text": "NeXTstation",
+     "marks": [
+      [
+       434,
+       61,
+       66,
+       54
+      ],
+      [
+       429,
+       115,
+       76,
+       21.594
+      ]
+     ],
+     "caption": [
+      433.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      58.797,
+      190,
+      16
+     ],
+     "key": "Variant:0",
+     "text": "Standard"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      77.797,
+      190,
+      16
+     ],
+     "key": "Variant:1",
+     "text": "Turbo"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      96.797,
+      190,
+      16
+     ],
+     "key": "Variant:2",
+     "text": "Color"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      115.797,
+      190,
+      16
+     ],
+     "key": "Variant:3",
+     "text": "Turbo Color"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      543,
+      140.797,
+      190,
+      16
+     ],
+     "key": "Dimension",
+     "text": "NeXTdimension"
+    },
+    {
+     "kind": "group",
+     "box": [
+      135,
+      180.594,
+      610,
+      81
+     ],
+     "text": "NeXTdimension",
+     "key": "",
+     "legend": [
+      391.313,
+      180.594,
+      97.359,
+      16
+     ]
+    },
+    {
+     "kind": "label",
+     "box": [
+      147,
+      198.594,
+      58.703,
+      16
+     ],
+     "text": "Processor"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      213.703,
+      198.594,
+      221.297,
+      16
+     ],
+     "key": "DimensionProcessor",
+     "text": "i860XR, 33 MHz"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      147,
+      219.594,
+      216,
+      30
+     ],
+     "key": "DimensionMemory",
+     "text": "MB",
+     "words": [
+      "4 MB",
+      "16 MB",
+      "32 MB",
+      "64 MB"
+     ],
+     "ticks": [
+      "4",
+      "16",
+      "32",
+      "64"
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      371,
+      233.594,
+      64,
+      16
+     ],
+     "key": "DimensionMemory"
+    },
+    {
+     "kind": "button",
+     "box": [
+      445,
+      222.094,
+      112.516,
+      25
+     ],
+     "key": "ChooseDimensionRom",
+     "text": "Choose ROM..."
+    },
+    {
+     "kind": "reading",
+     "box": [
+      565.516,
+      226.594,
+      167.484,
+      16
+     ],
+     "key": "DimensionRom",
+     "text": "ND_step1_v43.BIN"
+    },
+    {
+     "kind": "group",
+     "box": [
+      135,
+      271.594,
+      300,
+      95
+     ],
+     "text": "ROM and Memory",
+     "key": "",
+     "legend": [
+      229.922,
+      271.594,
+      110.141,
+      16
+     ]
+    },
+    {
+     "kind": "button",
+     "box": [
+      147,
+      289.594,
+      112.516,
+      25
+     ],
+     "key": "ChooseRom",
+     "text": "Choose ROM..."
+    },
+    {
+     "kind": "reading",
+     "box": [
+      267.516,
+      294.094,
+      155.484,
+      16
+     ],
+     "key": "Rom",
+     "text": "Rev_2.5_v66.BIN"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      147,
+      324.594,
+      204,
+      30
+     ],
+     "key": "Memory",
+     "text": "MB",
+     "words": [
+      "8 MB",
+      "16 MB",
+      "32 MB",
+      "64 MB",
+      "128 MB"
+     ],
+     "ticks": [
+      "8",
+      "16",
+      "32",
+      "64",
+      "128"
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      359,
+      338.594,
+      64,
+      16
+     ],
+     "key": "Memory"
+    },
+    {
+     "kind": "group",
+     "box": [
+      445,
+      271.594,
+      300,
+      95
+     ],
+     "text": "Keyboard and Mouse",
+     "key": "",
+     "legend": [
+      532.266,
+      271.594,
+      125.469,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      457,
+      289.594,
+      276,
+      16
+     ],
+     "key": "SwapCommandAlternate",
+     "text": "Swap Command and Alternate"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      457,
+      315.594,
+      204,
+      30
+     ],
+     "key": "MouseSpeed",
+     "text": "Mouse",
+     "words": [
+      "Slowest",
+      "Slow",
+      "Normal",
+      "Fast",
+      "Fastest"
+     ],
+     "ticks": [
+      "",
+      "",
+      "",
+      "",
+      ""
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      669,
+      329.594,
+      64,
+      16
+     ],
+     "key": "MouseSpeed"
+    },
+    {
+     "kind": "group",
+     "box": [
+      135,
+      376.594,
+      610,
+      88
+     ],
+     "text": "Running",
+     "key": "",
+     "legend": [
+      411.703,
+      376.594,
+      56.578,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      147,
+      396.594,
+      287,
+      16
+     ],
+     "key": "EthernetConnected",
+     "text": "Ethernet Connected"
+    },
+    {
+     "kind": "note",
+     "box": [
+      147,
+      420.594,
+      287,
+      32
+     ],
+     "key": "EthernetConnected",
+     "text": "The NeXT's Ethernet cable is plugged in. NeXTSTEP reaches the network and the internet through the Pi.",
+     "off": "The NeXT's Ethernet cable is unplugged. NeXTSTEP has no network."
+    },
+    {
+     "kind": "switch",
+     "box": [
+      446,
+      396.594,
+      287,
+      16
+     ],
+     "key": "VariableSpeed",
+     "text": "Variable Speed"
+    },
+    {
+     "kind": "note",
+     "box": [
+      446,
+      420.594,
+      287,
+      32
+     ],
+     "key": "VariableSpeed",
+     "text": "The NeXT is running as fast as the Pi can, no longer at its exact clock.",
+     "off": "The NeXT is keeping its exact clock, as the real machine does."
+    },
+    {
+     "kind": "note",
+     "box": [
+      135,
+      472.594,
+      610,
+      32
+     ],
+     "key": "",
+     "text": "A change of machine, NeXTdimension, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
+    }
+   ]
+  },
+  "MachineDimensionBoost": {
+   "frame": [
+    126,
+    8,
+    628,
+    566.594
+   ],
+   "title": "Machine",
+   "parts": [
+    {
+     "kind": "group",
+     "box": [
+      135,
+      39,
+      610,
+      131.594
+     ],
+     "text": "Machine",
+     "key": "",
+     "legend": [
+      411.313,
+      39,
+      57.359,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      147,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:0",
+     "text": "NeXT Computer",
+     "marks": [
+      [
+       178,
+       61,
+       66,
+       54
+      ],
+      [
+       164.703,
+       115,
+       92.578,
+       21.594
+      ]
+     ],
+     "caption": [
+      177.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      275,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:1",
+     "text": "NeXTcube",
+     "marks": [
+      [
+       306,
+       61,
+       66,
+       54
+      ],
+      [
+       301,
+       115,
+       76,
+       21.594
+      ]
+     ],
+     "caption": [
+      305.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      403,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:2",
+     "text": "NeXTstation",
+     "marks": [
+      [
+       434,
+       61,
+       66,
+       54
+      ],
+      [
+       429,
+       115,
+       76,
+       21.594
+      ]
+     ],
+     "caption": [
+      433.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      58.797,
+      190,
+      16
+     ],
+     "key": "Variant:0",
+     "text": "Standard"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      77.797,
+      190,
+      16
+     ],
+     "key": "Variant:1",
+     "text": "Turbo"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      96.797,
+      190,
+      16
+     ],
+     "key": "Variant:2",
+     "text": "Color"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      115.797,
+      190,
+      16
+     ],
+     "key": "Variant:3",
+     "text": "Turbo Color"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      543,
+      140.797,
+      190,
+      16
+     ],
+     "key": "Dimension",
+     "text": "NeXTdimension"
+    },
+    {
+     "kind": "group",
+     "box": [
+      135,
+      180.594,
+      610,
+      81
+     ],
+     "text": "NeXTdimension",
+     "key": "",
+     "legend": [
+      391.313,
+      180.594,
+      97.359,
+      16
+     ]
+    },
+    {
+     "kind": "label",
+     "box": [
+      147,
+      198.594,
+      58.703,
+      16
+     ],
+     "text": "Processor"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      213.703,
+      198.594,
+      221.297,
+      16
+     ],
+     "key": "DimensionProcessor",
+     "text": "i860XR, 33 MHz"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      147,
+      219.594,
+      216,
+      30
+     ],
+     "key": "DimensionMemory",
+     "text": "MB",
+     "words": [
+      "4 MB",
+      "16 MB",
+      "32 MB",
+      "64 MB"
+     ],
+     "ticks": [
+      "4",
+      "16",
+      "32",
+      "64"
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      371,
+      233.594,
+      64,
+      16
+     ],
+     "key": "DimensionMemory"
+    },
+    {
+     "kind": "button",
+     "box": [
+      445,
+      222.094,
+      112.516,
+      25
+     ],
+     "key": "ChooseDimensionRom",
+     "text": "Choose ROM..."
+    },
+    {
+     "kind": "reading",
+     "box": [
+      565.516,
+      226.594,
+      167.484,
+      16
+     ],
+     "key": "DimensionRom",
+     "text": "ND_step1_v43.BIN"
+    },
+    {
+     "kind": "group",
+     "box": [
+      135,
+      271.594,
+      300,
+      95
+     ],
+     "text": "ROM and Memory",
+     "key": "",
+     "legend": [
+      229.922,
+      271.594,
+      110.141,
+      16
+     ]
+    },
+    {
+     "kind": "button",
+     "box": [
+      147,
+      289.594,
+      112.516,
+      25
+     ],
+     "key": "ChooseRom",
+     "text": "Choose ROM..."
+    },
+    {
+     "kind": "reading",
+     "box": [
+      267.516,
+      294.094,
+      155.484,
+      16
+     ],
+     "key": "Rom",
+     "text": "Rev_2.5_v66.BIN"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      147,
+      324.594,
+      204,
+      30
+     ],
+     "key": "Memory",
+     "text": "MB",
+     "words": [
+      "8 MB",
+      "16 MB",
+      "32 MB",
+      "64 MB",
+      "128 MB"
+     ],
+     "ticks": [
+      "8",
+      "16",
+      "32",
+      "64",
+      "128"
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      359,
+      338.594,
+      64,
+      16
+     ],
+     "key": "Memory"
+    },
+    {
+     "kind": "group",
+     "box": [
+      445,
+      271.594,
+      300,
+      95
+     ],
+     "text": "Keyboard and Mouse",
+     "key": "",
+     "legend": [
+      532.266,
+      271.594,
+      125.469,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      457,
+      289.594,
+      276,
+      16
+     ],
+     "key": "SwapCommandAlternate",
+     "text": "Swap Command and Alternate"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      457,
+      315.594,
+      204,
+      30
+     ],
+     "key": "MouseSpeed",
+     "text": "Mouse",
+     "words": [
+      "Slowest",
+      "Slow",
+      "Normal",
+      "Fast",
+      "Fastest"
+     ],
+     "ticks": [
+      "",
+      "",
+      "",
+      "",
+      ""
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      669,
+      329.594,
+      64,
+      16
+     ],
+     "key": "MouseSpeed"
+    },
+    {
+     "kind": "group",
+     "box": [
+      135,
+      376.594,
+      610,
+      149
+     ],
+     "text": "Running",
+     "key": "",
+     "legend": [
+      411.703,
+      376.594,
+      56.578,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      147,
+      396.594,
+      287,
+      16
+     ],
+     "key": "EthernetConnected",
+     "text": "Ethernet Connected"
+    },
+    {
+     "kind": "note",
+     "box": [
+      147,
+      420.594,
+      287,
+      32
+     ],
+     "key": "EthernetConnected",
+     "text": "The NeXT's Ethernet cable is plugged in. NeXTSTEP reaches the network and the internet through the Pi.",
+     "off": "The NeXT's Ethernet cable is unplugged. NeXTSTEP has no network."
+    },
+    {
+     "kind": "switch",
+     "box": [
+      446,
+      396.594,
+      287,
+      16
+     ],
+     "key": "VariableSpeed",
+     "text": "Variable Speed"
+    },
+    {
+     "kind": "note",
+     "box": [
+      446,
+      420.594,
+      287,
+      32
+     ],
+     "key": "VariableSpeed",
+     "text": "The NeXT is running as fast as the Pi can, no longer at its exact clock.",
+     "off": "The NeXT is keeping its exact clock, as the real machine does."
+    },
+    {
+     "kind": "switch",
+     "box": [
+      147,
+      457.594,
+      287,
+      16
+     ],
+     "key": "ArmBoost",
+     "text": "ARM at 1800 MHz"
+    },
+    {
+     "kind": "note",
+     "box": [
+      147,
+      481.594,
+      287,
+      32
+     ],
+     "key": "ArmBoost",
+     "text": "The ARM runs at up to 1800 MHz. A change takes effect after Previously restarts.",
+     "off": "The ARM runs at up to 1500 MHz. A change takes effect after Previously restarts."
+    },
+    {
+     "kind": "note",
+     "box": [
+      135,
+      533.594,
+      610,
+      32
+     ],
+     "key": "",
+     "text": "A change of machine, NeXTdimension, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
+    }
+   ]
+  },
+  "MachineBoost": {
+   "frame": [
+    126,
+    8,
+    628,
+    475.594
+   ],
+   "title": "Machine",
+   "parts": [
+    {
+     "kind": "group",
+     "box": [
+      135,
+      39,
+      610,
+      131.594
+     ],
+     "text": "Machine",
+     "key": "",
+     "legend": [
+      411.313,
+      39,
+      57.359,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      147,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:0",
+     "text": "NeXT Computer",
+     "marks": [
+      [
+       178,
+       61,
+       66,
+       54
+      ],
+      [
+       164.703,
+       115,
+       92.578,
+       21.594
+      ]
+     ],
+     "caption": [
+      177.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      275,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:1",
+     "text": "NeXTcube",
+     "marks": [
+      [
+       306,
+       61,
+       66,
+       54
+      ],
+      [
+       301,
+       115,
+       76,
+       21.594
+      ]
+     ],
+     "caption": [
+      305.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      403,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:2",
+     "text": "NeXTstation",
+     "marks": [
+      [
+       434,
+       61,
+       66,
+       54
+      ],
+      [
+       429,
+       115,
+       76,
+       21.594
+      ]
+     ],
+     "caption": [
+      433.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      58.797,
+      190,
+      16
+     ],
+     "key": "Variant:0",
+     "text": "Standard"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      77.797,
+      190,
+      16
+     ],
+     "key": "Variant:1",
+     "text": "Turbo"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      96.797,
+      190,
+      16
+     ],
+     "key": "Variant:2",
+     "text": "Color"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      115.797,
+      190,
+      16
+     ],
+     "key": "Variant:3",
+     "text": "Turbo Color"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      543,
+      140.797,
+      190,
+      16
+     ],
+     "key": "Dimension",
+     "text": "NeXTdimension"
+    },
+    {
+     "kind": "group",
+     "box": [
+      135,
+      180.594,
+      300,
+      95
+     ],
+     "text": "ROM and Memory",
+     "key": "",
+     "legend": [
+      229.922,
+      180.594,
+      110.141,
+      16
+     ]
+    },
+    {
+     "kind": "button",
+     "box": [
+      147,
+      198.594,
+      112.516,
+      25
+     ],
+     "key": "ChooseRom",
+     "text": "Choose ROM..."
+    },
+    {
+     "kind": "reading",
+     "box": [
+      267.516,
+      203.094,
+      155.484,
+      16
+     ],
+     "key": "Rom",
+     "text": "Rev_2.5_v66.BIN"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      147,
+      233.594,
+      204,
+      30
+     ],
+     "key": "Memory",
+     "text": "MB",
+     "words": [
+      "8 MB",
+      "16 MB",
+      "32 MB",
+      "64 MB",
+      "128 MB"
+     ],
+     "ticks": [
+      "8",
+      "16",
+      "32",
+      "64",
+      "128"
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      359,
+      247.594,
+      64,
+      16
+     ],
+     "key": "Memory"
+    },
+    {
+     "kind": "group",
+     "box": [
+      445,
+      180.594,
+      300,
+      95
+     ],
+     "text": "Keyboard and Mouse",
+     "key": "",
+     "legend": [
+      532.266,
+      180.594,
+      125.469,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      457,
+      198.594,
+      276,
+      16
+     ],
+     "key": "SwapCommandAlternate",
+     "text": "Swap Command and Alternate"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      457,
+      224.594,
+      204,
+      30
+     ],
+     "key": "MouseSpeed",
+     "text": "Mouse",
+     "words": [
+      "Slowest",
+      "Slow",
+      "Normal",
+      "Fast",
+      "Fastest"
+     ],
+     "ticks": [
+      "",
+      "",
+      "",
+      "",
+      ""
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      669,
+      238.594,
+      64,
+      16
+     ],
+     "key": "MouseSpeed"
+    },
+    {
+     "kind": "group",
+     "box": [
+      135,
+      285.594,
+      610,
+      149
+     ],
+     "text": "Running",
+     "key": "",
+     "legend": [
+      411.703,
+      285.594,
+      56.578,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      147,
+      305.594,
+      287,
+      16
+     ],
+     "key": "EthernetConnected",
+     "text": "Ethernet Connected"
+    },
+    {
+     "kind": "note",
+     "box": [
+      147,
+      329.594,
+      287,
+      32
+     ],
+     "key": "EthernetConnected",
+     "text": "The NeXT's Ethernet cable is plugged in. NeXTSTEP reaches the network and the internet through the Pi.",
+     "off": "The NeXT's Ethernet cable is unplugged. NeXTSTEP has no network."
+    },
+    {
+     "kind": "switch",
+     "box": [
+      446,
+      305.594,
+      287,
+      16
+     ],
+     "key": "VariableSpeed",
+     "text": "Variable Speed"
+    },
+    {
+     "kind": "note",
+     "box": [
+      446,
+      329.594,
+      287,
+      32
+     ],
+     "key": "VariableSpeed",
+     "text": "The NeXT is running as fast as the Pi can, no longer at its exact clock.",
+     "off": "The NeXT is keeping its exact clock, as the real machine does."
+    },
+    {
+     "kind": "switch",
+     "box": [
+      147,
+      366.594,
+      287,
+      16
+     ],
+     "key": "ArmBoost",
+     "text": "ARM at 1800 MHz"
+    },
+    {
+     "kind": "note",
+     "box": [
+      147,
+      390.594,
+      287,
+      32
+     ],
+     "key": "ArmBoost",
+     "text": "The ARM runs at up to 1800 MHz. A change takes effect after Previously restarts.",
+     "off": "The ARM runs at up to 1500 MHz. A change takes effect after Previously restarts."
+    },
+    {
+     "kind": "note",
+     "box": [
+      135,
+      442.594,
+      610,
+      32
+     ],
+     "key": "",
+     "text": "A change of machine, NeXTdimension, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
+    }
+   ]
+  },
+  "MachineStationBoost": {
+   "frame": [
+    126,
+    8,
+    628,
+    475.594
+   ],
+   "title": "Machine",
+   "parts": [
+    {
+     "kind": "group",
+     "box": [
+      135,
+      39,
+      610,
+      131.594
+     ],
+     "text": "Machine",
+     "key": "",
+     "legend": [
+      411.313,
+      39,
+      57.359,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      147,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:0",
+     "text": "NeXT Computer",
+     "marks": [
+      [
+       178,
+       61,
+       66,
+       54
+      ],
+      [
+       164.703,
+       115,
+       92.578,
+       21.594
+      ]
+     ],
+     "caption": [
+      177.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      275,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:1",
+     "text": "NeXTcube",
+     "marks": [
+      [
+       306,
+       61,
+       66,
+       54
+      ],
+      [
+       301,
+       115,
+       76,
+       21.594
+      ]
+     ],
+     "caption": [
+      305.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      403,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:2",
+     "text": "NeXTstation",
+     "marks": [
+      [
+       434,
+       61,
+       66,
+       54
+      ],
+      [
+       429,
+       115,
+       76,
+       21.594
+      ]
+     ],
+     "caption": [
+      433.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      58.797,
+      190,
+      16
+     ],
+     "key": "Variant:0",
+     "text": "Standard"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      77.797,
+      190,
+      16
+     ],
+     "key": "Variant:1",
+     "text": "Turbo"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      96.797,
+      190,
+      16
+     ],
+     "key": "Variant:2",
+     "text": "Color"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      543,
+      115.797,
+      190,
+      16
+     ],
+     "key": "Variant:3",
+     "text": "Turbo Color"
+    },
+    {
+     "kind": "group",
+     "box": [
+      135,
+      180.594,
+      300,
+      95
+     ],
+     "text": "ROM and Memory",
+     "key": "",
+     "legend": [
+      229.922,
+      180.594,
+      110.141,
+      16
+     ]
+    },
+    {
+     "kind": "button",
+     "box": [
+      147,
+      198.594,
+      112.516,
+      25
+     ],
+     "key": "ChooseRom",
+     "text": "Choose ROM..."
+    },
+    {
+     "kind": "reading",
+     "box": [
+      267.516,
+      203.094,
+      155.484,
+      16
+     ],
+     "key": "Rom",
+     "text": "Rev_2.5_v66.BIN"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      147,
+      233.594,
+      204,
+      30
+     ],
+     "key": "Memory",
+     "text": "MB",
+     "words": [
+      "8 MB",
+      "16 MB",
+      "32 MB",
+      "64 MB",
+      "128 MB"
+     ],
+     "ticks": [
+      "8",
+      "16",
+      "32",
+      "64",
+      "128"
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      359,
+      247.594,
+      64,
+      16
+     ],
+     "key": "Memory"
+    },
+    {
+     "kind": "group",
+     "box": [
+      445,
+      180.594,
+      300,
+      95
+     ],
+     "text": "Keyboard and Mouse",
+     "key": "",
+     "legend": [
+      532.266,
+      180.594,
+      125.469,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      457,
+      198.594,
+      276,
+      16
+     ],
+     "key": "SwapCommandAlternate",
+     "text": "Swap Command and Alternate"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      457,
+      224.594,
+      204,
+      30
+     ],
+     "key": "MouseSpeed",
+     "text": "Mouse",
+     "words": [
+      "Slowest",
+      "Slow",
+      "Normal",
+      "Fast",
+      "Fastest"
+     ],
+     "ticks": [
+      "",
+      "",
+      "",
+      "",
+      ""
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      669,
+      238.594,
+      64,
+      16
+     ],
+     "key": "MouseSpeed"
+    },
+    {
+     "kind": "group",
+     "box": [
+      135,
+      285.594,
+      610,
+      149
+     ],
+     "text": "Running",
+     "key": "",
+     "legend": [
+      411.703,
+      285.594,
+      56.578,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      147,
+      305.594,
+      287,
+      16
+     ],
+     "key": "EthernetConnected",
+     "text": "Ethernet Connected"
+    },
+    {
+     "kind": "note",
+     "box": [
+      147,
+      329.594,
+      287,
+      32
+     ],
+     "key": "EthernetConnected",
+     "text": "The NeXT's Ethernet cable is plugged in. NeXTSTEP reaches the network and the internet through the Pi.",
+     "off": "The NeXT's Ethernet cable is unplugged. NeXTSTEP has no network."
+    },
+    {
+     "kind": "switch",
+     "box": [
+      446,
+      305.594,
+      287,
+      16
+     ],
+     "key": "VariableSpeed",
+     "text": "Variable Speed"
+    },
+    {
+     "kind": "note",
+     "box": [
+      446,
+      329.594,
+      287,
+      32
+     ],
+     "key": "VariableSpeed",
+     "text": "The NeXT is running as fast as the Pi can, no longer at its exact clock.",
+     "off": "The NeXT is keeping its exact clock, as the real machine does."
+    },
+    {
+     "kind": "switch",
+     "box": [
+      147,
+      366.594,
+      287,
+      16
+     ],
+     "key": "ArmBoost",
+     "text": "ARM at 1800 MHz"
+    },
+    {
+     "kind": "note",
+     "box": [
+      147,
+      390.594,
+      287,
+      32
+     ],
+     "key": "ArmBoost",
+     "text": "The ARM runs at up to 1800 MHz. A change takes effect after Previously restarts.",
+     "off": "The ARM runs at up to 1500 MHz. A change takes effect after Previously restarts."
+    },
+    {
+     "kind": "note",
+     "box": [
+      135,
+      442.594,
+      610,
+      32
+     ],
+     "key": "",
+     "text": "A change of machine, NeXTdimension, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
+    }
+   ]
   }
  },
  "menu": {
   "frame": [
    8,
    8,
-   148,
-   242
+   110.188,
+   282
   ],
   "entries": [
    [
     9,
     29,
-    146,
+    108.188,
     20
    ],
    [
     9,
     49,
-    146,
+    108.188,
     20
    ],
    [
     9,
     69,
-    146,
+    108.188,
     20
    ],
    [
     9,
     89,
-    146,
+    108.188,
     20
    ],
    [
     9,
     109,
-    146,
+    108.188,
     20
    ],
    [
     9,
     129,
-    146,
+    108.188,
     20
    ],
    [
     9,
     149,
-    146,
+    108.188,
     20
    ],
    [
     9,
     169,
-    146,
+    108.188,
     20
    ],
    [
     9,
     189,
-    146,
+    108.188,
     20
    ],
    [
     9,
     209,
-    146,
+    108.188,
     20
    ],
    [
     9,
     229,
-    146,
+    108.188,
+    20
+   ],
+   [
+    9,
+    249,
+    108.188,
+    20
+   ],
+   [
+    9,
+    269,
+    108.188,
     20
    ]
+  ],
+  "words": [
+   "Info...",
+   "Disks...",
+   "Machine...",
+   "Startup...",
+   "Display...",
+   "Sound...",
+   "Network...",
+   "Administration...",
+   "Cooling...",
+   "Restart NeXT",
+   "Restart Previously",
+   "Power Off",
+   "Hide"
   ]
  },
  "questions": {
@@ -1807,6 +4754,150 @@
     }
    ]
   },
+  "restart-previously": {
+   "frame": [
+    185,
+    60,
+    430,
+    190
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      134.266,
+      15.984
+     ],
+     "text": "Restart Previously"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      89
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "NeXTSTEP shuts down first, then Previously restarts."
+    },
+    {
+     "kind": "button",
+     "box": [
+      455.781,
+      210,
+      67.359,
+      25
+     ],
+     "key": "",
+     "text": "Cancel"
+    },
+    {
+     "kind": "button",
+     "box": [
+      531.141,
+      210,
+      68.859,
+      25
+     ],
+     "key": "",
+     "text": "Restart"
+    }
+   ]
+  },
+  "power-off": {
+   "frame": [
+    185,
+    60,
+    430,
+    190
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      71.234,
+      15.984
+     ],
+     "text": "Power Off"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      89
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "NeXTSTEP shuts down first, then the Pi switches off."
+    },
+    {
+     "kind": "button",
+     "box": [
+      442.078,
+      210,
+      67.359,
+      25
+     ],
+     "key": "",
+     "text": "Cancel"
+    },
+    {
+     "kind": "button",
+     "box": [
+      517.438,
+      210,
+      82.563,
+      25
+     ],
+     "key": "",
+     "text": "Power Off"
+    }
+   ]
+  },
   "eject": {
    "frame": [
     185,
@@ -1886,6 +4977,88 @@
      ],
      "key": "",
      "text": "Eject"
+    }
+   ]
+  },
+  "set-admin-password": {
+   "frame": [
+    185,
+    60,
+    430,
+    214
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      151.391,
+      15.984
+     ],
+     "text": "Set Admin Password"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      113
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "The new password replaces the current admin password."
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      199,
+      400,
+      16
+     ],
+     "text": "Every browser has to sign in again."
+    },
+    {
+     "kind": "button",
+     "box": [
+      421.203,
+      234,
+      67.359,
+      25
+     ],
+     "key": "",
+     "text": "Cancel"
+    },
+    {
+     "kind": "button",
+     "box": [
+      496.563,
+      234,
+      103.438,
+      25
+     ],
+     "key": "",
+     "text": "Set Password"
     }
    ]
   }
@@ -2091,6 +5264,17 @@
        378,
        15
       ]
+     ],
+     "words": [
+      "105 MB",
+      "250 MB",
+      "330 MB",
+      "340 MB, for NeXTSTEP before 2.0",
+      "400 MB",
+      "660 MB",
+      "660 MB, for NeXTSTEP before 2.0",
+      "1.4 GB",
+      "2.8 GB"
      ]
     },
     {
@@ -2114,6 +5298,105 @@
      ],
      "key": "",
      "text": "Create"
+    }
+   ]
+  },
+  "choose-rom": {
+   "frame": [
+    185,
+    60,
+    430,
+    294
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "nextstation"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      103,
+      167.672,
+      15.984
+     ],
+     "text": "Choose ROM"
+    },
+    {
+     "kind": "subtitle",
+     "box": [
+      262,
+      122.984,
+      167.672,
+      16
+     ],
+     "text": "for the NeXTstation Turbo Color"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      193
+     ]
+    },
+    {
+     "kind": "list",
+     "box": [
+      200,
+      175,
+      400,
+      120
+     ],
+     "key": "",
+     "content": [
+      221,
+      177,
+      378,
+      117
+     ],
+     "rows": [
+      [
+       221,
+       177,
+       378,
+       15
+      ]
+     ],
+     "words": [
+      "Rev_3.3_v74.BIN"
+     ]
+    },
+    {
+     "kind": "button",
+     "box": [
+      431.281,
+      314,
+      67.359,
+      25
+     ],
+     "key": "",
+     "text": "Cancel"
+    },
+    {
+     "kind": "button",
+     "box": [
+      506.641,
+      314,
+      93.359,
+      25
+     ],
+     "key": "",
+     "text": "Choose"
     }
    ]
   }
@@ -2364,6 +5647,470 @@
      "text": "Restart Previously"
     }
    ]
+  },
+  "no-start-disk": {
+   "frame": [
+    185,
+    60,
+    430,
+    214
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      96.438,
+      15.984
+     ],
+     "text": "No Start Disk"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      113
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "The NeXT starts from SCSI Disk, and no SCSI drive holds a disk."
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      199,
+      400,
+      16
+     ],
+     "text": "Insert a disk or choose another start device."
+    },
+    {
+     "kind": "button",
+     "box": [
+      352,
+      234,
+      89.656,
+      25
+     ],
+     "key": "",
+     "text": "Start NeXT"
+    },
+    {
+     "kind": "button",
+     "box": [
+      449.656,
+      234,
+      150.344,
+      25
+     ],
+     "key": "",
+     "text": "Previously Menu..."
+    }
+   ]
+  },
+  "no-start-optical-disk": {
+   "frame": [
+    185,
+    60,
+    430,
+    214
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      96.438,
+      15.984
+     ],
+     "text": "No Start Disk"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      113
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "The NeXT starts from Optical Disk, and no optical drive holds a disk."
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      199,
+      400,
+      16
+     ],
+     "text": "Insert a disk or choose another start device."
+    },
+    {
+     "kind": "button",
+     "box": [
+      352,
+      234,
+      89.656,
+      25
+     ],
+     "key": "",
+     "text": "Start NeXT"
+    },
+    {
+     "kind": "button",
+     "box": [
+      449.656,
+      234,
+      150.344,
+      25
+     ],
+     "key": "",
+     "text": "Previously Menu..."
+    }
+   ]
+  },
+  "no-start-floppy-disk": {
+   "frame": [
+    185,
+    60,
+    430,
+    214
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      96.438,
+      15.984
+     ],
+     "text": "No Start Disk"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      113
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "The NeXT starts from Floppy Disk, and no floppy drive holds a disk."
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      199,
+      400,
+      16
+     ],
+     "text": "Insert a disk or choose another start device."
+    },
+    {
+     "kind": "button",
+     "box": [
+      352,
+      234,
+      89.656,
+      25
+     ],
+     "key": "",
+     "text": "Start NeXT"
+    },
+    {
+     "kind": "button",
+     "box": [
+      449.656,
+      234,
+      150.344,
+      25
+     ],
+     "key": "",
+     "text": "Previously Menu..."
+    }
+   ]
+  }
+ },
+ "notifications": {
+  "view": [
+   1120,
+   832
+  ],
+  "stack": [
+   744,
+   8,
+   300,
+   334.906
+  ],
+  "notices": {
+   "admin": {
+    "art": "sign-info",
+    "headline": "Admin",
+    "message": "http://10.0.0.159/ opens it from any browser on the network.\nAdmin code: 12345678",
+    "sample": "http://10.0.0.159/",
+    "code": "12345678",
+    "frame": [
+     744,
+     8,
+     300,
+     116.547
+    ],
+    "close": [
+     1025,
+     12,
+     15,
+     15
+    ],
+    "sign": [
+     749,
+     41,
+     61,
+     48
+    ],
+    "headline_box": [
+     818,
+     43,
+     213,
+     15.984
+    ],
+    "message_box": [
+     818,
+     62.984,
+     213,
+     48.563
+    ],
+    "lines": [
+     [
+      818,
+      62.486,
+      185.148,
+      17.184
+     ],
+     [
+      818,
+      78.674,
+      127.572,
+      17.184
+     ],
+     [
+      818,
+      94.861,
+      123.288,
+      17.184
+     ]
+    ]
+   },
+   "disk": {
+    "art": "sign-alert",
+    "headline": "SCSI Disk 0",
+    "message": "nextstep-3.3.img is not on the card, so the drive is empty.",
+    "sample": "nextstep-3.3.img",
+    "code": "",
+    "frame": [
+     744,
+     132.547,
+     300,
+     100.359
+    ],
+    "close": [
+     1025,
+     136.547,
+     15,
+     15
+    ],
+    "sign": [
+     749,
+     165.547,
+     61,
+     48
+    ],
+    "headline_box": [
+     818,
+     167.547,
+     213,
+     15.984
+    ],
+    "message_box": [
+     818,
+     187.531,
+     213,
+     32.375
+    ],
+    "lines": [
+     [
+      818,
+      187.033,
+      202.716,
+      17.184
+     ],
+     [
+      818,
+      203.22,
+      96.228,
+      17.184
+     ]
+    ]
+   },
+   "previous": {
+    "art": "stop",
+    "headline": "Previously",
+    "message": "Error saving config file.",
+    "sample": "Error saving config file.",
+    "code": "",
+    "frame": [
+     744,
+     240.906,
+     300,
+     94
+    ],
+    "close": [
+     1025,
+     244.906,
+     15,
+     15
+    ],
+    "sign": [
+     749,
+     273.906,
+     61,
+     48
+    ],
+    "headline_box": [
+     818,
+     275.906,
+     213,
+     15.984
+    ],
+    "message_box": [
+     818,
+     295.891,
+     213,
+     16.188
+    ],
+    "lines": [
+     [
+      818,
+      295.392,
+      121.74,
+      17.184
+     ]
+    ]
+   },
+   "admin-claimed": {
+    "art": "sign-info",
+    "headline": "Admin",
+    "message": "http://10.0.0.159/ opens it from any browser on the network.",
+    "sample": "http://10.0.0.159/",
+    "code": "",
+    "frame": [
+     744,
+     8,
+     300,
+     100.359
+    ],
+    "close": [
+     1025,
+     12,
+     15,
+     15
+    ],
+    "sign": [
+     749,
+     41,
+     61,
+     48
+    ],
+    "headline_box": [
+     818,
+     43,
+     213,
+     15.984
+    ],
+    "message_box": [
+     818,
+     62.984,
+     213,
+     32.375
+    ],
+    "lines": [
+     [
+      818,
+      62.486,
+      185.148,
+      17.184
+     ],
+     [
+      818,
+      78.674,
+      127.572,
+      17.184
+     ]
+    ]
+   }
   }
  }
 }

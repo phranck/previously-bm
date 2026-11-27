@@ -29,8 +29,8 @@ namespace prvsly::desktop {
  * @brief The part of the frame buffer that is shown.
  *
  * The emulator sets it through `prvsly_picture_view()`: the NeXT's whole
- * screen, at `0`, `0`, `1120` by `832`, or the menu's area, at `0`, `0`,
- * `640` by `460`. Every field is `0` by default, which shows nothing.
+ * screen, at `0`, `0`, `1120` by `832`. Every field is `0` by default,
+ * which shows nothing.
  */
 struct PictureView {
   /// Its left column, from `0`; `0` by default. A screenshot with a

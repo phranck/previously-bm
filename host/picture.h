@@ -3,9 +3,10 @@
  * @brief The emulator's picture: its frame buffer, the part of it shown,
  *        and the display it is shown on.
  *
- * All of it runs on core 1. `prvsly_picture_show()` also lets Circle's tasks
- * run and writes the log out, so it is where the emulator gives the rest
- * of the machine its turn once a frame. On the Pi the kernel's `HostAv`
+ * All of it runs on core 1. `prvsly_picture_show()` also copies the pictures
+ * the admin asked for and writes the log out, once a frame; Circle's tasks
+ * run on core 0 (`Kernel::Run()` in
+ * `boards/raspberry-pi/kernel/pi_kernel.cpp`). On the Pi the kernel's `HostAv`
  * does the work (`boards/raspberry-pi/kernel/host_av.hpp`), in the desktop
  * simulator `SimPicture` (`boards/desktop/picture/sim_picture.hpp`), which
  * has no window.
@@ -30,7 +31,9 @@ extern "C" {
  * The emulator asks for it once, as it starts (`prvsly_next_main` in
  * `emulator/previous/machine/front_end.cpp`), and without it logs
  * `"no display"` and waits for ever. On the Pi the whole buffer is then
- * shown, the admin's and a test build's pictures of the screen copy from it
+ * shown, or kept and shown nowhere on a Pi without a display, which runs
+ * headless (`Pi4Video` in `boards/raspberry-pi/picture/video_output.hpp`),
+ * the admin's and a test build's pictures of the screen copy from it
  * (`ScreenCapture::SetFrameBuffer` in `core/screenshot/screen_capture.hpp`),
  * and core 0's watch hears
  * `SettingUpPicture` meanwhile.
@@ -44,19 +47,20 @@ extern "C" {
  *        after another.
  * @param pitch Where its bytes a row go: @p width times `2`, as the rows
  *        have no gap between them.
- * @return `0` once the buffer is there. `-1` on the Pi and `1` in the
- *         desktop simulator if a side isn't more than `0` or the memory is
- *         missing, and on the Pi also without the firmware's framebuffer;
- *         @p pixels and @p pitch are then left as they were.
+ * @return `0` once the buffer is there, on a Pi without a display too.
+ *         `-1` on the Pi and `1` in the desktop simulator if a side isn't
+ *         more than `0` or the memory is missing; @p pixels and @p pitch are
+ *         then left as they were.
  */
 int prvsly_picture_open(int width, int height, uint16_t **pixels, int *pitch);
 
 /**
  * @brief The part of the frame buffer that is shown.
  *
- * The emulator shows the NeXT's whole screen, at `0`, `0`, `1120` by `832`,
- * or the menu's area, at `0`, `0`, `640` by `460` (`ApplyView` in
- * `emulator/previous/machine/front_end.cpp`). On the Pi the display places
+ * The emulator shows the NeXT's whole screen, at `0`, `0`, `1120` by `832`
+ * (`ApplyView` in `emulator/previous/machine/front_end.cpp`); the F12 menu
+ * shows its own picture in place of it (`prvsly_picture_replace()`). On the
+ * Pi the display places
  * the part at its aspect, as large as the `scale` setting allows, read anew
  * each time (`HostAv::SetView`); the admin's and a test build's pictures of
  * the screen copy the part (`ScreenCapture::SetView`); and core 0's watch
@@ -70,9 +74,9 @@ int prvsly_picture_open(int width, int height, uint16_t **pixels, int *pitch);
  * @param w Its columns, more than `0`.
  * @param h Its rows, more than `0`.
  * @param aspect Its width over its height on the screen. The emulator
- *        passes the NeXT screen's 1120/832 times the `aspect` setting, and
- *        640/460 for the menu. The Pi takes one that isn't a positive
- *        number as square (`av::PlaceView()`).
+ *        passes the NeXT screen's 1120/832 times the `aspect` setting. The
+ *        Pi takes one that isn't a positive number as square
+ *        (`av::PlaceView()`).
  */
 void prvsly_picture_view(int x, int y, int w, int h, double aspect);
 
@@ -119,14 +123,17 @@ void prvsly_picture_replace(const uint16_t *pixels, int width, int height, uint1
  * @param wait_vsync `0` shows the frame and returns; with the kernel's
  *        display driver a frame the screen already shows is left as it is.
  *        Any other value returns after the display's next vertical blank,
- *        which paces the emulator to the display. In the desktop simulator
+ *        which paces the emulator to the display, and on a Pi without a
+ *        display after the next refresh of 60 Hz on the clock
+ *        (`core/picture/clock_refresh.hpp`). In the desktop simulator
  *        any other value moves the clock to the next refresh, at 60 Hz
  *        unless `PRVSLY_SIM_REFRESH` says otherwise, and `0` moves it on by
  *        0.1 ms.
  *        The front end passes `0` for each of the NeXT's frames and `1`
  *        while it measures the refresh rate or waits
- *        (`emulator/previous/machine/front_end.cpp`), and the menu passes
- *        `1` (`src/port/osd.c`).
+ *        (`emulator/previous/machine/front_end.cpp`), and the F12 menu and
+ *        its messages pass `1` (`FrontPicture::Present()` in
+ *        `interface/f12/front/front_picture.hpp`).
  */
 void prvsly_picture_show(int wait_vsync);
 
@@ -148,6 +155,34 @@ void prvsly_picture_show(int wait_vsync);
 int prvsly_picture_ready(void);
 
 /**
+ * @brief The seconds `prvsly_picture_show()` spent in its parts
+ *        (`prvsly_picture_times()`), which together are all of its time.
+ *
+ * C has no defaults: `prvsly_picture_times()` fills in every field.
+ */
+struct prvsly_show_times {
+	/** Copying a picture of the screen for the admin or a test build, and
+	    taking up a test build's change of its test card, from `0` up. */
+	double capture;
+	/** Circle's tasks, from `0` up. */
+	double tasks;
+	/** Writing the log file, from `0` up. */
+	double log;
+	/** Showing the frame, from `0` up. */
+	double picture;
+	/** The kernel's display driver's flips one refresh after the flip
+	    before, each a new frame on the screen (`prvsly::FlipCounts` in
+	    `core/picture/flip_pace.hpp`), from `0` up; `0` without it. */
+	uint32_t flips_next;
+	/** Its flips in the same refresh as the flip before, a frame the
+	    screen never showed, from `0` up; `0` without it. */
+	uint32_t flips_same;
+	/** Its flips two or more refreshes after the flip before, so a refresh
+	    showed the old frame again, from `0` up; `0` without it. */
+	uint32_t flips_later;
+};
+
+/**
  * @brief The time `prvsly_picture_show()` spent since the last call, in its
  *        parts.
  *
@@ -156,21 +191,20 @@ int prvsly_picture_ready(void);
  * each call starts the count anew; the desktop simulator gives `0` for
  * each, as nothing else shares the emulator's thread.
  *
- * @param tasks Where the seconds of Circle's tasks go, from `0` up.
- * @param log Where the seconds of writing the log file go, from `0` up.
- * @param picture Where the seconds of showing the frame go, from `0` up.
+ * @param times Where the seconds of each part go, not `NULL`.
  */
-void prvsly_picture_times(double *tasks, double *log, double *picture);
+void prvsly_picture_times(struct prvsly_show_times *times);
 
 /**
  * @brief The display's size.
  *
- * The menu's About shows it (`src/port/menu.c`).
+ * The F12 menu's Info panel shows it (`interface/f12/front/menu_front.cpp`), and
+ * the boot screen is laid out for it (`interface/boot/boot_front.cpp`).
  *
  * @param width Where its pixels a row go: on the Pi the video mode's with
  *        the kernel's display driver, else the display's as the firmware
- *        reports it (`av::QueryDisplaySize()`); `1280` in the desktop
- *        simulator.
+ *        reports it (`av::QueryDisplaySize()`), and `0` without a display;
+ *        `1280` in the desktop simulator.
  * @param height Where its rows go, likewise; `720` in the desktop
  *        simulator.
  */
@@ -181,15 +215,17 @@ void prvsly_display_size(int *width, int *height);
  *
  * Only the Pi 4 and 5 with `video_driver=kms`, while the kernel's display
  * driver is in use, set the video mode. The `resolution` setting, `auto`,
- * `1920x1080` or `1280x720`, read anew each time, chooses the mode's size
+ * `1920x1080`, `1280x720` or `1024x768`, read anew each time, chooses the
+ * mode's size
  * (`HostAv::MatchRate`), and core 0's watch hears `SettingVideoMode`
  * meanwhile. A new size is laid out again before the next frame.
  *
  * @param fps Frames a second, more than `0`. The emulator asks for the
  *        NeXT's `60` (`PRVSLY_NEXT_DISPLAY_HZ` in
  *        `emulator/previous/machine/next_machine.h`) as it starts, and after
- *        the menu changes the resolution (`prvsly_next_display_mode_changed`
- *        in `emulator/previous/machine/front_end.cpp`).
+ *        the F12 menu changes the resolution
+ *        (`prvsly_next_display_mode_changed` in
+ *        `emulator/previous/machine/front_end.cpp`).
  * @return `1` if the mode changed, and after a change in the menu the
  *         emulator then measures the refresh rate again; `0` if it stayed,
  *         as it always does with another driver and in the desktop
@@ -200,8 +236,8 @@ int prvsly_display_match_rate(double fps);
 /**
  * @brief Whether the resolution setting applies.
  *
- * The menu offers its Resolution only then (`video_menu` in
- * `src/port/menu.c`).
+ * The F12 menu's Display panel offers its Resolution only then
+ * (`Shown::ResolutionChoice` in `interface/f12/menu_structure.hpp`).
  *
  * @return `1` on the Pi 4 and 5 with `video_driver=kms` while the kernel's
  *         display driver is in use, which falls back to the firmware's

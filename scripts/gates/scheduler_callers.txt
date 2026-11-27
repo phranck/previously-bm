@@ -1,0 +1,171 @@
+# The functions at the top of a chain into Circle's scheduler, each read for
+# the core it runs on. `scheduler_callers.py` beside this file checks every
+# kernel's listing against this list and says what the top of a chain is.
+#
+# A function stands here for one of two reasons: it runs on core 0 only, or
+# nothing in the kernel calls it. Each group says which, and where that is
+# read. Paths that start with `addon/` or `lib/` are Circle's, below
+# `third_party/circle-stdlib/libs/circle/`.
+#
+# `scheduler_callers.py --print LISTING` prints a listing's tops in this form.
+
+# The reset vector. Core 0 starts here and goes through `sysinit()` into
+# `main()`, the kernel's constructor, the network's start and the kernel's
+# loop. The other cores start at `_start_secondary`.
+_start
+
+# A task's `Run()`. `CTask::TaskEntry()` calls it on the task's own stack, and
+# the scheduler switches to a task on core 0 only.
+CDHCPClient::Run()
+CNetTask::Run()
+CPHYTask::Run()
+prvsly::(anonymous namespace)::ClockTask::Run()
+prvsly::(anonymous namespace)::ResponderTask::Run()
+prvsly::AdminOffTask::Run()
+prvsly::AdminTask::Run()
+prvsly::JobTask::Run()
+
+# The procs of the Wi-Fi driver and of the supplicant. `kproc()` starts each
+# as a `CKProc`, which is a task (`addon/wlan/p9proc.cpp`).
+CWPASupplicant::ProcEntry(void*)
+lproc
+rproc
+
+# The Wi-Fi driver's functions behind its tables: the Ethernet device's
+# (`edev->attach` and the lines after it in `addon/wlan/ether4330.c`), the
+# SDIO controller's (`sdio` in `addon/wlan/emmc.c`) and a channel's read
+# (`addon/wlan/p9chan.cpp`). The driver's procs call them, and the methods of
+# `CBcm4343Device` do (`addon/wlan/bcm4343.cpp`), whose callers are the
+# network's start, the two groups after this one and the Wi-Fi scan's thunk.
+etherbcmattach
+etherbcmctl
+etherbcmshutdown
+etherbcmtransmit
+ethersetmulticast
+emmccmd
+emmcio
+readchan(Chan*, void*, unsigned long, unsigned long)
+
+# The Wi-Fi device's virtual methods of `CNetDevice`. Circle's network calls
+# them through `CNetDeviceLayer`, for its own task and for the caller of a
+# `CSocket`, and the supplicant sends its frames from its proc.
+CBcm4343Device::SendFrame(void const*, unsigned int)
+CBcm4343Device::SetMulticastFilter(unsigned char const (*) [6])
+
+# The supplicant's functions behind pointers: its driver's operations
+# (`wpa_driver_circle_ops` in `addon/wlan/hostap/src/drivers/driver_circle.cpp`),
+# the handler that driver registers for the device's events, and what the
+# supplicant's event loop calls for a timeout, a socket or a received frame
+# (`eloop_run()` in `addon/wlan/hostap/src/utils/eloop_circle.c`). All of it
+# runs in the supplicant's proc, and the device's events come from the
+# driver's procs.
+l2_packet_receive(int, void*, void*)
+_wpa_supplicant_deauthenticate
+_wpa_supplicant_reconnect
+wpa_driver_circle_associate(void*, wpa_driver_associate_params*)
+wpa_driver_circle_disassociate(void*, unsigned char const*, unsigned char const*, unsigned short)
+wpa_driver_circle_event_handler(ether_event_type_t, ether_event_params_t const*, void*)
+wpa_driver_circle_scan2(void*, wpa_driver_scan_params*)
+wpa_driver_circle_scan_timeout(void*, void*)
+wpa_driver_circle_set_country(void*, char const*)
+wpa_driver_circle_set_key(void*, wpa_driver_set_key_params*)
+wpa_supplicant_disable_network
+wpa_supplicant_eap_auth_start_cb
+wpa_supplicant_enable_network
+wpa_supplicant_event_global
+wpa_supplicant_reconfig
+wpa_supplicant_remove_all_networks
+wpa_supplicant_scan
+wpa_supplicant_select_network
+wpa_supplicant_timeout
+wpa_wps_supplicant_fast_associate
+wpas_network_reenabled
+wpas_remove_all_creds
+wpas_request_connection
+wpas_request_disconnection
+
+# What Circle's network calls for the caller of a `CSocket`: a connection's
+# virtual methods, and `CSocket::SendTo()` for its own clients. The callers of
+# a `CSocket` are the admin's tasks, Circle's clients, which are tasks, and the
+# emulator's sockets, which hand every call over to core 0
+# (`boards/raspberry-pi/network/sockets.cpp`).
+CSocket::SendTo(void const*, unsigned int, int, CIPAddress const&, unsigned short)
+CTCPConnection::Accept(CIPAddress*, unsigned short*)
+CTCPConnection::Connect()
+CTCPConnection::ReceiveFrom(CNetBuffer**, int, CIPAddress*, unsigned short*)
+CTCPConnection::Send(CNetBuffer*, int)
+CUDPConnection::Receive(CNetBuffer**, int)
+CUDPConnection::ReceiveFrom(CNetBuffer**, int, CIPAddress*, unsigned short*)
+
+# What core 0 runs for another core. `EvaluateOnCore0()` hands each of these
+# through `EvaluateThrough()` (`core/concurrency/core_call.hpp`) to
+# `Kernel::RunCore0()`, which gives it to the kernel's loop, which calls it
+# (`boards/raspberry-pi/kernel/pi_kernel.cpp`).
+prvsly::EvaluateThrough<int, prvsly::ScanWifi(std::span<prvsly::AccessPoint, 18446744073709551615ul>, void (*)(unsigned int))::{lambda()#1}>(void (*)(void (*)(void*), void*), prvsly::ScanWifi(std::span<prvsly::AccessPoint, 18446744073709551615ul>, void (*)(unsigned int))::{lambda()#1})::{lambda(void*)#1}::_FUN(void*)
+prvsly::EvaluateThrough<int, prvsly_run_in_background::{lambda()#1}>(void (*)(void (*)(void*), void*), prvsly_run_in_background::{lambda()#1})::{lambda(void*)#1}::_FUN(void*)
+prvsly::EvaluateThrough<int, prvsly_tcp_connect::{lambda()#1}>(void (*)(void (*)(void*), void*), prvsly_tcp_connect::{lambda()#1})::{lambda(void*)#1}::_FUN(void*)
+
+# Core 0's wait for its card call. `Kernel::RunCardCall()` calls it through
+# `Kernel::m_pCardWait` only after it found itself on core 0, while core 3
+# runs the call (`boards/raspberry-pi/kernel/pi_kernel.cpp`).
+prvsly::Kernel::YieldForCardCall()
+
+# The HTTPS client's functions behind pointers. `fetch::Fetch()` calls the
+# transport's virtual methods, among them `Resolve()`, and mbed TLS calls the
+# transport's receive callback (`mbedtls_ssl_set_bio()`) and the mutex
+# functions circle-mbedtls registers (`mbedtls_threading_set_alt()` in
+# `src/circle-mbedtls/threadingmodule.cpp` of circle-stdlib). The admin runs a
+# fetch in its job task only (`boards/raspberry-pi/https/pi_transport.cpp`).
+CircleMbedTLS::CThreadingModule::mutex_free(void**)
+CircleMbedTLS::CThreadingModule::mutex_init(void**)
+CircleMbedTLS::CThreadingModule::mutex_lock(void**)
+CircleMbedTLS::CThreadingModule::mutex_unlock(void**)
+prvsly::PiTransport::ReceiveCallback(void*, unsigned char*, unsigned long, unsigned int)
+prvsly::PiTransport::Resolve(std::basic_string_view<char, std::char_traits<char> >)
+
+# Functions a task or core 0 is given to wait with. `YieldToTasks()` goes to
+# the admin's password and to its routes for the emulator only, which run in
+# the admin's tasks (`boards/raspberry-pi/admin/pi_admin.cpp`).
+# `SleepAsATask()` goes to the screen capture of the admin's emulator and of
+# the test machine, which the admin's tasks run, and to the Wi-Fi scan, which
+# sleeps inside its thunk above. `PiEmulator::Wait()` is the virtual wait the
+# admin calls on its emulator.
+prvsly::(anonymous namespace)::YieldToTasks()
+prvsly::SleepAsATask(unsigned int)
+prvsly::PiEmulator::Wait(double)
+
+# Destructors of static objects. The C library would run them from its
+# `exit()`, through `__call_exitprocs()`. The kernel has its own `exit()`,
+# which runs none of them (`boards/raspberry-pi/kernel/exit.cpp`), and nothing
+# calls `__call_exitprocs()`: the gate takes that function for an entry.
+prvsly::(anonymous namespace)::Link::~Link()
+prvsly::Kernel::~Kernel()
+
+# Functions nothing in the kernel calls. The linker keeps each because it
+# shares a section with a function that is used: Circle's libraries and the C
+# library's glue put an object's functions into one section. A kernel's
+# listing holds no call and no branch to any of them.
+#
+# The C library's socket calls: none has a caller, `socket`, `accept` and
+# `socketpair` included, so no descriptor of a socket exists, and the glue's
+# socket methods, which only such a descriptor's table names, are never
+# reached.
+#
+# Circle's: `CNetSocket::Connect()` by names is virtual, and every call in the
+# kernel's sources connects by address. The compiler put
+# `CDHCPClient::SendDiscover()` into its one caller, so its own copy has none.
+# The kernel joins a Wi-Fi network through the supplicant, and never an open
+# one by the device's three methods.
+accept
+bind
+connect
+listen
+getaddrinfo
+_CircleStdlib::CGlueIoSocket::Close()
+_CircleStdlib::CGlueIoSocket::Read(void*, int)
+_CircleStdlib::CGlueIoSocket::Write(void const*, int)
+CNetSocket::Connect(char const*, char const*)
+CDHCPClient::SendDiscover()
+CBcm4343Device::CreateOpenNet(char const*, int, bool)
+CBcm4343Device::DestroyOpenNet()
+CBcm4343Device::JoinOpenNet(char const*)

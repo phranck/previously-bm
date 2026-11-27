@@ -1,0 +1,18 @@
+--- a/src/scsi.c
++++ b/src/scsi.c
+@@ -481,6 +481,7 @@
+ }
+ 
+ static void scsi_write_sector(void) {
++    host_scsi_write_begin();
+     uint8_t target = SCSIbus.target;
+     uint64_t offset = 0;
+     
+@@ -523,6 +524,7 @@
+         
+         SCSIbus.phase = PHASE_ST;
+     }
++    host_scsi_write_end();
+ }
+ static void SCSI_WriteSector(uint8_t *cdb) {
+     uint8_t target = SCSIbus.target;

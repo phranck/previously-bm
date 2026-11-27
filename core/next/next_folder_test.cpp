@@ -3,8 +3,9 @@
 //
 // Tests a folder on the card as Insert Disk... lists it
 // (core/next/next_folder.hpp): its rows added and found, the folders first
-// and each group in the alphabet's order in any case, and that a row past
-// the most rows or the names' room is left out.
+// and each group in the alphabet's order in any case, what stands beside a
+// row kept with it, that a row past the most rows or the names' room is left
+// out and the folder then says it is not complete, and a path's file name.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -42,6 +43,17 @@ void TestSorted() {
         "a row is found by its name as the card writes it");
 }
 
+void TestNotes() {
+  next::CardFolder folder;
+  Check(folder.Add("Rev_3.3_v74.BIN", false, "Turbos and Color") && folder.Add("Rev_1.0_v41.BIN", false, "NeXT Computer") &&
+            folder.Add("Rev_2.5_v66.BIN", false),
+        kName, "rows are added with what stands beside them, or nothing");
+  folder.Sort();
+  constexpr std::array<std::string_view, 3> kNotes{"NeXT Computer", "", "Turbos and Color"};
+  Check(folder.Names()[0] == "Rev_1.0_v41.BIN" && std::ranges::equal(folder.Notes(), kNotes), kName,
+        "each row keeps what stands beside it through the sorting");
+}
+
 void TestSameInAnyCase() {
   next::CardFolder folder;
   static_cast<void>(folder.Add("disk.dd", false));
@@ -53,21 +65,32 @@ void TestSameInAnyCase() {
 
 void TestFull() {
   next::CardFolder folder;
-  Check(!folder.Add("", true) && folder.Names().empty(), kName, "an empty name is left out");
+  Check(!folder.Add("", true) && folder.Names().empty() && folder.Complete(), kName, "an empty name is left out, and the folder is still complete");
   for (std::size_t row = 0; row < next::kFolderRows; ++row) {
     static_cast<void>(folder.Add(std::to_string(row), false));
   }
-  Check(folder.Names().size() == next::kFolderRows && !folder.Add("more.dd", false), kName, "a row past the most is left out");
+  Check(folder.Complete(), kName, "a folder of the most rows is complete");
+  Check(folder.Names().size() == next::kFolderRows && !folder.Add("more.dd", false) && !folder.Complete(), kName,
+        "a row past the most is left out, and the folder is no longer complete");
   folder.Clear();
-  Check(folder.Names().empty() && folder.Add(std::string(next::kFolderNameBytes, 'a'), false) && !folder.Add("b", false), kName,
-        "a name past the names' room is left out, and a cleared folder holds nothing");
+  Check(folder.Complete(), kName, "a cleared folder is complete again");
+  Check(folder.Names().empty() && folder.Add(std::string(next::kFolderNameBytes, 'a'), false) && !folder.Add("b", false) && !folder.Complete(), kName,
+        "a name past the names' room is left out, the folder no longer complete, and a cleared folder holds nothing");
+}
+
+void TestFileName() {
+  Check(next::FileNameOf("/previously/disks/nextstep-3.3.img") == "nextstep-3.3.img" && next::FileNameOf("name.dd") == "name.dd" &&
+            next::FileNameOf("disks/").empty(),
+        kName, "a path's file name is what follows its last separator, the whole of one without");
 }
 
 }  // namespace
 
 int main() {
   TestSorted();
+  TestNotes();
   TestSameInAnyCase();
   TestFull();
+  TestFileName();
   return prvsly::test::Finish();
 }

@@ -2,15 +2,30 @@
 """Tests of kit_tokens.py and interface_kit.py: the colors and lengths of
 a stylesheet's :root rules become constants named after their properties,
 nothing else does, a property declared twice must agree with itself, and
-a kit file is read out of this tree.
+a kit file is read out of this tree, a changed header replaces its file
+whole, an unchanged one takes the current time, and the kit's stylesheet
+keeps a notification message's line breaks, where the kernel breaks its
+lines too.
 
     python3 scripts/build/kit_tokens_test.py
 """
 
+import os
+import re
+import tempfile
 import unittest
 
 import interface_kit
 import kit_tokens
+
+# The rule a notification's message is set by in the kit's stylesheet, and
+# its body.
+MESSAGE_RULE = re.compile(r"nx-notification \.message\s*\{([^}]*)\}")
+# The declaration that keeps a message's line breaks, each starting a line.
+KEEPS_LINE_BREAKS = re.compile(r"white-space\s*:\s*pre-line\s*(;|$)")
+# A file time long past, in nanoseconds since 1970: 2001-09-09, older than
+# any time a build writes, so a file set to it reads as made before its inputs.
+AN_OLD_TIME_NS = 1_000_000_000_000_000_000
 
 STYLESHEET = """
 /* --ignored: #123456; in a comment */
@@ -116,6 +131,44 @@ class TokensTest(unittest.TestCase):
         self.assertLess(text.index("struct ColorStop"), text.index("kFace"))
 
 
+class WriteTest(unittest.TestCase):
+    """How a header reaches its file."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory(prefix="kit-tokens-test.")
+        self.path = os.path.join(self.folder.name, "header.hpp")
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def test_a_changed_header_replaces_its_file_whole(self):
+        """A changed header is a new file put in the old one's place, so a
+        make that reads the old one while another writes reads all of it."""
+        kit_tokens.write_if_changed(self.path, "old\n")
+        with open(self.path, encoding="utf-8") as reading:
+            kit_tokens.write_if_changed(self.path, "new\n")
+            self.assertEqual(reading.read(), "old\n")
+        with open(self.path, encoding="utf-8") as written:
+            self.assertEqual(written.read(), "new\n")
+        self.assertEqual(os.listdir(self.folder.name), ["header.hpp"])
+
+    def test_an_unchanged_header_takes_the_current_time(self):
+        """A header that holds the text already stays the same file and takes
+        the current time. make ran the generator because an input is newer
+        than the header, so the header has to be newer afterwards, or make -q,
+        which release_inputs.py asks before a card, never finds the kernel
+        current."""
+        kit_tokens.write_if_changed(self.path, "same\n")
+        os.utime(self.path, ns=(AN_OLD_TIME_NS, AN_OLD_TIME_NS))
+        before = os.stat(self.path)
+        kit_tokens.write_if_changed(self.path, "same\n")
+        after = os.stat(self.path)
+        self.assertEqual(before.st_ino, after.st_ino)
+        self.assertGreater(after.st_mtime_ns, before.st_mtime_ns)
+        with open(self.path, encoding="utf-8") as written:
+            self.assertEqual(written.read(), "same\n")
+
+
 class KitTest(unittest.TestCase):
     """Where a kit file is read from."""
 
@@ -134,6 +187,21 @@ class KitTest(unittest.TestCase):
         files = interface_kit.kit_files("admin/web")
         self.assertEqual(files, sorted(files))
         self.assertIn("admin/web/index.html", files)
+
+
+class StylesheetTest(unittest.TestCase):
+    """What the kit's stylesheet, read as the build reads it, holds for the
+    kernel's drawing."""
+
+    def test_a_notifications_message_keeps_its_line_breaks(self):
+        """nx-notification's message keeps its line breaks, which is where
+        interface/f12/notifications.cpp starts a new line of a message, so the
+        kernel and the mockup measured in WebKit break it alike."""
+        with open(interface_kit.kit_file(kit_tokens.STYLESHEET), encoding="utf-8") as stylesheet:
+            rules = kit_tokens.COMMENT.sub("", stylesheet.read())
+        rule = MESSAGE_RULE.search(rules)
+        self.assertIsNotNone(rule, "the kit's stylesheet has no rule for a notification's message")
+        self.assertRegex(rule.group(1).strip(), KEEPS_LINE_BREAKS)
 
 
 if __name__ == "__main__":

@@ -4,13 +4,13 @@
     python3 scripts/build/fetch_previous.py [REVISION]
     python3 scripts/build/fetch_previous.py --pinned
 
-Previous (https://previous.alternative-system.com/) is kept in Subversion
+Previous (https://previous.nextcommunity.net/) is kept in Subversion
 on SourceForge, so the tree holds an export of its trunk instead of a
 submodule. previous.json pins the revision and lists what the export
 leaves out:
 
     src/*.BIN, src/*.ASM   the NeXT's ROMs and a disassembly of one; the
-                           ROMs are the user's own (docs/ROMS.txt)
+                           ROMs are the user's own (card/roms.txt)
     src/dimension/i860*    the NeXTdimension's i860 core, which Previously
                            does not ship
     disks                  Previous's blank disk images; the menu makes

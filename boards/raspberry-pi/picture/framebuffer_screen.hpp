@@ -21,9 +21,8 @@
  *  - Raspberry Pi firmware wiki, "Mailbox property interface"
  *    (https://github.com/raspberrypi/firmware/wiki/Mailbox-property-interface):
  *    the property tags those methods send.
- *  - Circle, `lib/sched/scheduler.cpp`: `CScheduler::Yield()` runs Circle's
- *    tasks on the core that calls it (core 1 here), which is how they run
- *    while `WaitForVerticalSync()` waits for a frame.
+ *  - Circle, `lib/sched/scheduler.cpp`: core 0 owns the tasks, while the
+ *    picture's worker waits for the frame without entering that scheduler.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -72,8 +71,9 @@ public:
    *        its size, depth, pages, pitch and address, paints it black and
    *        shows the first page.
    * @param display The display's size, from `QueryDisplaySize()`.
-   * @return `false` if the firmware gives none, which is logged as
-   *         `"Cannot allocate a framebuffer"`.
+   * @return `false` if the framebuffer object cannot be allocated or the
+   *         firmware gives none, which is logged as `"Cannot allocate a
+   *         framebuffer"`.
    */
   bool Initialize(const kms::Size &display);
 
@@ -121,7 +121,8 @@ public:
    * @param request The view's height, aspect and scale.
    * @param view The part of the emulator's picture shown, for the
    *        picture's columns.
-   * @return Where the picture goes.
+   * @return Where the picture goes, or all `0` if a line or column buffer
+   *         cannot be allocated. `DrawSharp()` draws nothing then.
    */
   Placement Place(const ViewRequest &request, const ViewRect &view);
 
@@ -132,7 +133,7 @@ public:
   [[nodiscard]] const Placement &Where() const { return m_Placement; }
 
   /**
-   * @brief Draws the sharp picture into the page drawn next, on core 1.
+   * @brief Draws the sharp picture into the page drawn next, on the picture's worker.
    *
    * Each line of the picture's place shows the view's line it falls on:
    * at a whole multiple every emulated line as often, shrunk some of them
@@ -164,7 +165,8 @@ private:
    *
    * @param size The size asked for.
    * @param depths The depths tried, in turn: `kSharpDepths`, `16` then `32`.
-   * @return `false` if it gives none of 8, 16 or 32 bits.
+   * @return `false` if the framebuffer object cannot be allocated or the
+   *         firmware gives none of 8, 16 or 32 bits.
    */
   bool Take(const kms::Size &size, std::span<const unsigned> depths);
 

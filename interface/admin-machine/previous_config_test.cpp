@@ -132,7 +132,7 @@ void TestReadingAFile() {
   Check(sparse.machine.model == "NeXT Computer" && sparse.machine.memory_mb == 0 && !sparse.disk, kName,
         "a configuration missing sections still answers");
   const admin::FileDescription computer = admin::DescribeFile(Read("\n[System]\nnMachineType = 0\nbTurbo = TRUE\n"));
-  Check(computer.machine.model == "NeXT Computer" && computer.machine.kind == 0, kName, "the 1988 machine is reported as itself");
+  Check(computer.machine.model == "NeXT Computer" && computer.machine.kind == admin::MachineType::kNextComputer, kName, "the 1988 machine is reported as itself");
   Check(cube.machine.rtc == "MCCS1850" && cube.machine.scsi == "NCR53C90A" && cube.machine.nbic, kName, "the three chips are named");
   const admin::FileDescription plain =
       admin::DescribeFile(Read("\n[System]\nnMachineType = 2\nbTurbo = FALSE\nnRTC = FALSE\nnSCSI = TRUE\nbNBIC = FALSE\n"));

@@ -4,17 +4,14 @@
  *
  * The card's files go through `card::` (`boards/raspberry-pi/storage`), so a
  * copy's pieces never pass the C library the emulator reads its disks with.
- * The drives are read from Previous's settings as the F12 menu reads them
- * (`machine::ReadNextSettings()`), and a change of one is asked of the
+ * The drives are read from the settings the emulator last published
+ * (`machine::LatestSettings()`), and a change of one is asked of the
  * emulator (`prvsly_next_request_drive()`), which takes it up at its next
  * tick and saves `previous.cfg`; the NeXT takes the drive as it is set when
  * it next starts. A path here is one from the card's root, such as
  * `/disks/nextstep-3.3.dd`; Previous's settings hold it after the `root`
  * setting (`prvsly_next_card_root()`), and an image outside that root is
  * none the admin lists.
- *
- * The admin's task runs on core 1 between the emulator's ticks,
- * so reading the settings here never meets the emulator writing them.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -107,6 +104,21 @@ public:
    * @return `true` once @p from is at @p to.
    */
   [[nodiscard]] bool Replace(std::string_view from, std::string_view to) override;
+
+  /**
+   * @brief Asks the emulator to put a file in another's place while no drive holds an image (`prvsly_next_request_place()`), with every path in the settings' form.
+   * @param from The file's path.
+   * @param to Its new path.
+   * @param guarded The image no drive may hold.
+   * @return `false` while an earlier placement waits or its outcome is not taken, and for a path that does not fit the settings' form.
+   */
+  [[nodiscard]] bool RequestPlace(std::string_view from, std::string_view to, std::string_view guarded) override;
+
+  /**
+   * @brief The emulator's outcome of the placement asked last (`prvsly_next_take_place_outcome()`).
+   * @return It; a final one is taken.
+   */
+  [[nodiscard]] admin::PlaceOutcome TakePlaceOutcome() override;
 
   /**
    * @brief Removes a file.

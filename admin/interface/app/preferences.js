@@ -1,17 +1,22 @@
 /* Preferences: the language, the size, how notifications reach this browser,
-   and whether the Pi looks for updates on its own. */
+   whether the Pi looks for updates on its own, and the software catalog. */
 
 import { LANGUAGE_NAMES, currentLanguage, setLanguage, t, writeWords } from "../strings.js";
 import { redrawActivity } from "./activity.js";
+import { noticeTheApplications } from "./dock.js";
 import { redrawTheEditor } from "./editor.js";
 import { drawTheInstaller, drawTheTabs, setupState } from "./installer.js";
+import { readPath, writeDown } from "./kept.js";
 import { drawTheMenu } from "./menu.js";
 import { changeNotificationSettings, notificationSettings, redrawTheNotifications,
          refreshTheNotifications } from "./notifications.js";
-import { ask, tell } from "./service.js";
-import { byId } from "./page.js";
+import { tell } from "./service.js";
+import { whenSignedIn } from "./session.js";
+import { askAboutUpdates, hasAnUpdateSource } from "./update.js";
+import { byId, nameWhatShowsNoWords } from "./page.js";
 import { showTheNotesAgain } from "./preview.js";
 import { drawSizes } from "./size.js";
+import { drawTheSoftware, refreshTheSoftware, wireTheSoftware } from "./software.js";
 import { refresh } from "./status.js";
 import { drawPlace } from "./viewer.js";
 
@@ -28,6 +33,9 @@ function drawLanguages() {
     const option = document.createElement("div");
     option.className = "option";
     option.textContent = name;
+    /* So the keyboard stays on the language it chose when the whole page is
+       drawn again in it. */
+    option.setAttribute("value", code);
     option.toggleAttribute("chosen", code === currentLanguage());
     option.addEventListener("click", () => speak(code));
     return option;
@@ -37,11 +45,19 @@ function drawLanguages() {
 /** What each module of Preferences is called and which panel it shows.
  *  @type {Record<string, {name: string, panel: string}>} */
 const MODULES = {
-  localization: { name: "preferences.localization", panel: "languages" },
+  localization: { name: "preferences.localization", panel: "languages-page" },
   monitor: { name: "preferences.monitor", panel: "sizes" },
   notifications: { name: "preferences.notifications", panel: "notifications-page" },
   updates: { name: "preferences.updates", panel: "updates-page" },
+  software: { name: "preferences.software", panel: "software-page" },
 };
+
+/** The module that is up before anybody has chosen one. */
+const FIRST_MODULE = "localization";
+
+/** Where this browser keeps the module that is up, so a reload shows it
+ *  again, as the File Viewer keeps its folder. */
+const MODULE_KEY = "previously:module";
 
 /**
  * Shows one module of Preferences.
@@ -49,19 +65,28 @@ const MODULES = {
  *
  * A row of pictures with the chosen one's panel underneath, which is how
  * NeXTSTEP built this window. Only one panel is up at a time, and the name
- * between the row and the panel is that module's own.
+ * between the row and the panel is that module's own. A cell holds only its
+ * picture, so it is named for its module as well, which is what assistive
+ * technology reads for the tab it is. The module is kept in this browser, so
+ * the window shows it again after a reload.
  */
 function showModule(which) {
   const module = MODULES[which];
   if (!module) return;
 
   for (const cell of document.querySelectorAll("nx-window[name='preferences'] .module")) {
+    const its = MODULES[cell.getAttribute("value") ?? ""];
+    if (its) cell.setAttribute("aria-label", t(its.name));
     cell.toggleAttribute("chosen", cell.getAttribute("value") === which);
   }
   for (const [name, one] of Object.entries(MODULES)) {
     byId(one.panel).hidden = name !== which;
   }
   writeWords(byId("module-name"), t(module.name));
+  writeDown(MODULE_KEY, which);
+  /* The catalog is the Pi's and can change from another browser, so it is
+     asked for each time its module comes up. */
+  if (which === "software") refreshTheSoftware();
 }
 
 /**
@@ -102,8 +127,21 @@ const LOOKED_MS = 5000;
  * in force, and Check Now usable only while it looks manually.
  * @param {boolean | null} automatic - What the Pi said, or null where it did
  *   not answer, which leaves the page as it stands.
+ *
+ * A machine with nowhere to look for updates says so under the radio buttons,
+ * and neither they nor Check Now can be used: there is nothing to choose
+ * between.
  */
 function drawUpdateSettings(automatic) {
+  const withoutASource = !hasAnUpdateSource();
+  byId("updates-source").hidden = !withoutASource;
+  for (const radio of document.querySelectorAll('input[name="updates-mode"]')) {
+    if (radio instanceof HTMLInputElement) radio.disabled = withoutASource;
+  }
+  if (withoutASource) {
+    byId("updates-look", HTMLButtonElement).disabled = true;
+    return;
+  }
   if (automatic === null) return;
   for (const radio of document.querySelectorAll('input[name="updates-mode"]')) {
     if (radio instanceof HTMLInputElement) {
@@ -115,7 +153,7 @@ function drawUpdateSettings(automatic) {
 
 /** Asks the Pi how it looks for updates, and shows it. */
 async function refreshUpdateSettings() {
-  const answer = await ask("/api/updates");
+  const answer = await askAboutUpdates("/api/updates");
   drawUpdateSettings(answer ? answer.automatic : null);
 }
 
@@ -140,6 +178,7 @@ function wireUpdateSettings() {
     setTimeout(refreshTheNotifications, LOOKED_MS);
   });
   refreshUpdateSettings();
+  whenSignedIn(refreshUpdateSettings);
 }
 
 /** Wires the row of modules, and draws the one that starts up chosen. */
@@ -151,10 +190,13 @@ function wirePreferences() {
     const cell = event.target instanceof Element ? event.target.closest(".module") : null;
     if (cell) showModule(cell.getAttribute("value") ?? "");
   });
-  showModule("localization");
+  /* What is kept may name a module this build no longer has. */
+  const kept = readPath(MODULE_KEY, FIRST_MODULE);
+  showModule(Object.hasOwn(MODULES, kept) ? kept : FIRST_MODULE);
   drawSizes();
   wireNotificationSettings();
   wireUpdateSettings();
+  wireTheSoftware();
 }
 
 /**
@@ -176,7 +218,7 @@ function speak(code) {
     drawSizes();
     showModule(document.querySelector(
       "nx-window[name='preferences'] .module[chosen]")?.getAttribute("value")
-      ?? "localization");
+      ?? FIRST_MODULE);
     drawPlace();
     redrawTheEditor();
     /* Every figure and every sentence in the Installer is this page's, so it is
@@ -184,8 +226,13 @@ function speak(code) {
     if (setupState) drawTheInstaller(setupState);
     else drawTheTabs();
     /* The menu's title is a name this page chooses rather than a string in
-       the markup, so translate() does not reach it. */
+       the markup, so translate() does not reach it. Neither are the names of
+       the windows' close buttons and the File Viewer's bands, which carry no
+       text, nor the names of the tiles on the floor, which the floor is
+       handed when it is drawn. */
     drawTheMenu();
+    nameWhatShowsNoWords();
+    noticeTheApplications();
     refresh();
     /* Activity Monitor names its cores itself, one row per core the board
        has, so its last reading is drawn again rather than waiting for the
@@ -196,6 +243,8 @@ function speak(code) {
     /* The notifications are put into words here from the last list the Pi
        sent, so they are drawn again rather than waiting for the next. */
     redrawTheNotifications();
+    /* A removed entry says so in words, so the list is drawn again. */
+    drawTheSoftware();
   });
 }
 

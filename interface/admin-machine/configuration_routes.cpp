@@ -10,6 +10,8 @@
 #include "core/memory/span_at.hpp"
 #include "interface/admin-frame/reasons.hpp"
 #include "interface/admin-http/query.hpp"
+#include "interface/admin-json/json_text.hpp"
+#include "interface/admin-json/json_values.hpp"
 #include "interface/admin-machine/machine_catalogue.hpp"
 #include "interface/admin-machine/machine_editor.hpp"
 #include "interface/admin-machine/machine_json.hpp"
@@ -62,7 +64,7 @@ constexpr std::string_view kKeyOffers = "offers";                ///< What may b
 constexpr std::string_view kKeyError = "error";                  ///< Why the status has no configuration.
 constexpr std::string_view kKeyDisk = "disk";                    ///< The disk the machine boots, or `null`.
 constexpr std::string_view kKeyCatalogue = "catalogue";          ///< Which configuration `previous.cfg` holds exactly, or `null`.
-constexpr std::string_view kKeyName = "name";                    ///< A name: in a request the one given, in an answer the one kept, taken or removed, and a folder's or an entry's.
+constexpr std::string_view kKeyName = "name";                    ///< A name: in a request the one given, in an answer the one kept, taken or removed.
 constexpr std::string_view kKeyWas = "was";                      ///< The name a renamed configuration had.
 constexpr std::string_view kKeyMost = "most";                    ///< The most characters a name may have.
 constexpr std::string_view kKeyAsked = "asked";                  ///< What a request named, handed back.
@@ -81,19 +83,11 @@ constexpr std::string_view kKeySystem = "system";                              /
 constexpr std::string_view kKeySetUp = "set_up";                               ///< In `ready`: all three together.
 
 // The tree, as the Python admin's `files.tree()` writes it.
-constexpr std::string_view kKeyIcon = "icon";          ///< A folder's icon.
-constexpr std::string_view kKeyPath = "path";          ///< Where a folder or an entry is.
-constexpr std::string_view kKeyKind = "kind";          ///< What sort of thing a folder or an entry is.
-constexpr std::string_view kKeyWritable = "writable";  ///< Whether a folder's entries may be changed.
-constexpr std::string_view kKeyEntries = "entries";    ///< What a folder holds.
-constexpr std::string_view kKeyId = "id";              ///< An entry's identifier.
 constexpr std::string_view kKeySet = "set";            ///< Which set a machine belongs to.
-constexpr std::string_view kKindFolder = "folder";     ///< The `kind` of a folder.
 constexpr std::string_view kKindMachine = "machine";   ///< The `kind` of a machine, written over its machine type.
 constexpr std::string_view kRootName = "Previously";   ///< The root's name, Python's `ROOT`.
 constexpr std::string_view kRootPath = "/";            ///< The root's path.
 constexpr std::string_view kHomeIcon = "home";         ///< The root's icon, Python's `HOME_ICON`.
-constexpr std::string_view kFolderIcon = "folder";     ///< Every other folder's icon, Python's `FOLDER_ICON`.
 constexpr std::string_view kMachinesName = "Machines";           ///< The folder of the machines.
 constexpr std::string_view kMachinesPath = "/Machines";          ///< Its path.
 constexpr std::string_view kSystemName = "System";               ///< The folder of the catalogue's machines, which cannot be changed.
@@ -102,7 +96,6 @@ constexpr std::string_view kUserName = "User";                   ///< The folder
 constexpr std::string_view kUserPath = "/Machines/User";         ///< Its path.
 constexpr std::string_view kSetSystem = "system";                ///< The `set` of a machine in System, Python's `SYSTEM`.
 constexpr std::string_view kSetUser = "user";                    ///< The `set` of one in User, Python's `USER`.
-constexpr std::string_view kPathSeparator = "/";                 ///< Between a folder's path and an entry's identifier.
 
 /** @brief The saved configurations as the store holds them, or why they cannot be read. */
 struct SavedList {
@@ -162,38 +155,6 @@ std::optional<std::string> Chosen(std::string_view query, std::string_view key) 
 std::optional<std::string_view> ViewOf(const std::optional<std::string> &text) { return text ? std::optional<std::string_view>{*text} : std::nullopt; }
 
 /**
- * @brief Writes a value a request sent, handed back as the Python admin hands it back.
- *
- * `null`, `true`, `false`, a whole number and a string come back as they
- * were sent, and none as `null`. An array, an object and a number with a
- * fraction or an exponent come back as `null`, since a name or an
- * identifier is none of them.
- *
- * @param writer A writer at a value's place.
- * @param value What the request sent, none for nothing.
- */
-void WriteAsked(json::Writer &writer, const std::optional<json::Value> &value) {
-  if (!value) {
-    writer.Null();
-    return;
-  }
-  const json::Kind kind = value->GetKind();
-  if (kind == json::Kind::kTrue || kind == json::Kind::kFalse) {
-    writer.Bool(kind == json::Kind::kTrue);
-    return;
-  }
-  if (const std::optional<std::int64_t> number = value->Integer()) {
-    writer.Integer(*number);
-    return;
-  }
-  if (const std::optional<std::string> text = TextOf(value)) {
-    writer.String(*text);
-    return;
-  }
-  writer.Null();
-}
-
-/**
  * @brief Opens an outcome's answer: its status, `ok` and `reason`.
  *
  * The caller writes the values the reason carries and closes the object.
@@ -251,46 +212,8 @@ void WriteSavedValues(json::Writer &body, const SavedChange &change, const std::
     body.Integer(static_cast<std::int64_t>(kLongestName));
   } else if (change.reason == kReasonSavedNoSuch) {
     body.Key(kKeyAsked);
-    WriteAsked(body, asked);
+    json::WriteEchoed(body, asked);
   }
-}
-
-/** @brief The members a folder of the tree is named by, before its entries. */
-struct FolderHead {
-  std::string_view name{};  ///< The folder's name as the viewer shows it; empty by default.
-  std::string_view icon{};  ///< The name of its picture; empty by default.
-  std::string_view path{};  ///< Its path from the root; empty by default.
-};
-
-/**
- * @brief Writes a folder's members up to its entries, and opens them.
- * @param writer A writer at a value's place.
- * @param head The folder's name, icon and path.
- * @param writable Whether its entries may be changed.
- */
-void OpenFolder(json::Writer &writer, const FolderHead &head, bool writable) {
-  writer.BeginObject();
-  writer.Key(kKeyName);
-  writer.String(head.name);
-  writer.Key(kKeyIcon);
-  writer.String(head.icon);
-  writer.Key(kKeyPath);
-  writer.String(head.path);
-  writer.Key(kKeyKind);
-  writer.String(kKindFolder);
-  writer.Key(kKeyWritable);
-  writer.Bool(writable);
-  writer.Key(kKeyEntries);
-  writer.BeginArray();
-}
-
-/**
- * @brief Closes a folder `OpenFolder()` opened.
- * @param writer The writer.
- */
-void CloseFolder(json::Writer &writer) {
-  writer.EndArray();
-  writer.EndObject();
 }
 
 /** @brief One machine as an entry of the tree. */
@@ -310,12 +233,12 @@ struct Entry {
 void WriteEntry(json::Writer &writer, const SettledMachine &machine, const Entry &entry) {
   writer.BeginObject();
   WriteDescriptionAs(writer, Describe(SettingsOf(machine)), kKindMachine);
-  writer.Key(kKeyId);
+  writer.Key(kTreeKeyId);
   writer.String(entry.identifier);
-  writer.Key(kKeyName);
+  writer.Key(kTreeKeyName);
   writer.String(entry.name);
-  writer.Key(kKeyPath);
-  writer.String(std::string(entry.folder) + std::string(kPathSeparator) + std::string(entry.identifier));
+  writer.Key(kTreeKeyPath);
+  writer.String(TreePathIn({.folder = entry.folder, .step = entry.identifier}));
   writer.Key(kKeySet);
   writer.String(entry.set);
   writer.Key(kKeyConfiguration);
@@ -325,32 +248,41 @@ void WriteEntry(json::Writer &writer, const SettledMachine &machine, const Entry
   writer.EndObject();
 }
 
+/** @brief The parts of the tree besides Machines, named apart so the two lists cannot change places. */
+struct TreeParts {
+  std::span<FolderPart *const> before{};  ///< The parts whose folders come before Machines, in order; none by default.
+  std::span<FolderPart *const> after{};   ///< The parts whose folders come after Machines, in order; none by default.
+};
+
 /**
- * @brief Writes the tree: the root, holding the parts' folders and then Machines, holding System and, where there is a saved configuration, User.
+ * @brief Writes the tree: the root, holding the first parts' folders, then Machines, holding System and, where there is a saved configuration, User, then the other parts' folders.
  * @param writer A writer at a value's place.
  * @param saved The saved configurations; none where they cannot be read.
- * @param folders The parts whose folders come before Machines, in order; none for Machines alone.
+ * @param parts The parts before and after Machines.
  */
-void WriteTree(json::Writer &writer, std::span<const SavedMachine> saved, std::span<FolderPart *const> folders) {
-  OpenFolder(writer, {kRootName, kHomeIcon, kRootPath}, true);
-  for (FolderPart *part : folders) {
+void WriteTree(json::Writer &writer, std::span<const SavedMachine> saved, const TreeParts &parts) {
+  OpenTreeFolder(writer, {.name = kRootName, .path = kRootPath, .icon = kHomeIcon, .writable = true});
+  for (FolderPart *part : parts.before) {
     part->WriteFolders(writer);
   }
-  OpenFolder(writer, {kMachinesName, kFolderIcon, kMachinesPath}, true);
-  OpenFolder(writer, {kSystemName, kFolderIcon, kSystemPath}, false);
+  OpenTreeFolder(writer, {.name = kMachinesName, .path = kMachinesPath, .icon = kTreeFolderIcon, .writable = true});
+  OpenTreeFolder(writer, {.name = kSystemName, .path = kSystemPath, .icon = kTreeFolderIcon, .writable = false});
   for (const CatalogueMachine &machine : kCatalogue) {
     WriteEntry(writer, Settle(machine.machine), {.identifier = machine.identifier, .name = machine.name, .folder = kSystemPath, .set = kSetSystem});
   }
-  CloseFolder(writer);
+  CloseTreeFolder(writer);
   if (!saved.empty()) {
-    OpenFolder(writer, {kUserName, kFolderIcon, kUserPath}, true);
+    OpenTreeFolder(writer, {.name = kUserName, .path = kUserPath, .icon = kTreeFolderIcon, .writable = true});
     for (const SavedMachine &machine : saved) {
       WriteEntry(writer, machine.machine, {.identifier = machine.name, .name = machine.name, .folder = kUserPath, .set = kSetUser});
     }
-    CloseFolder(writer);
+    CloseTreeFolder(writer);
   }
-  CloseFolder(writer);
-  CloseFolder(writer);
+  CloseTreeFolder(writer);
+  for (FolderPart *part : parts.after) {
+    part->WriteFolders(writer);
+  }
+  CloseTreeFolder(writer);
 }
 
 /**
@@ -429,11 +361,48 @@ void WriteFile(json::Writer &body, MachineStore &store) {
   // (`RunPrevious()` in `emulator/previous/machine/previous_run.cpp`), and nothing records when it last read or saved the file.
   body.Key(kKeyNewerThanTheMachine);
   body.Null();
-  // No source on the device either. The F12 menu (`src/port/menu.c`) and the disk routes' requests (`emulator/previous/machine/requests.cpp`)
+  // No source on the device either. The F12 menu (`machine::WriteNextSettings()` from `interface/f12/front/menu_front.cpp`) and the disk routes' requests (`emulator/previous/machine/requests.cpp`)
   // write the file through Previous's one `Configuration_Save()`, the machine chosen goes through the store, and none of them leaves a note of what it wrote.
   body.Key(kKeyWrittenByUs);
   body.Null();
   body.EndObject();
+}
+
+/// How often a machine chosen is written into `previous.cfg` before the admin gives up, each time from a new read where the emulator saved the file between the read and the write: `3`. The emulator saves it once for each change of its settings, so a second change within one write is already rare.
+constexpr std::size_t kMachineWriteAttempts = 3;
+
+/** @brief What writing a machine chosen into `previous.cfg` did. */
+struct MachineWrite {
+  bool readable = false;    ///< Whether the file read whole; `false` by default.
+  bool written = false;     ///< Whether the file holds the machine now, written or held already; `false` by default.
+  std::size_t changed = 0;  ///< How many of its lines the write replaced or added; `0` by default, and where it held the machine already.
+};
+
+/**
+ * @brief Writes a machine into `previous.cfg`, which the emulator saves too.
+ *
+ * Each attempt reads the file, works the machine into its text (`ApplySettled()`) and replaces it only where it still holds what was read (`MachineStore::ReplaceIfUnchanged()`). Where the emulator saved the file in between, the next attempt starts from the emulator's text, so its save is kept; after `kMachineWriteAttempts` such attempts the write gives up.
+ *
+ * @param store The store.
+ * @param chosen The machine.
+ * @return What the write did; neither readable nor written where the file does not read whole, and readable but not written where it could not be written or kept changing.
+ */
+MachineWrite WriteMachine(MachineStore &store, const SettledMachine &chosen) {
+  for (std::size_t attempt = 0; attempt < kMachineWriteAttempts; ++attempt) {
+    std::string text;
+    if (store.Read(StoredFile::kEmulatorConfig, text) != ReadOutcome::kFound) {
+      return {};
+    }
+    const AppliedConfig applied = ApplySettled(text, chosen);
+    if (applied.changed == 0) {
+      return {.readable = true, .written = true, .changed = 0};
+    }
+    const Replacement replaced = store.ReplaceIfUnchanged(StoredFile::kEmulatorConfig, {.was = text, .becomes = applied.text});
+    if (replaced != Replacement::kChanged) {
+      return {.readable = true, .written = replaced == Replacement::kReplaced, .changed = applied.changed};
+    }
+  }
+  return {.readable = true, .written = false, .changed = 0};
 }
 
 /**
@@ -536,25 +505,9 @@ void ConfigurationRoutes::AnswerSettled(std::string_view query, Answer &answer) 
 
 void ConfigurationRoutes::AnswerFiles(Answer &answer) {
   const SavedList saved = ReadSaved(*m_pStore);
-  m_Draft.assign(kTreeBytesMax + (m_Folders.size() * kFolderPartBytesMax), '\0');
-  json::Writer writer(m_Draft);
-  WriteTree(writer, saved.machines.value_or(std::vector<SavedMachine>{}), m_Folders);
-  if (writer.Failed()) {
-    answer.Refuse(http::kStatusServerError, kReasonServerError);
-    return;
-  }
-  m_Draft.resize(writer.Written().size());
-  const Tree &newest = At(std::span<const Tree>{m_Trees}, m_nNewest);
-  if (!newest.made || newest.json != m_Draft) {
-    // A tree a connection may still be sending stays as it is; the new one
-    // takes the place of the oldest. The swap keeps each `std::string` where
-    // it is, so the `TextBody` over it stays valid.
-    m_nNewest = newest.made ? (m_nNewest + 1) % kTreesKept : m_nNewest;
-    Tree &tree = At(std::span<Tree>{m_Trees}, m_nNewest);
-    tree.json.swap(m_Draft);
-    tree.made = true;
-  }
-  answer.SetSource(At(std::span<const Tree>{m_Trees}, m_nNewest).body, kJsonContentType);
+  const std::vector<SavedMachine> machines = saved.machines.value_or(std::vector<SavedMachine>{});
+  const json::TextRoom room{.start = kTreeBytesMax + ((m_Folders.size() + m_After.size()) * kFolderPartBytesMax), .most = kTreeRoomMax};
+  SendJson(answer, m_Trees, [&](json::Writer &writer) { WriteTree(writer, machines, {.before = m_Folders, .after = m_After}); }, room);
 }
 
 void ConfigurationRoutes::AnswerSavedChange(std::string_view path, const json::Value &body, Answer &answer) {
@@ -588,7 +541,7 @@ void ConfigurationRoutes::AnswerSavedChange(std::string_view path, const json::V
 
 void ConfigurationRoutes::AnswerMachine(const json::Value &body, Answer &answer) {
   const std::optional<json::Value> asked = body.Member(kKeyMachine);
-  const std::optional<std::string> identifier = TextOf(asked);
+  const std::optional<std::string> identifier = json::TextOf(asked);
   const CatalogueMachine *catalogue = identifier ? FindMachine(*identifier) : nullptr;
   std::optional<SettledMachine> chosen;
   std::string name;
@@ -616,25 +569,22 @@ void ConfigurationRoutes::AnswerMachine(const json::Value &body, Answer &answer)
   if (!chosen) {
     json::Writer &out = OpenOutcome(answer, false, kReasonMachineNoSuch);
     out.Key(kKeyAsked);
-    WriteAsked(out, asked);
+    json::WriteEchoed(out, asked);
     WriteConfiguration(out, *m_pStore);
     out.EndObject();
     return;
   }
-  std::string text;
-  const bool readable = m_pStore->Read(StoredFile::kEmulatorConfig, text) == ReadOutcome::kFound;
-  const AppliedConfig applied = readable ? ApplySettled(text, *chosen) : AppliedConfig{};
-  const bool written = readable && (applied.changed == 0 || m_pStore->Replace(StoredFile::kEmulatorConfig, applied.text));
-  json::Writer &out = OpenOutcome(answer, written, !written ? kReasonFileNotReadable : applied.changed == 0 ? kReasonMachineWasAlreadySet : kReasonMachineSetForNextStart);
-  if (!written) {
+  const MachineWrite write = WriteMachine(*m_pStore, *chosen);
+  json::Writer &out = OpenOutcome(answer, write.written, !write.written ? kReasonFileNotReadable : write.changed == 0 ? kReasonMachineWasAlreadySet : kReasonMachineSetForNextStart);
+  if (!write.written) {
     out.Key(kKeyDetail);
-    out.String(readable ? kDetailCannotWrite : kDetailCannotRead);
+    out.String(write.readable ? kDetailCannotWrite : kDetailCannotRead);
   } else {
     out.Key(kKeyMachine);
     out.String(name);
-    if (applied.changed != 0) {
+    if (write.changed != 0) {
       out.Key(kKeyLines);
-      out.Integer(static_cast<std::int64_t>(applied.changed));
+      out.Integer(static_cast<std::int64_t>(write.changed));
     }
   }
   WriteConfiguration(out, *m_pStore);

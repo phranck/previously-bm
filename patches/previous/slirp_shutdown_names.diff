@@ -1,0 +1,20 @@
+--- a/src/slirp/socket.c
++++ b/src/slirp/socket.c
+@@ -654,7 +654,7 @@
+ sofcantrcvmore(struct  socket *so)
+ {
+ 	if ((so->so_state & SS_NOFDREF) == 0) {
+-		shutdown(so->s,0);
++		shutdown(so->s,SHUT_RD);
+ 		if(global_writefds) {
+ 		  FD_CLR(so->s,global_writefds);
+ 		}
+@@ -670,7 +670,7 @@
+ sofcantsendmore(struct socket *so)
+ {
+ 	if ((so->so_state & SS_NOFDREF) == 0) {
+-            shutdown(so->s,1);           /* send FIN to fhost */
++            shutdown(so->s,SHUT_WR);           /* send FIN to fhost */
+             if (global_readfds) {
+                 FD_CLR(so->s,global_readfds);
+             }

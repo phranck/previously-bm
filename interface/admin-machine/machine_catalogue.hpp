@@ -20,6 +20,8 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_MACHINE_MACHINE_CATALOGUE_HPP_
 #define PRVSLY_INTERFACE_ADMIN_MACHINE_MACHINE_CATALOGUE_HPP_
 
+#include "core/next/next_choices.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -29,23 +31,57 @@
 
 namespace prvsly::admin {
 
-/// The 1988 machine, a 68030, as Previous's `nMachineType` numbers it: `0`.
-inline constexpr std::int64_t kNextComputer = 0;
-/// The NeXTcube, a 68040 in the cube: `1`. A machine type nobody knows is
-/// held to the cube's rules, and a draft that names none is one.
-inline constexpr std::int64_t kNextCube = 1;
-/// The NeXTstation, a 68040 in the slab: `2`.
-inline constexpr std::int64_t kNextStation = 2;
+/** @brief A machine type, as Previous's `MACHINETYPE` defines the three known values. */
+enum class MachineType : std::int64_t {
+  kNextComputer = 0,  ///< The 1988 machine, a 68030: Previous's `NEXT_CUBE030`.
+  kNextCube = 1,      ///< The NeXTcube, a 68040 in the cube: Previous's `NEXT_CUBE040`.
+  kNextStation = 2,   ///< The NeXTstation, a 68040 in the slab: Previous's `NEXT_STATION`.
+  kUnknown = -1,      ///< External data names none of the three; display and machine rules use their existing unknown-type behavior.
+};
+
+/**
+ * @brief Converts an external machine number without giving an unknown value a valid meaning.
+ * @param number A number read from a configuration, JSON or a query.
+ * @return The matching machine type, or `MachineType::kUnknown` for every other number.
+ */
+[[nodiscard]] constexpr MachineType MachineTypeFrom(std::int64_t number) {
+  switch (number) {
+    case static_cast<std::int64_t>(MachineType::kNextComputer):
+      return MachineType::kNextComputer;
+    case static_cast<std::int64_t>(MachineType::kNextCube):
+      return MachineType::kNextCube;
+    case static_cast<std::int64_t>(MachineType::kNextStation):
+      return MachineType::kNextStation;
+    default:
+      return MachineType::kUnknown;
+  }
+}
+
+/**
+ * @brief The explicit numeric representation of a machine type for configuration and JSON output.
+ * @param kind Any machine type.
+ * @return Previous's `0`, `1` or `2` for a known type, `-1` for one nobody knows.
+ */
+[[nodiscard]] constexpr std::int64_t MachineTypeNumber(MachineType kind) {
+  switch (kind) {
+    case MachineType::kNextComputer:
+    case MachineType::kNextCube:
+    case MachineType::kNextStation:
+    case MachineType::kUnknown:
+      return static_cast<std::int64_t>(kind);
+  }
+  return static_cast<std::int64_t>(MachineType::kUnknown);
+}
 
 /// The clock Previous takes for a Nitro, in megahertz: `40`. Only a turbo
 /// board runs at it, and the file has no setting for a Nitro besides.
 inline constexpr std::int64_t kNitroMhz = 40;
 /// What a machine without a turbo board runs at where nothing else was
-/// chosen, in megahertz: `25`.
-inline constexpr std::int64_t kPlainMhz = 25;
+/// chosen, in megahertz: `next::kPlainMegahertz`, `25`.
+inline constexpr std::int64_t kPlainMhz = next::kPlainMegahertz;
 /// What a machine with a turbo board runs at where nothing else was chosen,
-/// in megahertz: `33`.
-inline constexpr std::int64_t kTurboMhz = 33;
+/// in megahertz: `next::kTurboMegahertz`, `33`.
+inline constexpr std::int64_t kTurboMhz = next::kTurboMegahertz;
 /// The clocks a machine can run at, slowest first, in megahertz, from the CPU
 /// clock group of Previous's `src/gui-sdl/dlgAdvanced.c`: `16`, `20`, `25`
 /// and `33` for every machine, and `kNitroMhz` last, for a turbo board only.
@@ -169,7 +205,7 @@ inline constexpr Dimensions kOneBoard{kOneBoardMemory, 0, 0};
  * optical drive and no printer.
  */
 struct Machine {
-  std::int64_t kind = kNextCube;              ///< Previous's `nMachineType`: `kNextComputer`, `kNextCube`, `kNextStation`, or any number a file holds; `kNextCube` by default.
+  MachineType kind = MachineType::kNextCube;  ///< Previous's `nMachineType` converted by `MachineTypeFrom()`; `MachineType::kNextCube` by default.
   bool turbo = false;                         ///< Whether a turbo board is seated; `false` by default.
   std::int64_t mhz = kPlainMhz;               ///< The clock in megahertz, any number, `0` for none chosen; `kPlainMhz` by default.
   bool colour = false;                        ///< Whether the color board is seated; `false` by default.
@@ -287,33 +323,33 @@ inline constexpr std::size_t kCatalogueSize = 11;
 inline constexpr std::array<CatalogueMachine, kCatalogueSize> kCatalogue{{
     {.identifier = "next-computer",
      .name = "NeXT Computer",
-     .machine = {.kind = kNextComputer, .banks = {16, 16, 16, 16}, .dsp_memory = kDspMemoryPlain, .floppy = false, .optical = true}},
-    {.identifier = "nextcube", .name = "NeXTcube", .machine = {.kind = kNextCube, .banks = {16, 16, 16, 16}}},
+     .machine = {.kind = MachineType::kNextComputer, .banks = {16, 16, 16, 16}, .dsp_memory = kDspMemoryPlain, .floppy = false, .optical = true}},
+    {.identifier = "nextcube", .name = "NeXTcube", .machine = {.kind = MachineType::kNextCube, .banks = {16, 16, 16, 16}}},
     {.identifier = "nextcube-dimension",
      .name = "NeXTcube with NeXTdimension",
-     .machine = {.kind = kNextCube, .dimensions = kOneBoard, .banks = {16, 16, 16, 16}}},
+     .machine = {.kind = MachineType::kNextCube, .dimensions = kOneBoard, .banks = {16, 16, 16, 16}}},
     {.identifier = "nextcube-turbo",
      .name = "NeXTcube Turbo",
-     .machine = {.kind = kNextCube, .turbo = true, .mhz = kTurboMhz, .banks = {32, 32, 32, 32}}},
+     .machine = {.kind = MachineType::kNextCube, .turbo = true, .mhz = kTurboMhz, .banks = {32, 32, 32, 32}}},
     {.identifier = "nextcube-turbo-dimension",
      .name = "NeXTcube Turbo with NeXTdimension",
-     .machine = {.kind = kNextCube, .turbo = true, .mhz = kTurboMhz, .dimensions = kOneBoard, .banks = {32, 32, 32, 32}}},
+     .machine = {.kind = MachineType::kNextCube, .turbo = true, .mhz = kTurboMhz, .dimensions = kOneBoard, .banks = {32, 32, 32, 32}}},
     {.identifier = "nextcube-turbo-nitro",
      .name = "NeXTcube Turbo Nitro",
-     .machine = {.kind = kNextCube, .turbo = true, .mhz = kNitroMhz, .banks = {32, 32, 32, 32}}},
-    {.identifier = "nextstation", .name = "NeXTstation", .machine = {.kind = kNextStation, .banks = {16, 16, 0, 0}}},
+     .machine = {.kind = MachineType::kNextCube, .turbo = true, .mhz = kNitroMhz, .banks = {32, 32, 32, 32}}},
+    {.identifier = "nextstation", .name = "NeXTstation", .machine = {.kind = MachineType::kNextStation, .banks = {16, 16, 0, 0}}},
     {.identifier = "nextstation-color",
      .name = "NeXTstation Color",
-     .machine = {.kind = kNextStation, .colour = true, .banks = {8, 8, 8, 8}}},
+     .machine = {.kind = MachineType::kNextStation, .colour = true, .banks = {8, 8, 8, 8}}},
     {.identifier = "nextstation-turbo",
      .name = "NeXTstation Turbo",
-     .machine = {.kind = kNextStation, .turbo = true, .mhz = kTurboMhz, .banks = {32, 32, 32, 32}}},
+     .machine = {.kind = MachineType::kNextStation, .turbo = true, .mhz = kTurboMhz, .banks = {32, 32, 32, 32}}},
     {.identifier = "nextstation-turbo-color",
      .name = "NeXTstation Turbo Color",
-     .machine = {.kind = kNextStation, .turbo = true, .mhz = kTurboMhz, .colour = true, .banks = {32, 32, 32, 32}}},
+     .machine = {.kind = MachineType::kNextStation, .turbo = true, .mhz = kTurboMhz, .colour = true, .banks = {32, 32, 32, 32}}},
     {.identifier = "nextstation-turbo-color-nitro",
      .name = "NeXTstation Turbo Color Nitro",
-     .machine = {.kind = kNextStation, .turbo = true, .mhz = kNitroMhz, .colour = true, .banks = {32, 32, 32, 32}}},
+     .machine = {.kind = MachineType::kNextStation, .turbo = true, .mhz = kNitroMhz, .colour = true, .banks = {32, 32, 32, 32}}},
 }};
 
 /**

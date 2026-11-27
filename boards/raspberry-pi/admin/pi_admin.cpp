@@ -10,6 +10,7 @@
 #include "boards/raspberry-pi/admin/log_source.hpp"
 #include "boards/raspberry-pi/admin/shown_claim_code.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
+#include "interface/admin-access/password_change.hpp"
 #include "interface/admin-files/built_files.hpp"
 
 #include <circle/sched/scheduler.h>
@@ -25,30 +26,43 @@ void YieldToTasks() { CScheduler::Get()->Yield(); }
 
 }  // namespace
 
-PiAdmin::PiAdmin(CNetSubSystem &network, const CoreMeters &meters)
+PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound, unsigned starts_read)
     : m_Password(m_File, m_Workspace.Bytes(), YieldToTasks),
       m_Files(admin::BuiltFiles()),
       m_FolderParts{&m_Disks},
-      m_Configuration(m_MachineStore, m_FolderParts, &m_Disks),
-      m_StatusParts{&m_EmulatorRoutes, &m_Configuration},
+      m_pLookups(new (std::nothrow) JobTask(kLookupTaskName)),    // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
+      m_pDownloads(new (std::nothrow) JobTask(kDownloadTaskName)),  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
+      m_Software(m_SoftwareStore, m_DiscStore, &m_Disks,
+                 {.lookup_transport = &m_LookupTransport, .download_transport = &m_DownloadTransport, .lookup_runner = m_pLookups, .download_runner = m_pDownloads, .log = &m_Log}),
+      m_AfterParts{&m_Software},
+      m_Configuration(m_MachineStore, m_FolderParts, &m_Disks, m_AfterParts),
+      m_StatusParts{&m_EmulatorRoutes, &m_Configuration, &m_Capabilities},
       m_Machine(m_Platform, m_StatusParts),
-      m_pJobs(new (std::nothrow) JobTask),  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
+      m_pJobs(new (std::nothrow) JobTask(kJobTaskName)),  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
       m_EmulatorRoutes(m_Emulator, m_Pictures, m_Machine, YieldToTasks, m_pJobs),
-      m_Board(meters),
+      m_Board(meters, sound),
       m_Pi(m_Platform, m_Board),
       m_Activity(m_Platform, m_Board),
-      m_Disks(m_DiskStore, m_Platform, m_Machine),
+      m_pSystemFetches(new (std::nothrow) JobTask(kSystemFetchTaskName)),  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
+      m_SystemFetch(m_DiskStore, {.transport = &m_SystemTransport, .runner = m_pSystemFetches, .log = &m_Log}),
+      m_Disks(m_DiskStore, m_Platform, m_Machine, m_Capabilities, &m_SystemFetch),
       m_Listed(m_ListedStore),
+      m_DimensionRom(m_ListedStore, m_RomBodies),
       m_Kernel(m_KernelStore),
+      m_Catalog(m_Frame),
+      m_System(m_Platform, m_Emulator),
+      m_Terminal(m_TerminalLink, m_Sessions, m_Log),
 #if PRVSLY_TEST_API
-      m_Test(PublishedClaimCode),
+      m_Test(PublishedClaimCode, KeepAdminStartsAtNextReset, m_DiscStore, m_DiskStore, kCardPasswordPath),
 #endif
 #if PRVSLY_TEST_API
-      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_Kernel, &m_Test.Routes()},
+      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_Software, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Catalog, &m_System, &m_Terminal, &m_Test.Routes()},
 #else
-      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_Kernel},
+      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_Software, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Catalog, &m_System, &m_Terminal},
 #endif
-      m_Frame(m_Platform, m_Workspace.Bytes().empty() ? nullptr : &m_Password, m_Sessions, m_Attempts, m_RouteSets, &m_StartsFile, &m_KernelStore),
+      m_Capabilities(m_RouteSets),
+      m_Proof(m_StartsFile, starts_read),
+      m_Frame(m_Platform, m_Workspace.Bytes().empty() ? nullptr : &m_Password, m_Sessions, m_Attempts, m_RouteSets, &m_KernelStore, &m_Proof),
       m_Listener(network),
       m_Server(m_Frame, m_Log, m_Listener) {
   if (!HasPassword()) {
@@ -57,11 +71,22 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const CoreMeters &meters)
   if (m_pJobs == nullptr) {
     LogLine(kAdminLogSource, LogWarning) << "No memory for the task of the long jobs: a stop or a restart holds every other request until it ends";
   }
+  if (m_pLookups == nullptr || m_pDownloads == nullptr) {
+    LogLine(kAdminLogSource, LogWarning) << "No memory for the tasks of the software lookups and downloads: each holds every other request until it ends";
+  }
+  if (m_pSystemFetches == nullptr) {
+    LogLine(kAdminLogSource, LogWarning) << "No memory for the task of the system fetches: a fetch holds every other request until its archive is on the card";
+  }
 }
 
 void PiAdmin::Step(double now) {
   m_Server.Accept(now);
   m_Server.Serve(now);
+}
+
+bool PiAdmin::SetPassword(std::string_view typed) {
+  // `m_Password` is used only with the hash's working memory, as the frame is given none without it.
+  return HasPassword() && admin::ChangePassword(m_Password, m_Sessions, m_Platform, typed);
 }
 
 }  // namespace prvsly

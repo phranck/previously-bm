@@ -8,6 +8,7 @@
 #include "boards/raspberry-pi/network/clock.hpp"
 
 #include "boards/raspberry-pi/circle/headers.hpp"
+#include "boards/raspberry-pi/circle/prompt_rounds.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/network/log_source.hpp"
 #include "core/network/time_zone.hpp"
@@ -21,6 +22,7 @@
 #include <time.h>
 
 #include <array>
+#include <atomic>
 
 namespace prvsly {
 
@@ -41,6 +43,9 @@ constexpr unsigned kWaitSeconds = 1;
 /// Room for the time zone's POSIX name and its NUL: `16` bytes, more than
 /// the longest name's `9`, such as `"UTC-14:00"`.
 constexpr std::size_t kTimeZoneNameBytes = 16;
+
+/// Whether the time came from NTP once (`ClockSet()`); `false` at the start. The clock's task writes it and the admin's tasks read it, so it is atomic.
+std::atomic<bool> g_ClockSet{false};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one clock's state, see above
 
 /** @brief Sets the time from NTP, for as long as the Pi runs. */
 class ClockTask : public CTask {
@@ -74,6 +79,8 @@ private:
    *         Circle's timer refused it.
    */
   bool SetTimeOnce() {
+    // The answers of DNS and NTP cross Circle's tasks as the admin's frames do, and one that is late fails the attempt, which is repeated after `kRetrySeconds`.
+    const PromptRoundsHold hold;
     CIPAddress server;
     CDNSClient dns(m_pNetwork);
     if (!dns.Resolve(kNtpServer, &server)) {
@@ -90,6 +97,7 @@ private:
       LogLine(kNetworkLogSource, LogWarning) << "Cannot set the time from NTP";
       return false;
     }
+    g_ClockSet.store(true);
     LogLine(kNetworkLogSource, LogNotice) << "Time set from NTP: " << seconds << " s since 1970, UTC";
     return true;
   }
@@ -112,5 +120,7 @@ void StartClock(CNetSubSystem *network) {
   // Circle's scheduler owns its tasks once they are constructed.
   new ClockTask(network);  // NOLINT(cppcoreguidelines-owning-memory): the scheduler deletes it when it ends, which it never does
 }
+
+bool ClockSet() { return g_ClockSet.load(); }
 
 }  // namespace prvsly

@@ -34,13 +34,26 @@ extern "C" {
 void prvsly_cpu_status(unsigned *mhz, unsigned *celsius);
 
 /**
+ * @brief Gives the F12 live readings their once-a-second turn.
+ *
+ * The board's host entry point calls `f12::UpdateLiveReadings()` with the
+ * current clock. The readings themselves rate-limit this to their interval
+ * (`f12::kLiveReadingSeconds`) and keep the load and per-core histories while
+ * the menu is closed.
+ */
+void prvsly_live_readings_tick(void);
+
+/**
  * @brief The machine's name, for people.
  *
- * The F12 menu's Info panel shows it as the board (`interface/f12/menu_front.cpp`).
+ * The F12 menu's Info panel shows it as the board (`interface/f12/front/menu_front.cpp`).
  *
  * @return On the Pi the name Circle reads from the firmware, such as
- *         `"Raspberry Pi 5 Model B"` (`CMachineInfo::GetMachineName`), or
- *         `"Raspberry Pi"` where it has none; `"Desktop simulator"` in the
+ *         `"Raspberry Pi 5 Model B"` (`CMachineInfo::GetMachineName`), with
+ *         the Compute Modules named `"Raspberry Pi CM4"` and the like
+ *         (`prvsly::ShownBoardName()` in
+ *         `boards/raspberry-pi/kernel/shown_board_name.hpp`), or `"Raspberry Pi"` where it
+ *         has none; `"Desktop simulator"` in the
  *         desktop simulator. Valid as long as the machine runs.
  */
 const char *prvsly_board_name(void);
@@ -77,12 +90,65 @@ enum prvsly_board {
 enum prvsly_board prvsly_which_board(void);
 
 /**
+ * @brief Whether the board has a fan connector, which the kernel drives by
+ *        the SoC's temperature and the `fan` and `fan_on_temp` settings
+ *        (`core/settings/settings.h`).
+ *
+ * The F12 menu shows its Cooling panel only where this is so. Both boards
+ * wire the connector to GPIO `45`, RP1's PWM1, as Raspberry Pi's Linux
+ * describes them (`bcm2712-rpi-5-b.dts`, `bcm2712-rpi-cm5.dtsi`).
+ *
+ * @return On the Pi `1` for a Raspberry Pi 5 Model B and a Compute Module 5
+ *         (`prvsly_which_board()`'s `PRVSLY_BOARD_PI5` and
+ *         `PRVSLY_BOARD_CM5`), `0` for every other board, the Pi 4, the Pi
+ *         400 and the Pi 500 among them; `0` in the desktop simulator.
+ */
+int prvsly_fan_connector(void);
+
+/** @brief Whether the ARM runs at 1800 MHz from the next start (`prvsly_arm_boost()`). */
+enum prvsly_arm_boost_state {
+	/** `0`: the board cannot boost, or its `config.txt` has no boost line
+	    to turn, so the F12 menu's Machine panel shows no switch for it. */
+	PRVSLY_ARM_BOOST_NONE = 0,
+	/** `1`: `config.txt` says `arm_boost=0`, so the ARM keeps 1500 MHz. */
+	PRVSLY_ARM_BOOST_OFF = 1,
+	/** `2`: `config.txt` says `arm_boost=1`, so the ARM runs at 1800 MHz. */
+	PRVSLY_ARM_BOOST_ON = 2
+};
+
+/**
+ * @brief What the card's `config.txt` says of the ARM's boost to 1800 MHz.
+ *
+ * Only a Pi 4 B of revision 1.4 or later and a Pi 400 boost
+ * (`prvsly::admin::BoardCanBoost()` in `interface/admin-kernel/arm_boost.hpp`).
+ * The firmware reads `config.txt` at a start, so the answer is what the next
+ * start does; Info's ARM reading shows the clock it runs at now.
+ *
+ * @return On the Pi `PRVSLY_ARM_BOOST_ON` or `PRVSLY_ARM_BOOST_OFF` as the
+ *         boost line in `config.txt`'s `[pi4]` section says, and
+ *         `PRVSLY_ARM_BOOST_NONE` for a board that cannot boost, a
+ *         `config.txt` without the line, and one that cannot be read;
+ *         `PRVSLY_ARM_BOOST_NONE` in the desktop simulator.
+ */
+enum prvsly_arm_boost_state prvsly_arm_boost(void);
+
+/**
+ * @brief Turns `config.txt`'s boost line on or off in place, for the next start.
+ * @param on Nonzero for `arm_boost=1`, `0` for `arm_boost=0`.
+ * @return `1` once the line reads the form asked for, also if it did before;
+ *         `0` for a board that cannot boost, and if `config.txt` cannot be
+ *         read, has no boost line, or the card refused the write (the log
+ *         says so); always `0` in the desktop simulator.
+ */
+int prvsly_arm_boost_set(int on);
+
+/**
  * @brief Runs a function in the background, for work that waits on the
  *        network, which the emulator must not wait for.
  *
- * On the Pi the function runs as a Circle task on core 1: it runs while
- * the emulator waits or shows a frame, and whenever it waits itself the
- * emulator goes on. Circle's scheduler deletes the task when the function
+ * On the Pi the function runs as a Circle task on core 0, the scheduler's
+ * owner. Core 1 hands its creation to that owner and continues after the
+ * handoff. Circle's scheduler deletes the task when the function
  * returns. In the desktop simulator it runs on a thread of its own
  * (`RunInBackground` in `boards/desktop/network/host_network.cpp`). The
  * emulator's socket table connects the NeXT's TCP sockets this way

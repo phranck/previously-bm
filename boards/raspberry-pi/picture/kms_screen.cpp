@@ -25,7 +25,7 @@ bool KmsScreen::ShowsView(const SourcePicture &source) {
   return m_Shadow.Shows(m_Display.BackBuffer() ^ 1U, source);
 }
 
-void KmsScreen::PresentView(const SourcePicture &source, bool wait_vsync) {
+void KmsScreen::PresentView(const SourcePicture &source) {
   const kms::FrameTarget target = m_Display.BeginFrame();
   if (target.pixels.empty()) {
     return;
@@ -33,7 +33,7 @@ void KmsScreen::PresentView(const SourcePicture &source, bool wait_vsync) {
   // Only the lines drawn go from the cache to memory (none: the other
   // buffer is just shown again).
   const kms::LineRange drawn = m_Shadow.Draw(m_Display.BackBuffer(), source, target.pixels, target.pitch);
-  m_Display.EndFrame(wait_vsync, drawn);
+  m_Display.EndFrame(drawn);
 }
 
 RateMatch KmsScreen::MatchRate(const kms::ModeRequest &request) {

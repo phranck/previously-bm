@@ -18,7 +18,7 @@ import depends
 # interface, and a board module that uses both and a file outside the
 # modules.
 PASSING_TREE = {
-    "scripts/build/modules.mk": "PRVSLY_MODULE_ROOTS := core host boards patches\n",
+    "scripts/build/modules.mk": "PRVSLY_MODULE_ROOTS := core host boards patches tests\n",
     "core/text/module.mk": (
         "MODULES += core/text\n"
         "core/text.interface := core/text/text.hpp\n"
@@ -149,16 +149,48 @@ class GateTest(unittest.TestCase):
                         "core/text: its test_depends names core/testing, which it doesn't include")
 
     def test_custom_test_counts(self):
-        self.write("patches/circle/module.mk", (
-            "MODULES += patches/circle\npatches/circle.sources :=\npatches/circle.depends :=\n"
-            "patches/circle.test_depends := core/testing\npatches/circle.tests :=\n"
-            "ifdef HOST_TESTS\nCUSTOM_TESTS += patches/circle/heap_test\nendif\n"))
-        self.write("patches/circle/heap_test.cpp", '#include "core/testing/check.hpp"\n')
+        self.write("tests/circle/module.mk", (
+            "MODULES += tests/circle\ntests/circle.sources :=\ntests/circle.depends :=\n"
+            "tests/circle.test_depends := core/testing\ntests/circle.tests :=\n"
+            "ifdef HOST_TESTS\nCUSTOM_TESTS += tests/circle/heap_test\nendif\n"))
+        self.write("tests/circle/heap_test.cpp", '#include "core/testing/check.hpp"\n')
+        self.assertEqual(self.problems(), [])
+
+    def test_custom_test_from_another_tests_source(self):
+        self.write("tests/circle/module.mk", (
+            "MODULES += tests/circle\ntests/circle.sources :=\ntests/circle.depends :=\n"
+            "tests/circle.test_depends := core/testing\ntests/circle.tests :=\n"
+            "ifdef HOST_TESTS\nCUSTOM_TESTS += tests/circle/read_test tests/circle/read_off_test\n"
+            "tests/circle/read_off_test.sources := tests/circle/read_test.cpp\nendif\n"))
+        self.write("tests/circle/read_test.cpp", '#include "core/testing/check.hpp"\n')
         self.assertEqual(self.problems(), [])
 
     def test_include_not_rooted(self):
         self.append("boards/pi/kernel/kernel.cpp", '#include "view.hpp"\n')
         self.assertOnly("boards/pi/kernel/kernel.cpp: #include \"view.hpp\" doesn't name the file from the tree's root")
+
+    def test_circle_header_above_the_boards(self):
+        self.append("core/text/text.cpp", "#include <circle/timer.h>\n")
+        self.assertOnly("core/text/text.cpp: includes <circle/timer.h>, a header of Circle or mbed TLS, which only boards and tests may include")
+
+    def test_mbedtls_header_above_the_boards(self):
+        self.append("core/text/text.cpp", "#include <mbedtls/ssl.h>\n#include <circle-mbedtls/tlssocket.h>\n")
+        self.assertEqual(self.problems(), [
+            "core/text/text.cpp: includes <mbedtls/ssl.h>, a header of Circle or mbed TLS, which only boards and tests may include",
+            "core/text/text.cpp: includes <circle-mbedtls/tlssocket.h>, a header of Circle or mbed TLS, which only boards and tests may include",
+        ])
+
+    def test_circle_header_outside_the_modules(self):
+        self.append("src/main.cpp", "#  include <circle/sysconfig.h>\n")
+        self.assertOnly("src/main.cpp: includes <circle/sysconfig.h>, a header of Circle or mbed TLS, which only boards and tests may include")
+
+    def test_circle_header_in_a_test_of_circle(self):
+        self.write("tests/circle/module.mk", (
+            "MODULES += tests/circle\ntests/circle.sources :=\ntests/circle.depends :=\n"
+            "tests/circle.test_depends := core/testing\ntests/circle.tests :=\n"
+            "ifdef HOST_TESTS\nCUSTOM_TESTS += tests/circle/heap_test\nendif\n"))
+        self.write("tests/circle/heap_test.cpp", '#include "core/testing/check.hpp"\n#include <circle/alloc.h>\n')
+        self.assertEqual(self.problems(), [])
 
     def test_code_in_no_module(self):
         self.write("core/loose/loose.hpp", "int Loose();\n")

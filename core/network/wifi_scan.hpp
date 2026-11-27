@@ -33,12 +33,17 @@ struct AccessPoint {
   /// Its name, `1` to `kSsidBytesMax` bytes, and a NUL; all `0`, no name,
   /// by default. The menu lists networks by it.
   std::array<char, kSsidBytesMax + 1> ssid{};
+  /// Its name's bytes before the terminating NUL, including any embedded NUL;
+  /// `0`, the default, for no name.
+  std::size_t ssid_length = 0;
   /// Its strongest signal heard, in dBm, from `-32768` to `32767` as the
   /// chip reports it; `0` by default. The menu lists the strongest first and
   /// shows the figure.
   int signal = 0;
   /// `true` if it needs a password, `false`, the default, if it is open. The
-  /// menu marks a secure network with `"* "` before its signal.
+  /// menu marks a secure network with `"* "` before its signal, and the F12
+  /// menu calls it secure (`NetworkNote()` in
+  /// `interface/f12/menu_settings.hpp`).
   bool secure = false;
 };
 

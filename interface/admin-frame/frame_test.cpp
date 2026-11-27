@@ -356,6 +356,11 @@ void TestABodyThatIsTooLargeIsRefused() {
   RigRequest get;
   get.declared_length = std::to_string(kBodyBytesMax + 1);
   Check(Send(rig, get).status == 413, kName, "a GET that declares a large body is refused too");
+  RigRequest taken = RigPost(prvsly::admin::kRigPathSink);
+  taken.declared_length = std::to_string(kBodyBytesMax + 1);
+  const Reply sunk = Send(rig, taken);
+  Check(sunk.status == kStatusOk && sunk.closing && rig.routes.Sink().finishes == 1, kName,
+        "a body above the limit goes to a route that takes it as it arrives, and the connection ends after its answer");
 }
 
 void TestALockedMachineRefusesSignInAndClaim() {
@@ -423,16 +428,16 @@ void TestAPasswordThatCannotBeWritten() {
   Check(rig.password.Matches(kThePassword) && rig.sessions.Holds(session, kNow), kName, "the old password stands and nobody was signed out");
 }
 
-void TestRestartsTheAdminAsksForLeaveItOn() {
+void TestTheFirstRequestIsCountedBeforeItIsAnswered() {
   Rig rig;
   prvsly::admin::MemoryStartsFile starts;
-  prvsly::admin::Frame frame(rig.platform, &rig.password, rig.sessions, rig.attempts, rig.route_sets, &starts);
-  for (int boot = 0; boot < 3; ++boot) {
-    Check(starts.Boot(), kName, "the admin starts at this boot");
-    frame.Power(boot % 2 == 0 ? prvsly::admin::PowerAction::kRestart : prvsly::admin::PowerAction::kRestartAtOnce);
-    Check(starts.written == "starts=0\n", kName, "a restart the admin asks for ends the boot cleanly: the count is cleared before it");
-  }
-  Check(starts.Boot() && rig.platform.Powered().size() == 3, kName, "so restarts in a row never switch the admin off, and each still reaches the machine");
+  starts.Boot();
+  prvsly::admin::StartProof proof(starts, 0);
+  static_cast<void>(proof.Step(prvsly::admin::kProofSeconds));
+  rig.frame.emplace(rig.platform, &rig.password, rig.sessions, rig.attempts, rig.route_sets, nullptr, &proof);
+  RigRequest health;
+  health.target = "/api/health";
+  Check(Send(rig, health).status == 200 && starts.written == "starts=1\n", kName, "the first request after a proven start is counted like a start");
 }
 
 /** @brief A check of the kernel the firmware would start, whose answer a test sets. */
@@ -454,7 +459,7 @@ void TestARestartIsRefusedWithoutAKernelThatStarts() {
   const std::unique_ptr<prvsly::admin::StartCheck> owner = std::move(made);  // Ends through the interface, as an owner of any check would end it, and after the frame.
   Rig rig;
   check.startable = false;
-  rig.frame.emplace(rig.platform, &rig.password, rig.sessions, rig.attempts, rig.route_sets, nullptr, &check);
+  rig.frame.emplace(rig.platform, &rig.password, rig.sessions, rig.attempts, rig.route_sets, &check);
   const std::string session = rig.OpenSession();
   const RigSent refused = SendThrough(rig, RigPost("/api/reboot", {}, CookieOf(session)));
   Check(refused.reply.status == 409 && TextOf(refused.reply.body, "reason") == prvsly::admin::kReasonKernelNotStartable && !refused.power.has_value() && check.asked == 1, kName,
@@ -470,7 +475,7 @@ void TestRoutesOfAnotherSetAreServed() {
   RigRequest file;
   file.target = std::string(prvsly::admin::kRigPathBig);
   const Reply served = Send(rig, file);
-  Check(served.status == 200 && served.HeadHas("Content-Length: 10000") && served.HeadHas("Content-Type: application/octet-stream"), kName,
+  Check(served.status == 200 && served.HeadHas("Content-Length: " + std::to_string(prvsly::admin::kRigBigBytes)) && served.HeadHas("Content-Type: application/octet-stream"), kName,
         "a route of another set is served without a session when it is public, with the length of its source");
   Check(served.HeadHas("Cache-Control: no-cache") && !served.HeadHas("no-store") && served.HeadHas("ETag: \"v1\""), kName, "and with the cache control and the field the route set");
   RigRequest same;
@@ -498,6 +503,59 @@ void TestARouteThatNeedsASession() {
   Check(Send(rig, RigPost(prvsly::admin::kRigPathBig, {}, CookieOf(rig.OpenSession()))).status == 404 && rig.routes.Handled() == 2, kName,
         "a POST to a route the set has only for GET finds no route");
   Check(Send(rig, RigPost(prvsly::admin::kRigPathBig)).status == 403, kName, "and says nothing about it to a browser without a session");
+}
+
+/** @brief A route by its method and its path, which `TestServesAsHandleAnswers()` asks the frame about and sends a request for. */
+struct AskedRoute {
+  prvsly::http::Method method = prvsly::http::Method::kGet;  ///< The method; `GET` by default.
+  std::string_view path{};                                    ///< The path without a query; empty by default.
+};
+
+/** @brief `Frame::Serves()` names the frame's own routes and those of its sets, each with its method only. */
+void TestTheFrameSaysWhichRoutesItServes() {
+  using prvsly::http::Method;
+  Rig rig;
+  const prvsly::admin::Frame &frame = *rig.frame;
+  Check(frame.Serves(Method::kGet, "/api/health") && frame.Serves(Method::kGet, "/api/session"), kName, "the frame says it serves the routes it reads itself");
+  Check(frame.Serves(Method::kPost, "/api/session") && frame.Serves(Method::kPost, "/api/session/end") && frame.Serves(Method::kPost, "/api/password"), kName,
+        "and the routes about the session and the password");
+  Check(frame.Serves(Method::kGet, prvsly::admin::kRigPathBig) && frame.Serves(Method::kPost, prvsly::admin::kRigPathSecret) && frame.Serves(Method::kGet, "/api/status"), kName,
+        "and every route of the sets it holds");
+  Check(!frame.Serves(Method::kPost, "/api/health") && !frame.Serves(Method::kGet, "/api/password") && !frame.Serves(Method::kPost, prvsly::admin::kRigPathBig), kName,
+        "but none with a method its route does not take");
+  Check(!frame.Serves(Method::kGet, "/api/nowhere") && !frame.Serves(Method::kPost, "/api/nowhere"), kName, "and no route nobody has");
+}
+
+/** @brief `Frame::Serves()` and `Frame::Handle()` agree: a route the frame says it serves is never answered as one nobody has, and every other is. */
+void TestServesAsHandleAnswers() {
+  using prvsly::http::Method;
+  Rig rig;
+  rig.Claim(kThePassword);
+  const std::array<AskedRoute, 12> asked{{
+      {Method::kGet, "/api/health"},
+      {Method::kGet, "/api/session"},
+      {Method::kPost, "/api/session"},
+      {Method::kPost, "/api/password"},
+      {Method::kPost, "/api/session/end"},
+      {Method::kGet, prvsly::admin::kRigPathBig},
+      {Method::kPost, prvsly::admin::kRigPathSecret},
+      {Method::kGet, "/api/status"},
+      {Method::kPost, "/api/health"},
+      {Method::kGet, "/api/password"},
+      {Method::kGet, "/api/nowhere"},
+      {Method::kPost, "/api/nowhere"},
+  }};
+  for (const AskedRoute &route : asked) {
+    const std::string cookie = CookieOf(rig.OpenSession());
+    RigRequest request = route.method == Method::kPost ? RigPost(route.path, {}, cookie) : RigRequest{};
+    if (route.method == Method::kGet) {
+      request.target = std::string(route.path);
+      request.cookie = cookie;
+    }
+    const Reply reply = Send(rig, request);
+    const bool nobody_has = reply.status == 404 && TextOf(reply.body, "reason") == prvsly::admin::kReasonNotFound;
+    Check(rig.frame->Serves(route.method, route.path) == !nobody_has, kName, "the frame says it serves exactly the routes a signed-in browser does not find missing");
+  }
 }
 
 void TestTheStatusOfTheMachine() {
@@ -646,10 +704,12 @@ int main() {
   TestARandomnessThatFailsLaterChangesNothing();
   TestAMachineWithNowhereToKeepAPassword();
   TestAPasswordThatCannotBeWritten();
-  TestRestartsTheAdminAsksForLeaveItOn();
+  TestTheFirstRequestIsCountedBeforeItIsAnswered();
   TestARestartIsRefusedWithoutAKernelThatStarts();
   TestRoutesOfAnotherSetAreServed();
   TestARouteThatNeedsASession();
+  TestTheFrameSaysWhichRoutesItServes();
+  TestServesAsHandleAnswers();
   TestTheStatusOfTheMachine();
   TestTheStatusCarriesItsParts();
   TestTheRebootAsksForARestartAfterItsAnswer();

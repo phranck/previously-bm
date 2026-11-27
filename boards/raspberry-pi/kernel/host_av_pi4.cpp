@@ -7,6 +7,7 @@
 
 #include "boards/raspberry-pi/kernel/host_av.hpp"
 
+#include "boards/raspberry-pi/kernel/idle_wait.hpp"
 #include "core/screenshot/screen_capture.hpp"
 #include "core/settings/settings.h"
 
@@ -41,8 +42,8 @@ Pi4Video::Driver VideoDriver(const prvsly::CardSettings &settings) {
  * @brief The `audio_out` setting, read by `prvsly_audio_out()`.
  * @param settings The settings.
  * @return Where the sound goes: `Hdmi` for `hdmi`, `Headphones` for `analog`
- *         and `headphones`, and `Auto` for `auto`, the default, and anything
- *         unknown.
+ *         and `headphones`, `Usb` for `usb`, and `Auto` for `auto`, the
+ *         default, and anything unknown.
  */
 Pi4Sound::Output SoundOutput(const prvsly::CardSettings &settings) {
   switch (prvsly_audio_out(settings.Text(PRVSLY_SETTING_AUDIO_OUT, PRVSLY_SETTING_AUDIO_OUT_DEFAULT))) {
@@ -50,6 +51,8 @@ Pi4Sound::Output SoundOutput(const prvsly::CardSettings &settings) {
     return Pi4Sound::Output::Hdmi;
   case PRVSLY_SOUND_HEADPHONES:
     return Pi4Sound::Output::Headphones;
+  case PRVSLY_SOUND_USB:
+    return Pi4Sound::Output::Usb;
   case PRVSLY_SOUND_AUTO:
     break;
   }
@@ -58,20 +61,18 @@ Pi4Sound::Output SoundOutput(const prvsly::CardSettings &settings) {
 
 }  // namespace
 
-HostAv::HostAv(const prvsly::CardSettings &settings, prvsly::LogDevice &log, Core1Beat &beat, prvsly::Workers &workers)
-    : m_pSettings(&settings), m_pLog(&log), m_pBeat(&beat), m_pWorkers(&workers) {}
+HostAv::HostAv(const prvsly::CardSettings &settings, prvsly::LogDevice &log, Core1Beat &beat, prvsly::Workers &workers,
+               prvsly::PiCoreMeters &meters)
+    : m_pSettings(&settings), m_pLog(&log), m_pBeat(&beat), m_pWorkers(&workers), m_pMeters(&meters) {}
 
-bool HostAv::Initialize(CInterruptSystem &interrupt) {
+void HostAv::Initialize(CInterruptSystem &interrupt) {
   // Display and sound are set up here, on core 0, where Circle's sound
   // drivers have to start (boards/raspberry-pi/sound/sound_output.hpp).
-  if (!m_Video.Initialize(VideoDriver(*m_pSettings))) {
-    return false;
-  }
+  // Without a display, and without sound, the emulator still runs.
+  m_Video.Initialize(VideoDriver(*m_pSettings), *m_pWorkers);
   m_pLog->Flush();
-  // Without sound the emulator still runs.
   m_Sound.Initialize(&interrupt, kFullVolume, SoundOutput(*m_pSettings), *m_pWorkers);
   m_pLog->Flush();
-  return true;
 }
 
 int HostAv::VideoInit(int width, int height, std::uint16_t **pixels, int *pitch) {
@@ -114,7 +115,15 @@ bool HostAv::MatchRate(double fps) {
 
 bool HostAv::ResolutionChoice() const { return m_Video.ResolutionChoice(); }
 
-void HostAv::ShowFrame(bool wait_vsync) { m_Video.Present(wait_vsync); }
+void HostAv::ShowFrame(bool wait_vsync) {
+  m_Video.Present(wait_vsync);
+  if (wait_vsync) {
+    // The F12 menu, its messages and the refresh measurement wait here
+    // between their frames, so the admin shows core 1 idle meanwhile.
+    const prvsly::IdleWait wait(*m_pMeters, prvsly::kEmulatorCore);
+    m_Video.AwaitRefresh();
+  }
+}
 
 unsigned HostAv::SoundOpen(int channels, unsigned latency_frames) {
   return m_Sound.Open({.channels = channels, .latency_frames = latency_frames});

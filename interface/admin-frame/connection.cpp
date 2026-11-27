@@ -7,28 +7,49 @@
 
 #include "interface/admin-frame/connection.hpp"
 
+#include "host/profiler.hpp"
 #include "interface/admin-frame/answer.hpp"
 #include "interface/admin-frame/request.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <utility>
 
 namespace prvsly::admin {
 
-Connection::Connection(Frame &frame, LogSink &log, SourceAddress source, double now)  // NOLINT(bugprone-easily-swappable-parameters): an address and a time
-    : m_pFrame(&frame), m_pLog(&log), m_Source(source) {
-  Enter(ConnectionState::kIdle, kIdleSeconds, now);
+Connection::Connection(Frame &frame, LogSink &log, SourceAddress source, double now, std::uint8_t lane,  // NOLINT(bugprone-easily-swappable-parameters): an address, a time and a lane
+                       RequestDeadlines deadlines)
+    : m_pFrame(&frame), m_pLog(&log), m_Deadlines(deadlines), m_Source(source), m_nLane(lane) {
+  Enter(ConnectionState::kIdle, m_Deadlines.idle, now);
 }
 
 Connection::~Connection() {
+  EndRequest();
   if (m_pStream != nullptr) {
     m_pStream->Ended();
+  }
+  if (m_pChannel != nullptr) {
+    m_pChannel->Ended();
   }
   if (m_pLate != nullptr) {
     m_pLate->Dropped();
   }
+  if (m_pSink != nullptr) {
+    m_pSink->Abandon();
+  }
   DropSource();
+}
+
+void Connection::BeginRequest() {
+  m_bAnswering = true;
+  profiler::MarkBegin(profiler::Mark::AdminRequest, m_nLane);
+}
+
+void Connection::EndRequest() {
+  if (std::exchange(m_bAnswering, false)) {
+    profiler::MarkEnd(profiler::Mark::AdminRequest, m_nLane);
+  }
 }
 
 void Connection::DropSource() {
@@ -51,12 +72,43 @@ void Connection::Received(std::size_t count, double now) {  // NOLINT(bugprone-e
     return;
   }
   m_nReceived += std::min(count, Space().size());
+  if (m_pChannel != nullptr) {
+    // Frames that come while the 101 or a frame of the server is still on its way wait until it is out (`Sent()`).
+    if (m_State == ConnectionState::kWebSocket) {
+      Decode(now);
+    }
+    return;
+  }
+  if (m_pSink != nullptr) {
+    FeedSink(now);
+    return;
+  }
   Advance(now);
 }
 
 void Connection::Pump(double now) {
   if (m_State == ConnectionState::kAwaiting) {
     AnswerLate(now);
+    return;
+  }
+  if (m_State == ConnectionState::kWebSocket) {
+    Decode(now);
+    if (m_State != ConnectionState::kWebSocket) {
+      return;
+    }
+    const ChannelOutput output = m_pChannel->Next(now, m_Payload);
+    const std::size_t bytes = std::min(output.bytes, m_Payload.size());
+    std::size_t size = 0;
+    if (bytes > 0) {
+      size = http::WriteServerFrame(http::WebSocketOpcode::kBinary, std::span<const char>(m_Payload).first(bytes), m_Wire);
+    }
+    if (output.close_code != 0) {
+      size += http::WriteCloseFrame(output.close_code, std::span(m_Wire).subspan(size));
+      m_bEnding = true;
+    }
+    if (size > 0 || m_bEnding) {
+      SendFrame(size, now);
+    }
     return;
   }
   if (m_State != ConnectionState::kStreaming) {
@@ -75,6 +127,7 @@ std::span<const char> Connection::Pending() const { return std::span<const char>
 
 void Connection::Sent(std::size_t count, double now) {  // NOLINT(bugprone-easily-swappable-parameters): a count and a time
   m_nSent += count;
+  m_nAnswerSent += count;
   if (m_nSent < m_nWire) {
     m_dDeadline = now + kWriteSeconds;
     return;
@@ -86,6 +139,7 @@ void Connection::Sent(std::size_t count, double now) {  // NOLINT(bugprone-easil
     m_dDeadline = now + kWriteSeconds;
     return;
   }
+  EndRequest();
   if (m_bEnding) {
     return;
   }
@@ -93,13 +147,30 @@ void Connection::Sent(std::size_t count, double now) {  // NOLINT(bugprone-easil
     Enter(ConnectionState::kStreaming, kNoDeadline, now);
     return;
   }
-  Enter(ConnectionState::kIdle, kIdleSeconds, now);
+  if (m_pChannel != nullptr) {
+    Enter(ConnectionState::kWebSocket, kNoDeadline, now);
+    Decode(now);
+    return;
+  }
+  Enter(ConnectionState::kIdle, m_Deadlines.idle, now);
   Advance(now);
 }
 
 bool Connection::Done() const { return m_bEnding && m_nWire == 0; }
 
 bool Connection::Expired(double now) const { return !Done() && now > m_dDeadline; }
+
+void Connection::ReportCut(std::string_view cause) const {
+  if (m_pStream != nullptr || m_nAnswerSent >= m_nAnswerBytes) {
+    return;
+  }
+  std::array<char, kCutLineBytesMax> line{};
+  const LogEntry answer{.source = m_Source, .method = m_AnswerMethod, .path = {m_AnswerRoute.data(), m_nAnswerRoute}, .status = m_nAnswerStatus, .reason = {}};
+  const std::size_t size = WriteCutLine({.answer = answer, .sent = m_nAnswerSent, .total = m_nAnswerBytes, .cause = cause}, line);
+  if (size > 0) {
+    m_pLog->Write({line.data(), size});
+  }
+}
 
 void Connection::Enter(ConnectionState state, double seconds, double now) {
   m_State = state;
@@ -126,6 +197,7 @@ void Connection::TopUp() {
     DropSource();
   } else if (read == 0) {
     // The source cannot read on, so the length the head promised is never met: the client is told by the connection ending.
+    ReportCut(kCutBySource);
     DropSource();
     m_bEnding = true;
   }
@@ -141,8 +213,13 @@ void Connection::Deliver(const Answer &answer, const http::RequestHead &head, bo
     // No head went out, so nothing of the body will: it goes back at once.
     DropSource();
   }
-  TopUp();
   const std::string_view path = readable ? head.path : kLogNoRoute;
+  m_nAnswerBytes = m_nWire + (m_pSource != nullptr ? m_pSource->Size() : 0);
+  m_nAnswerSent = 0;
+  m_nAnswerRoute = std::min(path.size(), m_AnswerRoute.size());
+  std::copy_n(path.begin(), m_nAnswerRoute, m_AnswerRoute.begin());
+  m_AnswerMethod = head.method;
+  m_nAnswerStatus = answer.Status();
   if (ShouldLog(path, answer.Status())) {
     std::array<char, kLogLineBytesMax> line{};
     const std::size_t size = WriteLogLine({.source = m_Source, .method = head.method, .path = path, .status = answer.Status(), .reason = answer.Reason()}, line);
@@ -150,8 +227,11 @@ void Connection::Deliver(const Answer &answer, const http::RequestHead &head, bo
       m_pLog->Write({line.data(), size});
     }
   }
+  // After the request's line, so a source that gives out at once is logged as cut after it.
+  TopUp();
   ++m_nRequests;
   m_pStream = answer.Stream();
+  m_pChannel = answer.Channel();
   // A stream's head says the connection closes, which it does when the stream ends and not after the head.
   m_bEnding = m_bEnding || (answer.Closing() && m_pStream == nullptr);
   if (const std::optional<PowerAction> power = answer.PowerRequested()) {
@@ -179,15 +259,48 @@ void Connection::AnswerLate(double now) {
   }
 }
 
+void Connection::FeedSink(double now) {
+  const std::size_t arrived = m_nReceived - m_nSinkHead;
+  const std::size_t count = static_cast<std::size_t>(std::min<std::uint64_t>(arrived, m_nSinkLeft));
+  if (count > 0) {
+    m_pSink->Take(std::span<const char>(m_Received).subspan(m_nSinkHead, count));
+    m_nSinkLeft -= count;
+    m_dDeadline = now + kBodySeconds;
+    // The bytes after the body, the start of a next request, move up behind the kept head.
+    const std::span<char> behind_head = std::span(m_Received).subspan(m_nSinkHead, arrived);
+    std::shift_left(behind_head.begin(), behind_head.end(), static_cast<std::ptrdiff_t>(count));
+    m_nReceived -= count;
+  }
+  if (m_nSinkLeft == 0) {
+    AnswerSink(now);
+  }
+}
+
+void Connection::AnswerSink(double now) {
+  // The head stays at the start of the buffer until the body is whole, so it is read again for the log rather than kept as views into bytes that move.
+  http::RequestHead head;
+  static_cast<void>(http::ParseRequestHead({m_Received.data(), m_nSinkHead}, head));
+  std::array<char, kAnswerBodyBytesMax> storage{};
+  Answer answer(storage);
+  if (m_bSinkCloses) {
+    answer.CloseConnection();
+  }
+  std::exchange(m_pSink, nullptr)->Finish(answer);
+  Deliver(answer, head, true, now);
+  if (!m_bEnding) {
+    Consume(std::exchange(m_nSinkHead, 0));
+  }
+}
+
 void Connection::Advance(double now) {
-  if (m_bEnding || m_State == ConnectionState::kWriting || m_State == ConnectionState::kAwaiting) {
+  if (m_bEnding || m_pSink != nullptr || m_pChannel != nullptr || m_State == ConnectionState::kWriting || m_State == ConnectionState::kAwaiting) {
     return;
   }
   if (m_nReceived == 0) {
     return;
   }
   if (m_State == ConnectionState::kIdle) {
-    Enter(ConnectionState::kHead, kHeaderSeconds, now);
+    Enter(ConnectionState::kHead, m_Deadlines.head, now);
   }
   http::RequestHead head;
   const http::HeadResult parsed = http::ParseRequestHead({m_Received.data(), m_nReceived}, head);
@@ -197,11 +310,12 @@ void Connection::Advance(double now) {
   std::array<char, kAnswerBodyBytesMax> storage{};
   Answer answer(storage);
   if (parsed.state == http::HeadState::kRefused) {
+    BeginRequest();
     RefuseHead(parsed.status, answer);
     Deliver(answer, head, false, now);
     return;
   }
-  const std::size_t body_bytes = head.content_length.value_or(0) <= kBodyBytesMax ? static_cast<std::size_t>(head.content_length.value_or(0)) : 0;
+  const std::size_t body_bytes = BodyFollows(head) ? 0 : static_cast<std::size_t>(head.content_length.value_or(0));
   const std::size_t request_bytes = parsed.length + body_bytes;
   if (m_nReceived < request_bytes) {
     if (m_State != ConnectionState::kBody) {
@@ -209,6 +323,7 @@ void Connection::Advance(double now) {
     }
     return;
   }
+  BeginRequest();
   if (!head.keeps_alive || m_nRequests + 1 >= kRequestsMax) {
     answer.CloseConnection();
   }
@@ -220,13 +335,76 @@ void Connection::Advance(double now) {
     Enter(ConnectionState::kAwaiting, kNoDeadline, now);
     return;
   }
+  if (BodySink *sink = answer.Sink()) {
+    m_pSink = sink;
+    m_nSinkLeft = head.content_length.value_or(0);
+    m_nSinkHead = parsed.length;
+    m_bSinkCloses = answer.Closing();
+    Enter(ConnectionState::kBody, kBodySeconds, now);
+    FeedSink(now);
+    return;
+  }
   Deliver(answer, head, true, now);
   if (m_pStream != nullptr) {
     // Nothing after the request that opened a stream is answered, so it is dropped with the request.
     m_nReceived = 0;
   } else if (!m_bEnding) {
+    // After a WebSocket's 101 the bytes behind the request are its first frames, so they stay.
     Consume(request_bytes);
   }
+}
+
+void Connection::Decode(double now) {
+  while (m_State == ConnectionState::kWebSocket && !m_bEnding) {
+    const http::FrameResult frame = http::ReadClientFrame({m_Received.data(), m_nReceived}, m_Payload);
+    if (frame.state == http::FrameState::kIncomplete) {
+      return;
+    }
+    if (frame.state == http::FrameState::kRefused) {
+      CloseWith(frame.close_code, now);
+      return;
+    }
+    const std::span<const char> payload = std::span<const char>(m_Payload).first(frame.payload_bytes);
+    switch (frame.opcode) {
+      case http::WebSocketOpcode::kText:
+      case http::WebSocketOpcode::kBinary:
+        if (!m_pChannel->Take(frame.opcode, payload, now)) {
+          return;
+        }
+        Consume(frame.length);
+        break;
+      case http::WebSocketOpcode::kPing:
+        Consume(frame.length);
+        SendFrame(http::WriteServerFrame(http::WebSocketOpcode::kPong, payload, m_Wire), now);
+        return;
+      case http::WebSocketOpcode::kPong:
+        Consume(frame.length);
+        break;
+      case http::WebSocketOpcode::kClose:
+        Consume(frame.length);
+        CloseWith(frame.close_code, now);
+        return;
+      case http::WebSocketOpcode::kContinuation:
+        // `ReadClientFrame()` refuses a continuation, so none arrives here whole.
+        CloseWith(http::kCloseProtocolError, now);
+        return;
+    }
+  }
+}
+
+void Connection::SendFrame(std::size_t size, double now) {  // NOLINT(bugprone-easily-swappable-parameters): a count and a time
+  m_nWire = size;
+  m_nSent = 0;
+  if (size == 0) {
+    m_bEnding = true;
+    return;
+  }
+  Enter(ConnectionState::kWriting, kWriteSeconds, now);
+}
+
+void Connection::CloseWith(std::uint16_t code, double now) {
+  m_bEnding = true;
+  SendFrame(http::WriteCloseFrame(code, m_Wire), now);
 }
 
 }  // namespace prvsly::admin

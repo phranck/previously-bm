@@ -132,20 +132,39 @@ public:
   [[nodiscard]] bool BackBufferFree() const { return m_Frames.BackBufferFree(); }
 
   /**
-   * @brief Shows the frame drawn from the next frame on.
-   * @param wait_vsync `true` to wait until it is on screen.
+   * @brief Shows the frame drawn from the next frame on, and returns.
    * @param drawn The lines drawn into it: only those are written from the
    *        cache to memory; none by default.
    */
-  void EndFrame(bool wait_vsync, const LineRange &drawn = {}) {
-    m_Frames.End(wait_vsync, drawn, HvsAddress(m_Frames.Back()));
-  }
+  void EndFrame(const LineRange &drawn = {}) { m_Frames.End(drawn, HvsAddress(m_Frames.Back())); }
+
+  /**
+   * @brief The HVS channel's frame count (`Frames::FrameCount()`).
+   * @return From `0` to `hvs::FrameCountMask`; `0` before `Attach()`.
+   */
+  [[nodiscard]] unsigned FrameCount() const { return m_bAttached ? m_Frames.FrameCount() : 0; }
+
+  /**
+   * @brief Waits until a frame handed over at a frame count has had its
+   *        refresh (`Frames::WaitForRefresh()`).
+   * @param from `FrameCount()` as the frame was handed over.
+   * @return `true` once it had its refresh; `false` on a time out, and at
+   *         once before `Attach()`.
+   */
+  bool WaitForRefresh(unsigned from) const { return m_bAttached && m_Frames.WaitForRefresh(from); }
 
   /**
    * @brief Which buffer `BeginFrame()` gives next.
    * @return `0` or `1`; the other is on screen.
    */
   [[nodiscard]] unsigned BackBuffer() const { return m_Frames.BackBuffer(); }
+
+  /**
+   * @brief The flips since the last call, by the refreshes since the flip
+   *        before each, which starts the count anew.
+   * @return The sums (`Frames::TakeFlipCounts()`); none before `Attach()`.
+   */
+  prvsly::FlipCounts TakeFlipCounts() { return m_Frames.TakeFlipCounts(); }
 
   /**
    * @brief Switches to the video mode a request asks for, if it can.
@@ -159,8 +178,8 @@ public:
    * again.
    *
    * @param request The frame rate, the sound's sample rate and the size
-   *        asked for: `0` lines for the display's preferred mode, `1080` or
-   *        `720`.
+   *        asked for: `0` lines for the display's preferred mode, `1080`,
+   *        `720` or `768`.
    * @return `true` if the mode was changed, or a failed change undone;
    *         `false` before `Attach()`, without a known current mode, and
    *         when the mode stayed.
@@ -325,7 +344,7 @@ private:
       LogCannotRun(*wanted, kept);
     } else if (request.lines == PRVSLY_RESOLUTION_AUTO_LINES) {
       LogNoPreferredMode(kept);
-    } else if (const std::optional<Size> size = CtaSizeWithLines(request.lines)) {
+    } else if (const std::optional<Size> size = SizeWithLines(request.lines)) {
       LogNoListedMode(*size, request.fps, kept);
     }
   }

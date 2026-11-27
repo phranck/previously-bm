@@ -12,6 +12,7 @@
 #include "core/text/text_line.hpp"
 #include "emulator/previous/machine/next_machine.h"
 #include "emulator/previous/machine/next_settings.hpp"
+#include "emulator/previous/machine/state.hpp"
 
 #include <algorithm>
 #include <array>
@@ -167,6 +168,29 @@ bool CardDiskStore::Replace(std::string_view from, std::string_view to) {
   return (removed == card::Result::Ok || removed == card::Result::NotFound) && card::Rename(from, to) == card::Result::Ok;
 }
 
+bool CardDiskStore::RequestPlace(std::string_view from, std::string_view to, std::string_view guarded) {  // NOLINT(bugprone-easily-swappable-parameters): three paths, in DiskStore::RequestPlace()'s order
+  const TextLine settings_from = SettingsPath(from);
+  const TextLine settings_to = SettingsPath(to);
+  const TextLine settings_guarded = SettingsPath(guarded);
+  return !settings_from.View().empty() && !settings_to.View().empty() && !settings_guarded.View().empty() &&
+         prvsly_next_request_place(settings_from.CString(), settings_to.CString(), settings_guarded.CString()) != 0;
+}
+
+admin::PlaceOutcome CardDiskStore::TakePlaceOutcome() {
+  switch (prvsly_next_take_place_outcome()) {
+    case PRVSLY_PLACE_WAITS:
+      return admin::PlaceOutcome::kWaits;
+    case PRVSLY_PLACE_DONE:
+      return admin::PlaceOutcome::kDone;
+    case PRVSLY_PLACE_HELD:
+      return admin::PlaceOutcome::kHeld;
+    case PRVSLY_PLACE_FAILED:
+      return admin::PlaceOutcome::kFailed;
+    default:
+      return admin::PlaceOutcome::kNone;
+  }
+}
+
 bool CardDiskStore::Remove(std::string_view path) {
   const card::Result removed = card::Remove(path);
   return removed == card::Result::Ok || removed == card::Result::NotFound;
@@ -175,7 +199,7 @@ bool CardDiskStore::Remove(std::string_view path) {
 bool CardDiskStore::MakeFolder(std::string_view path) { return card::MakeFolder(path) == card::Result::Ok; }
 
 admin::Slots CardDiskStore::ReadSlots() {
-  const machine::Drives drives = machine::ReadNextSettings().drives;
+  const machine::Drives drives = machine::LatestSettings().next.drives;
   const TextLine root = SettingsRoot();
   admin::Slots slots{};
   for (std::size_t slot = 0; slot < slots.size(); ++slot) {

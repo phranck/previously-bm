@@ -1,0 +1,20 @@
+--- a/src/scsi.c
++++ b/src/scsi.c
+@@ -11,4 +11,5 @@
+ #include "main.h"
++#include "host/scsi_activity.h"
+ #include "ioMem.h"
+ #include "ioMemTables.h"
+ #include "configuration.h"
+@@ -491,4 +492,5 @@
+     if (offset < SCSIdisk[target].size) {
++        prvsly_scsi_activity();
+         if (ConfigureParams.SCSI.nWriteProtection != WRITEPROT_ON) {
+             File_Write(scsi_buffer.data, SCSIdisk[target].blocksize, offset, SCSIdisk[target].dsk);
+         } else {
+@@ -571,4 +573,5 @@
+     if (offset < SCSIdisk[target].size) {
++        prvsly_scsi_activity();
+         if (SCSIdisk[target].shadow && SCSIdisk[target].shadow[SCSIdisk[target].lba]) {
+             memcpy(scsi_buffer.data, SCSIdisk[target].shadow[SCSIdisk[target].lba], SCSIdisk[target].blocksize);
+         } else {

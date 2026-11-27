@@ -32,11 +32,17 @@ public:
   }
 
   /**
+   * @brief The count the file holds, as the kernel reads it (`StartsRead()`).
+   * @return The count; `0` while nothing was written, as without a file.
+   */
+  [[nodiscard]] unsigned Read() const { return StartsRead(written.empty() ? std::nullopt : std::optional<std::string_view>{written}); }
+
+  /**
    * @brief Starts the machine as the kernel does: reads the count, decides, and counts the start if the admin starts.
    * @return Whether the admin starts (`StartAdmin()` with the setting on).
    */
   bool Boot() {
-    const unsigned starts = StartsRead(written.empty() ? std::nullopt : std::optional<std::string_view>{written});
+    const unsigned starts = Read();
     if (!StartAdmin(true, starts)) {
       return false;
     }

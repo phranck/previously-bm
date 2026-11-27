@@ -68,10 +68,10 @@ void TestCatalogue() {
   for (const admin::CatalogueMachine &entry : admin::kCatalogue) {
     const Machine &machine = entry.machine;
     settled = settled && Settled(machine) == machine;
-    cases = cases && machine.kind >= admin::kNextComputer && machine.kind <= admin::kNextStation;
-    boards_on_cubes = boards_on_cubes && (machine.dimensions == admin::kNoBoards || machine.kind == admin::kNextCube);
+    cases = cases && machine.kind != admin::MachineType::kUnknown;
+    boards_on_cubes = boards_on_cubes && (machine.dimensions == admin::kNoBoards || machine.kind == admin::MachineType::kNextCube);
     network = network && machine.ethernet && machine.socket == Socket::kThinWire && !machine.printer;
-    const std::int64_t memory = machine.kind == admin::kNextComputer ? admin::kDspMemoryPlain : admin::kDspMemoryExpanded;
+    const std::int64_t memory = machine.kind == admin::MachineType::kNextComputer ? admin::kDspMemoryPlain : admin::kDspMemoryExpanded;
     dsps = dsps && machine.dsp == Dsp::kPlain && machine.dsp_memory == memory;
   }
   Check(settled, kName, "the eleven are already what Previous would make of them");
@@ -85,12 +85,13 @@ void TestCatalogue() {
 }
 
 void TestCasesAndNames() {
-  Check(admin::EnclosureOf(admin::kNextComputer) == "cube" && admin::EnclosureOf(admin::kNextCube) == "cube" &&
-            admin::EnclosureOf(admin::kNextStation) == "station",
+  Check(admin::EnclosureOf(admin::MachineType::kNextComputer) == "cube" && admin::EnclosureOf(admin::MachineType::kNextCube) == "cube" &&
+            admin::EnclosureOf(admin::MachineType::kNextStation) == "station",
         kName, "the 1988 machine and the cube stand in the cube's case, the station in its own");
-  Check(admin::EnclosureOf(99) == "cube" && admin::EnclosureOf(-1) == "cube", kName, "a machine type nobody knows still has a case");
-  Check(admin::ModelName(0) == "NeXT Computer" && admin::ModelName(1) == "NeXTcube" && admin::ModelName(2) == "NeXTstation" &&
-            admin::ModelName(3) == "?",
+  Check(admin::EnclosureOf(admin::MachineType::kUnknown) == "cube", kName, "a machine type nobody knows still has a case");
+  Check(admin::ModelName(admin::MachineType::kNextComputer) == "NeXT Computer" &&
+            admin::ModelName(admin::MachineType::kNextCube) == "NeXTcube" && admin::ModelName(admin::MachineType::kNextStation) == "NeXTstation" &&
+            admin::ModelName(admin::MachineType::kUnknown) == "?",
         kName, "each type has the model's own name, and one nobody knows is \"?\"");
   Check(admin::DspName(Dsp::kNone) == "none" && admin::DspName(Dsp::kPlain) == "plain" && admin::DspName(Dsp::kWithRom) == "with-rom",
         kName, "the DSPs' names");
@@ -105,6 +106,19 @@ void TestCasesAndNames() {
         kName, "the sockets' names, and a socket found by its name only");
 }
 
+void TestMachineTypeConversions() {
+  using admin::MachineType;
+  Check(admin::MachineTypeFrom(0) == MachineType::kNextComputer && admin::MachineTypeFrom(1) == MachineType::kNextCube &&
+            admin::MachineTypeFrom(2) == MachineType::kNextStation,
+        kName, "Previous's three machine numbers convert to their semantic types");
+  Check(admin::MachineTypeFrom(-1) == MachineType::kUnknown && admin::MachineTypeFrom(3) == MachineType::kUnknown &&
+            admin::MachineTypeFrom(INT64_MIN) == MachineType::kUnknown && admin::MachineTypeFrom(INT64_MAX) == MachineType::kUnknown,
+        kName, "negative and unknown machine numbers never become a valid machine");
+  Check(admin::MachineTypeNumber(MachineType::kNextComputer) == 0 && admin::MachineTypeNumber(MachineType::kNextCube) == 1 &&
+            admin::MachineTypeNumber(MachineType::kNextStation) == 2 && admin::MachineTypeNumber(MachineType::kUnknown) == -1,
+        kName, "machine types serialize explicitly, with unknown outside Previous's domain");
+}
+
 void TestNumbersFromText() {
   Check(admin::ReadWhole("7") == 7 && admin::ReadWhole(" 7 ") == 7 && admin::ReadWhole("\t-12\n") == -12 && admin::ReadWhole("+3") == 3,
         kName, "a whole number reads with blanks around it and a sign before it");
@@ -113,14 +127,13 @@ void TestNumbersFromText() {
         kName, "nothing, a word, a fraction, two signs, a sign apart and hexadecimal read as no number");
   Check(admin::ReadWhole("9223372036854775807") == INT64_MAX && !admin::ReadWhole("9223372036854775808"), kName,
         "a number past 64 bits reads as none");
-  Check(admin::WholeOr("sixteen", 4) == 4 && admin::WholeOr(std::nullopt, admin::kNextCube) == admin::kNextCube &&
-            admin::WholeOr("2", admin::kNextCube) == 2,
-        kName, "what is no number answers the fallback");
+  Check(admin::WholeOr("sixteen", 4) == 4 && admin::WholeOr(std::nullopt, 1) == 1 && admin::WholeOr("2", 1) == 2, kName,
+        "what is no number answers the fallback");
 }
 
 void TestColourTurboAndBoards() {
   bool cubes_lose_colour = true;
-  for (const std::int64_t kind : {admin::kNextComputer, admin::kNextCube}) {
+  for (const admin::MachineType kind : {admin::MachineType::kNextComputer, admin::MachineType::kNextCube}) {
     Machine machine = Cube();
     machine.kind = kind;
     machine.colour = true;
@@ -128,19 +141,19 @@ void TestColourTurboAndBoards() {
   }
   Check(cubes_lose_colour, kName, "a cube cannot have color");
   Machine station = Cube();
-  station.kind = admin::kNextStation;
+  station.kind = admin::MachineType::kNextStation;
   station.colour = true;
   Check(Settled(station).colour, kName, "only a station keeps color");
   Machine computer = Cube();
-  computer.kind = admin::kNextComputer;
+  computer.kind = admin::MachineType::kNextComputer;
   computer.turbo = true;
   Check(!Settled(computer).turbo, kName, "the 1988 machine cannot have a turbo board");
   Machine boarded = Cube();
-  boarded.kind = admin::kNextStation;
+  boarded.kind = admin::MachineType::kNextStation;
   boarded.dimensions = admin::kOneBoard;
   Check(Settled(boarded).dimensions == admin::kNoBoards, kName, "a station cannot hold a NeXTdimension");
   bool both_cubes = true;
-  for (const std::int64_t kind : {admin::kNextComputer, admin::kNextCube}) {
+  for (const admin::MachineType kind : {admin::MachineType::kNextComputer, admin::MachineType::kNextCube}) {
     Machine cube = Cube();
     cube.kind = kind;
     cube.dimensions = admin::kOneBoard;
@@ -178,7 +191,7 @@ void TestClocks() {
 }
 
 void TestBanks() {
-  const auto banks = [](std::int64_t kind, bool turbo, bool colour, Banks asked) {
+  const auto banks = [](admin::MachineType kind, bool turbo, bool colour, Banks asked) {
     Machine machine = Cube();
     machine.kind = kind;
     machine.turbo = turbo;
@@ -186,24 +199,24 @@ void TestBanks() {
     machine.banks = asked;
     return Settled(machine).banks;
   };
-  Check(banks(admin::kNextCube, true, false, {1, 3, 9, 64}) == Banks{8, 8, 32, 32} &&
-            banks(admin::kNextCube, false, false, {1, 2, 5, 64}) == Banks{4, 4, 16, 16} &&
-            banks(admin::kNextStation, false, true, {1, 3, 9, 64}) == Banks{8, 8, 8, 8},
+  Check(banks(admin::MachineType::kNextCube, true, false, {1, 3, 9, 64}) == Banks{8, 8, 32, 32} &&
+            banks(admin::MachineType::kNextCube, false, false, {1, 2, 5, 64}) == Banks{4, 4, 16, 16} &&
+            banks(admin::MachineType::kNextStation, false, true, {1, 3, 9, 64}) == Banks{8, 8, 8, 8},
         kName, "a bank is rounded up to a size the machine has and capped at the largest");
-  Check(banks(admin::kNextCube, false, false, {16, 0, 0, 0}) == Banks{16, 0, 0, 0}, kName, "an empty bank stays empty");
-  Check(banks(admin::kNextStation, false, false, {16, 16, 16, 16}) == Banks{16, 16, 0, 0}, kName,
+  Check(banks(admin::MachineType::kNextCube, false, false, {16, 0, 0, 0}) == Banks{16, 0, 0, 0}, kName, "an empty bank stays empty");
+  Check(banks(admin::MachineType::kNextStation, false, false, {16, 16, 16, 16}) == Banks{16, 16, 0, 0}, kName,
         "a plain station reaches two banks only");
-  Check(banks(admin::kNextStation, false, true, {8, 8, 8, 8}) == Banks{8, 8, 8, 8} &&
-            banks(admin::kNextStation, true, false, {32, 32, 32, 32}) == Banks{32, 32, 32, 32},
+  Check(banks(admin::MachineType::kNextStation, false, true, {8, 8, 8, 8}) == Banks{8, 8, 8, 8} &&
+            banks(admin::MachineType::kNextStation, true, false, {32, 32, 32, 32}) == Banks{32, 32, 32, 32},
         kName, "color and a turbo board give a station all four banks");
-  Check(banks(admin::kNextCube, false, false, {admin::WholeOr("", 0), admin::WholeOr(std::nullopt, 0), admin::WholeOr("sixteen", 0), 16}) ==
+  Check(banks(admin::MachineType::kNextCube, false, false, {admin::WholeOr("", 0), admin::WholeOr(std::nullopt, 0), admin::WholeOr("sixteen", 0), 16}) ==
             Banks{4, 0, 0, 16},
         kName, "a bank that is no number is an empty one, and the first then the least it boots from");
-  Check(banks(admin::kNextCube, false, false, {0, 16, 0, 0}) == Banks{4, 16, 0, 0} &&
-            banks(admin::kNextCube, true, false, {0, 32, 0, 0}) == Banks{8, 32, 0, 0} &&
-            banks(admin::kNextCube, false, false, {-8, 0, 0, 0}) == Banks{4, 0, 0, 0},
+  Check(banks(admin::MachineType::kNextCube, false, false, {0, 16, 0, 0}) == Banks{4, 16, 0, 0} &&
+            banks(admin::MachineType::kNextCube, true, false, {0, 32, 0, 0}) == Banks{8, 32, 0, 0} &&
+            banks(admin::MachineType::kNextCube, false, false, {-8, 0, 0, 0}) == Banks{4, 0, 0, 0},
         kName, "emptying the first bank leaves the least it can boot from");
-  Check(banks(admin::kNextCube, false, false, {16, 0, 16, 0}) == Banks{16, 0, 16, 0}, kName, "a gap behind the first bank is left alone");
+  Check(banks(admin::MachineType::kNextCube, false, false, {16, 0, 16, 0}) == Banks{16, 0, 16, 0}, kName, "a gap behind the first bank is left alone");
 }
 
 void TestRowsOfSizes() {
@@ -216,23 +229,23 @@ void TestRowsOfSizes() {
 }
 
 void TestBankSizes() {
-  const auto station = admin::BankSizes(admin::kNextStation, false, false);
+  const auto station = admin::BankSizes(admin::MachineType::kNextStation, false, false);
   Check(Holds(station[1], {0, 1, 4, 16}) && Holds(station[2], {0}) && Holds(station[3], {0}) && station.size() == admin::kBanks,
         kName, "a bank a plain station cannot reach offers nothing but zero");
-  Check(Holds(admin::BankSizes(admin::kNextCube, true, false)[1], {0, 2, 8, 32}) &&
-            Holds(admin::BankSizes(admin::kNextStation, false, true)[1], {0, 2, 8}) &&
-            Holds(admin::BankSizes(admin::kNextCube, false, false)[1], {0, 1, 4, 16}),
+  Check(Holds(admin::BankSizes(admin::MachineType::kNextCube, true, false)[1], {0, 2, 8, 32}) &&
+            Holds(admin::BankSizes(admin::MachineType::kNextStation, false, true)[1], {0, 2, 8}) &&
+            Holds(admin::BankSizes(admin::MachineType::kNextCube, false, false)[1], {0, 1, 4, 16}),
         kName, "what each kind of machine offers a bank");
-  Check(Holds(admin::BankSizes(admin::kNextStation, true, true)[1], {0, 2, 8, 32}), kName,
+  Check(Holds(admin::BankSizes(admin::MachineType::kNextStation, true, true)[1], {0, 2, 8, 32}), kName,
         "a turbo board decides the sizes before color does");
-  Check(Holds(admin::BankSizes(admin::kNextStation, true, false)[admin::kFirstBank], {8, 32}) &&
-            Holds(admin::BankSizes(admin::kNextStation, false, true)[admin::kFirstBank], {8}) &&
-            Holds(admin::BankSizes(admin::kNextStation, false, false)[admin::kFirstBank], {4, 16}),
+  Check(Holds(admin::BankSizes(admin::MachineType::kNextStation, true, false)[admin::kFirstBank], {8, 32}) &&
+            Holds(admin::BankSizes(admin::MachineType::kNextStation, false, true)[admin::kFirstBank], {8}) &&
+            Holds(admin::BankSizes(admin::MachineType::kNextStation, false, false)[admin::kFirstBank], {4, 16}),
         kName, "the first bank offers nothing it cannot boot from, and no empty socket");
 }
 
 /// The totals a machine is offered, in megabytes.
-std::vector<std::int64_t> Totals(std::int64_t kind, bool turbo, bool colour) {
+std::vector<std::int64_t> Totals(admin::MachineType kind, bool turbo, bool colour) {
   std::vector<std::int64_t> totals;
   const admin::MemoryTotals offered = admin::MemoryTotalsOf(kind, turbo, colour);
   for (const admin::MemoryTotal &total : offered.Offered()) {
@@ -254,18 +267,18 @@ void TestTotals() {
               admin::BanksFor(total, machine.kind, machine.turbo, machine.colour) == machine.banks;
   }
   Check(shipped, kName, "every shipped machine holds a total that can be chosen, laid out as that total is");
-  Check(Totals(admin::kNextCube, true, false) == std::vector<std::int64_t>{8, 16, 32, 64, 128} &&
-            Totals(admin::kNextCube, false, false) == std::vector<std::int64_t>{8, 16, 32, 64} &&
-            Totals(admin::kNextStation, false, true) == std::vector<std::int64_t>{8, 16, 32} &&
-            Totals(admin::kNextStation, false, false) == std::vector<std::int64_t>{8, 16, 32},
+  Check(Totals(admin::MachineType::kNextCube, true, false) == std::vector<std::int64_t>{8, 16, 32, 64, 128} &&
+            Totals(admin::MachineType::kNextCube, false, false) == std::vector<std::int64_t>{8, 16, 32, 64} &&
+            Totals(admin::MachineType::kNextStation, false, true) == std::vector<std::int64_t>{8, 16, 32} &&
+            Totals(admin::MachineType::kNextStation, false, false) == std::vector<std::int64_t>{8, 16, 32},
         kName, "which totals each machine is offered");
-  Check(admin::BanksFor(16, admin::kNextCube, false, false) == Banks{16, 0, 0, 0} &&
-            admin::BanksFor(16, admin::kNextCube, true, false) == Banks{8, 8, 0, 0},
+  Check(admin::BanksFor(16, admin::MachineType::kNextCube, false, false) == Banks{16, 0, 0, 0} &&
+            admin::BanksFor(16, admin::MachineType::kNextCube, true, false) == Banks{8, 8, 0, 0},
         kName, "a total is made of the modules that machine takes");
-  Check(admin::BanksFor(128, admin::kNextStation, false, false) == Banks{16, 16, 0, 0}, kName,
+  Check(admin::BanksFor(128, admin::MachineType::kNextStation, false, false) == Banks{16, 16, 0, 0}, kName,
         "a total the machine cannot hold becomes the largest it can");
-  Check(admin::BanksFor(1, admin::kNextCube, true, false) == Banks{8, 0, 0, 0} &&
-            admin::BanksFor(admin::ReadWhole("not a number"), admin::kNextCube, true, false) == Banks{8, 0, 0, 0},
+  Check(admin::BanksFor(1, admin::MachineType::kNextCube, true, false) == Banks{8, 0, 0, 0} &&
+            admin::BanksFor(admin::ReadWhole("not a number"), admin::MachineType::kNextCube, true, false) == Banks{8, 0, 0, 0},
         kName, "a total below the smallest, or none, becomes the smallest");
 }
 
@@ -276,14 +289,14 @@ void TestDspAndDrives() {
   Machine odd = Cube();
   odd.dsp_memory = 48;
   Machine odd_computer = odd;
-  odd_computer.kind = admin::kNextComputer;
+  odd_computer.kind = admin::MachineType::kNextComputer;
   Check(Settled(odd).dsp_memory == admin::kDspMemoryExpanded && Settled(odd_computer).dsp_memory == admin::kDspMemoryPlain, kName,
         "a DSP memory the machine cannot have becomes the one it has");
   Machine floppy = Cube();
-  floppy.kind = admin::kNextComputer;
+  floppy.kind = admin::MachineType::kNextComputer;
   floppy.floppy = true;
   Machine optical = Cube();
-  optical.kind = admin::kNextStation;
+  optical.kind = admin::MachineType::kNextStation;
   optical.optical = true;
   Machine turbo_optical = Cube();
   turbo_optical.turbo = true;
@@ -291,7 +304,7 @@ void TestDspAndDrives() {
   Check(!Settled(floppy).floppy && !Settled(optical).optical && !Settled(turbo_optical).optical, kName,
         "a drive the machine never had goes");
   Machine paired = Cube();
-  paired.kind = admin::kNextComputer;
+  paired.kind = admin::MachineType::kNextComputer;
   paired.socket = Socket::kTwistedPair;
   Machine cube_paired = Cube();
   cube_paired.socket = Socket::kTwistedPair;
@@ -304,7 +317,7 @@ void TestDspAndDrives() {
 
 void TestSettlingTwice() {
   Machine machine = Cube();
-  machine.kind = admin::kNextStation;
+  machine.kind = admin::MachineType::kNextStation;
   machine.colour = true;
   machine.dimensions = admin::kOneBoard;
   machine.banks = {3, 0, 9, 40};
@@ -328,6 +341,7 @@ void TestConsole() {
 int main() {
   TestCatalogue();
   TestCasesAndNames();
+  TestMachineTypeConversions();
   TestNumbersFromText();
   TestColourTurboAndBoards();
   TestClocks();

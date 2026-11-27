@@ -92,6 +92,35 @@ class CrispTest(unittest.TestCase):
         ring = {(column, row) for column in range(1, 4) for row in range(1, 4)} - {(2, 2)}
         self.assertEqual(set(painted(5, 5, body)), ring)
 
+    def test_middle_on_an_edge(self):
+        """A pixel whose middle lies on an edge is painted on either side of
+        the shape, as WebKit paints the kit's signs: the slanted edge from
+        (4, 0) to (0, 4) runs through the middles of the pixels whose column
+        and row add up to 3."""
+        self.assertEqual(set(painted(4, 4, '<path d="M0 0H4L0 4Z"/>')),
+                         {(column, row) for column in range(4) for row in range(4) if column + row <= 3})
+
+    def test_path_transform(self):
+        """A path's own transform moves it after its group's."""
+        body = '<g transform="translate(1 0)"><path transform="translate(1 1)" d="M0 0H1V1H0Z"/></g>'
+        self.assertEqual(set(painted(3, 2, body)), {(2, 1)})
+
+    def test_slanted_stroke(self):
+        """A closed stroke with slanted lines paints the pixels whose middles
+        its outline holds, its corners mitered: a diamond through the middles
+        of eight pixels paints those eight."""
+        body = '<path fill="none" stroke="#000" d="M2.5 0.5L4.5 2.5L2.5 4.5L0.5 2.5Z"/>'
+        self.assertEqual(set(painted(5, 5, body)), {(2, 0), (3, 1), (4, 2), (3, 3), (2, 4), (1, 3), (0, 2), (1, 1)})
+
+    def test_mitered_corner(self):
+        """Where a slanted line meets one across, the miter reaches past the
+        corner by the share of half the stroke the turn gives it."""
+        body = '<path fill="none" stroke="#000" d="M0.5 0.5H3.5L5.5 2.5V5.5H0.5Z"/>'
+        pixels = set(painted(7, 7, body))
+        self.assertTrue({(0, 0), (1, 0), (2, 0), (3, 0), (4, 1), (5, 2), (5, 5), (0, 5)} <= pixels)
+        self.assertNotIn((4, 0), pixels)
+        self.assertNotIn((3, 1), pixels)
+
 
 class SmoothTest(unittest.TestCase):
     """Shapes whose edges are smoothed."""
@@ -177,6 +206,8 @@ class ScaledTest(unittest.TestCase):
                 svg_pictures.rasterize(drawing(1, 1, ""), scale)
         with self.assertRaises(svg_pictures.DrawingError):
             painted(4, 4, '<g transform="scale(2)"><path fill="none" stroke="#000" d="M0 0.5H1"/></g>', scale=2)
+        with self.assertRaises(svg_pictures.DrawingError):
+            painted(5, 5, '<path fill="none" stroke="#000" d="M2.5 0.5L4.5 2.5L2.5 4.5L0.5 2.5Z"/>', scale=2)
 
 
 class RefusedTest(unittest.TestCase):
@@ -192,6 +223,8 @@ class RefusedTest(unittest.TestCase):
             '<path d="M0 0H1 V"/>',
             '<path d="H1V1Z"/>',
             '<path fill="none" stroke="#000" d="M0 0L2 2"/>',
+            '<path fill="none" stroke="#000" d="M0.5 0.5L3.5 0.5L0.5 1.5Z"/>',
+            '<path transform="rotate(45)" d="M0 0H1V1H0Z"/>',
             '<path fill="none" stroke="#000" d="M0 1H2"/>',
             '<path fill="none" stroke="#000" d="M0 0.5H2H1"/>',
             '<g transform="scale(2)"><path fill="none" stroke="#000" d="M0 0.5H1"/></g>',

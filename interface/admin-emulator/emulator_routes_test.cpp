@@ -9,6 +9,7 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/testing/allocation_failure.hpp"
 #include "core/testing/check.hpp"
 #include "interface/admin-emulator/emulator_routes.hpp"
 #include "interface/admin-emulator/fixed_emulator.hpp"
@@ -301,6 +302,35 @@ void TestAPictureThatCannotBeKeptIsStillSent() {
         "a picture that cannot be kept is sent without naming a file");
 }
 
+void TestAScreenWithoutMemoryIsUnavailable() {
+  const auto serve = [](EmulatorRoutes &routes, prvsly::admin::Answer &answer) {
+    prvsly::http::RequestHead head{.path = "/api/screen"};
+    routes.Handle({.head = &head}, answer);
+  };
+  std::array<char, prvsly::admin::kBodyBytesMax> body{};
+  EmulatorRig rig;
+  prvsly::admin::Answer refused{body};
+  prvsly::test::SetAllocationFailure(true);
+  serve(rig.routes, refused);
+  prvsly::test::SetAllocationFailure(false);
+  Check(refused.Status() == 503 && refused.Reason() == prvsly::admin::kReasonScreenUnreadable && refused.Source() == nullptr && rig.pictures.Files().empty(), kName,
+        "a screen whose pixel buffer cannot be allocated is 503 and keeps no partial file");
+  prvsly::admin::Answer recovered{body};
+  serve(rig.routes, recovered);
+  Check(recovered.Status() == 200 && recovered.Source() != nullptr, kName, "and the next screen works once memory is available again");
+
+  EmulatorRig png_rig;
+  prvsly::admin::Answer warmed{body};
+  serve(png_rig.routes, warmed);
+  Check(warmed.Status() == 200 && warmed.Source() != nullptr, kName, "the pixel buffer exists before the PNG buffer fails");
+  prvsly::admin::Answer png_refused{body};
+  prvsly::test::SetAllocationFailure(true);
+  serve(png_rig.routes, png_refused);
+  prvsly::test::SetAllocationFailure(false);
+  Check(png_refused.Status() == 503 && png_refused.Reason() == prvsly::admin::kReasonScreenUnreadable && png_refused.Source() == nullptr && png_rig.pictures.Files().size() == 1,
+        kName, "a screen whose PNG buffer cannot be allocated is 503 and keeps no partial file");
+}
+
 void TestAScreenThatCannotBeTakenSaysWhy() {
   EmulatorRig rig;
   rig.emulator.SetScreens({});
@@ -576,6 +606,7 @@ int main() {
   TestTheStatusCarriesTheEmulator();
   TestThePictureOfTheScreenIsAPngThatIsKept();
   TestAPictureThatCannotBeKeptIsStillSent();
+  TestAScreenWithoutMemoryIsUnavailable();
   TestAScreenThatCannotBeTakenSaysWhy();
   TestAKeptPictureIsServedByName();
   TestNothingOutsideThePicturesIsServed();

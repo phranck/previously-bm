@@ -5,8 +5,11 @@
  * An answer is JSON unless a route gives it a `BodySource` and a content type,
  * or opens an `EventStream`, whose head has no length and whose events follow
  * for as long as the connection lasts, or leaves it to a `LateAnswer`, which
- * writes a fresh answer once a long job is done. It says it must not be cached or
- * sniffed unless a route says otherwise, and names the reason when it refuses.
+ * writes a fresh answer once a long job is done, or to a `BodySink`, which
+ * takes the request's body as it arrives and writes a fresh answer once the
+ * body is whole, or opens a WebSocket, whose `101` turns the connection over to
+ * a `WebSocketChannel`. It says it must not be cached or sniffed unless a route
+ * says otherwise, and names the reason when it refuses.
  * A route fills an answer; the connection asks it for the bytes. An answer
  * whose JSON body did not fit its buffer is replaced by a short internal error
  * that ends the connection, so no half-written JSON goes out. Pure, so
@@ -19,12 +22,15 @@
 #define PRVSLY_INTERFACE_ADMIN_FRAME_ANSWER_HPP_
 
 #include "interface/admin-access/sessions.hpp"
+#include "interface/admin-frame/body_sink.hpp"
 #include "interface/admin-frame/body_source.hpp"
 #include "interface/admin-frame/event_stream.hpp"
 #include "interface/admin-frame/late_answer.hpp"
 #include "interface/admin-frame/platform.hpp"
+#include "interface/admin-frame/websocket_channel.hpp"
 #include "interface/admin-http/request_head.hpp"
 #include "interface/admin-http/response_head.hpp"
+#include "interface/admin-http/websocket_handshake.hpp"
 #include "interface/admin-json/json_writer.hpp"
 
 #include <array>
@@ -143,6 +149,30 @@ public:
   void OpenStream(EventStream &stream);
 
   /**
+   * @brief Answers `101` and turns the connection into a WebSocket, in place of any other answer.
+   *
+   * The head names the upgrade (`Upgrade: websocket`, `Connection: Upgrade`),
+   * proves the key was read (`Sec-WebSocket-Accept`) and names the protocol
+   * picked (`Sec-WebSocket-Protocol`); it has no body, no length and none of
+   * the fields a route adds with `AddField()`. Nothing written to `Body()`, no
+   * source, no stream and no `304` is sent, before or after the call. After
+   * the head the connection carries the channel's messages both ways, and ends
+   * only when the WebSocket closes. Only a request `AdmitWebSocket()` let
+   * through opens one.
+   *
+   * @param channel The messages; the answer does not own it, and it outlives the connection, which calls `WebSocketChannel::Ended()` when it ends.
+   * @param accept The value `AdmitWebSocket()` gave.
+   * @param protocol The protocol the route speaks, the one `AdmitWebSocket()` was asked for; the view outlives `Write()`.
+   */
+  void OpenWebSocket(WebSocketChannel &channel, const http::WebSocketAccept &accept, std::string_view protocol);
+
+  /**
+   * @brief The channel of the WebSocket the answer opens.
+   * @return The channel given to `OpenWebSocket()`; `nullptr` for any answer that opens none, which is the default.
+   */
+  [[nodiscard]] WebSocketChannel *Channel() const { return m_pChannel; }
+
+  /**
    * @brief Leaves the answer to a long job, which writes it once it is done, in place of this one.
    *
    * Nothing this answer holds goes out. The connection keeps the request,
@@ -161,6 +191,28 @@ public:
    * @return The one given to `Await()`; `nullptr` for an answer that is written now, which is the default.
    */
   [[nodiscard]] LateAnswer *Late() const { return m_pLate; }
+
+  /**
+   * @brief Leaves the answer to a sink that takes the request's body as it arrives, which writes it once the body is whole, in place of this one.
+   *
+   * The connection gives the sink every byte of the body: the ones it has
+   * read already, and for a body that follows its head unread
+   * (`BodyFollows()`), which only a route whose set takes such a body
+   * (`Routes::TakesBody()`) is handed, each as it arrives, with the body
+   * deadline running from the last byte that arrived. Then it has the sink
+   * write the answer (`BodySink::Finish()`). Nothing this answer holds goes
+   * out; only whether the connection ends after it carries over to the fresh
+   * answer the sink writes.
+   *
+   * @param sink The sink; the answer does not own it, and it outlives the connection, which calls `BodySink::Abandon()` when it ends before the body is whole.
+   */
+  void TakeBody(BodySink &sink) { m_pSink = &sink; }
+
+  /**
+   * @brief The sink this answer is left to.
+   * @return The one given to `TakeBody()`; `nullptr` for an answer that is written now, which is the default.
+   */
+  [[nodiscard]] BodySink *Sink() const { return m_pSink; }
 
   /**
    * @brief Answers `304`: the browser's copy is current, so there is no body and no content type.
@@ -185,9 +237,9 @@ public:
 
   /**
    * @brief The body that is read piece by piece.
-   * @return The source set by `SetSource()`; `nullptr` for an answer with a JSON body, with none, or with a stream.
+   * @return The source set by `SetSource()`; `nullptr` for an answer with a JSON body, with none, with a stream, or with a WebSocket.
    */
-  [[nodiscard]] const BodySource *Source() const { return m_pStream == nullptr ? m_pSource : nullptr; }
+  [[nodiscard]] const BodySource *Source() const { return m_pStream == nullptr && m_pChannel == nullptr ? m_pSource : nullptr; }
 
   /**
    * @brief The stream of events the answer opens.
@@ -227,9 +279,9 @@ public:
 
   /**
    * @brief Whether the head says the connection ends after this answer (`Connection: close`).
-   * @return `true` after `CloseConnection()`, `RequestPower()` or `OpenStream()`; `false` by default. A stream's connection ends when the stream does, not after the head.
+   * @return `true` after `CloseConnection()`, `RequestPower()` or `OpenStream()`; `false` by default, and always for a WebSocket (`OpenWebSocket()`), whose connection stays open after the `101`. A stream's connection ends when the stream does, not after the head.
    */
-  [[nodiscard]] bool Closing() const { return m_bClosing; }
+  [[nodiscard]] bool Closing() const { return m_bClosing && m_pChannel == nullptr; }
 
   /**
    * @brief Writes the answer: its head and its JSON body.
@@ -238,7 +290,8 @@ public:
    *         a `BodySource` only the head is written, with the source's size as
    *         its length, and the connection reads the body from the source. For
    *         a stream the head without a length is written, and the line that
-   *         sets the browser's wait before it connects again. A JSON body that
+   *         sets the browser's wait before it connects again. For a WebSocket
+   *         only the head of the `101` is written. A JSON body that
    *         did not fit its own buffer is written as the status `500` with
    *         `kReasonServerError`, and the connection ends.
    */
@@ -255,7 +308,11 @@ private:
   std::optional<PowerAction> m_oPower{};              ///< What the machine does once the answer is out; none by default.
   const BodySource *m_pSource = nullptr;              ///< The body that is read piece by piece; `nullptr` by default.
   EventStream *m_pStream = nullptr;                   ///< The stream of events the answer opens; `nullptr` for an answer that is no stream, which is the default.
+  WebSocketChannel *m_pChannel = nullptr;             ///< The channel of the WebSocket the answer opens; `nullptr` for an answer that opens none, which is the default.
+  http::WebSocketAccept m_Accept{};                   ///< The value of `Sec-WebSocket-Accept` for `m_pChannel`; zeros by default.
+  std::string_view m_Protocol;                        ///< The value of `Sec-WebSocket-Protocol` for `m_pChannel`; empty by default.
   LateAnswer *m_pLate = nullptr;                      ///< The late answer this one is left to; `nullptr` for an answer written now, which is the default.
+  BodySink *m_pSink = nullptr;                        ///< The sink this answer is left to; `nullptr` for an answer written now, which is the default.
   bool m_bBodyless = false;                           ///< Whether the answer is a `304`, which has no body and no content type; `false` by default.
   std::string_view m_ContentType;                     ///< The content type of a source's body; empty for the JSON body, which is the default.
   std::string_view m_CacheControl;                    ///< The value of `Cache-Control` set by `SetCacheControl()`; empty for `no-store`, which is the default.

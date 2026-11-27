@@ -4,14 +4,16 @@
  *        mutexes, the clock and sleeping.
  *
  * Previous runs on one thread, the emulator's, and none of its parts that
- * start threads of their own are built: the NeXTdimension's i860
- * (`src/dimension/`), SLiRP's thread (`enet_slirp.c`) and the SDL front
- * end's repaint thread (`src/gui-sdl/`). So a lock or a mutex is never
- * wanted by two threads at once, and one that is found held was taken twice
- * by the one thread, which would wait for ever: that is reported in the
- * log, and the thread goes on. `host.h`'s thread and semaphore calls are
- * left out, since nothing that is built calls them; a revision of Previous
- * that does fails to link.
+ * start threads of their own are built: SLiRP's thread (`enet_slirp.c`) and
+ * the SDL front end's repaint thread (`src/gui-sdl/`). The NeXTdimension's
+ * i860 runs on the machine's spare core where it has one, and on that same
+ * thread otherwise (`emulator/previous/dimension/i860.hpp`); its code takes
+ * no lock and no mutex, and reaches the emulator's thread through atomics
+ * alone. So a lock or a mutex is never wanted by two threads at once, and
+ * one that is found held was taken twice by the one thread, which would wait
+ * for ever: that is reported in the log, and the thread goes on. `host.h`'s
+ * thread and semaphore calls are left out, since nothing that is built calls
+ * them; a revision of Previous that does fails to link.
  *
  * The atomics are atomic all the same (SEI CERT CON02-C), through
  * `std::atomic_ref` on the int that `host.h`'s `atomic_int` holds.
@@ -26,6 +28,7 @@
 #include "emulator/previous/profile/profile.h"
 #include "host/clock.h"
 #include "host/log.h"
+#include "host/spare_core.h"
 
 #include <host.h>
 
@@ -61,7 +64,10 @@ constexpr int kHeld = 1;
 /// `host_get_counter()` gives the time in them and
 /// `host_get_counter_frequency()` gives this, by which Previous's timing
 /// turns counts into microseconds; at `1000000` it takes them as they are
-/// (`Timing_Reset` in `timing.c`).
+/// (`Timing_Reset` in `timing.c`). The disk totals turn seconds into
+/// microseconds by the same factor (`kMicrosecondsPerSecond` in
+/// `emulator/previous/machine/disk_tally.cpp`, which sits above this module
+/// and so keeps a copy).
 constexpr std::uint64_t kMicrosecondsPerSecond = 1000000;
 /// The longest part of a sleep one `prvsly_sleep_us()` is given: 1 s, as
 /// `1000000` microseconds. `prvsly_sleep_us()` takes an `unsigned`, which a
@@ -69,9 +75,8 @@ constexpr std::uint64_t kMicrosecondsPerSecond = 1000000;
 /// On the Pi each of its 1 ms steps tells core 0's watch that core 1 is
 /// alive (`host/clock.h`), so no sleep reads as a stall.
 constexpr std::uint64_t kLongestSleepPartUs = kMicrosecondsPerSecond;
-/// The cores Previous is told it has: `1`, as the emulator has one to itself.
-/// With `1`, Previous sets its setting for an i860 thread, `bI860Thread`, to
-/// `false` (`configuration.c`).
+/// The cores Previous is told it has besides a spare one: `1`, the one the
+/// emulator has to itself. `host_num_cpus()` adds the spare core.
 constexpr int kEmulatorCores = 1;
 /// What the log says when a lock is taken by the thread that holds it:
 /// `"Previous took a lock it already held"`.
@@ -123,6 +128,27 @@ void host_unlock(lock_t *lock) {
  */
 int host_atomic_set(atomic_int *atomic, int newValue) {
   return std::atomic_ref<int>{atomic->value}.exchange(newValue);
+}
+
+/**
+ * @brief Reads an atomic int.
+ * @param atomic The int.
+ * @return What it holds.
+ */
+int host_atomic_get(atomic_int *atomic) {
+  return std::atomic_ref<int>{atomic->value}.load();
+}
+
+/**
+ * @brief Compares and swaps an atomic int.
+ * @param atomic The int.
+ * @param oldValue The value it must hold for a swap.
+ * @param newValue What it becomes on success.
+ * @return `1` when the swap happened, `0` when another value was there.
+ */
+int host_atomic_cas(atomic_int *atomic, int oldValue, int newValue) {  // NOLINT(bugprone-easily-swappable-parameters): Previous's host API orders the old value before the new one
+  int expected = oldValue;
+  return std::atomic_ref<int>{atomic->value}.compare_exchange_strong(expected, newValue) ? 1 : 0;
 }
 
 /**
@@ -227,11 +253,19 @@ std::uint64_t host_get_counter_frequency() {
 
 /**
  * @brief The cores Previous may use.
- * @return `kEmulatorCores`, `1`, so Previous's settings start no i860
- *         thread.
+ *
+ * Where it is more than `1`, Previous sets its setting for an i860 thread,
+ * `bI860Thread`, each time its settings are applied
+ * (`Configuration_CheckDimensionSettings()` in `configuration.c`), and the
+ * NeXTdimension's i860 runs on the spare core
+ * (`emulator/previous/dimension/i860.hpp`).
+ *
+ * @return `kEmulatorCores` and the spare core where the machine has one
+ *         (`prvsly_spare_core_available()`): `2` on the Pi, `1` in the
+ *         desktop simulator.
  */
 int host_num_cpus() {
-  return kEmulatorCores;
+  return kEmulatorCores + prvsly_spare_core_available();
 }
 
 }  // extern "C"

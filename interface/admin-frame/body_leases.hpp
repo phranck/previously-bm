@@ -8,9 +8,9 @@
  * that changes from one answer to the next is therefore lent: a request takes
  * one that no answer holds, and the connection gives it back when it has read
  * it whole, stopped reading it, or ended (`BodySource::Release()`). Where
- * every body is lent, the request is answered `503` with `kReasonBodiesBusy`,
- * never with another request's body. Pure, so `body_leases_test.cpp` tests it
- * on the host.
+ * every body is lent or a body's buffer cannot be allocated, the request is
+ * answered `503` with `kReasonBodiesBusy`, never with another request's body.
+ * Pure, so `body_leases_test.cpp` tests it on the host.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -35,7 +35,7 @@ inline constexpr std::size_t kBodiesPerConnection = kConnectionSlots;
 enum class BodyOpen : std::uint8_t {
   kOpened,  ///< The body is lent to the answer.
   kAbsent,  ///< There is nothing of that name, or it cannot be opened, and nothing is lent; the default.
-  kBusy,    ///< Every body of its kind is still lent to an answer being sent, and the request is answered `503` with `kReasonBodiesBusy`.
+  kBusy,    ///< Every body is lent or its buffer cannot be allocated; the request is answered `503` with `kReasonBodiesBusy`.
 };
 
 /** @brief A body opened to be lent to an answer. */
@@ -77,8 +77,21 @@ public:
      */
     [[nodiscard]] std::size_t Read(std::size_t offset, std::span<char> out) const override { return m_Body.Read(offset, out); }
 
-    /** @brief Gives the body back, so the next request may take it: the connection calls it when it is done, and a route that took it and hands it to no answer calls it as well. */
-    void Release() const override { m_bLent = false; }
+    /**
+     * @brief Releases the held body and gives its slot back exactly once per lease.
+     *
+     * The body's hook closes resources such as a card file. Bodies without one,
+     * including duck-typed recorder bodies, need no call. Repeated Release()
+     * calls do nothing.
+     */
+    void Release() const override {
+      if (m_bLent) {
+        if constexpr (requires { m_Body.Release(); }) {
+          m_Body.Release();
+        }
+        m_bLent = false;
+      }
+    }
 
     /**
      * @brief Whether an answer holds the body.
@@ -115,7 +128,9 @@ public:
   [[nodiscard]] std::size_t LentCount() const {
     std::size_t lent = 0;
     for (const Lease &lease : m_Leases) {
-      lent += lease.Lent() ? 1 : 0;
+      if (lease.Lent()) {
+        ++lent;
+      }
     }
     return lent;
   }

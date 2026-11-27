@@ -192,8 +192,11 @@ public:
    * @param text The body, any bytes; it outlives the parser.
    * @param nodes Where the values go: the document's table, which bounds
    *        how many a body may hold.
+   * @param string_bytes_max The most bytes of a string value between its
+   *        quotes, as `DocumentBase::Parse()` takes it.
    */
-  Parser(std::string_view text, std::span<Node> nodes) : m_Text(text), m_Nodes(nodes) {}
+  Parser(std::string_view text, std::span<Node> nodes, std::size_t string_bytes_max)
+      : m_Text(text), m_Nodes(nodes), m_nStringBytesMax(string_bytes_max) {}
 
   /**
    * @brief Reads the whole body as one value.
@@ -267,7 +270,7 @@ private:
       case kArrayOpen:
         return ReadArray(depth);
       case kQuote:
-        return ReadString(kStringBytesMax, Kind::kString).has_value();
+        return ReadString(m_nStringBytesMax, Kind::kString).has_value();
       case 't':
         return ReadWord(kTrue, Kind::kTrue);
       case 'f':
@@ -449,14 +452,15 @@ private:
   std::span<Node> m_Nodes;                ///< The table the values go into.
   std::size_t m_nPosition = 0;            ///< The next character to read; `0` at the start.
   std::size_t m_nCount = 0;               ///< The nodes added so far; `0` at the start.
+  std::size_t m_nStringBytesMax = kStringBytesMax;  ///< The most bytes of a string value; `kStringBytesMax` unless the constructor says otherwise.
 };
 
 }  // namespace
 
-bool DocumentBase::Parse(std::string_view text) {
+bool DocumentBase::Parse(std::string_view text, std::size_t string_bytes_max) {
   m_Text = {};
   m_Nodes.front() = Node{};
-  Parser parser(text, m_Nodes);
+  Parser parser(text, m_Nodes, string_bytes_max);
   if (!parser.Run()) {
     m_Nodes.front() = Node{};
     return false;
@@ -560,6 +564,11 @@ std::optional<std::size_t> Value::Text(std::span<char> out) const {
     return std::nullopt;
   }
   return decoded.length;
+}
+
+std::size_t Value::WrittenBytes() const {
+  const Node &node = m_Document->NodeAt(m_nIndex);
+  return node.kind == Kind::kString ? node.length : 0;
 }
 
 }  // namespace prvsly::json

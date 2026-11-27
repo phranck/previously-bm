@@ -55,6 +55,7 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_EMULATOR_EMULATOR_ROUTES_HPP_
 #define PRVSLY_INTERFACE_ADMIN_EMULATOR_EMULATOR_ROUTES_HPP_
 
+#include "core/memory/heap_array.hpp"
 #include "core/png/png_writer.hpp"
 #include "interface/admin-emulator/emulator_source.hpp"
 #include "interface/admin-emulator/kiosk.hpp"
@@ -71,7 +72,6 @@
 #include <cstdint>
 #include <optional>
 #include <string_view>
-#include <vector>
 
 namespace prvsly::admin {
 
@@ -206,7 +206,7 @@ private:
   Kiosk m_Kiosk;                                     ///< Starts and stops the NeXT.
   KioskJob m_Job{m_Kiosk};                           ///< The long job about the NeXT and its record; none begun at the start.
   BodyLeases<HeldBytesBody, kScreensLent> m_Screens{};  ///< The pictures of the screen still going out, each grown to the largest picture written into it; none lent at the start.
-  std::vector<std::uint8_t> m_ScreenCopy{};          ///< The pixels of the picture being written as a PNG, copied from the emulator's, which the next picture taken writes over; grown to the largest picture, `png::kBytesPerPixel` bytes a pixel, and empty at the start.
+  HeapArray<std::uint8_t> m_ScreenCopy{};            ///< The pixels of the picture being written as a PNG, copied from the emulator's, which the next picture taken writes over; grown to the largest picture, `png::kBytesPerPixel` bytes a pixel, and empty at the start.
   std::array<char, kKeptNameBytes> m_KeptName{};     ///< The name the last picture was kept as, which its answer's header names; the head is written before the next request is answered, so one serves them all. All `0` at the start.
 };
 

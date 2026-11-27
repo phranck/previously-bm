@@ -1,14 +1,20 @@
 /**
  * @file requests.cpp
  * @brief The requests to restart the NeXT, to start it from a disk image,
- *        to switch it off at once, to set one of its SCSI drives, and to
- *        restart or switch off the Pi.
+ *        to switch it off at once, to press its power key, to set or eject
+ *        its drives, to switch its NeXTdimension on or off, and to change
+ *        their connections, to start it again with the F12 menu's settings
+ *        once it has switched itself off, to put a file in an image's place
+ *        while no drive holds the image, and to restart or switch off the Pi.
  *
- * The Pi's power button asks on core 0, the menu and the admin on
- * core 1, where the emulator takes the request up at its next tick, so the
- * power request is atomic (SEI CERT CON02-C). The admin is one of the
- * tasks of Circle's on core 1, which only run while the emulator waits: their
- * other requests are never touched by two at once, and need no atomics.
+ * The Pi's power button asks on core 0, and the F12 menu and the admin on
+ * core 1, where the emulator takes each request up at its next tick. Every
+ * request is atomic, so none relies on the admin taking turns with the
+ * emulator (SEI CERT CON02-C): the Pi's power is one value, a request without
+ * a payload a flag the asker raises with release and the emulator takes with
+ * an acquire-release exchange, and a request with a payload a `Mailbox`
+ * (`core/concurrency/mailbox.hpp`), whose letter is written before the box is
+ * marked full.
  *
  * While the NeXT runs, the Pi doesn't switch off or restart at once: the
  * NeXT's power key is pressed, the NeXT asks itself and shuts down, and the
@@ -18,29 +24,38 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/concurrency/mailbox.hpp"
+#include "core/next/next_choices.hpp"
 #include "core/next/next_shutdown.hpp"
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
 #include "emulator/previous/input/next_input.h"
+#include "emulator/previous/machine/blank_disks.hpp"
 #include "emulator/previous/machine/machine_internal.hpp"
 #include "emulator/previous/machine/next_machine.h"
+#include "emulator/previous/machine/next_settings.hpp"
+#include "emulator/previous/machine/state.hpp"
+#include "host/admin.h"
 #include "host/clock.h"
 #include "host/log.h"
 #include "host/system.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <cstdio>
 #include <optional>
 #include <span>
+#include <string_view>
 
 #include <configuration.h>
 
 namespace {
 
 /// No restart or switching off asked for: `-1`, the start, and what each
-/// take-up leaves; otherwise `PRVSLY_POWER_RESTART`, `PRVSLY_POWER_OFF` or
-/// `kRestartAtOnce`.
+/// take-up leaves; otherwise `PRVSLY_POWER_RESTART`, `PRVSLY_POWER_OFF`,
+/// `kRestartAtOnce` or `kOffAtPi`.
 constexpr int kNoPower = -1;
 /// The Pi's restart at once, without asking the NeXT
 /// (`prvsly_next_request_restart_at_once()`): `2`, beside
@@ -49,18 +64,28 @@ constexpr int kNoPower = -1;
 /// but `0` as switching off.
 constexpr int kRestartAtOnce = 2;
 static_assert(kRestartAtOnce != kNoPower && kRestartAtOnce != PRVSLY_POWER_RESTART && kRestartAtOnce != PRVSLY_POWER_OFF, "the restart at once is a request of its own");
+/// Switching the Pi off from its power key or power button
+/// (`prvsly_next_press_power()`), whose Power panel the person answers: `3`.
+constexpr int kOffAtPi = 3;
+static_assert(kOffAtPi != kNoPower && kOffAtPi != PRVSLY_POWER_RESTART && kOffAtPi != PRVSLY_POWER_OFF && kOffAtPi != kRestartAtOnce,
+              "switching off at the Pi is a request of its own");
 /// What the log says when the Pi restarts at once, before `Power()`'s own
 /// line; `tests/desktop/run.py` reads it.
 constexpr const char *kRestartAtOnceLine = "the Pi restarts at once, without the NeXT switching itself off";
+/// What the log says when the card refuses to reset the admin's start count
+/// before the Pi goes down, so the admin may stay off at the next start.
+constexpr const char *kStartsKeptLine = "the admin's start count could not be reset, so the admin may stay off at the next start";
 /// A disk image's path, with its NUL: as many bytes as the SCSI disk's
 /// `szImageName` it is copied into, Previous's `FILENAME_MAX` (`1024` on
 /// the Pi's newlib and on the desktop), which holds every path on the card
 /// (`640` bytes, `card::kPathBytes`).
 constexpr std::size_t kPathBytes = sizeof(SCSIDISK::szImageName);
+/// A disk image's path, up to `kPathBytes` less one characters and its NUL.
+using ImagePath = std::array<char, kPathBytes>;
 
 /// The Pi's restart or switching off asked for, from any core: `kNoPower`,
-/// `PRVSLY_POWER_RESTART`, `PRVSLY_POWER_OFF` or `kRestartAtOnce`;
-/// `kNoPower` at the start.
+/// `PRVSLY_POWER_RESTART`, `PRVSLY_POWER_OFF`, `kRestartAtOnce` or
+/// `kOffAtPi`; `kNoPower` at the start.
 std::atomic<int> s_Power{kNoPower};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one request, see above
 
 /// The Pi's request waiting for the NeXT to switch itself off; only the
@@ -76,6 +101,26 @@ constexpr const char *kLapsedOffLine = "the NeXT did not switch itself off in ti
 /// (`NextShutdown::LapsedAt()`). Its start is `kLapsedOffLine`'s.
 constexpr const char *kLapsedRestartLine =
     "the NeXT did not switch itself off in time; the Pi still restarts once the NeXT is off";
+/// What the log says when a request to start the NeXT again with the F12
+/// menu's settings lapses: the request still waits, and the NeXT starts with
+/// them once it has switched itself off (`NextShutdown::LapsedAt()`). Its
+/// start is `kLapsedOffLine`'s.
+constexpr const char *kLapsedStartLine =
+    "the NeXT did not switch itself off in time; it still starts with its new settings once it is off";
+/// What the log says as the NeXT is asked to switch itself off for the F12
+/// menu's settings (`prvsly::machine::RequestSettingsStart()`);
+/// `tests/desktop/run.py` reads it.
+constexpr const char *kSettingsAskedLine =
+    "the NeXT is asked to switch itself off, and then it starts again with its new settings";
+
+/// What the log says when the requests answer NeXTSTEP's Power panel, which
+/// their power key raised, with Return, its default button Turn It Off.
+constexpr const char *kPanelAnsweredLine = "NeXTSTEP's Power panel is answered with Turn It Off";
+
+/// What the log says as a NeXTdimension change switches the board on.
+constexpr const char *kDimensionOnLine = "the NeXTdimension is switched on, as asked";
+/// What the log says as one switches it off.
+constexpr const char *kDimensionOffLine = "the NeXTdimension is switched off, as asked";
 
 /// The SCSI drives a drive request may set: `ESP_MAX_DEVS`, `7`, numbered from `0`.
 constexpr unsigned kScsiDrives = ESP_MAX_DEVS;
@@ -86,50 +131,210 @@ static_assert(PRVSLY_DRIVE_NONE == SD_NONE && PRVSLY_DRIVE_HARD_DISK == SD_HARDD
 
 /** @brief One SCSI drive to be set (`prvsly_next_request_drive()`). */
 struct DriveRequest {
-  /// Whether one waits; `false` at the start and once taken up. While
-  /// `true`, another drive request is refused.
-  bool waiting = false;
   /// The drive, from `0` to `kScsiDrives` less one; `0` at the start.
   unsigned slot = 0;
   /// What it is to be, Previous's `SCSI_DEVTYPE`; none at the start.
   SCSI_DEVTYPE device = SD_NONE;
   /// Its image, up to `kPathBytes` less one characters; empty, no disk, at
   /// the start.
-  std::array<char, kPathBytes> path{};
+  ImagePath path{};
   /// `PRVSLY_DRIVE_KEEP_PROTECTION`, `0` or `1`; the protection kept at the
   /// start.
   int write_protected = PRVSLY_DRIVE_KEEP_PROTECTION;
 };
 
-/** @brief The requests from core 1 alone; only the emulator and the admin, taking turns, touch them. */
+/** @brief One optical or floppy connection change. */
+struct ConnectionRequest {
+  /// The drive, from `7` to `9`; `7` at the start.
+  unsigned slot = prvsly::next::kFirstOpticalDrive;
+  /// Whether the drive is connected; `0` for disconnected.
+  int connected = 0;
+};
+
+/** @brief One drive eject. */
+struct EjectRequest {
+  /// The drive, from `0` to `9`; `0` at the start.
+  unsigned slot = 0;
+};
+
+/** @brief One blank floppy to create and insert. */
+struct BlankFloppyRequest {
+  /// The image size in bytes, one of `next::kFloppyBlanks`; `0` at the start.
+  unsigned bytes = 0;
+  /// Whether the inserted image is write protected; `0` for writable.
+  int write_protected = 0;
+};
+
+/** @brief One file to put in another's place while no drive holds an image
+ *         (`prvsly_next_request_place()`). */
+struct PlaceRequest {
+  ImagePath from{};     ///< The file, in the settings' form; empty at the start.
+  ImagePath to{};       ///< The path it takes, in the same form; empty at the start.
+  ImagePath guarded{};  ///< The image no drive may hold, in the same form; empty at the start.
+};
+
+/**
+ * @brief The requests besides the Pi's power, from the F12 menu, the admin
+ *        and the desktop's script.
+ *
+ * A request without a payload is a flag the asker raises (`Raise()`) and the
+ * emulator takes down (`TakeRaised()`), so a second ask before the take is
+ * the same request. A request with a payload is a `Mailbox`, which refuses a
+ * second one until the emulator has taken the first.
+ */
 struct Requests {
-  /// The NeXT to start again; `false` at the start and once taken up.
-  bool restart = false;
-  /// The NeXT to start from `path`; `false` at the start and once taken
-  /// up. While `true`, another start-from request is dropped.
-  bool start_from = false;
-  /// The disk image, up to `kPathBytes` less one characters; empty at the
-  /// start.
-  std::array<char, kPathBytes> path{};
-  /// The NeXT to be switched off at once (`SwitchOffNow()`); `false` at the
+  /// The NeXT to start again; lowered at the start and once taken up. The
+  /// emulator raises it too, for the F12 menu's Restart NeXT.
+  std::atomic<bool> restart{false};
+  /// The disk image the NeXT is to start from (`StartFrom()`); none waits at
+  /// the start, and another is dropped while one waits.
+  prvsly::Mailbox<ImagePath> start_from{};
+  /// The NeXT to be switched off at once (`SwitchOffNow()`); lowered at the
   /// start and once taken up, also where the NeXT did not run by then. It
   /// waits only while the NeXT runs, so it never ends a wait to switch the
   /// NeXT on again (`prvsly_next_pending_requests()`).
-  bool switch_off = false;
-  /// The SCSI drive to be set; none waits at the start.
-  DriveRequest drive{};
+  std::atomic<bool> switch_off{false};
+  /// The NeXT to be asked to switch itself off and then started again with
+  /// the settings held for its next start
+  /// (`prvsly::machine::RequestSettingsStart()`); lowered at the start and
+  /// once taken up. It waits only while the NeXT runs, as `switch_off`.
+  std::atomic<bool> settings_start{false};
+  /// The NeXT's power key to be pressed, for the admin's kiosk
+  /// (`prvsly_next_request_power_key()`); lowered at the start and once taken
+  /// up. It waits only while the NeXT runs, as `switch_off`.
+  std::atomic<bool> power_key{false};
+  /// The admin asks to answer a Power panel; checked at the next tick, never
+  /// sent as an unchecked Return to the NeXT. Lowered at the start.
+  std::atomic<bool> panel_answer{false};
+  /// The SCSI drive to be set; none waits at the start, and another is
+  /// refused while one waits.
+  prvsly::Mailbox<DriveRequest> drive{};
+  /// The optical or floppy connection to be set; none waits at the start,
+  /// and another is refused while one waits.
+  prvsly::Mailbox<ConnectionRequest> connection{};
+  /// The drive to be ejected; none waits at the start, and another is
+  /// refused while one waits.
+  prvsly::Mailbox<EjectRequest> eject{};
+  /// The blank floppy to create and insert; none waits at the start, and
+  /// another is refused while one waits.
+  prvsly::Mailbox<BlankFloppyRequest> blank_floppy{};
+  /// The NeXTdimension change to make (`prvsly::machine::RequestDimension()`);
+  /// none waits at the start, and another is refused while one waits.
+  prvsly::Mailbox<prvsly::machine::DimensionChange> dimension{};
+  /// The file to put in place (`HandlePlacement()`); none waits at the start,
+  /// and another is refused while one waits or its outcome is not taken
+  /// (`place_outcome`).
+  prvsly::Mailbox<PlaceRequest> place{};
+  /// The outcome of the placement asked last: `PRVSLY_PLACE_NONE` at the
+  /// start and once taken, `PRVSLY_PLACE_WAITS` from the ask until the
+  /// emulator answers, then `PRVSLY_PLACE_DONE`, `PRVSLY_PLACE_HELD` or
+  /// `PRVSLY_PLACE_FAILED`. The asker sets it to waiting before it posts, so
+  /// the emulator's answer always comes after it.
+  std::atomic<int> place_outcome{PRVSLY_PLACE_NONE};
 };
 
-/// The requests from core 1.
+/// The requests besides the Pi's power.
 Requests s_Requests;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one set, see above
+
+/// What the log says before the image a placement finds in a drive.
+constexpr const char *kPlaceHeldLine = "a file is not put in place, because a drive holds ";
+
+/**
+ * @brief Whether one of a set of drives holds an image.
+ * @tparam Disk Previous's drive: `SCSIDISK`, `MODISK` or `FLPDISK`.
+ * @param drives The drives.
+ * @param image The image, in the settings' form.
+ * @return `true` where a disk is in one of them and its image is @p image.
+ */
+template <typename Disk>
+bool AnyHolds(std::span<const Disk> drives, std::string_view image) {
+  return std::ranges::any_of(drives, [image](const Disk &disk) { return disk.bDiskInserted && std::string_view{static_cast<const char *>(disk.szImageName)} == image; });
+}
+
+/**
+ * @brief Whether a set of Previous's settings has an image in any drive:
+ *        a SCSI target, an optical drive or one of the floppy drives.
+ * @param params The settings.
+ * @param image The image, in the settings' form.
+ * @return `true` where one of them holds it.
+ */
+bool HoldsImage(const CNF_PARAMS &params, std::string_view image) {
+  return AnyHolds(std::span<const SCSIDISK>{params.SCSI.target}, image) || AnyHolds(std::span<const MODISK>{params.MO.drive}, image) ||
+         AnyHolds(std::span<const FLPDISK>{params.Floppy.drive}, image);
+}
+
+/**
+ * @brief Puts a file in place unless a drive holds the guarded image, which
+ *        it checks in the drives the NeXT runs with and in those it starts
+ *        with next (`prvsly::machine::NextStartSettings()`), since a drive
+ *        change can wait for the next start while the running NeXT still
+ *        holds the old image.
+ * @param request The file, its new path and the guarded image.
+ * @return `PRVSLY_PLACE_HELD`, `PRVSLY_PLACE_DONE` or `PRVSLY_PLACE_FAILED`.
+ */
+int Place(const PlaceRequest &request) {
+  const std::string_view guarded{request.guarded.data()};
+  if (HoldsImage(ConfigureParams, guarded) || HoldsImage(prvsly::machine::NextStartSettings(), guarded)) {
+    prvsly::TextLine line;
+    line << kPlaceHeldLine << guarded;
+    prvsly_log(line.CString());
+    return PRVSLY_PLACE_HELD;
+  }
+  static_cast<void>(std::remove(request.to.data()));  // the card renames only onto a free name; a missing file is fine
+  return std::rename(request.from.data(), request.to.data()) == 0 ? PRVSLY_PLACE_DONE : PRVSLY_PLACE_FAILED;
+}
+
+/**
+ * @brief Raises a request's flag: any core.
+ * @param flag The request, which the emulator takes up at its next tick.
+ */
+void Raise(std::atomic<bool> &flag) { flag.store(true, std::memory_order_release); }
+
+/**
+ * @brief Takes a request's flag down: the emulator only.
+ * @param flag The request.
+ * @return `true` where it was raised, which it is no longer; `false` where it
+ *         was not.
+ */
+bool TakeRaised(std::atomic<bool> &flag) { return flag.exchange(false, std::memory_order_acq_rel); }
+
+/**
+ * @brief Whether a request's flag is raised: any core.
+ * @param flag The request.
+ * @return `true` while it waits for the emulator; `false` otherwise.
+ */
+bool Raised(const std::atomic<bool> &flag) { return flag.load(std::memory_order_acquire); }
+
+/**
+ * @brief Writes one SCSI drive: its image, its kind, whether a disk is in it,
+ *        and its write protection. Every drive request and the start from a
+ *        disk image write a drive here.
+ *
+ * @param disk The drive, in the settings the request changes.
+ * @param path Its image, up to `kPathBytes` less one characters; empty for
+ *        no disk, which leaves the drive without one.
+ * @param device What it is to be, Previous's `SCSI_DEVTYPE`.
+ * @param write_protected `PRVSLY_DRIVE_KEEP_PROTECTION` keeps the drive's
+ *        protection as it is, `0` makes it writable, and `1` write protects it.
+ */
+void WriteDrive(SCSIDISK &disk, const char *path, SCSI_DEVTYPE device, int write_protected) {  // NOLINT(bugprone-easily-swappable-parameters): the drive's kind, then its protection
+  prvsly::CopyText(path, disk.szImageName);
+  disk.nDeviceType = device;
+  disk.bDiskInserted = *path != '\0';
+  if (write_protected != PRVSLY_DRIVE_KEEP_PROTECTION) {
+    disk.bWriteProtected = write_protected != 0;
+  }
+}
 
 /**
  * @brief Starts the NeXT again from a disk image, as its first SCSI hard disk.
  *
- * Previous's first SCSI target becomes a hard disk with the image inserted,
- * the NeXT boots from SCSI, and the settings are applied with a restart
- * and saved in `previous.cfg`. The log hears
- * `"the NeXT starts again from "` and the path.
+ * Previous's first SCSI target becomes a hard disk with the image inserted
+ * and its write protection kept (`WriteDrive()`). The NeXT boots from SCSI,
+ * and the settings, those held for the NeXT's next start where there are any
+ * (`prvsly::machine::TakeHeldSettings()`), are applied with a restart and
+ * saved in `previous.cfg`. The log hears `"the NeXT starts again from "` and
+ * the path.
  *
  * @param path The image, as the request gave it.
  */
@@ -138,17 +343,16 @@ void StartFrom(const char *path) {
   line << "the NeXT starts again from " << path;
   prvsly_log(line.CString());
   prvsly_next_settings_begin();
-  SCSIDISK &disk = ConfigureParams.SCSI.target[0];  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): Previous's array, the first disk
-  prvsly::CopyText(path, disk.szImageName);
-  disk.nDeviceType = SD_HARDDISK;
-  disk.bDiskInserted = true;
+  static_cast<void>(prvsly::machine::TakeHeldSettings());  // this start is the one they wait for
+  WriteDrive(ConfigureParams.SCSI.target[prvsly::next::kStartTarget], path, SD_HARDDISK, PRVSLY_DRIVE_KEEP_PROTECTION);  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): Previous's array, the first disk
   ConfigureParams.Boot.nBootDevice = BOOT_SCSI;
   prvsly_next_settings_apply(1);
 }
 
 /**
- * @brief Sets one SCSI drive in Previous's settings and saves them, for the
- *        NeXT's next start; nothing is reset.
+ * @brief Sets one SCSI drive in the settings the NeXT starts with next
+ *        (`prvsly::machine::NextStartSettings()`) and saves them; nothing is
+ *        reset.
  *
  * The log hears `"the NeXT's SCSI drive "`, the drive and
  * `" is set for its next start"`.
@@ -159,33 +363,217 @@ void SetDrive(const DriveRequest &request) {
   prvsly::TextLine line;
   line << "the NeXT's SCSI drive " << request.slot << " is set for its next start";
   prvsly_log(line.CString());
-  SCSIDISK &disk = ConfigureParams.SCSI.target[request.slot];  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): Previous's array, the slot checked as it was asked
-  prvsly::CopyText(request.path.data(), disk.szImageName);
-  disk.nDeviceType = request.device;
-  disk.bDiskInserted = request.path.front() != '\0';
-  if (request.write_protected != PRVSLY_DRIVE_KEEP_PROTECTION) {
-    disk.bWriteProtected = request.write_protected != 0;
-  }
+  WriteDrive(prvsly::machine::NextStartSettings().SCSI.target[request.slot], request.path.data(), request.device,  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): Previous's array, the slot checked as it was asked
+             request.write_protected);
   prvsly::machine::NoteSettingsChanged();
   prvsly::machine::SaveSettingsIfChanged();
 }
 
 /**
+ * @brief Connects or disconnects an optical or floppy drive as the F12 menu does.
+ *
+ * Disconnecting also ejects the current image and clears write protection. A changed connection restarts the NeXT after NeXTSTEP has shut down.
+ *
+ * @param request The drive and its requested connection.
+ */
+void SetDriveConnection(const ConnectionRequest &request) {
+  prvsly::TextLine line;
+  line << "the NeXT's drive connection " << request.slot << " is set for its next start";
+  prvsly_log(line.CString());
+  const prvsly::machine::NextSettings shown = prvsly::machine::ReadNextSettings();
+  prvsly::machine::NextSettings chosen = shown;
+  prvsly::machine::DriveSettings &drive = chosen.drives.at(request.slot);
+  drive.connected = request.connected != 0;
+  if (!drive.connected) {
+    drive.inserted = false;
+    drive.image.Clear();
+    drive.write_protected = false;
+  }
+  prvsly::machine::CloseWithSettings(chosen, shown, prvsly::machine::AfterSettings::Nothing);
+}
+
+/**
+ * @brief Ejects an image from any drive, as the F12 menu's Eject does.
+ *
+ * A hard disk is ejected as the NeXT restarts after NeXTSTEP has shut down. A CD-ROM, an optical disk or a floppy is ejected at once. Image path and write protection are cleared. The connection and a CD-ROM or floppy target's kind are kept.
+ *
+ * @param request The drive to eject.
+ */
+void EjectDrive(const EjectRequest &request) {
+  prvsly::TextLine line;
+  line << "the NeXT's drive " << request.slot << " is ejected";
+  prvsly_log(line.CString());
+  const prvsly::machine::NextSettings shown = prvsly::machine::ReadNextSettings();
+  prvsly::machine::NextSettings chosen = shown;
+  prvsly::machine::DriveSettings &drive = chosen.drives.at(request.slot);
+  drive.inserted = false;
+  drive.image.Clear();
+  drive.write_protected = false;
+  prvsly::machine::CloseWithSettings(chosen, shown, prvsly::machine::AfterSettings::Nothing);
+}
+
+/**
+ * @brief Finds a blank floppy by its size.
+ *
+ * @param bytes The requested image size.
+ * @return Its table entry, or null for a size Previous does not take.
+ */
+const prvsly::next::BlankDisk *BlankFloppyOf(unsigned bytes) {
+  for (const prvsly::next::BlankDisk &blank : prvsly::next::kFloppyBlanks) {
+    if (blank.bytes == bytes) {
+      return &blank;
+    }
+  }
+  return nullptr;
+}
+
+/**
+ * @brief Creates and inserts a blank floppy as the F12 menu's New Blank Disk... does.
+ *
+ * The image is written without overwriting an existing name and inserted. The drive is connected if necessary. With an already connected drive, the image goes in at once. With a disconnected one, the connection and insertion take effect as the NeXT restarts after NeXTSTEP has shut down.
+ *
+ * @param request The image size and requested write protection.
+ */
+void MakeBlankFloppy(const BlankFloppyRequest &request) {
+  const prvsly::next::BlankDisk *blank = BlankFloppyOf(request.bytes);
+  if (blank == nullptr) {
+    return;
+  }
+  std::array<char, prvsly::next::kCardPathBytes> path{};
+  if (prvsly::machine::MakeBlankDisk(*blank, path) != prvsly::machine::BlankOutcome::Made) {
+    prvsly_log("the blank floppy could not be made");
+    return;
+  }
+  prvsly::TextLine line;
+  line << "the blank floppy " << path.data() << " is made";
+  prvsly_log(line.CString());
+  const prvsly::machine::NextSettings shown = prvsly::machine::ReadNextSettings();
+  prvsly::machine::NextSettings chosen = shown;
+  prvsly::machine::DriveSettings &drive = chosen.drives.at(prvsly::next::kFirstFloppyDrive);
+  drive.connected = true;
+  drive.inserted = true;
+  static_cast<void>(drive.image.Set(path.data()));
+  drive.write_protected = request.write_protected != 0;
+  prvsly::machine::CloseWithSettings(chosen, shown, prvsly::machine::AfterSettings::Nothing);
+}
+
+/**
+ * @brief Switches the NeXTdimension on or off, with its memory and ROM, as the
+ *        F12 menu's settings do (`prvsly::machine::CloseWithSettings()`).
+ *
+ * A NeXT that runs starts again with it at once, without NeXTSTEP shutting
+ * down; while the NeXT doesn't run, the Pi restarts with it. The log hears
+ * `kDimensionOnLine` or `kDimensionOffLine`.
+ *
+ * @param change The board's state, memory and ROM.
+ */
+void SetDimension(const prvsly::machine::DimensionChange &change) {
+  prvsly_log(change.enabled ? kDimensionOnLine : kDimensionOffLine);
+  const prvsly::machine::NextSettings shown = prvsly::machine::ReadNextSettings();
+  prvsly::machine::NextSettings chosen = shown;
+  chosen.dimension = change.enabled;
+  if (change.memory) {
+    chosen.dimension_memory = change.memory;
+  }
+  chosen.dimension_rom = change.rom;
+  // Previous's missing ROM dialog switches the board off in memory only, while previous.cfg keeps it on, so the
+  // settings it opened with name the other state and the change is written even where memory already has it.
+  prvsly::machine::NextSettings opened = shown;
+  opened.dimension = !change.enabled;
+  prvsly::machine::CloseWithSettings(chosen, opened,
+                                     prvsly::machine::NextRuns() ? prvsly::machine::AfterSettings::RestartNext
+                                                                 : prvsly::machine::AfterSettings::RestartPi);
+}
+
+/**
  * @brief Restarts or switches off the Pi, the NeXT's files written out first.
  *
- * The log hears `"the Pi switches off"` or `"the Pi restarts"`.
+ * Every restart and switching off of the Pi ends here, whether the admin, the
+ * F12 menu, the kiosk or the power button asked for it, so it is where a boot
+ * ends cleanly: the admin's start count is reset (`prvsly_admin_reset_starts()`),
+ * and restarts in a row never count as starts the admin did not survive
+ * (`interface/admin-frame/start_guard.hpp`). A card that refuses the reset
+ * leaves the count as a crash would, and the Pi goes down either way.
+ *
+ * The log hears `"the Pi switches off"` or `"the Pi restarts"`, and before it
+ * `kStartsKeptLine` when the reset is refused.
  *
  * @param off `true` to switch off (`prvsly_power_off()`), `false` to restart
  *        (`prvsly_reboot()`).
  */
 void Power(bool off) {
+  if (!prvsly::machine::WriteFilesOut()) {
+    prvsly_log("the Pi stays on because the NeXT's files could not be synchronized");
+    return;
+  }
+  if (prvsly_admin_reset_starts() == 0) {
+    prvsly_log(kStartsKeptLine);
+  }
   prvsly_log(off ? "the Pi switches off" : "the Pi restarts");
-  prvsly::machine::WriteFilesOut();
   if (off) {
     prvsly_power_off();
   } else {
     prvsly_reboot();
   }
+}
+
+/**
+ * @brief Asks the NeXT that runs to switch itself off: its power key is
+ *        pressed, and NeXTSTEP asks and shuts down. What follows waits until
+ *        it has (`prvsly::machine::FinishShutdown()`), or until the wait
+ *        lapses (`NextShutdown::LapsedAt()`).
+ * @param after What follows once the NeXT has switched itself off.
+ * @param answer Who answers NeXTSTEP's Power panel (`AnswerPowerPanel()`).
+ * @param line What the log hears first.
+ */
+void AskNextToSwitchOff(prvsly::next::PiPower after, prvsly::next::PanelAnswer answer, const char *line) {
+  prvsly_log(line);
+  s_Shutdown.Ask(after, prvsly_time(), answer);
+  prvsly_next_press_power_key();
+}
+
+/**
+ * @brief What the log says when a request's wait for the NeXT lapses.
+ * @param lapsed The request.
+ * @return `kLapsedRestartLine` for the Pi's restart, `kLapsedStartLine` for
+ *         the NeXT's start with the F12 menu's settings, `kLapsedOffLine`
+ *         for switching the Pi off.
+ */
+const char *LapsedLine(prvsly::next::PiPower lapsed) {
+  switch (lapsed) {
+    case prvsly::next::PiPower::Restart:
+      return kLapsedRestartLine;
+    case prvsly::next::PiPower::StaysOn:
+      return kLapsedStartLine;
+    case prvsly::next::PiPower::Off:
+      break;
+  }
+  return kLapsedOffLine;
+}
+
+/**
+ * @brief Answers NeXTSTEP's Power panel with Return while the NeXT is asked
+ *        to switch itself off, so nobody has to be at the Pi for it.
+ *
+ * Only the panel of a request whose person already chose is answered: the
+ * F12 menu's settings, Restart Previously and Power Off, and the admin's
+ * (`next::PanelAnswer::Requests`), looked for every
+ * `NextShutdown::kPanelLookSeconds` while it waits
+ * (`prvsly::machine::PowerPanelShown()`). The power key and the Pi's power
+ * button leave it to the person at the Pi (`prvsly_next_press_power()`). An
+ * application's question about unsaved documents is not the panel, and
+ * stays for the person.
+ *
+ * @param now The time, in seconds.
+ */
+void AnswerPowerPanel(double now) {
+  const bool kiosk = TakeRaised(s_Requests.panel_answer);
+  if (!prvsly::machine::NextRuns() || (!kiosk && !s_Shutdown.PanelLookDue(now)) || !prvsly::machine::PowerPanelShown()) {
+    return;
+  }
+  prvsly_log(kPanelAnsweredLine);
+  prvsly_next_tap_key(PRVSLY_USAGE_RETURN);
+  s_Shutdown.PanelAnswered(now);
 }
 
 }  // namespace
@@ -197,30 +585,45 @@ bool PowerRequested() {
 }
 
 void HandleRequests() {
-  if (s_Requests.start_from) {
-    StartFrom(s_Requests.path.data());
-    s_Requests.start_from = false;
+  if (const std::optional<ImagePath> path = s_Requests.start_from.Take()) {
+    StartFrom(path->data());
   }
-  if (s_Requests.drive.waiting) {
-    SetDrive(s_Requests.drive);
-    s_Requests.drive.waiting = false;
+  if (const std::optional<DriveRequest> drive = s_Requests.drive.Take()) {
+    SetDrive(*drive);
   }
-  if (s_Requests.restart) {
-    s_Requests.restart = false;
+  if (const std::optional<ConnectionRequest> connection = s_Requests.connection.Take()) {
+    SetDriveConnection(*connection);
+  }
+  if (const std::optional<EjectRequest> eject = s_Requests.eject.Take()) {
+    EjectDrive(*eject);
+  }
+  if (const std::optional<BlankFloppyRequest> blank_floppy = s_Requests.blank_floppy.Take()) {
+    MakeBlankFloppy(*blank_floppy);
+  }
+  if (const std::optional<DimensionChange> dimension = s_Requests.dimension.Take()) {
+    SetDimension(*dimension);
+  }
+  HandlePlacement();
+  if (TakeRaised(s_Requests.restart)) {
     prvsly_log("the NeXT starts again, as asked");
     // A NeXT that waits to be started is started here as well, and the run then leaves its own start after the wait
-    // out (`RunPrevious()` in `previous_run.cpp`).
-    prvsly_next_cold_reset();
+    // out (`RunPrevious()` in `previous_run.cpp`). Settings the F12 menu held for this start come with its one reset.
+    StartNext();
   }
-  if (s_Requests.switch_off) {
-    s_Requests.switch_off = false;
-    if (NextRuns()) {
-      SwitchOffNow();
-    }
+  // Each flag is taken down first, so one asked while the NeXT was off does not wait for its next run.
+  if (TakeRaised(s_Requests.switch_off) && NextRuns()) {
+    SwitchOffNow();
+  }
+  if (TakeRaised(s_Requests.settings_start) && NextRuns()) {
+    AskNextToSwitchOff(prvsly::next::PiPower::StaysOn, prvsly::next::PanelAnswer::Requests, kSettingsAskedLine);
+  }
+  if (TakeRaised(s_Requests.power_key) && NextRuns()) {
+    prvsly_next_press_power_key();
   }
   if (const std::optional<prvsly::next::PiPower> lapsed = s_Shutdown.LapsedAt(prvsly_time())) {
-    prvsly_log(*lapsed == prvsly::next::PiPower::Restart ? kLapsedRestartLine : kLapsedOffLine);
+    prvsly_log(LapsedLine(*lapsed));
   }
+  AnswerPowerPanel(prvsly_time());
   const int power = s_Power.exchange(kNoPower, std::memory_order_acq_rel);
   if (power == kNoPower) {
     return;
@@ -235,15 +638,33 @@ void HandleRequests() {
     Power(off);
     return;
   }
-  prvsly_log(off ? "the NeXT is asked to switch itself off, and then the Pi switches off"
-                 : "the NeXT is asked to switch itself off, and then the Pi restarts");
-  s_Shutdown.Ask(off ? prvsly::next::PiPower::Off : prvsly::next::PiPower::Restart, prvsly_time());
-  prvsly_next_press_power_key();
+  AskNextToSwitchOff(off ? prvsly::next::PiPower::Off : prvsly::next::PiPower::Restart,
+                     power == kOffAtPi ? prvsly::next::PanelAnswer::Person : prvsly::next::PanelAnswer::Requests,
+                     off ? "the NeXT is asked to switch itself off, and then the Pi switches off"
+                         : "the NeXT is asked to switch itself off, and then the Pi restarts");
 }
 
-void FinishShutdown() {
-  if (const std::optional<prvsly::next::PiPower> power = s_Shutdown.SwitchedOff()) {
-    Power(*power == prvsly::next::PiPower::Off);
+bool FinishShutdown() {
+  const std::optional<prvsly::next::PiPower> power = s_Shutdown.SwitchedOff();
+  if (!power) {
+    return false;
+  }
+  if (*power == prvsly::next::PiPower::StaysOn) {
+    return true;
+  }
+  Power(*power == prvsly::next::PiPower::Off);
+  return false;
+}
+
+void RequestSettingsStart() { Raise(s_Requests.settings_start); }
+
+bool RequestDimension(const DimensionChange &change) { return s_Requests.dimension.Post(change); }
+
+bool DimensionRequested() { return s_Requests.dimension.Holds(); }
+
+void HandlePlacement() {
+  if (const std::optional<PlaceRequest> place = s_Requests.place.Take()) {
+    s_Requests.place_outcome.store(Place(*place), std::memory_order_release);
   }
 }
 
@@ -255,41 +676,97 @@ void prvsly_next_request_power(int power_off) {
   s_Power.store(power_off != 0 ? PRVSLY_POWER_OFF : PRVSLY_POWER_RESTART, std::memory_order_release);
 }
 
+void prvsly_next_press_power() {
+  s_Power.store(kOffAtPi, std::memory_order_release);
+}
+
+void prvsly_next_request_panel_answer() { Raise(s_Requests.panel_answer); }
+
 void prvsly_next_request_restart_at_once() {
   s_Power.store(kRestartAtOnce, std::memory_order_release);
 }
 
-void prvsly_next_request_restart() {
-  s_Requests.restart = true;
-}
+void prvsly_next_request_restart() { Raise(s_Requests.restart); }
 
-void prvsly_next_request_switch_off() {
-  s_Requests.switch_off = true;
-}
+void prvsly_next_request_switch_off() { Raise(s_Requests.switch_off); }
+
+void prvsly_next_request_power_key() { Raise(s_Requests.power_key); }
 
 void prvsly_next_request_start_from(const char *path) {
-  if (s_Requests.start_from || path == nullptr) {
-    return;  // one at a time
+  if (path == nullptr) {
+    return;
   }
-  prvsly::CopyText(path, s_Requests.path);
-  s_Requests.start_from = true;
+  ImagePath image{};
+  prvsly::CopyText(path, image);
+  static_cast<void>(s_Requests.start_from.Post(image));  // one at a time: dropped while another waits
 }
 
 int prvsly_next_request_drive(unsigned slot, int device, const char *path, int write_protected) {  // NOLINT(bugprone-easily-swappable-parameters): the C API's drive, then its kind
   const bool known = device == PRVSLY_DRIVE_NONE || device == PRVSLY_DRIVE_HARD_DISK || device == PRVSLY_DRIVE_CD_ROM;
-  if (s_Requests.drive.waiting || slot >= kScsiDrives || !known) {
+  if (slot >= kScsiDrives || !known) {
     return 0;
   }
-  s_Requests.drive.slot = slot;
-  s_Requests.drive.device = static_cast<SCSI_DEVTYPE>(device);
-  prvsly::CopyText(path == nullptr ? "" : path, s_Requests.drive.path);
-  s_Requests.drive.write_protected = write_protected;
-  s_Requests.drive.waiting = true;
+  DriveRequest request{.slot = slot, .device = static_cast<SCSI_DEVTYPE>(device), .write_protected = write_protected};
+  prvsly::CopyText(path == nullptr ? "" : path, request.path);
+  return s_Requests.drive.Post(request) ? 1 : 0;
+}
+
+int prvsly_next_request_drive_connection(unsigned slot, int connected) {
+  if (slot < prvsly::next::kFirstOpticalDrive || slot >= prvsly::next::kDrives || (connected != 0 && connected != 1)) {
+    return 0;
+  }
+  return s_Requests.connection.Post({.slot = slot, .connected = connected}) ? 1 : 0;
+}
+
+int prvsly_next_request_eject(unsigned slot) {
+  if (slot >= prvsly::next::kDrives) {
+    return 0;
+  }
+  return s_Requests.eject.Post({.slot = slot}) ? 1 : 0;
+}
+
+int prvsly_next_request_blank_floppy(unsigned bytes, int write_protected) {
+  if (BlankFloppyOf(bytes) == nullptr || (write_protected != 0 && write_protected != 1)) {
+    return 0;
+  }
+  return s_Requests.blank_floppy.Post({.bytes = bytes, .write_protected = write_protected}) ? 1 : 0;
+}
+
+int prvsly_next_request_place(const char *from, const char *to, const char *guarded) {
+  if (from == nullptr || to == nullptr || guarded == nullptr) {
+    return 0;
+  }
+  int none = PRVSLY_PLACE_NONE;
+  if (!s_Requests.place_outcome.compare_exchange_strong(none, PRVSLY_PLACE_WAITS, std::memory_order_acq_rel)) {
+    return 0;
+  }
+  PlaceRequest request{};
+  prvsly::CopyText(from, request.from);
+  prvsly::CopyText(to, request.to);
+  prvsly::CopyText(guarded, request.guarded);
+  // The outcome was none, so the emulator has taken the last request and the box is free.
+  static_cast<void>(s_Requests.place.Post(request));
   return 1;
 }
 
+int prvsly_next_take_place_outcome() {
+  // The emulator writes a final outcome once per request and nothing until the next is asked, which only the one
+  // asker does after this, so a plain store takes it.
+  const int outcome = s_Requests.place_outcome.load(std::memory_order_acquire);
+  if (outcome != PRVSLY_PLACE_NONE && outcome != PRVSLY_PLACE_WAITS) {
+    s_Requests.place_outcome.store(PRVSLY_PLACE_NONE, std::memory_order_release);
+  }
+  return outcome;
+}
+
 int prvsly_next_pending_requests() {
-  return prvsly::machine::PowerRequested() || s_Requests.restart || s_Requests.start_from || (s_Requests.switch_off && prvsly::machine::NextRuns()) ? 1 : 0;
+  // Any core asks, so whether the NeXT runs comes from the run the emulator published.
+  const bool runs = prvsly::machine::LatestRun().progress.running;
+  const bool waits = prvsly::machine::PowerRequested() || Raised(s_Requests.restart) || s_Requests.start_from.Holds() || s_Requests.drive.Holds() ||
+                     s_Requests.connection.Holds() || s_Requests.eject.Holds() || s_Requests.blank_floppy.Holds() ||
+                     s_Requests.dimension.Holds();
+  const bool waits_for_a_run = Raised(s_Requests.switch_off) || Raised(s_Requests.settings_start) || Raised(s_Requests.power_key);
+  return waits || (waits_for_a_run && runs) ? 1 : 0;
 }
 
 }  // extern "C"

@@ -9,6 +9,12 @@
  * which takes the picture as it is and scales it. The `video_driver` option
  * chooses, and the HVS falls back to the framebuffer if it can't.
  *
+ * Without a display the firmware may give no framebuffer, and the Pi runs
+ * headless: the emulator draws into its buffer as before, the admin's
+ * screenshots and the screen look read it, and nothing goes to a screen. A
+ * wait for a frame's refresh then waits for a refresh on the clock
+ * (`core/picture/clock_refresh.hpp`).
+ *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
@@ -17,6 +23,8 @@
 
 #include "boards/raspberry-pi/picture/framebuffer_screen.hpp"
 #include "boards/raspberry-pi/picture/kms_screen.hpp"
+#include "boards/raspberry-pi/circle/workers.hpp"
+#include "core/concurrency/function_job.hpp"
 #include "core/picture/replacement.h"
 #include "core/picture/source_picture.hpp"
 #include "core/picture/view_layout.hpp"
@@ -66,29 +74,31 @@ public:
    * The framebuffer is the display's size (`QueryDisplaySize()`) and stays
    * as the fall back. With `Hvs` or `Kms` the direct driver takes the HDMI
    * port over, and the log hears `"Picture by the kernel's display lists on
-   * the HVS"`; if it can't, the framebuffer shows the picture. The log is
-   * written to the card after each step (`FlushStartupLog()`).
+   * the HVS"`; if it can't, the framebuffer shows the picture. Where the
+   * firmware gives no framebuffer, as without a display, the log hears
+   * `"No framebuffer: the NeXT runs without a display"`, there is no HVS
+   * either, and the Pi runs headless. The log is written to the card after
+   * each step (`FlushStartupLog()`).
    *
    * @param driver The `video_driver` option.
-   * @return `false` if the firmware gives no framebuffer, and the start then
-   *         fails; `true` otherwise.
+   * @param workers The work queue that converts and shows each frame.
    */
-  bool Initialize(Driver driver);
+  void Initialize(Driver driver, prvsly::Workers &workers);
 
   /**
    * @brief Gives the emulator a buffer to draw into; core 1 (see
    *        `host/picture.h`).
    *
    * The buffer is black, its rows without a gap, and the whole of it is the
-   * view until the emulator sets one, at its own aspect.
+   * view until the emulator sets one, at its own aspect. It is there with
+   * or without a framebuffer, so the emulator runs headless too.
    *
    * @param width Its pixels a line, more than `0`: the NeXT's `1120`.
    * @param height Its lines, more than `0`: `832`.
    * @param pixels Where the buffer's address goes.
    * @param pitch Where its bytes a line go: @p width times `2`.
-   * @return `0`, or `-1` without a framebuffer, with a side of `0` or less,
-   *         or without the memory; @p pixels and @p pitch are then left as
-   *         they were.
+   * @return `0`, or `-1` with a side of `0` or less, or without the memory;
+   *         @p pixels and @p pitch are then left as they were.
    */
   int Allocate(int width, int height, uint16_t **pixels, int *pitch);
 
@@ -99,7 +109,8 @@ public:
    * scale allow; in the framebuffer it is the largest whole multiple of its
    * height. A part with a negative edge or a side of `0` or less changes
    * nothing. While a picture is shown in place of the emulator's, the part
-   * is kept for when it goes.
+   * is kept for when it goes, and without a framebuffer it is kept and
+   * shown nowhere.
    *
    * @param view The part and its aspect, as the emulator asks for it: the
    *        NeXT's whole screen, or the menu's `640` by `460`.
@@ -132,14 +143,33 @@ public:
   /**
    * @brief Shows the emulator's picture as it is now; core 1.
    *
-   * Does nothing before `Allocate()`. On the HVS a frame the screen
-   * already shows is left as it is unless @p wait_vsync asks to wait, and
-   * after a mode of another size the view is laid out again first.
+   * Does nothing before `Allocate()`. The frame's conversion and display run
+   * as one job on the shared work queue, and this returns once it is posted.
+   * On the HVS a frame the screen already shows is left as it is, and after
+   * a mode of another size the view is laid out again first. Without a
+   * framebuffer nothing is shown.
    *
-   * @param wait_vsync `true` to wait for the vertical blank, `false` to show
-   *        and return.
+   * @param wait_vsync `true` for a frame `AwaitRefresh()` waits for: on the
+   *        HVS core 1 waits for it there, in the firmware's framebuffer the
+   *        worker waits for the vertical blank. `false` for one nothing
+   *        waits for.
    */
   void Present(bool wait_vsync);
+
+  /**
+   * @brief Waits for the refresh of the frame `Present(true)` posted; core 1,
+   *        right after it.
+   *
+   * On the HVS the wait ends once the HVS has started a frame since the
+   * frame was posted and the buffer drawn next is off the screen
+   * (`av::KmsScreen::WaitForRefresh()`), up to 100 ms, also when nothing
+   * was drawn. In the firmware's framebuffer it ends once the worker is done.
+   * Without a framebuffer it waits for a refresh on the clock
+   * (`WaitForClockRefresh()`). Nothing before `Allocate()`.
+   *
+   * Every part of it polls; `HostAv` counts it as core 1's idle time.
+   */
+  void AwaitRefresh();
 
   /**
    * @brief Whether `Present(false)` would show a frame now without waiting;
@@ -149,16 +179,25 @@ public:
    * after the last flip, and `Present()` waits for it. The front end shows
    * its frames only once this answers `true` (`prvsly_picture_ready()`).
    *
-   * @return `false` on the HVS while the buffer drawn next is still on the
-   *         screen (`av::KmsScreen::CanPresent()`); `true` otherwise, with
-   *         the framebuffer, and before `Initialize()` took one.
+   * @return `false` while a worker still reads the current frame, or on the
+   *         HVS while the buffer drawn next is still on the screen
+   *         (`av::KmsScreen::CanPresent()`); `true` otherwise.
    */
   [[nodiscard]] bool FrameReady() const;
 
   /**
+   * @brief How the HVS's flips fell on its refreshes since the last call,
+   *        which starts the count anew; core 1.
+   * @return The sums (`av::KmsScreen::TakeFlipCounts()`); all `0` in the
+   *         framebuffer and without a display.
+   */
+  [[nodiscard]] prvsly::FlipCounts TakeFlipCounts() { return m_Kms ? m_Kms->TakeFlipCounts() : prvsly::FlipCounts{}; }
+
+  /**
    * @brief The screen's size, for the emulator; core 1.
    * @return The mode's size on the HVS, else the display's as the firmware
-   *         reported it at the start.
+   *         reported it at the start; `0` by `0` without a framebuffer, so
+   *         the boot screen is left out (`interface/boot/boot_front.cpp`).
    */
   [[nodiscard]] kms::Size DisplaySize() const;
 
@@ -245,10 +284,10 @@ private:
   void SetViewKms();
 
   /**
-   * @brief Shows the picture on the HVS.
-   * @param wait_vsync `true` to wait until it is on the screen.
+   * @brief Shows the picture on the HVS from the next refresh on, without
+   *        waiting for it; nothing when the screen already shows it.
    */
-  void PresentKms(bool wait_vsync);
+  void PresentKms();
 
   /**
    * @brief Shows the picture in the framebuffer.
@@ -256,15 +295,37 @@ private:
    */
   void PresentFramebuffer(bool wait_vsync);
 
+  /** @brief Converts and shows the posted frame; a worker core. */
+  void PresentOnWorker();
+
+  /**
+   * @brief Waits on core 1 for the next refresh of a display that refreshes
+   *        on the clock alone, `prvsly::kClockRefreshHz` times a second on a
+   *        grid from the last one (`prvsly::NextClockRefresh()`), as
+   *        `AwaitRefresh()` waits without a framebuffer.
+   */
+  void WaitForClockRefresh();
+
+  /** @brief Runs the picture job; the work queue calls it. @param context This `Pi4Video`. */
+  static void RunPictureJob(void *context);
+
+  /** @brief Waits until no worker reads the picture or changes the display. */
+  void AwaitPicture() const { while (!m_PictureJob.Idle()) {} }
+
   /// The `video_driver` option, from `Initialize()`; `Driver::Firmware` at
   /// the start.
   Driver m_Driver = Driver::Firmware;
-  kms::Size m_Display;                   ///< The display's size, at the start.
+  /// The display's size, as the firmware reported it at the start; `0` by
+  /// `0` at first and without a framebuffer.
+  kms::Size m_Display;
 
   av::FramebufferScreen m_Framebuffer;   ///< The firmware's framebuffer.
-  /// Whether `Initialize()` took it; `false` at the start, and every call
-  /// but `Initialize()` then does nothing.
+  /// Whether `Initialize()` took it; `false` at the start and without a
+  /// display, and the picture is then laid out and shown nowhere.
   bool m_bHaveFramebuffer = false;
+  /// When the last refresh on the clock was due, in ticks of Circle's
+  /// clock (`WaitForClockRefresh()`); `0`, none yet, at the start.
+  std::uint64_t m_nClockRefresh = 0;
   /// The direct display driver, when it is in use; none with
   /// `Driver::Firmware`, when it can't take the port, and after a fall back.
   std::unique_ptr<av::KmsScreen> m_Kms;
@@ -292,6 +353,17 @@ private:
   /// The bordered copy's size and the picture's place in it
   /// (`av::BorderPicture()`); none at the start.
   av::Bordered m_BorderedLayout;
+
+  /// The work queue, from `Initialize()`; never null once a frame can be shown.
+  prvsly::Workers *m_pWorkers = nullptr;
+  /// The frame a worker converts and shows; idle whenever core 1 may change the source again.
+  prvsly::FunctionJob m_PictureJob{RunPictureJob, this};
+  /// Whether the posted frame waits for the vertical blank on its worker:
+  /// only in the firmware's framebuffer; `false` at the start.
+  bool m_bWaitVsync = false;
+  /// The HVS's frame count as the last frame was posted, which
+  /// `AwaitRefresh()` waits past; `0` at the start and without the HVS.
+  unsigned m_nRefreshFrom = 0;
 };
 
 #endif  // PRVSLY_BOARDS_RASPBERRY_PI_PICTURE_VIDEO_OUTPUT_HPP_

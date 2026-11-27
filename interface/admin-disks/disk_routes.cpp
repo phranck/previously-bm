@@ -10,6 +10,7 @@
 #include "core/memory/span_at.hpp"
 #include "interface/admin-disks/card_layout.hpp"
 #include "interface/admin-disks/card_name.hpp"
+#include "interface/admin-disks/disk_release.hpp"
 #include "interface/admin-disks/disk_reasons.hpp"
 #include "interface/admin-disks/files_tree.hpp"
 #include "interface/admin-disks/known_systems.hpp"
@@ -27,7 +28,7 @@ namespace prvsly::admin {
 
 namespace {
 
-constexpr std::string_view kPathSetup = "/api/setup";              ///< `GET`: the systems and the copy under way.
+// `GET kPathSetup` (`capabilities.hpp`) reads the systems and the job under way; its `POST` starts a fetch, where the set has a fetcher.
 constexpr std::string_view kPathDisk = "/api/disk";                ///< `POST`: the disk the machine boots.
 constexpr std::string_view kPathDisc = "/api/disc";                ///< `POST`: a disc into a drive.
 constexpr std::string_view kPathDiscEject = "/api/disc/eject";     ///< `POST`: a disc out of its drive.
@@ -39,12 +40,15 @@ constexpr std::string_view kKeyDisc = "disc";      ///< `POST /api/disc`'s one k
 constexpr std::string_view kKeySlot = "slot";      ///< `POST /api/disc/eject`'s one key: the drive.
 constexpr std::string_view kKeySystem = "system";  ///< The copies' key of the system.
 constexpr std::string_view kKeyBackup = "backup";  ///< `POST /api/disk/restore`'s key of the copy.
+constexpr std::string_view kKeyDo = "do";          ///< `POST /api/setup`'s key of the job.
 
 constexpr std::array<std::string_view, 1> kDiskKeys{kKeyDisk};                  ///< The keys `POST /api/disk` takes.
 constexpr std::array<std::string_view, 1> kDiscKeys{kKeyDisc};                  ///< The keys `POST /api/disc` takes.
 constexpr std::array<std::string_view, 1> kEjectKeys{kKeySlot};                 ///< The keys `POST /api/disc/eject` takes.
 constexpr std::array<std::string_view, 1> kBackupKeys{kKeySystem};              ///< The keys `POST /api/disk/backup` takes.
 constexpr std::array<std::string_view, 2> kRestoreKeys{kKeySystem, kKeyBackup}; ///< The keys `POST /api/disk/restore` takes.
+constexpr std::array<std::string_view, 2> kSetupKeys{kKeyDo, kKeySystem};       ///< The keys `POST /api/setup` takes.
+constexpr std::array<std::string_view, 1> kSetupJobs{kJobFetch};                ///< The jobs `POST /api/setup` takes, which `SetupJobs()` answers and `AskSetup()` checks against.
 
 constexpr std::string_view kKeyMachine = "machine";   ///< What was chosen.
 constexpr std::string_view kKeyLines = "lines";       ///< The settings the change wrote.
@@ -139,13 +143,15 @@ std::int64_t Differences(const SlotState &slot, next::ScsiDevice device, std::st
 RouteAccess DiskRoutes::AccessOf(http::Method method, std::string_view path) const {
   const bool is_get = method == http::Method::kGet && path == kPathSetup;
   const bool is_post = method == http::Method::kPost &&
-                       (path == kPathDisk || path == kPathDisc || path == kPathDiscEject || path == kPathBackup || path == kPathRestore);
+                       (path == kPathDisk || path == kPathDisc || path == kPathDiscEject || path == kPathBackup || path == kPathRestore || (path == kPathSetup && m_pFetcher != nullptr));
   return is_get || is_post ? RouteAccess::kSession : RouteAccess::kNone;
 }
 
 void DiskRoutes::Handle(const Request &request, Answer &answer) {
   const std::string_view path = request.head->path;
-  if (path == kPathSetup) {
+  if (path == kPathSetup && request.head->method == http::Method::kPost) {
+    AskSetup(request, answer);
+  } else if (path == kPathSetup) {
     ShowSetup(answer);
   } else if (path == kPathDisk) {
     BootDisk(request, answer);
@@ -158,87 +164,109 @@ void DiskRoutes::Handle(const Request &request, Answer &answer) {
   }
 }
 
-JsonBody *DiskRoutes::TakeBody(Answer &answer) {
-  JsonBody *body = m_Bodies.Take();
-  if (body == nullptr) {
-    answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
-  }
-  return body;
-}
-
-void DiskRoutes::Send(JsonBody &body, int status, std::string_view reason, Answer &answer) {
-  if (!body.Finish()) {
-    body.Release();  // no answer reads it, so no connection gives it back
-    answer.Refuse(http::kStatusServerError, kReasonServerError);
-    return;
-  }
-  answer.SetStatus(status);
-  if (!reason.empty()) {
-    answer.NameReason(reason);
-  }
-  answer.SetSource(body, kJsonContentType);
-}
-
 void DiskRoutes::WriteFolders(json::Writer &entries) { WriteFileFolders(entries, *m_pStore, m_pStore->ReadSlots(), m_Listings); }
 
-bool DiskRoutes::AnySystemHere() {
-  return std::ranges::any_of(kKnownSystems, [this](const KnownSystem &system) { return DiskOf(*m_pStore, system, m_Listings.systems).has_value(); });
+bool DiskRoutes::AnySystemHere() { return AnySystemOnCard(*m_pStore, m_Listings); }
+
+std::optional<std::string_view> DiskRoutes::BootedSystem() {
+  const Slots slots = m_pStore->ReadSlots();
+  const std::string_view booting = BootingImage(slots);
+  if (booting.empty()) {
+    return std::nullopt;
+  }
+  if (const KnownSystem *held = SystemOnBootDisk(booting)) {
+    return held->identifier;
+  }
+  for (const KnownSystem &system : kKnownSystems) {
+    const std::optional<TextLine> disk = DiskOf(*m_pStore, system, m_Listings.systems);
+    if (disk && disk->View() == booting) {
+      return system.identifier;
+    }
+  }
+  return std::nullopt;
 }
 
-void DiskRoutes::ShowSetup(Answer &answer) {
-  JsonBody *body = TakeBody(answer);
-  if (body == nullptr) {
-    return;
+const KnownSystem *DiskRoutes::SystemOnBootDisk(std::string_view booting) {
+  const bool copying = m_Job.State() == CopyState::kRunning;
+  if (copying || m_ReadImage.View() != booting) {
+    m_pReadSystem = SystemOnDisk(*m_pStore, booting);
+    if (copying || !m_ReadImage.Set(booting)) {
+      m_ReadImage.Clear();
+    }
   }
-  json::Writer &out = body->Begin();
-  out.BeginObject();
-  WriteSetupFields(out, *m_pStore, m_pStore->ReadSlots(), m_Job, m_pPlatform->Version(), m_Listings.systems);
-  out.EndObject();
-  Send(*body, http::kStatusOk, {}, answer);
+  return m_pReadSystem;
+}
+
+void DiskRoutes::Tick(double now) {
+  m_Job.Tick(now);
+  if (m_pFetcher != nullptr) {
+    m_pFetcher->Tick(now);
+  }
+}
+
+std::span<const std::string_view> DiskRoutes::SetupJobs() const { return m_pFetcher != nullptr ? std::span<const std::string_view>(kSetupJobs) : std::span<const std::string_view>{}; }
+
+const JobRecord *DiskRoutes::LastRecord() const {
+  const JobRecord *copy = m_Job.State() == CopyState::kNone ? nullptr : &m_Job.Record();
+  const JobRecord *fetch = m_pFetcher != nullptr ? m_pFetcher->Record() : nullptr;
+  if (copy == nullptr || fetch == nullptr) {
+    return copy != nullptr ? copy : fetch;
+  }
+  return fetch->started_at > copy->started_at ? fetch : copy;
+}
+
+bool DiskRoutes::Busy() const { return m_Job.State() == CopyState::kRunning || (m_pFetcher != nullptr && m_pFetcher->Running()); }
+
+void DiskRoutes::ShowSetup(Answer &answer) {
+  SendJson(answer, m_Bodies, [this](json::Writer &out) {
+    out.BeginObject();
+    WriteSetupFields(out, *m_pStore, m_pStore->ReadSlots(), LastRecord(), m_pPlatform->Version(), m_Listings.systems, *m_pCapabilities);
+    out.EndObject();
+  });
 }
 
 void DiskRoutes::Respond(bool ok, const Told &told, Tail tail, Answer &answer) {
-  JsonBody *body = TakeBody(answer);
-  if (body == nullptr) {
-    return;
+  answer.SetStatus(ok ? http::kStatusOk : http::kStatusConflict);
+  if (!ok) {
+    answer.NameReason(told.reason);
   }
-  json::Writer &out = body->Begin();
-  out.BeginObject();
-  out.Key(kAnswerKeyOk);
-  out.Bool(ok);
-  out.Key(kAnswerKeyReason);
-  out.String(told.reason);
-  if (told.with_asked) {
-    out.Key(kKeyAsked);
-    if (told.asked) {
-      out.String(*told.asked);
-    } else {
-      out.Null();
+  SendJson(answer, m_Bodies, [&](json::Writer &out) {
+    out.BeginObject();
+    out.Key(kAnswerKeyOk);
+    out.Bool(ok);
+    out.Key(kAnswerKeyReason);
+    out.String(told.reason);
+    if (told.with_asked) {
+      out.Key(kKeyAsked);
+      if (told.asked) {
+        out.String(*told.asked);
+      } else {
+        out.Null();
+      }
     }
-  }
-  if (told.name) {
-    out.Key(kKeyName);
-    out.String(*told.name);
-  }
-  if (told.machine) {
-    out.Key(kKeyMachine);
-    out.String(*told.machine);
-  }
-  if (told.lines) {
-    out.Key(kKeyLines);
-    out.Integer(*told.lines);
-  }
-  if (told.job) {
-    out.Key(kKeyJob);
-    out.String(*told.job);
-  }
-  if (tail == Tail::kSetup) {
-    WriteSetupFields(out, *m_pStore, m_pStore->ReadSlots(), m_Job, m_pPlatform->Version(), m_Listings.systems);
-  } else {
-    m_pStatus->WriteStatus(out);
-  }
-  out.EndObject();
-  Send(*body, ok ? http::kStatusOk : http::kStatusConflict, ok ? std::string_view{} : told.reason, answer);
+    if (told.name) {
+      out.Key(kKeyName);
+      out.String(*told.name);
+    }
+    if (told.machine) {
+      out.Key(kKeyMachine);
+      out.String(*told.machine);
+    }
+    if (told.lines) {
+      out.Key(kKeyLines);
+      out.Integer(*told.lines);
+    }
+    if (told.job) {
+      out.Key(kKeyJob);
+      out.String(*told.job);
+    }
+    if (tail == Tail::kSetup) {
+      WriteSetupFields(out, *m_pStore, m_pStore->ReadSlots(), LastRecord(), m_pPlatform->Version(), m_Listings.systems, *m_pCapabilities);
+    } else {
+      m_pStatus->WriteStatus(out);
+    }
+    out.EndObject();
+  });
 }
 
 void DiskRoutes::BootDisk(const Request &request, Answer &answer) {
@@ -349,13 +377,38 @@ void DiskRoutes::Copy(CopyKind kind, const Request &request, Answer &answer) {
     Respond(false, Told::Of(kReasonNoSuchSystem), Tail::kSetup, answer);
     return;
   }
-  if (m_Job.State() == CopyState::kRunning) {
+  if (Busy()) {
     Respond(false, Told::Of(kReasonOneAtATime), Tail::kSetup, answer);
     return;
   }
   const SentName backup_sent(document, kKeyBackup);
-  m_Job.Start(kind, system, backup_sent.View(), request.now, m_Listings.systems);
+  m_Job.Start(kind, system, backup_sent.View(), m_Starts.Next(request.now), request.now, m_Listings.systems);
   Respond(true, Told::Of(kReasonSetupAsked).Job(restoring ? kJobRestore : kJobBackUp), Tail::kSetup, answer);
+}
+
+void DiskRoutes::AskSetup(const Request &request, Answer &answer) {
+  json::Document document;
+  if (!ReadBody(request.body, kSetupKeys, document)) {
+    answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  const SentName job_sent(document, kKeyDo);
+  if (job_sent.Kind() != NameKind::kName || std::ranges::find(kSetupJobs, job_sent.View()) == kSetupJobs.end()) {
+    Respond(false, Told::Of(kReasonNoSuchJob), Tail::kSetup, answer);
+    return;
+  }
+  const SentName system_sent(document, kKeySystem);
+  const KnownSystem *system = system_sent.Kind() == NameKind::kName ? FindSystem(system_sent.View()) : nullptr;
+  if (system_sent.Kind() != NameKind::kAbsent && system == nullptr) {
+    Respond(false, Told::Of(kReasonNoSuchSystem), Tail::kSetup, answer);
+    return;
+  }
+  if (Busy()) {
+    Respond(false, Told::Of(kReasonOneAtATime), Tail::kSetup, answer);
+    return;
+  }
+  m_pFetcher->Start(system, m_Starts.Next(request.now), request.now, m_Listings.systems);
+  Respond(true, Told::Of(kReasonSetupAsked).Job(kJobFetch), Tail::kSetup, answer);
 }
 
 }  // namespace prvsly::admin

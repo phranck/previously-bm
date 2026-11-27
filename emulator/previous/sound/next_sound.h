@@ -48,12 +48,15 @@ unsigned prvsly_next_sound_open(void);
 void prvsly_next_sound_feed_silence(void);
 
 /**
- * @brief Plays two seconds of a 440 Hz tone (the A above middle C), to
- *        check the sound's pitch, and returns when it is queued.
+ * @brief Starts two seconds of a 440 Hz tone (the A above middle C), to
+ *        check the sound's pitch, and queues what the output has room for
+ *        now.
  *
- * The menu's two test tones call it (`src/port/menu.c`), and the log hears
- * `"sound: test tone, 440 Hz at "` and the rate. Without an output it does
- * nothing.
+ * The F12 menu's Sound panel's Play NeXT Tone and Play Test Tone call it
+ * (`interface/f12/front/menu_front.cpp`), and the log hears
+ * `"sound: test tone, 440 Hz at "` and the rate. It returns at once; the
+ * rest plays as `prvsly_next_sound_test_tone_step()` is called. A tone
+ * started again begins again. Without an output it does nothing.
  *
  * @param next_way `0` to write it at the output's rate, at the volume;
  *        any other value to make it at the NeXT's 44.1 kHz and send it the
@@ -63,12 +66,27 @@ void prvsly_next_sound_feed_silence(void);
 void prvsly_next_sound_test_tone(int next_way);
 
 /**
+ * @brief Plays on the test tone: queues as much of what is left as the
+ *        output has room for now, and returns without waiting for more.
+ *
+ * The F12 menu calls it on each of its rounds, before
+ * `prvsly_next_idle()`, which would put silence between the tone's pieces
+ * otherwise; so the menu's pointer and picture go on while the tone plays.
+ * What is left of a tone when the menu closes is not played.
+ *
+ * @return `1` while some of the tone is left; `0` once it has all been
+ *         queued, and without a tone started.
+ */
+int prvsly_next_sound_test_tone_step(void);
+
+/**
  * @brief The volume.
  *
  * The `volume` setting, read once, at the first call; `100` without it,
  * and a number outside `0` to `PRVSLY_SETTING_VOLUME_MAX` counts as the
- * nearer end. Every write to the output is turned down to it, and the menu
- * shows it and offers it in steps of `10` (`src/port/menu.c`).
+ * nearer end. Every write to the output is turned down to it, and the F12
+ * menu's Sound panel shows it and offers it in steps of `10`
+ * (`interface/f12/menu_settings.hpp`).
  *
  * @return `0` (silent) to `PRVSLY_SETTING_VOLUME_MAX`, `100` (full).
  */

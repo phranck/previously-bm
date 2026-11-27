@@ -1,20 +1,24 @@
 #
-# Previous, its CPU core and zlib, built into $(B)/libprevious.a for a Pi's
+# Previous, its CPU core, zlib and the LZMA SDK's decoder
+# (scripts/build/lzma_sdk.mk), built into $(B)/libprevious.a for a Pi's
 # kernel (scripts/build/kernel.mk) and for the desktop simulator
 # (scripts/build/desktop.mk). Both include this after setting:
 #
 #   B                      the build's folder
 #   PREVIOUS_CC            the C compiler
+#   PREVIOUS_CXX           the C++ compiler
 #   PREVIOUS_AR            the archiver
 #   PREVIOUS_BOARD_CFLAGS  the build's own C flags (a Pi's Circle flags,
 #                          the desktop's sanitizers)
+#   PREVIOUS_BOARD_CXXFLAGS the build's own C++ flags
 #   PREVIOUS_BOARD_PREFIX  what is included before each of Previous's files
 #                          after emulator/previous/host/prefix.h
 #   PREVIOUS_BOARD_SLIRP   what SLiRP needs of the build's C library
 #
 # and get PREVIOUS_LIB, PREVIOUS_GEN (the folder of the CPU core's
-# generated headers), PREVIOUS_INCLUDES, PREVIOUS_PREFIX and
-# PREVIOUS_SLIRP_CFLAGS for the rules of the menu and of the modules.
+# generated headers), PREVIOUS_INCLUDES and PREVIOUS_PREFIX for the rules of
+# the menu and of the modules, with PREVIOUS and PREVIOUS_SLIRP_CFLAGS from
+# scripts/build/previous_flags.mk.
 #
 # Which sources are built comes from Previous's and zlib's own CMake files
 # (scripts/build/previous_sources.py), written to $(B)/previous_sources.mk
@@ -23,13 +27,20 @@
 # programs built for the computer doing the build, build68k and gencpu, as
 # Previous's build does for a cross compile (src/cpu/CMakeLists.txt).
 # Every object is built again when the flags it was built with change
-# ($(B)/previous_flags). Patches in patches/previous/ are applied to a copy
-# of the files they change, $(B)/previous-patched.
+# ($(B)/previous_flags), and when a header it includes changes: each writes
+# its dependency file beside it as it is compiled
+# (scripts/build/dependencies.mk), and those files are read at the end of
+# this one. Patches in patches/previous/ are applied to a copy of the files
+# they change, $(B)/previous-patched (scripts/build/previous_patches.mk).
 #
 
 include scripts/build/stamp.mk
+include scripts/build/compiler_cache.mk
+include scripts/build/dependencies.mk
+include scripts/build/previous_flags.mk
+include scripts/build/previous_patches.mk
+include scripts/build/lzma_sdk.mk
 
-PREVIOUS := third_party/previous/src
 ZLIB := third_party/zlib
 PREVIOUS_GEN := $(B)/gen
 PREVIOUS_LIB := $(B)/libprevious.a
@@ -38,23 +49,60 @@ PREVIOUS_FLAGS_STAMP := $(B)/previous_flags
 HOSTCC ?= cc
 
 # patches/previous/*.diff change files of third_party/previous/src itself,
-# of its CPU core's folder or of its slirp folder: the diffs' paths are
-# relative to third_party/previous (a/src/dma.c, a/src/cpu/memory.c,
-# a/src/slirp/ntp.c). The build applies them to a copy of those files, and
-# the working tree stays as the export was made. A copy of a CPU core's file
-# finds the headers beside the original through the CPU core's folder on the
-# include path (PREVIOUS_INCLUDE_DIRS), where no folder before it there has a
-# header of the same name, and is built with the flags the original would
-# have been, as the other files of src/ are.
-PREVIOUS_PATCHES := $(sort $(wildcard patches/previous/*.diff))
+# of its CPU core's folder, of its slirp folder, or the NeXTdimension's C++
+# sources directly in its dimension folder: the diffs' paths are relative to
+# third_party/previous (a/src/dma.c, a/src/cpu/memory.c, a/src/slirp/ntp.c,
+# a/src/dimension/nd_devs.cpp). A copy of a CPU core's or of a NeXTdimension
+# file finds the headers beside the original through that folder on the
+# include path (PREVIOUS_INCLUDE_DIRS), where no folder before it there has
+# a header of the same name, and is built with the flags the original would
+# have been, as the other files of src/ are. The NeXTdimension's are C++,
+# every other one is C, and the only headers a patch may change are the CPU
+# core's (below).
 PREVIOUS_PATCHED := $(if $(PREVIOUS_PATCHES),$(sort $(patsubst src/%,%,$(shell sed -n 's|^+++ b/||p' $(PREVIOUS_PATCHES)))))
 PREVIOUS_PATCHED_SLIRP := $(filter slirp/%,$(PREVIOUS_PATCHED))
 PREVIOUS_PATCHED_CPU := $(filter cpu/%,$(PREVIOUS_PATCHED))
-ifneq ($(findstring /,$(filter-out $(PREVIOUS_PATCHED_SLIRP) $(PREVIOUS_PATCHED_CPU),$(PREVIOUS_PATCHED)) $(patsubst cpu/%,%,$(PREVIOUS_PATCHED_CPU))),)
-$(error patches/previous may change only files directly in third_party/previous/src, its cpu folder or its slirp folder: $(PREVIOUS_PATCHED))
+PREVIOUS_PATCHED_DIMENSION := $(filter dimension/%,$(PREVIOUS_PATCHED))
+ifneq ($(findstring /,$(filter-out $(PREVIOUS_PATCHED_SLIRP) $(PREVIOUS_PATCHED_CPU) $(PREVIOUS_PATCHED_DIMENSION),$(PREVIOUS_PATCHED)) \
+                      $(patsubst cpu/%,%,$(PREVIOUS_PATCHED_CPU)) $(patsubst dimension/%,%,$(PREVIOUS_PATCHED_DIMENSION))),)
+$(error patches/previous may change only files directly in third_party/previous/src, its cpu folder, its slirp folder or its dimension folder: $(PREVIOUS_PATCHED))
 endif
 PREVIOUS_PATCHED_DIR := $(B)/previous-patched
 PREVIOUS_PATCHED_STAMP := $(PREVIOUS_PATCHED_DIR)/.patched
+
+# The CPU core's headers the patches change (cpu/cpummu.h). A source beside
+# such a header finds the original before any include path, so every C
+# source of the cpu folder that includes one is copied beside the patched
+# header and built from the copy, as a patched source is. Every other file
+# finds the patched header in the copy's cpu folder, which comes right
+# before the original on the include path (PREVIOUS_FOLDER_BEFORE_cpu,
+# scripts/build/previous_flags.mk), and is compiled once the copy is made.
+# A header of the cpu folder that includes a patched one would go on reading
+# the original beside it, so the build stops on one.
+PREVIOUS_PATCHED_HEADERS := $(filter %.h,$(PREVIOUS_PATCHED_CPU))
+ifneq ($(strip $(filter-out %.c,$(filter-out $(PREVIOUS_PATCHED_DIMENSION) $(PREVIOUS_PATCHED_HEADERS),$(PREVIOUS_PATCHED))) \
+               $(filter-out %.cpp,$(PREVIOUS_PATCHED_DIMENSION))),)
+$(error patches/previous may change only C sources, the headers of the cpu folder, and C++ sources in the dimension folder: $(PREVIOUS_PATCHED))
+endif
+# $(call prvsly_previous_including,HEADER): the files of the cpu folder,
+# relative to third_party/previous/src, that include HEADER (cpu/cpummu.h)
+# with a quoted #include.
+prvsly_previous_including = $(patsubst $(PREVIOUS)/%,%,$(shell grep -lE \
+        '^[[:space:]]*$(prvsly_hash)[[:space:]]*include[[:space:]]*"$(subst .,\.,$(notdir $(1)))"' \
+        $(PREVIOUS)/cpu/*.c $(PREVIOUS)/cpu/*.h))
+PREVIOUS_HEADER_INCLUDERS := $(sort $(foreach header,$(PREVIOUS_PATCHED_HEADERS),$(call prvsly_previous_including,$(header))))
+PREVIOUS_HEADERS_INCLUDING := $(filter-out $(PREVIOUS_PATCHED_HEADERS),$(filter %.h,$(PREVIOUS_HEADER_INCLUDERS)))
+ifneq ($(PREVIOUS_HEADERS_INCLUDING),)
+$(error patches/previous may change only headers of the cpu folder that no other header there includes: $(PREVIOUS_HEADERS_INCLUDING))
+endif
+# Every file of src/ the library's copy holds: the patched ones, and the
+# sources that read a patched header beside it.
+PREVIOUS_COPIED := $(sort $(PREVIOUS_PATCHED) $(filter %.c,$(PREVIOUS_HEADER_INCLUDERS)))
+PREVIOUS_FOLDER_BEFORE_cpu := $(if $(PREVIOUS_PATCHED_HEADERS),$(PREVIOUS_PATCHED_DIR)/src/cpu)
+# What has to be made before any file that reads Previous's headers is
+# compiled: the copy, where it holds a header. The kernel's and the desktop's
+# own objects wait for it as well.
+PREVIOUS_HEADERS_MADE := $(if $(PREVIOUS_PATCHED_HEADERS),$(PREVIOUS_PATCHED_STAMP))
 
 $(PREVIOUS_SOURCES_MK): scripts/build/previous_sources.py $(PREVIOUS)/CMakeLists.txt \
                         $(wildcard $(PREVIOUS)/*/CMakeLists.txt) $(ZLIB)/CMakeLists.txt
@@ -65,54 +113,47 @@ $(PREVIOUS_SOURCES_MK): scripts/build/previous_sources.py $(PREVIOUS)/CMakeLists
 # than the CMake files; make then reads its makefiles again.
 -include $(PREVIOUS_SOURCES_MK)
 
-# Previous's include folders, in its build's order (src/CMakeLists.txt),
-# after the one with config.h and <SDL3/SDL.h> (emulator/previous/host/).
-PREVIOUS_INCLUDE_DIRS := includes debug dsp softfloat dimension cpu
-PREVIOUS_INCLUDES = -I $(PRVSLY_PREVIOUS_INCLUDE) $(addprefix -I $(PREVIOUS)/,$(PREVIOUS_INCLUDE_DIRS)) \
-                    -I $(PREVIOUS) -I $(PREVIOUS_GEN) -I $(ZLIB)
+# Previous's include folders (scripts/build/previous_flags.mk), then the CPU
+# core's generated headers and zlib's.
+PREVIOUS_INCLUDES = $(PREVIOUS_SOURCE_INCLUDES) -I $(PREVIOUS_GEN) -I $(ZLIB) -isystem emulator/previous/dimension
 PREVIOUS_PREFIX = -include $(PRVSLY_PREVIOUS_PREFIX) $(PREVIOUS_BOARD_PREFIX)
 
-# The flags Previous's build gives its sources: the CPU core is WinUAE's
-# and kept in step with it, so its warnings are left alone (-w); -fwrapv as
-# Previous's build has it, as the CPU core counts on signed overflow
-# wrapping. GCC 14 and later make passing an int * for an int32_t * an
-# error; with the 32-bit Arm toolchain int32_t is a long, of the same size.
-# -fno-common puts a variable defined without a value in more than one
-# file into BSS as one, as GCC does by default and Apple's clang does not:
-# the macOS linker otherwise gathers them in a common section whose
-# alignment it has to reduce.
-PREVIOUS_CFLAGS := -std=gnu11 -fwrapv -fno-common -w -Wno-incompatible-pointer-types
-# What SLiRP's CMake build finds (src/slirp/CMakeLists.txt) on a C library
-# with BSD sockets.
-PREVIOUS_SLIRP_CFLAGS := -DHAVE_SYS_IOCTL_H -DHAVE_UNISTD_H -DHAVE_STRERROR
+# The C++ board and bus sources use the project's C++ standard and no C-only
+# flags; the C sources get PREVIOUS_CFLAGS (scripts/build/previous_flags.mk).
+PREVIOUS_CXXFLAGS := $(PRVSLY_CXX_STANDARD) -fwrapv -fno-common -w
 # What zlib's configure script would find (zconf.h).
 ZLIB_CFLAGS := -DHAVE_UNISTD_H -DHAVE_STDARG_H -fno-common -w
 
-PREVIOUS_FLAGS = $(PREVIOUS_BOARD_CFLAGS) $(PREVIOUS_CFLAGS) $(PREVIOUS_INCLUDES) $(PREVIOUS_PREFIX)
-# SLiRP's and Previous's servers' socket calls are the NeXT network's
-# (emulator/previous/sockets/socket_redirect.h, with the tree's root for
-# its quoted includes).
-SOCKET_REDIRECT := emulator/previous/sockets/socket_redirect.h
-SLIRP_FLAGS = $(PREVIOUS_FLAGS) -I $(PREVIOUS)/slirp $(PREVIOUS_SLIRP_CFLAGS) $(PREVIOUS_BOARD_SLIRP) -iquote . \
+PREVIOUS_FLAGS = $(PREVIOUS_BOARD_CFLAGS) $(PREVIOUS_CFLAGS) $(PREVIOUS_INCLUDES) $(PREVIOUS_PREFIX) -iquote .
+PREVIOUS_CXX_FLAGS = $(PREVIOUS_BOARD_CXXFLAGS) $(PREVIOUS_CXXFLAGS) $(PREVIOUS_INCLUDES) $(PREVIOUS_PREFIX) -iquote . -isystem emulator/previous/dimension
+SLIRP_FLAGS = $(PREVIOUS_FLAGS) $(PREVIOUS_SLIRP_INCLUDES) $(PREVIOUS_SLIRP_CFLAGS) $(PREVIOUS_BOARD_SLIRP) -iquote . \
               -include $(SOCKET_REDIRECT)
 ZLIB_FLAGS = $(PREVIOUS_BOARD_CFLAGS) $(ZLIB_CFLAGS)
+LZMA_SDK_FLAGS = $(PREVIOUS_BOARD_CFLAGS) $(LZMA_SDK_CFLAGS)
 
-$(call prvsly_write_if_changed,$(PREVIOUS_FLAGS_STAMP),$(PREVIOUS_FLAGS) $(SLIRP_FLAGS) $(ZLIB_FLAGS))
+# The stamp every object depends on holds its flags and the patches the
+# library applies. A patch added or taken away changes which files are built
+# from the copy, and an object built from a copy before has nothing else
+# that tells it its source is now the export's.
+$(call prvsly_write_if_changed,$(PREVIOUS_FLAGS_STAMP),$(PREVIOUS_FLAGS) $(PREVIOUS_CXX_FLAGS) $(SLIRP_FLAGS) $(ZLIB_FLAGS) $(LZMA_SDK_FLAGS) $(PREVIOUS_PATCHES))
 
 # The rules below need the lists, which the first reading hasn't yet.
 ifneq ($(PREVIOUS_CPUGEN_SRCS),)
 
-PREVIOUS_PATCHED_OBJS := $(addprefix $(B)/previous/,$(patsubst %.c,%.o,$(filter-out $(PREVIOUS_PATCHED_SLIRP),$(PREVIOUS_PATCHED))))
+PREVIOUS_PATCHED_OBJS := $(addprefix $(B)/previous/,$(patsubst %.c,%.o,$(filter %.c,$(filter-out $(PREVIOUS_PATCHED_SLIRP) $(PREVIOUS_PATCHED_DIMENSION),$(PREVIOUS_COPIED)))))
 PREVIOUS_PATCHED_SLIRP_OBJS := $(addprefix $(B)/previous/,$(PREVIOUS_PATCHED_SLIRP:.c=.o))
+PREVIOUS_PATCHED_DIMENSION_OBJS := $(addprefix $(B)/previous/,$(PREVIOUS_PATCHED_DIMENSION:.cpp=.o))
 PREVIOUS_GEN_OBJS := $(addprefix $(PREVIOUS_GEN)/,$(PREVIOUS_CPUGEN_SRCS:.c=.o) $(PREVIOUS_CPUDEFS_SRC:.c=.o))
-PREVIOUS_OBJS := $(addprefix $(B)/previous/,$(PREVIOUS_CORE_SRCS:.c=.o)) \
-                 $(addprefix $(B)/previous/cpu/,$(PREVIOUS_CPU_SRCS:.c=.o)) \
+PREVIOUS_OBJS := $(addprefix $(B)/previous/,$(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(PREVIOUS_CORE_SRCS)))) \
+                 $(addprefix $(B)/previous/cpu/,$(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(PREVIOUS_CPU_SRCS)))) \
                  $(PREVIOUS_GEN_OBJS) \
-                 $(addprefix $(B)/previous/softfloat/,$(PREVIOUS_SOFTFLOAT_SRCS:.c=.o)) \
-                 $(addprefix $(B)/previous/dsp/,$(PREVIOUS_DSP_SRCS:.c=.o)) \
-                 $(addprefix $(B)/previous/debug/,$(PREVIOUS_DEBUG_SRCS:.c=.o)) \
-                 $(addprefix $(B)/previous/slirp/,$(PREVIOUS_SLIRP_SRCS:.c=.o)) \
-                 $(addprefix $(B)/zlib/,$(ZLIB_SRCS:.c=.o))
+                 $(addprefix $(B)/previous/softfloat/,$(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(PREVIOUS_SOFTFLOAT_SRCS)))) \
+                 $(addprefix $(B)/previous/dsp/,$(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(PREVIOUS_DSP_SRCS)))) \
+                 $(addprefix $(B)/previous/debug/,$(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(PREVIOUS_DEBUG_SRCS)))) \
+                 $(addprefix $(B)/previous/slirp/,$(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(PREVIOUS_SLIRP_SRCS)))) \
+                 $(addprefix $(B)/previous/dimension/,$(PREVIOUS_DIMENSION_SRCS:.cpp=.o)) \
+                 $(addprefix $(B)/zlib/,$(ZLIB_SRCS:.c=.o)) \
+                 $(addprefix $(B)/lzma-sdk/,$(LZMA_SDK_SRCS:.c=.o))
 
 # The generators, built for this computer with its compiler.
 PREVIOUS_GENERATOR_FLAGS := -I $(PREVIOUS)/cpu -I $(PREVIOUS)/includes -I $(PRVSLY_PREVIOUS_INCLUDE)
@@ -145,54 +186,101 @@ $(addprefix $(PREVIOUS_GEN)/,$(wordlist 2,$(words $(PREVIOUS_CPUGEN_SRCS)),$(PRE
 # takes the first rule that matches).
 $(PREVIOUS_GEN_OBJS): $(PREVIOUS_GEN)/%.o: $(PREVIOUS_GEN)/%.c $(PREVIOUS_FLAGS_STAMP)
 	@echo "  CC    $<"
-	@$(PREVIOUS_CC) $(PREVIOUS_FLAGS) -c -o $@ $<
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(PREVIOUS_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
+	@$(PRVSLY_KEEP_DEPENDENCIES)
 
 # Before the rule below: make 3.81 takes the first that matches.
 $(B)/previous/slirp/%.o: $(PREVIOUS)/slirp/%.c $(SOCKET_REDIRECT) $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	@echo "  CC    $<"
-	@$(PREVIOUS_CC) $(SLIRP_FLAGS) -c -o $@ $<
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(SLIRP_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
+	@$(PRVSLY_KEEP_DEPENDENCIES)
 
 # The files of src/ that patches/previous/ changes are built from a copy of
-# their own, SLiRP's with its flags. Static pattern rules come before the
-# general ones below.
-ifneq ($(PREVIOUS_PATCHED_OBJS)$(PREVIOUS_PATCHED_SLIRP_OBJS),)
+# their own, SLiRP's and the NeXTdimension's with their flags. Static pattern
+# rules come before the general ones below.
+ifneq ($(PREVIOUS_PATCHED_OBJS)$(PREVIOUS_PATCHED_SLIRP_OBJS)$(PREVIOUS_PATCHED_DIMENSION_OBJS),)
 ifneq ($(PREVIOUS_PATCHED_OBJS),)
 $(PREVIOUS_PATCHED_OBJS): $(B)/previous/%.o: $(PREVIOUS_PATCHED_STAMP) $(PREVIOUS_GEN)/cputbl.h $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	@echo "  CC    $(PREVIOUS_PATCHED_DIR)/src/$*.c"
-	@$(PREVIOUS_CC) $(PREVIOUS_FLAGS) -c -o $@ $(PREVIOUS_PATCHED_DIR)/src/$*.c
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(PREVIOUS_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $(PREVIOUS_PATCHED_DIR)/src/$*.c
+	@$(PRVSLY_KEEP_DEPENDENCIES)
 endif
 
 ifneq ($(PREVIOUS_PATCHED_SLIRP_OBJS),)
 $(PREVIOUS_PATCHED_SLIRP_OBJS): $(B)/previous/%.o: $(PREVIOUS_PATCHED_STAMP) $(SOCKET_REDIRECT) $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	@echo "  CC    $(PREVIOUS_PATCHED_DIR)/src/$*.c"
-	@$(PREVIOUS_CC) $(SLIRP_FLAGS) -c -o $@ $(PREVIOUS_PATCHED_DIR)/src/$*.c
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(SLIRP_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $(PREVIOUS_PATCHED_DIR)/src/$*.c
+	@$(PRVSLY_KEEP_DEPENDENCIES)
 endif
 
-$(PREVIOUS_PATCHED_STAMP): $(PREVIOUS_PATCHES) $(addprefix $(PREVIOUS)/,$(PREVIOUS_PATCHED))
-	@rm -rf $(PREVIOUS_PATCHED_DIR) && mkdir -p $(PREVIOUS_PATCHED_DIR)/src
-	@for file in $(PREVIOUS_PATCHED); do mkdir -p $(PREVIOUS_PATCHED_DIR)/src/$$(dirname $$file) && cp $(PREVIOUS)/$$file $(PREVIOUS_PATCHED_DIR)/src/$$file || exit 1; done
-	@for patch in $(PREVIOUS_PATCHES); do \
-		echo "  PATCH $$patch"; patch -s -p1 -d $(PREVIOUS_PATCHED_DIR) < $$patch || exit 1; \
-	done
+ifneq ($(PREVIOUS_PATCHED_DIMENSION_OBJS),)
+$(PREVIOUS_PATCHED_DIMENSION_OBJS): $(B)/previous/%.o: $(PREVIOUS_PATCHED_STAMP) $(PREVIOUS_GEN)/cputbl.h $(PREVIOUS_FLAGS_STAMP)
+	@mkdir -p $(dir $@)
+	@echo "  CPP   $(PREVIOUS_PATCHED_DIR)/src/$*.cpp"
+	@$(call prvsly_compile,$(PREVIOUS_CXX)) $(PREVIOUS_CXX_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $(PREVIOUS_PATCHED_DIR)/src/$*.cpp
+	@$(PRVSLY_KEEP_DEPENDENCIES)
+endif
+
+$(PREVIOUS_PATCHED_STAMP): $(call prvsly_patched_copy_inputs,$(PREVIOUS_PATCHED_DIR),$(PREVIOUS_COPIED),$(PREVIOUS_PATCHES))
+	@$(call prvsly_patched_copy,$(PREVIOUS_PATCHED_DIR),$(PREVIOUS_COPIED),$(PREVIOUS_PATCHES))
 	@touch $@
 endif
+
+# Every file of Previous reads a patched header of the CPU core from the
+# copy, so the copy is made before any of them is compiled.
+ifneq ($(PREVIOUS_HEADERS_MADE),)
+$(PREVIOUS_OBJS): | $(PREVIOUS_HEADERS_MADE)
+endif
+
+$(B)/previous/%.o: $(PREVIOUS)/%.cpp $(PREVIOUS_GEN)/cputbl.h $(PREVIOUS_FLAGS_STAMP)
+	@mkdir -p $(dir $@)
+	@echo "  CPP   $<"
+	@$(call prvsly_compile,$(PREVIOUS_CXX)) $(PREVIOUS_CXX_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
+	@$(PRVSLY_KEEP_DEPENDENCIES)
 
 $(B)/previous/%.o: $(PREVIOUS)/%.c $(PREVIOUS_GEN)/cputbl.h $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	@echo "  CC    $<"
-	@$(PREVIOUS_CC) $(PREVIOUS_FLAGS) -c -o $@ $<
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(PREVIOUS_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
+	@$(PRVSLY_KEEP_DEPENDENCIES)
 
 $(B)/zlib/%.o: $(ZLIB)/%.c $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	@echo "  CC    $<"
-	@$(PREVIOUS_CC) $(ZLIB_FLAGS) -c -o $@ $<
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(ZLIB_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
+	@$(PRVSLY_KEEP_DEPENDENCIES)
+
+$(B)/lzma-sdk/%.o: $(LZMA_SDK)/%.c $(PREVIOUS_FLAGS_STAMP)
+	@mkdir -p $(dir $@)
+	@echo "  CC    $<"
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(LZMA_SDK_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
+	@$(PRVSLY_KEEP_DEPENDENCIES)
 
 $(PREVIOUS_LIB): $(PREVIOUS_OBJS)
 	@echo "  AR    $@"
 	@rm -f $@
 	@$(PREVIOUS_AR) cr $@ $(PREVIOUS_OBJS)
+
+# Each object's dependency file, read where it exists. One that is missing
+# builds its object again, which writes it: an empty rule makes it, so
+# Circle's own %.d rules (its Rules.mk), which preprocess a source a second
+# time with the kernel's flags rather than Previous's, never do. Each object
+# names its own file in a rule without a pattern, which leaves the stem ($*)
+# of the patched copies' rules above as it is.
+PREVIOUS_DEPS := $(PREVIOUS_OBJS:.o=.d)
+ifeq ($(strip $(CHECK_DEPS)),1)
+$(foreach object,$(PREVIOUS_OBJS),$(eval $(object): $(object:.o=.d)))
+$(PREVIOUS_DEPS): ;
+endif
+-include $(wildcard $(PREVIOUS_DEPS))
+
+# A file of the patched copy that a dependency file names is gone while the
+# copy is made again, and for good once its patch is taken away. It is then
+# taken as made, which builds its object again: from the copy, which the
+# object waits for, or from the export.
+$(PREVIOUS_PATCHED_DIR)/src/%: ;
 
 endif

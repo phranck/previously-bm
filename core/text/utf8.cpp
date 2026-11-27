@@ -33,13 +33,8 @@ constexpr std::array<Lead, 4> kLeads{{
     {.mask = 0xF8, .tag = 0xF0, .bytes = 4, .minimum = 0x10000},
 }};
 
-constexpr unsigned kContinuationMask = 0xC0U;      ///< The bits that tell a continuation byte.
-constexpr unsigned kContinuationTag = 0x80U;       ///< Their value: `10xxxxxx`.
 constexpr unsigned kContinuationBits = 0x3FU;      ///< What a continuation byte carries.
 constexpr unsigned kBitsPerContinuation = 6;       ///< How many bits that is.
-constexpr char32_t kLastCodePoint = 0x10FFFF;      ///< The largest code point.
-constexpr char32_t kFirstSurrogate = 0xD800;       ///< The surrogates, which UTF-8 never carries, from here
-constexpr char32_t kLastSurrogate = 0xDFFF;        ///< to here.
 constexpr char32_t kSingleByteLast = 0x7F;         ///< The largest code point written in one byte.
 constexpr char32_t kTwoBytesLast = 0x7FF;          ///< The largest written in two.
 constexpr char32_t kThreeBytesLast = 0xFFFF;       ///< The largest written in three.
@@ -83,14 +78,14 @@ Utf8Step NextCodePoint(std::string_view text) {
     }
     auto code_point = static_cast<char32_t>(first & ~lead.mask);
     for (std::size_t index = 1; index < lead.bytes; ++index) {
-      const unsigned next = static_cast<unsigned char>(At(bytes, index));
-      if ((next & kContinuationMask) != kContinuationTag) {
+      const char next = At(bytes, index);
+      if (!IsContinuationByte(next)) {
         return kMalformed;
       }
-      code_point = static_cast<char32_t>((code_point << kBitsPerContinuation) | (next & kContinuationBits));
+      code_point = static_cast<char32_t>((code_point << kBitsPerContinuation) |
+                                         (static_cast<unsigned>(static_cast<unsigned char>(next)) & kContinuationBits));
     }
-    if (code_point < lead.minimum || code_point > kLastCodePoint ||
-        (code_point >= kFirstSurrogate && code_point <= kLastSurrogate)) {
+    if (code_point < lead.minimum || !IsScalarValue(code_point)) {
       return kMalformed;
     }
     return {.code_point = code_point, .bytes = lead.bytes};
@@ -99,7 +94,7 @@ Utf8Step NextCodePoint(std::string_view text) {
 }
 
 std::size_t EncodeUtf8(char32_t code_point, std::span<char, kUtf8BytesMax> out) {
-  if (code_point > kLastCodePoint || (code_point >= kFirstSurrogate && code_point <= kLastSurrogate)) {
+  if (!IsScalarValue(code_point)) {
     code_point = kReplacementCharacter;
   }
   const auto lead = [code_point](const Lead &kind, unsigned shift) {

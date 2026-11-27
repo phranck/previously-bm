@@ -19,10 +19,15 @@ namespace prvsly::next {
 void CardFolder::Clear() {
   m_nTextUsed = 0;
   m_nRows = 0;
+  m_bComplete = true;
 }
 
-bool CardFolder::Add(std::string_view name, bool folder) {
-  if (name.empty() || m_nRows == kFolderRows || name.size() > m_Text.size() - m_nTextUsed) {
+bool CardFolder::Add(std::string_view name, bool folder, std::string_view note) {
+  if (name.empty()) {
+    return false;
+  }
+  if (m_nRows == kFolderRows || name.size() > m_Text.size() - m_nTextUsed) {
+    m_bComplete = false;
     return false;
   }
   const std::span<char> room = std::span{m_Text}.subspan(m_nTextUsed, name.size());
@@ -30,6 +35,7 @@ bool CardFolder::Add(std::string_view name, bool folder) {
   m_nTextUsed += name.size();
   At(std::span{m_Names}, m_nRows) = {room.data(), room.size()};
   At(std::span{m_Folders}, m_nRows) = folder;
+  At(std::span{m_Notes}, m_nRows) = note;
   ++m_nRows;
   return true;
 }
@@ -52,9 +58,11 @@ void CardFolder::Sort() {
   });
   const std::array<std::string_view, kFolderRows> unsorted_names = m_Names;
   const std::array<bool, kFolderRows> unsorted_folders = m_Folders;
+  const std::array<std::string_view, kFolderRows> unsorted_notes = m_Notes;
   for (std::size_t row = 0; row < rows.size(); ++row) {
     At(std::span{m_Names}, row) = At(std::span{unsorted_names}, At(rows, row));
     At(std::span{m_Folders}, row) = At(std::span{unsorted_folders}, At(rows, row));
+    At(std::span{m_Notes}, row) = At(std::span{unsorted_notes}, At(rows, row));
   }
 }
 

@@ -3,10 +3,12 @@
  * @brief The Circle task the admin's long jobs run in, so the admin's own task answers requests while one runs.
  *
  * A stop, a restart of the NeXT and a switching off of the Pi wait for
- * NeXTSTEP for up to minutes (`admin::KioskJob`). Run in the admin's task,
- * each wait held every other request until it ended; here the job waits in a
- * task of its own (`SleepAsATask()`), and Circle's scheduler gives the
- * admin's task its turns meanwhile. The two tasks and the emulator take turns
+ * NeXTSTEP for up to minutes (`admin::KioskJob`), and a software lookup, the
+ * download of a CD image and the fetch of a disk system's archive wait for the
+ * network. Run in the admin's task,
+ * each wait would hold every other request until it ended; here the job waits
+ * in a task of its own (`SleepAsATask()`), one task for each kind of job, and
+ * Circle's scheduler gives the admin's task its turns meanwhile. The two tasks and the emulator take turns
  * on one core, so the job's record needs no atomics: the admin's task reads
  * it only between two of the job's waits.
  *
@@ -29,14 +31,29 @@ namespace prvsly {
 /// How long the task sleeps between two looks for a job while it has none: `10` ms, so a job begins within that of its request. The admin's task steps every `kAdminStepMilliseconds`, `5`, and the scheduler gives each task a turn about every 16 ms anyway, so a shorter look would only spend task switches.
 inline constexpr unsigned kJobTaskPollMilliseconds = 10;
 
-/// The task's stack: `kAdminTaskStackBytes`, 64 KiB, as the admin's own task has. A job keeps its pictures of the screen on the heap (`admin::Kiosk`), so the stack holds only the calls.
+/// The task's stack: `kAdminTaskStackBytes`, 64 KiB, as the admin's own task has. A job keeps its pictures of the screen on the heap (`admin::Kiosk`), and mbed TLS its session, so the stack holds the calls and a fetch's `fetch::kReceiveBytes`, 4 KiB, of received bytes.
 inline constexpr unsigned kJobTaskStackBytes = kAdminTaskStackBytes;
 
-/** @brief Runs the admin's long jobs, one at a time, for as long as the Pi runs. */
+/// The name of the task the stops, restarts and switchings off run in, in Circle's list of tasks: `"admin-jobs"`.
+inline constexpr const char *kJobTaskName = "admin-jobs";
+
+/// The name of the task the software lookups run in: `"admin-lookup"`.
+inline constexpr const char *kLookupTaskName = "admin-lookup";
+
+/// The name of the task the downloads of CD images run in: `"admin-download"`.
+inline constexpr const char *kDownloadTaskName = "admin-download";
+
+/// The name of the task the fetches of a disk system's archive run in: `"admin-systems"`.
+inline constexpr const char *kSystemFetchTaskName = "admin-systems";
+
+/** @brief Runs the admin's long jobs of one kind, one at a time, for as long as the Pi runs. */
 class JobTask final : public CTask, public admin::JobRunner {
 public:
-  /** @brief A task that registers itself with the scheduler, which runs it from then on; it has no job yet. */
-  JobTask();
+  /**
+   * @brief A task that registers itself with the scheduler, which runs it from then on; it has no job yet.
+   * @param name Its name in Circle's list of tasks: `kJobTaskName`, `kLookupTaskName`, `kDownloadTaskName` or `kSystemFetchTaskName`; it lives as long as the Pi runs.
+   */
+  explicit JobTask(const char *name);
 
   /**
    * @brief Takes a job, which the task runs at its next look.

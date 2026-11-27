@@ -55,7 +55,7 @@ public:
    * @brief Reads the command line and the settings file, once.
    * @param command_line The command line, any text, as `cmdline.txt` holds
    *        one; the simulator passes `PRVSLY_CMDLINE`, empty without it
-   *        (`boards/desktop/simulator/main.cpp`).
+   *        (`boards/desktop/simulator/previously_sim.cpp`).
    * @param path The settings file's path, which `Save()` writes to; the
    *        simulator passes `PRVSLY_SETTINGS_FILE`, `previously.cfg` in the
    *        folder it runs in. A file not there holds no settings, and only its

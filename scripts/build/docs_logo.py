@@ -5,25 +5,34 @@ the Pi 5 racing in from the left, out of the hero at previous.li.
     python3 scripts/build/docs_logo.py
 
 The hero is drawn by site/hero.py in phranck/previous.li, and that is the one
-source of this board and its trail. This fetches site/hero.svg from main, keeps
-the board's trail and the board, which are the first picture and the first
-drawing in it, and writes them as scripts/build/docs-logo.svg, cut to their own
-box. scripts/build/docs.py hands that file to Doxygen. Run this again whenever
-the website's hero changes, and commit what it writes.
+source of this board and its trail. This fetches site/hero.svg as it is in the
+commit HERO_COMMIT, keeps it only with the SHA-256 HERO_SHA256 (pinned.py),
+keeps the board's trail and the board, which are the first picture and the
+first drawing in it, and writes them as scripts/build/docs-logo.svg, cut to
+their own box. scripts/build/docs.py hands that file to Doxygen. To follow a
+new hero, set HERO_COMMIT to the website's commit and HERO_SHA256 to its
+hero's digest, which `curl -sL URL | shasum -a 256` gives, run this again, and
+commit what it writes.
 
 Only Python's standard library is needed (docs/adr/0008).
 """
 
 import os
 import sys
-import urllib.error
-import urllib.request
 import xml.etree.ElementTree as ElementTree
+
+import pinned
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DESTINATION = os.path.join(ROOT, "scripts", "build", "docs-logo.svg")
-# Where the website keeps its hero on main.
-HERO = "https://raw.githubusercontent.com/phranck/previous.li/main/site/hero.svg"
+# Where a fetched hero is kept, named by its commit, so it is fetched once.
+CACHE = os.path.join(ROOT, "build", "docs-logo")
+# The website's commit the logo is cut from: the last that changed its hero.
+HERO_COMMIT = "978bf2460bc568157fbf107275b12ad3e7293883"
+# The SHA-256 of site/hero.svg in HERO_COMMIT; a hero with any other is refused.
+HERO_SHA256 = "ffebbd41a57dbef12c0a0fc458d5c4c770c432296b9d7ccf1c4ac9057ff9b1b6"
+# Where the website keeps its hero in a commit.
+HERO_URL = "https://git.layered.work/phranck/previous.li/raw/commit/{commit}/site/hero.svg"
 
 SVG = "http://www.w3.org/2000/svg"
 XLINK = "http://www.w3.org/1999/xlink"
@@ -79,13 +88,17 @@ def racing_board(hero):
             + ElementTree.tostring(logo, encoding="unicode") + "\n")
 
 
-def fetched(url):
-    """The text at URL. Raises LogoError where it can't be had."""
+def hero(commit=HERO_COMMIT, sha256=HERO_SHA256, cache=CACHE, url=HERO_URL):
+    """The text of the website's hero in COMMIT, fetched from URL into CACHE
+    first where it is not there, and kept only with the SHA-256 SHA256.
+    Raises LogoError where it can't be had or has another digest."""
+    name = "hero-%s.svg" % commit
     try:
-        with urllib.request.urlopen(url) as answer:
-            return answer.read().decode("utf-8")
-    except urllib.error.URLError as error:
-        raise LogoError("%s: %s" % (url, error.reason)) from error
+        path = pinned.fetch(url.format(commit=commit), sha256, os.path.join(cache, name), name)
+    except pinned.PinError as error:
+        raise LogoError(str(error)) from error
+    with open(path, encoding="utf-8") as text:
+        return text.read()
 
 
 def main(arguments):
@@ -94,7 +107,7 @@ def main(arguments):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     try:
-        logo = racing_board(fetched(HERO))
+        logo = racing_board(hero())
     except LogoError as error:
         print("docs_logo: %s" % error, file=sys.stderr)
         return 1

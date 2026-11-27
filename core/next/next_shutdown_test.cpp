@@ -5,8 +5,10 @@
 // what the Pi does once the NeXT has switched itself off, a later request in
 // place of an earlier one, the wait running out once and only after its time,
 // a NeXT switching itself off without a request, a request asked again
-// starting the wait anew, and a restart that still waits after its lapse and
-// restarts the Pi once the NeXT has switched itself off.
+// starting the wait anew, a restart that still waits after its lapse and
+// restarts the Pi once the NeXT has switched itself off, and a start of the
+// NeXT with the Pi left on, which still waits after its lapse as a restart
+// does, and when NeXTSTEP's Power panel is looked for while a request waits.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -65,11 +67,45 @@ void TestLapsedRestart() {
         "a restart asked again after a lapse lapses again");
 }
 
+void TestStaysOn() {
+  NextShutdown shutdown;
+  shutdown.Ask(PiPower::StaysOn, kStart);
+  Check(shutdown.SwitchedOff() == PiPower::StaysOn && !shutdown.Waiting(), kName,
+        "a NeXT that switched itself off in time starts again, once, and the Pi stays on");
+  shutdown.Ask(PiPower::StaysOn, kStart);
+  Check(shutdown.LapsedAt(kStart + NextShutdown::kWaitSeconds) == PiPower::StaysOn && shutdown.Waiting() &&
+            !shutdown.LapsedAt(kStart + NextShutdown::kWaitSeconds + 1.0),
+        kName, "the NeXT's start lapses once and still waits, as a restart of the Pi does");
+  Check(shutdown.SwitchedOff() == PiPower::StaysOn && !shutdown.Waiting(), kName,
+        "a NeXT that switches itself off after the lapse starts again with its new settings, once");
+}
+
+void TestPanelLooks() {
+  NextShutdown shutdown;
+  Check(!shutdown.PanelLookDue(kStart), kName, "without a request nobody looks for the Power panel");
+  shutdown.Ask(PiPower::Off, kStart);
+  Check(!shutdown.PanelLookDue(kStart), kName, "nor for a person's, who may still cancel");
+  shutdown.Ask(PiPower::StaysOn, kStart, prvsly::next::PanelAnswer::Requests);
+  Check(shutdown.PanelLookDue(kStart) && !shutdown.PanelLookDue(kStart + NextShutdown::kPanelLookSeconds - 0.01) &&
+            shutdown.PanelLookDue(kStart + NextShutdown::kPanelLookSeconds),
+        kName, "while a request waits the panel is looked for at once, and then every look's seconds");
+  const double answered = kStart + NextShutdown::kPanelLookSeconds;
+  shutdown.PanelAnswered(answered);
+  Check(!shutdown.PanelLookDue(answered + NextShutdown::kPanelAnswerGapSeconds - 0.01) &&
+            shutdown.PanelLookDue(answered + NextShutdown::kPanelAnswerGapSeconds),
+        kName, "after an answer nobody looks until the panel had time to go");
+  static_cast<void>(shutdown.SwitchedOff());
+  Check(!shutdown.PanelLookDue(answered + (2 * NextShutdown::kPanelAnswerGapSeconds)), kName,
+        "and once the NeXT switched itself off nobody looks");
+}
+
 }  // namespace
 
 int main() {
   TestSwitchedOff();
   TestLapse();
   TestLapsedRestart();
+  TestStaysOn();
+  TestPanelLooks();
   return prvsly::test::Finish();
 }

@@ -12,12 +12,15 @@
  * (`interface/test-api/testapi.hpp`). Both read the same bytes, made by
  * `prvsly_screenshot_ppm()` (`screenshot.h`).
  *
- * The board and the readers take turns on one core: Circle's tasks, the admin,
- * the admin's long jobs and the web UI among them, run only while the
- * emulator waits for its next frame. So nothing here needs atomics. A reader
- * that asks while another still waits shares that one's copy, and the next
- * picture taken once both have it writes over it, so a reader uses or copies
- * its picture before it lets another task run.
+ * The board and the readers may run on different cores. Only the emulator's
+ * thread touches the frame buffer, the part shown and the picture in its
+ * place, and sizes and fills the copy. A reader hands the copy's buffer to it
+ * through one queue and gets it back filled through another
+ * (`input::SpscQueue` in `core/concurrency/spsc_queue.hpp`), so the buffer
+ * belongs to one side at a time. The readers are tasks on one core that take
+ * turns: one that asks while another still waits shares that one's copy, and
+ * the next picture taken once both have it writes over it, so a reader uses
+ * or copies its picture before it lets another task run.
  *
  * Pure apart from the wait, which the caller hands in, so
  * `screen_capture_test.cpp` tests it on the host.
@@ -28,12 +31,14 @@
 #ifndef PRVSLY_CORE_SCREENSHOT_SCREEN_CAPTURE_HPP_
 #define PRVSLY_CORE_SCREENSHOT_SCREEN_CAPTURE_HPP_
 
+#include "core/concurrency/spsc_queue.hpp"
+#include "core/memory/heap_array.hpp"
 #include "core/picture/replacement.h"
 #include "core/screenshot/screenshot.h"
 
+#include <atomic>
 #include <cstdint>
 #include <span>
-#include <vector>
 
 namespace prvsly {
 
@@ -67,6 +72,7 @@ enum class CaptureResult : std::uint8_t {
   kNoFrameBuffer, ///< The board has given no frame buffer yet; the default.
   kNoSize,        ///< What is shown has a side outside `1` to `PRVSLY_PPM_SIDE_MAX`.
   kNoFrame,       ///< No frame was copied within `kCaptureWaitMs`, or what is shown has a negative edge or reaches past the frame buffer's rows.
+  kNoMemory,      ///< The buffer for the picture could not be allocated.
 };
 
 /** @brief A picture of what the display shows, or why there is none. */
@@ -94,47 +100,72 @@ using CaptureWait = void (*)(unsigned milliseconds);
 class ScreenCapture {
 public:
   /**
-   * @brief Takes the emulator's frame buffer, once the board has allocated it.
+   * @brief Takes the emulator's frame buffer, once the board has allocated it: the emulator's thread.
    * @param frame The buffer, its bytes a row and its rows.
    */
   void SetFrameBuffer(const CaptureFrameBuffer &frame);
 
   /**
-   * @brief Takes the part of the frame buffer that is shown, each time the emulator lays out its picture.
+   * @brief Takes the part of the frame buffer that is shown, each time the emulator lays out its picture: the emulator's thread.
    * @param area The part: the NeXT's whole screen, `0`, `0`, `1120` by `832`, or the menu's area, `0`, `0`, `640` by `460`.
    */
   void SetView(const CaptureArea &area);
 
   /**
-   * @brief Takes the picture shown in place of the emulator's, each time the emulator shows one, changes it or shows its own again.
+   * @brief Takes the picture shown in place of the emulator's, each time the emulator shows one, changes it or shows its own again: the emulator's thread.
    * @param replacement The picture, whose pixels are read where they are at each copy; one without pixels, or with a side outside `1` to `PRVSLY_REPLACEMENT_SIDE_MAX`, is none.
    */
   void SetReplacement(const prvsly_replacement &replacement);
 
   /**
-   * @brief Copies what is shown, if a picture is asked for and none is copied yet; the board calls it before every frame it shows.
+   * @brief Copies what is shown into the buffer a reader handed over, if one waits, and hands it back; the board calls it before every frame it shows, on the emulator's thread.
    *
    * Without a frame buffer, or with nobody asking, it does nothing.
    */
   void Present();
 
   /**
-   * @brief Asks for a picture and waits for the next frame's copy, or for the copy another call that waits already asked for.
+   * @brief Asks for a picture and waits for the next frame's copy, or for the copy another call that waits already asked for: the readers' core.
    * @param wait How to wait `kCapturePollMs` at a time while the emulator runs; it is called until the copy is there or `kCaptureWaitMs` have passed.
    * @return The picture, or why there is none. Its bytes stay until the next copy, which the next call once every waiting call has returned writes over them.
    */
   [[nodiscard]] Capture Take(CaptureWait wait);
 
 private:
+  /** @brief The copy's buffer and what the emulator made of it, which belongs to the readers or to the emulator in turn. */
+  struct Shot {
+    /// The PPM; empty at the start. The emulator grows it to the largest picture asked for, `2795552` bytes for the NeXT's whole screen, and keeps it unless growing fails.
+    HeapArray<unsigned char> ppm{};
+    /// What came of the copy: `kTaken`, `kNoSize`, `kNoFrame` or `kNoMemory`; `kNoFrame` at the start.
+    CaptureResult result = CaptureResult::kNoFrame;
+    unsigned length = 0;  ///< The PPM's bytes as copied; `0` at the start, and `0` for a part the copy refused.
+    int width = 0;        ///< The copied picture's columns; `0` at the start.
+    int height = 0;       ///< Its rows; `0` at the start.
+  };
+
+  /// The places of each queue: `2`, so it holds the one buffer there is.
+  static constexpr std::size_t kQueuePlaces = 2;
+
+  /**
+   * @brief Takes the buffer back where the emulator has filled it: the readers' core.
+   * @return `true` once the copy is the readers', filled since it was asked for; `false` while it is still the emulator's or was never handed over.
+   */
+  bool Collected();
+
+  // The emulator's thread alone.
   prvsly_screen m_Screen{};             ///< The frame buffer and the part shown; all `0` at the start.
   prvsly_replacement m_Replacement{};   ///< The picture in place of the emulator's; none, all `0`, at the start.
-  /// The PPM; empty at the start. It grows to the largest picture asked for, `2795552` bytes for the NeXT's whole screen, and never shrinks.
-  std::vector<unsigned char> m_Shot;
-  unsigned m_nShotLength = 0;   ///< The PPM's bytes as copied; `0` at the start, and `0` for a part the copy refused.
-  int m_nShotWidth = 0;         ///< The copied picture's columns; `0` at the start.
-  int m_nShotHeight = 0;        ///< Its rows; `0` at the start.
-  bool m_bRequested = false;    ///< Whether a picture is waited for; `false` at the start.
-  bool m_bReady = false;        ///< Whether the frame was copied since it was asked for; `false` at the start.
+
+  // Between the two.
+  /// Whether the board has given a frame buffer, stored with release by `SetFrameBuffer()`; `false` at the start.
+  std::atomic<bool> m_bFrameBuffer{false};
+  input::SpscQueue<Shot *, kQueuePlaces> m_Asked{};   ///< The buffer handed to the emulator to fill; empty at the start.
+  input::SpscQueue<Shot *, kQueuePlaces> m_Filled{};  ///< The buffer the emulator filled and handed back; empty at the start.
+
+  // The readers' core alone, but for `m_Shot` while it is the emulator's.
+  Shot m_Shot{};                ///< The one buffer; the readers' at the start.
+  bool m_bOut = false;          ///< Whether `m_Shot` is the emulator's, handed over and not yet taken back; `false` at the start.
+  bool m_bReady = false;        ///< Whether `m_Shot` was filled since it was asked for and is the readers' again; `false` at the start.
   unsigned m_nReaders = 0;      ///< How many `Take()` calls wait now, from tasks that take turns; `0` at the start. The first asks for a copy, and the last lets go of it.
 };
 

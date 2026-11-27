@@ -57,10 +57,10 @@ std::int64_t Sum(const Banks &banks) {
 
 void TestDrafts() {
   const Machine whole = Drafted({.kind = "2", .turbo = true, .colour = true, .mhz = "40", .memory = "128"});
-  Check(whole.kind == admin::kNextStation && whole.turbo && whole.colour && whole.mhz == 40 && whole.banks == Banks{32, 32, 32, 32}, kName,
+  Check(whole.kind == admin::MachineType::kNextStation && whole.turbo && whole.colour && whole.mhz == 40 && whole.banks == Banks{32, 32, 32, 32}, kName,
         "a draft is the controls and what follows from them");
   const Machine text = Drafted({.kind = "2", .turbo = true, .colour = true, .mhz = "40", .memory = "32"});
-  Check(text.kind == admin::kNextStation && text.mhz == 40 && Sum(text.banks) == 32, kName, "a draft arrives as text and is read as numbers");
+  Check(text.kind == admin::MachineType::kNextStation && text.mhz == 40 && Sum(text.banks) == 32, kName, "a draft arrives as text and is read as numbers");
   Check(Drafted({.kind = "1", .turbo = true, .memory = "32"}).mhz == admin::kTurboMhz && Drafted({.kind = "1", .memory = "32"}).mhz == admin::kPlainMhz,
         kName, "a draft that names no clock gets the one its boards give it");
   Check(!Drafted({.kind = "1", .colour = true, .memory = "16"}).colour &&
@@ -77,8 +77,10 @@ void TestDrafts() {
         "the memory follows the machine the draft turned out to be");
   const Machine colour = Drafted({.kind = "2", .colour = true, .memory = "32"});
   Check(colour.colour && !colour.turbo && colour.banks == Banks{8, 8, 8, 8}, kName, "a color station is laid out in the color board's modules");
-  Check(Drafted({}).kind == admin::kNextCube && Drafted({.kind = "a cube"}).kind == admin::kNextCube, kName,
+  Check(Drafted({}).kind == admin::MachineType::kNextCube && Drafted({.kind = "a cube"}).kind == admin::MachineType::kNextCube, kName,
         "a draft that names no type, or no number, is a cube");
+  Check(Drafted({.kind = "-1"}).kind == admin::MachineType::kUnknown && Drafted({.kind = "99"}).kind == admin::MachineType::kUnknown, kName,
+        "a negative or unknown query value never becomes a valid machine");
   Check(Drafted({.memory = "not a number"}).banks == Banks{4, 4, 0, 0} && Drafted({}).banks == Banks{4, 4, 0, 0}, kName,
         "no total, or no number, is the smallest");
 }
@@ -139,8 +141,9 @@ void TestOffers() {
   for (const admin::CatalogueMachine &entry : admin::kCatalogue) {
     const admin::Offers offered = admin::OffersOf(admin::Settle(entry.machine));
     dsps = dsps && List(offered.dsps) == std::vector<admin::Dsp>{admin::Dsp::kNone, admin::Dsp::kPlain, admin::Dsp::kWithRom};
-    kinds = kinds && offered.kinds.at(0).kind == 0 && offered.kinds.at(0).model == "NeXT Computer" && offered.kinds.at(1).kind == 1 &&
-            offered.kinds.at(1).model == "NeXTcube" && offered.kinds.at(2).kind == 2 && offered.kinds.at(2).model == "NeXTstation";
+    kinds = kinds && offered.kinds.at(0).kind == admin::MachineType::kNextComputer && offered.kinds.at(0).model == "NeXT Computer" &&
+            offered.kinds.at(1).kind == admin::MachineType::kNextCube && offered.kinds.at(1).model == "NeXTcube" &&
+            offered.kinds.at(2).kind == admin::MachineType::kNextStation && offered.kinds.at(2).model == "NeXTstation";
     const std::span<const admin::MemoryTotal> totals = offered.memory.Offered();
     held = held && std::ranges::any_of(offered.kinds, [&](const admin::KindOffer &kind) { return kind.kind == entry.machine.kind; }) &&
            std::ranges::any_of(totals, [&](const admin::MemoryTotal &total) { return total.megabytes == Sum(entry.machine.banks); }) &&
@@ -173,7 +176,7 @@ void TestOffers() {
             !station.optical && cube.floppy,
         kName, "the 1988 machine has the optical drive and no floppy, and a turbo board drops the optical drive");
   Check(cube.ethernet && cube.printer && station.ethernet && station.printer, kName, "the network and the printer can always be switched");
-  Machine computer = Machine{.kind = admin::kNextComputer};
+  Machine computer = Machine{.kind = admin::MachineType::kNextComputer};
   Machine connected = Machine{};
   Machine off = Machine{.ethernet = false};
   Check(List(OffersOf(computer).sockets) == std::vector<admin::Socket>{admin::Socket::kThinWire} &&

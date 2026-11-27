@@ -51,6 +51,13 @@ class EdgesTest(unittest.TestCase):
         with self.assertRaises(kit_edges.EdgeError):
             kit_edges.pattern(cells)
 
+    def test_edge_names(self):
+        """Each edge picture among the parts gives its name, and nothing else
+        there gives one."""
+        files = ["admin/web/parts/edge-groove.svg", "admin/web/parts/edge-raised.svg", "admin/web/parts/radio.png",
+                 "admin/web/parts/edge-slot.svg", "admin/web/parts/sub/edge-other.svg", "admin/web/edge-loose.svg"]
+        self.assertEqual(kit_edges.edge_names(files), ["groove", "raised", "slot"])
+
     def test_header(self):
         """Each edge as a constant, a clear pixel by name."""
         text = kit_edges.header({"raised": kit_edges.pattern(kit_edges.grid(drawing(RAISED)))}, "a test")

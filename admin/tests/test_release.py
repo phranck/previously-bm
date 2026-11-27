@@ -166,7 +166,7 @@ def test_an_answer_with_no_version_in_it_is_no_answer(answering, said):
 
 
 def test_a_release_carrying_no_package_of_ours_is_refused(answering):
-    """The workflow attaches it under one name with no version in it, which is
+    """A release carries it under one name with no version in it, which is
     what makes one address always the newest one. A release without it is one
     nothing can be installed from."""
     answering({**ANSWERED, "assets": [{**ANSWERED["assets"][0],

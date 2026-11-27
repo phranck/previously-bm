@@ -8,7 +8,10 @@
  * source's own connection idle the longest. A connection that arrives when
  * the table is full takes the slot of the one that has been idle the longest.
  * A connection is refused only when every connection that could give way is
- * busy with a request. The table decides and keeps no socket: the
+ * busy. A new connection counts as busy until the server has tried to read
+ * its first request and says it waits (`SetIdle()`), so a browser that opens
+ * all its connections at once loses none of them to another before its
+ * request was read. The table decides and keeps no socket: the
  * server owns a connection for each slot. Pure, so `connection_table_test.cpp`
  * tests it on the host.
  *
@@ -30,12 +33,22 @@ namespace prvsly::admin {
 /// The connections the admin keeps at once: `16`.
 inline constexpr std::size_t kConnectionSlots = 16;
 
-/// The slots one source holds at most: `4`.
-inline constexpr unsigned kConnectionsPerSource = 4;
+/**
+ * @brief The slots one source holds at most: `6`, the connections a browser opens to one host at once.
+ *
+ * Chromium opens six (`g_max_sockets_per_group` for `kNormal` in
+ * https://source.chromium.org/chromium/chromium/src/+/main:net/socket/client_socket_pool_manager.cc),
+ * and so does Firefox (`network.http.max-persistent-connections-per-server` in
+ * https://searchfox.org/mozilla-central/source/modules/libpref/init/all.js).
+ * A smaller share makes the last connections of a page load take the slots
+ * of its first ones. `tests/admin/client_test.py` opens as many in
+ * `CONNECTIONS_PER_SOURCE`.
+ */
+inline constexpr unsigned kConnectionsPerSource = 6;
 
 /// What the table decided about a connection that arrived.
 enum class AdmissionKind : std::uint8_t {
-  kRefused,   ///< Every connection that could give way is busy with a request; the server closes the new connection. The default.
+  kRefused,   ///< Every connection that could give way is busy; the server closes the new connection. The default.
   kAdmitted,  ///< `Admission::slot` was free; the server serves the new connection there.
   kReplaced,  ///< `Admission::slot` was held by the connection idle the longest, among its source's if the source held its share; the server closes that one and serves the new one there.
 };
@@ -52,10 +65,9 @@ public:
   /**
    * @brief Decides about a connection that arrived, and takes its slot.
    * @param source The address it connected from.
-   * @param now The time in seconds; the new connection counts as busy from it.
-   * @return Where it is served, or that it is refused.
+   * @return Where it is served, or that it is refused. The new connection counts as busy until `SetIdle()` says it waits.
    */
-  [[nodiscard]] Admission Admit(SourceAddress source, double now);
+  [[nodiscard]] Admission Admit(SourceAddress source);
 
   /**
    * @brief Frees a slot, as the server does when it closes the connection there.
@@ -89,19 +101,25 @@ private:
   /**
    * @brief Gives a slot to a new connection in place of the one served there.
    * @param slot The slot; none means nothing can give way.
-   * @param source The address of the new connection.
-   * @param now The time in seconds.
+   * @param source The address of the new connection, which counts as busy.
    * @return `kReplaced` with the slot, or `kRefused` for none.
    */
-  [[nodiscard]] Admission Replace(std::optional<std::size_t> slot, SourceAddress source, double now);
+  [[nodiscard]] Admission Replace(std::optional<std::size_t> slot, SourceAddress source);
 
   /** @brief One slot. */
   struct Slot {
     bool used = false;         ///< Whether a connection is served there; `false` by default.
     bool idle = false;         ///< Whether it waits for a request; `false` by default.
     SourceAddress source = 0;  ///< Where it came from; `0` by default.
-    double idle_since = 0.0;   ///< The time it turned idle, in seconds; `0` by default.
+    double idle_since = 0.0;   ///< The time it turned idle, in seconds; `0` by default, and while it is busy it means nothing.
   };
+
+  /**
+   * @brief The slot of a connection that just arrived.
+   * @param source The address it connected from.
+   * @return A used slot of that source, busy, since the server has not tried to read its request yet.
+   */
+  [[nodiscard]] static Slot Arrived(SourceAddress source);
 
   std::array<Slot, kConnectionSlots> m_Slots{};  ///< The slots, all free at the start.
 };

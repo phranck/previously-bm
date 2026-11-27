@@ -1,6 +1,8 @@
 /**
  * @file menu_layout.hpp
- * @brief Where every part of the F12 menu stands in its 800 by 600 picture.
+ * @brief Where every part of the F12 menu stands in the mockup's 800 by 600
+ *        picture. A larger picture keeps the menu and its panels there and
+ *        moves the attention panels (`AttentionOffset()` in `menu_area.hpp`).
  *
  * The places are the approved mockup's as WebKit lays it out with the kit
  * (`docs/f12-mockup/layout.json`, measured by
@@ -48,14 +50,20 @@ enum class PartKind : std::uint8_t {
   Radio,     ///< A radio button and its words, the option `Part::option` of `Part::setting`.
   Switch,    ///< A switch and its words.
   Slider,    ///< A slider: its unit, ticks and trough.
-  Figure,    ///< The words beside a slider saying what it is set to, at the right of the box.
-  Cells,     ///< The Config Editor's cells, each in `Part::boxes`.
+  Figure,    ///< The words beside a slider saying what it is set to, at the left of the box.
+  /// A thing on a shelf, the option `Part::option` of `Part::setting`: its
+  /// box the whole thing, its slot and its name's mark in `Part::boxes`, and
+  /// the words under its name in `Part::caption`.
+  Thing,
   List,      ///< A scroller round a selection list: the list in `Part::inner`, its rows in `Part::boxes`.
   Reading,   ///< A reading: text on the window's gray, cut with an ellipsis.
-  RowLabel,  ///< A reading's name in an Info row: bold, at the right of its box.
+  RowLabel,  ///< A name in a column of names before their readings or entries (`nx-row`): bold, at the right of its box.
   Entry,     ///< A text field.
   Button,    ///< A push button, doing `Part::action`.
-  Note,      ///< The note under a panel's groups, in the small type, wrapped.
+  /// A note in the small type, wrapped: the one under a panel's groups, or
+  /// one under a switch (`Part::setting`), which says `Part::text` while the
+  /// switch is on and `Part::off_text` while it is off.
+  Note,
   Portrait,  ///< The Info panel's well: the board's drawing's box in `Part::inner`, the caption's in `Part::caption`.
   Icon,      ///< An attention panel's icon, its picture's name in `Part::text`; the Workspace's where that is empty.
   Name,      ///< An attention panel's name beside its icon.
@@ -70,19 +78,36 @@ struct Part {
   PartKind kind = PartKind::Label;  ///< What it is; a label by default.
   Box box{};                        ///< Where it stands; nothing by default.
   /// The words the mockup gives it: a label's, a button's, a note's, an
-  /// entry's placeholder, and a reading's sample, which a value given at run
-  /// time replaces; empty by default.
+  /// entry's placeholder, a slider's unit beside its trough, and a reading's
+  /// sample, which a value given at run time replaces; for a note bound to a
+  /// switch (`setting`), what it says while the switch is on. Empty by
+  /// default.
   std::string_view text{};
+  /// What a note bound to a switch says while the switch is off, as the
+  /// mockup's `data-off` has it; empty by default and for every other part.
+  std::string_view off_text{};
   Setting setting = Setting::None;  ///< The value it shows or changes; none by default.
-  /// The option of `setting` a radio button stands for, from `0`; `-1`, the
-  /// default, for every other part.
+  /// The option of `setting` a radio button or a thing stands for, from
+  /// `0`; `-1`, the default, for every other part.
   int option = -1;
   Action action = Action::None;     ///< What a button does; nothing by default.
   /// A second box: a group's legend, a list's rows' view, the portrait's
   /// icon; nothing by default.
   Box inner{};
-  Box caption{};                    ///< The portrait's caption; nothing by default and for every other part.
-  std::span<const Box> boxes{};     ///< The cells of `Cells`, the rows of `List`; none by default.
+  /// The portrait's caption, the words under a thing's name; nothing by
+  /// default and for every other part.
+  Box caption{};
+  /// The rows of `List`, the slot and the name's mark of `Thing` in that
+  /// order; none by default.
+  std::span<const Box> boxes{};
+  /// The words of `Slider`'s steps, each step's figure from the lowest, and
+  /// of `List`'s rows, each row's first words from the top, as the mockup
+  /// shows them; none by default and for every other part.
+  std::span<const std::string_view> words{};
+  /// `Slider`'s tick marks, one a step from the lowest, the figure under a
+  /// step's mark or empty for a step without one; none by default and for
+  /// every other part.
+  std::span<const std::string_view> ticks{};
 };
 
 /** @brief A panel, or an attention panel, as the mockup lays it out. */
@@ -126,29 +151,59 @@ bool Contains(const nextstep::Rect &rect, nextstep::Point pixel);
 Box MenuFrame();
 
 /**
- * @brief Where each entry of the menu stands.
- * @return Their rows, in `Entries()`'s order.
+ * @brief Where each entry of the menu stands, every entry shown.
+ * @return Their rows, in `Entries()`'s order. Where an entry is left out,
+ *         the entries shown take these rows from the top
+ *         (`ShownEntriesOf()` in `menu_input.hpp`).
  */
 std::span<const Box> MenuEntryBoxes();
 
 /**
+ * @brief What each entry of the menu says in the mockup.
+ * @return Their words, in `MenuEntryBoxes()`'s order, the ellipsis of an
+ *         entry that opens a panel included.
+ */
+std::span<const std::string_view> MenuEntryWords();
+
+/** @brief Which of a panel's layouts is meant; each field counts for one
+ *         panel only, and the defaults name the Disks panel for a SCSI target
+ *         and the Machine panel for a cube without a NeXTdimension on a board
+ *         that does not boost. */
+struct LayoutVariant {
+  /// For the Disks panel, `true` for an optical or floppy drive, whose Drive
+  /// Connected stands in place of the kinds; `false`, the default, for a
+  /// SCSI target.
+  bool other_drive = false;
+  /// For the Machine panel, `true` while a cube holds a NeXTdimension, which
+  /// shows the board's group; `false`, the default, otherwise.
+  bool dimension = false;
+  /// For the Machine panel, `false` for a NeXTstation, which has no
+  /// NeXTdimension switch and so no group for it either; `true`, the
+  /// default, for a cube.
+  bool cube = true;
+  /// For the Machine panel, `true` on a board that boosts, whose Running
+  /// group shows the ARM switch (`Shown::ArmBoost`); `false`, the default,
+  /// otherwise.
+  bool boost = false;
+};
+
+/**
  * @brief How a panel is laid out.
  * @param id The panel, any.
- * @param other_drive For the Disks panel, `true` for the layout of an optical
- *        or floppy drive, whose Drive Connected stands in place of the kinds;
- *        left out for every other panel.
+ * @param variant Which of its layouts; the default one by default.
  * @return Its layout.
  */
-const PanelLayout &LayoutOf(PanelId id, bool other_drive);
+const PanelLayout &LayoutOf(PanelId id, LayoutVariant variant = {});
 
 /**
  * @brief How the question an entry or a button asks before it acts is laid
  *        out, with the mockup's words in its name, lines and buttons.
  * @param action The entry's or the button's action, any.
- * @return Its layout, icon, name, two paragraphs and two buttons, for
- *         `RestartNext` and for `Eject`; for any other action, which acts
- *         without asking, a layout of no parts, which draws nothing and has
- *         no buttons.
+ * @return Its layout, icon, name, one or two paragraphs and two buttons, for
+ *         `RestartNext`, `RestartPreviously`, `PowerOff`, `Eject` and
+ *         `SetAdminPassword`; for any other action, which acts without
+ *         asking, a layout of no parts, which draws nothing and has no
+ *         buttons.
  */
 const PanelLayout &QuestionLayout(Action action);
 
@@ -158,7 +213,8 @@ const PanelLayout &QuestionLayout(Action action);
  * @param action The button's action, any.
  * @return Its layout, icon, name, subtitle, browser and two buttons, for
  *         `InsertDisk`; icon, name, subtitle, list of sizes and two buttons
- *         for `NewBlankDisk`; for any other action a layout of no parts.
+ *         for `NewBlankDisk`; icon, name, subtitle, list of ROMs and two
+ *         buttons for `ChooseRom`; for any other action a layout of no parts.
  */
 const PanelLayout &ChooserLayout(Action action);
 
@@ -174,8 +230,8 @@ const Part *ChoicesPartOf(const PanelLayout &layout);
  *        the card's folders.
  * @param action The button's action, any.
  * @return `true` if its layout (`ChooserLayout()`) has a list, as New Blank
- *         Disk...'s has; `false` for Insert Disk..., which has a browser, and
- *         for an action with no chooser.
+ *         Disk...'s and Choose ROM...'s have; `false` for Insert Disk...,
+ *         which has a browser, and for an action with no chooser.
  */
 bool ChoosesFromList(Action action);
 
@@ -217,6 +273,18 @@ std::optional<Question> QuestionFor(Action action);
  * @return Its layout: icon, name, two paragraphs and two buttons.
  */
 const PanelLayout &MessageLayout(prvsly_stop stop);
+
+/**
+ * @brief How the message before the NeXT starts from a disk no drive holds is
+ *        laid out, with the mockup's words in its name, lines and buttons.
+ * @param disk The disk: `PRVSLY_START_DISK_SCSI` gives the message that names
+ *        SCSI Disk and the SCSI drives, `PRVSLY_START_DISK_OPTICAL` Optical
+ *        Disk and the optical drives, and `PRVSLY_START_DISK_FLOPPY` and any
+ *        other value Floppy Disk and the floppy drive.
+ * @return Its layout: icon, name, two paragraphs and two buttons, Start NeXT
+ *         and Previously Menu....
+ */
+const PanelLayout &NoStartDiskLayout(prvsly_start_disk disk);
 
 }  // namespace prvsly::f12
 

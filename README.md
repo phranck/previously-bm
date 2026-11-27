@@ -1,129 +1,54 @@
+<div align="center">
+
+[![license](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgit.layered.work%2Fapi%2Fv1%2Frepos%2Fphranck%2Fpreviously-bm&query=%24.licenses%5B0%5D&label=license&style=flat&color=b266e6)](LICENSE)
+[![last commit](https://img.shields.io/gitea/last-commit/phranck/previously-bm/main?gitea_url=https%3A%2F%2Fgit.layered.work&label=last%20commit&style=flat&color=6986ff)](https://git.layered.work/phranck/previously-bm/commits/branch/main)
+[![issues](https://img.shields.io/gitea/issues/open/phranck/previously-bm?gitea_url=https%3A%2F%2Fgit.layered.work&label=issues&style=flat&color=15c0ea)](https://git.layered.work/phranck/previously-bm/issues)
+[![pull requests](https://img.shields.io/gitea/pull-requests/open/phranck/previously-bm?gitea_url=https%3A%2F%2Fgit.layered.work&label=pull%20requests&style=flat&color=00dfc0)](https://git.layered.work/phranck/previously-bm/pulls)
+[![languages](https://img.shields.io/gitea/languages/count/phranck/previously-bm?gitea_url=https%3A%2F%2Fgit.layered.work&label=languages&style=flat&color=70e55a)](https://git.layered.work/phranck/previously-bm)
+[![stars](https://img.shields.io/gitea/stars/phranck/previously-bm?gitea_url=https%3A%2F%2Fgit.layered.work&label=stars&style=flat&color=c2e74f)](https://git.layered.work/phranck/previously-bm)
+[![forks](https://img.shields.io/gitea/forks/phranck/previously-bm?gitea_url=https%3A%2F%2Fgit.layered.work&label=forks&style=flat&color=f6c24c)](https://git.layered.work/phranck/previously-bm/forks)
+
+<img src="https://previous.li/site/shots/readme-hero.png" alt="A gray circuit board and the NeXT cube rushing at each other, each trailing a smear, with a pressed Merge button and the cursor that pressed it between them, over the name Previously and the line about a Raspberry Pi that boots directly into NeXTSTEP." width="860">
+
+</div>
+
 # Previously
 
-Previously is a bare metal NeXT Computer, NeXTcube and NeXTstation emulator for
-the Raspberry Pi 4 and 5. It runs the
-[Previous](https://previous.alternative-system.com/) emulator directly on the
-hardware, with no Linux underneath, the same way
-[BMC64](https://github.com/randyrossi/bmc64) does for the Commodore 64,
-[BMA800XL](https://github.com/aminch/bma800xl) for the Atari 800XL,
-[BMCoco](https://github.com/jhonnaker1/bmcoco) for the Tandy Color Computer,
-[BMApple2](https://github.com/jhonnaker1/bmapple2) for the Apple II and
-[BMAtariST](https://github.com/jhonnaker1/bmatarist) for the Atari ST.
+Previously emulates NeXT's computers, the NeXT Computer, the NeXTcube and the NeXTstation, directly on a Raspberry Pi 4 or 5, with no operating system underneath. The NeXT inside is [Previous](https://previous.nextcommunity.net/), the NeXT emulator by Andreas Grabher, Simon Schubiger and Gilles Fétis.
 
-Previously is based on BMAtariST, which is based on BMApple2, BMCoco,
-[BMA800XL](https://github.com/aminch/bma800xl) by Adam Minchinton, and
-[BMC64](https://github.com/randyrossi/bmc64) by Randy Rossi. The emulator is
-replaced by Previous (itself based on Hatari); the kernel, display, sound
-and network come from those projects.
+Previously on bare metal is inspired by [BMNeXT](https://github.com/jhonnaker1/bmnext) by Jamie Honnaker, which runs Previous on the Raspberry Pi without an operating system. Thank you, Jamie, for the inspiration.
 
-Previously wouldn't be possible without the work behind the open source
-projects it builds on. Thanks to their authors and contributors for making
-it available; see the [third-party](docs/THIRD_PARTY.md) acknowledgements.
+## Hardware
 
-**Status: early.** Previously boots the NeXT's ROMs and NeXTSTEP 3.3 in the desktop
-simulator (`boards/desktop/`), and its kernels build, but it has not yet been
-run on a Raspberry Pi, and its speed there is not known.
+Tested:
 
-- Emulates the NeXT Computer (68030), NeXTcube, NeXTcube Turbo, NeXTstation,
-  NeXTstation Turbo, NeXTstation Color and NeXTstation Turbo Color, chosen in
-  the menu
-- SCSI hard disk, CD-ROM and floppy images, optical (MO) disks and the floppy
-  drive, as Previous has them
-- The MegaPixel Display's 1120x832, in four greys or 4096 colours, in the display's own mode with square pixels
-- USB keyboards (keys go to the NeXT by where they are) and mice
-- The NeXT's own network (Machine, Ethernet Connected), through the Pi's
-  Ethernet or Wi-Fi: NeXTSTEP gets its address by itself, reaches what the
-  Pi does and sets its clock from the Pi's
-- The power button and the menu's Power Off shut NeXTSTEP down first and then switch the Pi off; switching the Pi off without that makes NeXTSTEP check its disk at the next start, as a real NeXT does
-- A menu (F12) for the disks (blank ones too), the machine, ROM, memory,
-  what it starts from, the mouse's speed, video, sound and network
-- Optional Ethernet or Wi-Fi with the admin, a web UI on port 80 behind a
-  password: the settings, the disks, the machine, pictures of the screen, a
-  new kernel and a restart, from a browser
+- Raspberry Pi 4 Model B
+- Raspberry Pi 5
+- Raspberry Pi 500
 
-Not emulated (yet): sound input, and the NeXTdimension board (the NeXTcube's 32-bit
-colour graphics board, with its own Intel i860; planned for later). For
-colour now, choose a NeXTstation Color or NeXTstation Turbo Color in the
-menu (F12, Machine, Machine): 4096 colours on the same 1120x832 display.
+Still to be tested:
+
+- Raspberry Pi 400
+- Raspberry Pi 500+
+- Waveshare CM4-IO-BASE-B with a Raspberry Pi Compute Module 4
+- Waveshare CM4-DUAL-ETH-BASE with a Raspberry Pi Compute Module 4
+
+Not supported:
+
+- Raspberry Pi 3 and older. They are far too slow for the NeXT's 68030 and 68040 with their MMUs.
+
+## Installing
+
+The installation is not ready yet. It will take a single step, as it does for the [Linux version of Previously](https://github.com/phranck/previously).
 
 ## ROMs and NeXTSTEP
 
-NeXT's ROMs and NeXTSTEP are copyrighted and not included. Copy your ROMs
-into the card's `roms` folder: a 64K one for the NeXT Computer (ROM 1.x),
-and 128K ones for the 68040 machines (ROM 2.x) and the Turbos (ROM 3.x).
-Disk images go in `disks`. See [docs/ROMS.txt](docs/ROMS.txt).
+Previously includes neither NeXT's system ROMs nor NeXTSTEP, because both are still under copyright, so you bring your own. [card/roms.txt](card/roms.txt) says which ROM fits which machine.
 
-## Supported hardware
+## Documentation
 
-The **Raspberry Pi 4 Model B and Pi 400** (`previously-pi4.img`, 64-bit) and
-the **Raspberry Pi 5, Pi 500 and Pi 500+** (`previously-pi5.img`, 64-bit). The
-NeXT's 68030 and 68040 are emulated with their MMUs, which takes a fast
-core. See [docs/PI4.md](docs/PI4.md) and [docs/PI5.md](docs/PI5.md).
+The [guide](docs/guide.md) describes everything Previously does, from the F12 menu to the network. [docs/index.md](docs/index.md) lists every document, among them [building and testing](docs/building-and-testing.md), the [desktop simulator](docs/desktop-simulator.md) and the [acknowledgments](docs/acknowledgments.md) of the projects Previously holds code from or learned from.
 
-## Getting started
+## License
 
-1. Format an SD card as FAT32.
-2. Copy the contents of a release zip (or of `build/card/` after building)
-   to the root of the card.
-3. Copy your ROMs into `roms`, and a NeXTSTEP disk image into `disks`.
-4. Boot the Pi with a USB keyboard and mouse connected. The NeXT tests
-   itself and stops at its ROM monitor (`NeXT>`). Press **F12**, choose
-   *Disks*, *SCSI Disk 0*, *Insert a Disk Image...*, and choose yours:
-   the NeXT starts again, from it.
-
-## Keys
-
-| Key                      | Does                                              |
-|--------------------------|---------------------------------------------------|
-| F12                      | Previously's menu                                     |
-| Windows / Command        | Command                                           |
-| Alt                      | Alternate                                         |
-| F10 or Delete            | The NeXT's Power key                              |
-| F5/F6 (End/Home)         | Sound volume down/up                              |
-| F1/F2 (Page Down/Up)     | Brightness down/up                                |
-
-See the [User Guide](docs/USER_GUIDE.md) for all the details, including the
-options in `cmdline.txt`. All the documents are listed in
-[docs/README.md](docs/README.md).
-
-## Building
-
-```
-PRVSLY_ROMS=/path/to/your/roms make card
-```
-
-runs the tests, builds the kernels for the Pi 4 and 5, and stages the SD card files in `build/card/`. `make` alone builds both kernels, and `make pi4` or `make pi5` one. It works on Linux and on macOS on Apple silicon. The desktop simulator's tests need your ROMs (`PRVSLY_ROMS`); without them they are left out. See [docs/BUILDING.md](docs/BUILDING.md).
-
-Previously can also run on the host, in a simulator, for testing and debugging, and
-live in a web page: see [docs/SIMULATOR.md](docs/SIMULATOR.md).
-
-## How it fits together
-
-```
-boards/raspberry-pi/       The Pi's side of host/: picture, sound, input, display
-core/                      Code that knows no hardware, tested on the host
-interface/admin-*          The admin, the Pi's web UI: its HTTP server and routes
-host/                      What the machine offers the emulator
-emulator/previous/         Previous's host functions, its main loop on one thread and its front end, the NeXTbus without the NeXTdimension, the NeXT's display, keyboard, mouse, sound and network
-src/port/menu.c, osd.c     The menu
-scripts/build/previous_library.mk  Previous and zlib, from their own source lists
-third_party/previous       Previous (SVN trunk; scripts/build/fetch_previous.py)
-third_party/zlib           zlib (submodule)
-third_party/circle-stdlib  Circle and newlib (submodule)
-boards/desktop/            The desktop simulator: host/ on the host, for testing
-tests/desktop/             The desktop simulator's tests
-```
-
-Previous is used unmodified, minus the files Previously must not ship (NeXT's
-ROMs) or doesn't use yet (the NeXTdimension's i860 emulator): everything
-specific to Previously is in `src/` and the modules beside it (`core/`, `host/`, `emulator/`, `boards/`, `interface/`).
-Previous's CPU core is generated when it is built, as in Previous's own
-build.
-
-## Licence
-
-Previously is free software under the GNU General Public License version 3;
-see [LICENSE](LICENSE). It includes software from other projects under
-their own licences (Previous under the GPL version 2 or later, with parts
-from WinUAE, Hatari, ARAnyM and SoftFloat; zlib under its own); see
-[docs/THIRD_PARTY.md](docs/THIRD_PARTY.md).
+Previously is free software under the GNU General Public License version 3, in [LICENSE](LICENSE). It includes software from other projects under their own licenses, such as Previous under the GPL version 2 or later, with parts from WinUAE, Hatari, ARAnyM and SoftFloat, and zlib under the zlib license. [docs/acknowledgments.md](docs/acknowledgments.md) lists all of them.

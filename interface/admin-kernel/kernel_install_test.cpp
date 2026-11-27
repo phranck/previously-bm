@@ -2,7 +2,7 @@
  * @file kernel_install_test.cpp
  * @brief Runs whole kernel installs over a card made as `make card` makes it, and resolves what the Pi 4 firmware starts afterwards, as `config.txt`'s `[pi4]` `kernel=`, its `os_prefix` and the card's files say.
  *
- * The card holds the release's `config.txt` (`sdcard/config.txt`, its prefix
+ * The card holds the release's `config.txt` (`card/config.txt`, its prefix
  * line off), the device trees in the root and in `kernel/`, and the running
  * kernel in the root. Every install here runs the code the Pi runs
  * (`PutKernelInPlace()` over `PrefixSwitch`); only the file operations are in
@@ -15,6 +15,7 @@
  */
 
 #include "core/testing/check.hpp"
+#include "core/testing/file_text.hpp"
 #include "interface/admin-crypto/sha256.hpp"
 #include "interface/admin-frame/frame_rig.hpp"
 #include "interface/admin-frame/reasons.hpp"
@@ -23,8 +24,6 @@
 #include "interface/admin-kernel/prefix_switch.hpp"
 
 #include <algorithm>
-#include <fstream>
-#include <iterator>
 #include <map>
 #include <optional>
 #include <span>
@@ -48,11 +47,12 @@ using prvsly::admin::PrefixSwitch;
 using prvsly::admin::PutKernelInPlace;
 using prvsly::admin::TargetSlot;
 using prvsly::crypto::Sha256Digest;
+using prvsly::test::FileText;
 using prvsly::test::Check;
 
 constexpr const char *kName = "kernel install";
 /// The release's `config.txt`, from the tree's root, where the host tests run.
-constexpr const char *kReleaseConfigPath = "sdcard/config.txt";
+constexpr const char *kReleaseConfigPath = "card/config.txt";
 /// The Pi 4's kernel names, as `CardKernelStore` makes them.
 constexpr KernelPaths kPaths{.root = "/previously-pi4.img",
                              .root_incoming = "/previously-pi4.img.new",
@@ -67,16 +67,6 @@ constexpr std::string_view kNew = "the new kernel";          ///< The kernel the
 constexpr std::string_view kNext = "the next kernel";        ///< The kernel of the install after that one.
 constexpr int kPowerStays = 1000;  ///< A step count larger than any install takes, so the power stays on.
 constexpr int kStepsTried = 8;     ///< The power cuts tried, after `0` to `kStepsTried` steps; more than any install takes.
-
-/**
- * @brief A file's whole text.
- * @param path Its path from the tree's root.
- * @return Its bytes; empty if it cannot be read.
- */
-std::string FileText(const char *path) {
-  std::ifstream file(path, std::ios::binary);
-  return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-}
 
 /**
  * @brief The digest of a text.
@@ -361,7 +351,7 @@ void TestTheFolderEmptyWithThePrefixNamedIsNotRestarted() {
   };
   CardStartCheck check(card);
   prvsly::admin::Rig rig;
-  rig.frame.emplace(rig.platform, &rig.password, rig.sessions, rig.attempts, rig.route_sets, nullptr, &check);
+  rig.frame.emplace(rig.platform, &rig.password, rig.sessions, rig.attempts, rig.route_sets, &check);
   const std::string cookie = prvsly::admin::CookieOf(rig.OpenSession());
   const prvsly::admin::RigSent reboot = prvsly::admin::SendThrough(rig, prvsly::admin::RigPost("/api/reboot", {}, cookie));
   Check(reboot.reply.status == 409 && !reboot.power.has_value() && reboot.reply.body.find(prvsly::admin::kReasonKernelNotStartable) != std::string::npos, kName,

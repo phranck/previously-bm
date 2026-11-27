@@ -108,8 +108,8 @@ std::optional<Socket> SocketNamed(std::string_view name) {
 
 SettledMachine Settle(const Machine &machine) {
   Machine settled = machine;
-  settled.turbo = machine.turbo && machine.kind != kNextComputer;
-  settled.colour = machine.colour && machine.kind == kNextStation;
+  settled.turbo = machine.turbo && machine.kind != MachineType::kNextComputer;
+  settled.colour = machine.colour && machine.kind == MachineType::kNextStation;
   // The clock and the DSP are what Previous does not check against the machine
   // at start; its own dialog writes all three afresh whenever the type or a
   // board changes, so a machine holding one it is not offered gets its own.

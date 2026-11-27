@@ -26,6 +26,7 @@
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_CARD_KERNEL_STORE_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_CARD_KERNEL_STORE_HPP_
 
+#include "boards/raspberry-pi/admin/card_config_files.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
 #include "interface/admin-crypto/sha256.hpp"
 #include "interface/admin-frame/start_check.hpp"
@@ -34,28 +35,29 @@
 #include "interface/admin-kernel/prefix_switch.hpp"
 
 #include <array>
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <string_view>
 
 namespace prvsly {
 
-/// The prefix folder of the preferred slot, on the card: `"/kernel/"`. `sdcard/config.txt` names the same folder in its prefix line for both boards (`admin::kPrefixLineOn`), and `make card` puts the device trees into it; a change here changes those as well.
+/// The prefix folder of the preferred slot, on the card: `"/kernel/"`. `card/config.txt` names the same folder in its prefix line for both boards (`admin::kPrefixLineOn`), and `make card` puts the device trees into it; a change here changes those as well.
 inline constexpr std::string_view kKernelPrefixFolder = "/kernel/";
 
 /// What the firmware's device trees end with: `".dtb"`. The prefix folder is ready once it holds each one the card's root holds.
 inline constexpr std::string_view kDeviceTreeSuffix = ".dtb";
 
 #if RASPPI >= 5
-/// The name of this board's kernel: `previously-pi5.img`, which `sdcard/config.txt` names for the Pi 5, and `BOARDS` in `tests/pi/testloop.py` knows the board by.
+/// The name of this board's kernel: `previously-pi5.img`, which `card/config.txt` names for the Pi 5, and `BOARDS` in `tests/pi/testloop.py` knows the board by.
 inline constexpr std::string_view kBoardKernelName = "previously-pi5.img";
 #else
-/// The name of this board's kernel: `previously-pi4.img`, which `sdcard/config.txt` names for the Pi 4, and `BOARDS` in `tests/pi/testloop.py` knows the board by.
+/// The name of this board's kernel: `previously-pi4.img`, which `card/config.txt` names for the Pi 4, and `BOARDS` in `tests/pi/testloop.py` knows the board by.
 inline constexpr std::string_view kBoardKernelName = "previously-pi4.img";
 #endif
 
-/** @brief The card as `admin::PutKernelInPlace()` and `admin::PrefixSwitch` ask it. */
-class CardKernelFiles final : public admin::KernelFiles, public admin::ConfigFiles {
+/** @brief The card as `admin::PutKernelInPlace()` and `admin::PrefixSwitch` ask it; `config.txt` is read and written as `CardConfigFiles` does. */
+class CardKernelFiles final : public admin::KernelFiles, public CardConfigFiles {
 public:
   /**
    * @brief Whether a file is there.
@@ -116,22 +118,6 @@ public:
    */
   [[nodiscard]] bool UnnamePrefix() override;
 
-  /**
-   * @brief Reads a file whole (`card::File`).
-   * @param path Its path on the card.
-   * @param room Where its bytes go.
-   * @return A view of them in @p room; `std::nullopt` if it cannot be opened or read, or holds more than @p room.
-   */
-  [[nodiscard]] std::optional<std::string_view> ReadWhole(std::string_view path, std::span<char> room) override;
-
-  /**
-   * @brief Writes bytes over a file where it stands: opened to write without emptying it, so it keeps its length and every other byte.
-   * @param path Its path.
-   * @param edit Where and what.
-   * @return `true` once written and closed; `false` if the card refused a step.
-   */
-  [[nodiscard]] bool WriteAt(std::string_view path, const admin::ConfigEdit &edit) override;
-
 private:
   admin::PrefixSwitch m_Switch{*this};  ///< `config.txt`'s switch over this card.
 };
@@ -158,7 +144,7 @@ public:
   [[nodiscard]] bool Append(std::span<const char> bytes) override;
 
   /**
-   * @brief Closes the incoming file, verifies it and switches the firmware to it (`admin::PutKernelInPlace()`), and logs the place it was written to, the switch made and the `os_prefix` `config.txt` names after it.
+   * @brief Closes the incoming file, verifies it and switches the firmware to it (`admin::PutKernelInPlace()`), and logs its bytes, the seconds the card took to write them, the place it was written to, the switch made and the `os_prefix` `config.txt` names after it.
    * @return `true` once the firmware starts the new kernel, whose digest the next `KernelStartable()` asks for; `false` if the card refused a step or the file is not what was sent.
    */
   [[nodiscard]] bool Commit() override;
@@ -198,6 +184,8 @@ private:
   crypto::Sha256 m_Hash;                                     ///< The digest of the pieces written since `Begin()`.
   std::optional<crypto::Sha256Digest> m_Installed;           ///< The digest of the last kernel `Commit()` switched to; `std::nullopt` until one, and then any kernel in the named place lets a restart go ahead.
   CardKernelFiles m_Files;                                   ///< The card, as the replacement asks it.
+  std::size_t m_nWrittenBytes = 0;                           ///< The bytes `Append()` has written since `Begin()`; `0` at the start.
+  double m_fWriteSeconds = 0.0;                              ///< The seconds the card took for them, which `Commit()` logs; `0` at the start.
 };
 
 /**

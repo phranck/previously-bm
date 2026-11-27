@@ -2,10 +2,12 @@
 // menu_target_test.cpp
 //
 // Tests what a click on the F12 menu's picture lands on
-// (interface/f12/menu_target.hpp): an entry, a radio button with its
-// option, a cell, a slider's step, a list's row, a button, nothing on a
-// label or a control not there now, and while a question is asked only its
-// two buttons, where the picture draws them.
+// (interface/f12/menu_target.hpp): an entry in the row it is shown in, the
+// Cooling entry only with a fan connector, a radio button with its
+// option, a thing on a shelf, a slider's step, a list's row, a button,
+// nothing on a label, a control not there now or a model the board doesn't
+// come in, and while a question is asked only its two buttons, where the
+// picture draws them.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -42,30 +44,64 @@ constexpr int kMachine = 2;      ///< As `kDisks`.
 constexpr int kStartup = 3;      ///< As `kDisks`.
 constexpr int kDisplay = 4;      ///< As `kMachine`.
 constexpr int kNetwork = 6;      ///< As `kMachine`.
-constexpr int kRestartNext = 7;  ///< As `kMachine`.
+constexpr int kAdministration = 7;  ///< As `kMachine`.
+constexpr int kCooling = 8;      ///< As `kMachine`, shown only on a board with a fan connector.
+constexpr int kRestartNext = 9;  ///< As `kMachine`.
 /// The memory slider's last step, its fifth.
 constexpr int kLastMemory = 4;
 /// The first optical drive's row in the Disks panel's list.
 constexpr int kOpticalDrive = 7;
+/// The mockup's picture, which every part's layout is measured in.
+constexpr f12::MenuSize kMockup{.width = f12::kPictureWidth, .height = f12::kPictureHeight};
+/// The largest picture, on a display of `1920` by `1080`.
+constexpr f12::MenuSize kLargest{.width = f12::kAreaWidthMax, .height = f12::kAreaHeightMax};
+
+/**
+ * @brief A pixel moved as a question stands in a picture.
+ * @param pixel The pixel in the mockup's picture.
+ * @param area The picture.
+ * @return It moved by `f12::AttentionOffset()`.
+ */
+prvsly::nextstep::Point MovedIn(prvsly::nextstep::Point pixel, f12::MenuSize area) {
+  const prvsly::nextstep::Point offset = f12::AttentionOffset(area);
+  return {.column = pixel.column + offset.column, .row = pixel.row + offset.row};
+}
+
+/**
+ * @brief The middle of the row an entry is shown in.
+ * @param values The values, which say which entries are shown.
+ * @param entry The entry's place in `f12::Entries()`; one that is shown now.
+ * @return The middle of its row's box in the mockup's picture.
+ */
+prvsly::nextstep::Point EntryMiddle(const f12::MenuValues &values, int entry) {
+  return Middle(f12::MenuEntryBoxes()[*f12::ShownEntriesOf(values).RowOf(entry)]);
+}
 
 /**
  * @brief Opens an entry by a click on it.
  * @param input The menu's input.
  * @param values The values.
- * @param entry The entry's place.
+ * @param entry The entry's place in `f12::Entries()`; one that is shown now.
  */
 void Open(f12::MenuInput &input, const f12::MenuValues &values, int entry) {
-  input.Click(f12::TargetAt(input, values, Middle(f12::MenuEntryBoxes()[static_cast<std::size_t>(entry)])));
+  input.Click(f12::TargetAt(input, values, kMockup, EntryMiddle(values, entry)));
 }
 
 void TestEntries() {
   f12::MenuValues values;
   f12::MenuInput input(values);
   input.Open();
-  const f12::Target target = f12::TargetAt(input, values, Middle(f12::MenuEntryBoxes()[kMachine]));
+  const f12::Target target = f12::TargetAt(input, values, kMockup, Middle(f12::MenuEntryBoxes()[kMachine]));
   Check(target.kind == f12::Target::Kind::Entry && target.entry == kMachine, kName, "a click on an entry lands on it");
-  Check(f12::TargetAt(input, values, {.column = 799, .row = 599}).kind == f12::Target::Kind::None, kName,
+  Check(f12::TargetAt(input, values, kMockup, {.column = 799, .row = 599}).kind == f12::Target::Kind::None, kName,
         "one on the desk lands on nothing");
+  const prvsly::nextstep::Point cooling_row = Middle(f12::MenuEntryBoxes()[kCooling]);
+  Check(f12::TargetAt(input, values, kMockup, cooling_row).entry == kRestartNext, kName,
+        "without a fan connector the row under Administration is Restart NeXT's");
+  values.SetFanChoice(true);
+  Check(f12::TargetAt(input, values, kMockup, cooling_row).entry == kCooling &&
+            f12::TargetAt(input, values, kMockup, EntryMiddle(values, kRestartNext)).entry == kRestartNext,
+        kName, "with one it is Cooling's, and Restart NeXT's the row under it");
 }
 
 void TestControls() {
@@ -73,41 +109,46 @@ void TestControls() {
   f12::MenuInput input(values);
   input.Open();
   Open(input, values, kStartup);
-  const f12::PanelLayout &startup = f12::LayoutOf(f12::PanelId::Startup, false);
+  const f12::PanelLayout &startup = f12::LayoutOf(f12::PanelId::Startup);
   const f12::Target radio =
-      f12::TargetAt(input, values, Middle(BoxOf(startup, f12::PartKind::Radio, f12::Setting::StartFrom, 3)));
+      f12::TargetAt(input, values, kMockup, Middle(BoxOf(startup, f12::PartKind::Radio, f12::Setting::StartFrom, 3)));
   Check(radio.kind == f12::Target::Kind::Control && radio.control == f12::ControlOf(f12::PanelId::Startup, f12::Setting::StartFrom) &&
             radio.option == 3,
         kName, "a click on a radio button lands on its group with its option");
 
   Open(input, values, kMachine);
-  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine, false);
-  const auto cells = std::ranges::find_if(machine.parts, [](const f12::Part &part) { return part.kind == f12::PartKind::Cells; });
-  const f12::Target cell = f12::TargetAt(input, values, Middle(cells->boxes[4]));
-  Check(cell.option == 4 && cell.control == f12::ControlOf(f12::PanelId::Machine, f12::Setting::Machine), kName,
-        "a click on a cell lands on the machines with that one");
+  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine);
+  const f12::Target station = f12::TargetAt(input, values, kMockup, Middle(BoxOf(machine, f12::PartKind::Thing, f12::Setting::Model, 2)));
+  Check(station.option == 2 && station.control == f12::ControlOf(f12::PanelId::Machine, f12::Setting::Model), kName,
+        "a click on a thing on the shelf lands on the shelf with that board");
+  values.SetRows(f12::Setting::Variant, 1);
+  const f12::Target color = f12::TargetAt(input, values, kMockup, Middle(BoxOf(machine, f12::PartKind::Radio, f12::Setting::Variant, 2)));
+  const f12::Target standard = f12::TargetAt(input, values, kMockup, Middle(BoxOf(machine, f12::PartKind::Radio, f12::Setting::Variant, 0)));
+  Check(color.kind == f12::Target::Kind::None && standard.option == 0, kName,
+        "a model the board doesn't come in takes no click, one it comes in does");
+  values.SetRows(f12::Setting::Variant, 0);
   const f12::Box memory = BoxOf(machine, f12::PartKind::Slider, f12::Setting::Memory, -1);
   const f12::Target slider = f12::TargetAt(
-      input, values, {.column = static_cast<int>(memory.left + memory.width) - 1, .row = static_cast<int>(Middle(memory).row)});
+      input, values, kMockup, {.column = static_cast<int>(memory.left + memory.width) - 1, .row = static_cast<int>(Middle(memory).row)});
   Check(slider.option == kLastMemory, kName, "a click at a slider's right end lands on its last step");
   values.SetRows(f12::Setting::Memory, 3);
   const f12::Target fewer = f12::TargetAt(
-      input, values, {.column = static_cast<int>(memory.left + memory.width) - 1, .row = static_cast<int>(Middle(memory).row)});
+      input, values, kMockup, {.column = static_cast<int>(memory.left + memory.width) - 1, .row = static_cast<int>(Middle(memory).row)});
   Check(fewer.option == 2, kName, "on one offering three steps, on its third");
   values.SetRows(f12::Setting::Memory, 0);
 
   Open(input, values, kNetwork);
-  const f12::PanelLayout &network = f12::LayoutOf(f12::PanelId::Network, false);
+  const f12::PanelLayout &network = f12::LayoutOf(f12::PanelId::Network);
   const auto scan = std::ranges::find_if(network.parts, [](const f12::Part &part) { return part.action == f12::Action::ScanWifi; });
-  const f12::Target button = f12::TargetAt(input, values, Middle(scan->box));
+  const f12::Target button = f12::TargetAt(input, values, kMockup, Middle(scan->box));
   Check(button.control == f12::ButtonOf(f12::PanelId::Network, f12::Action::ScanWifi), kName, "a click on a button lands on it");
   const auto label = std::ranges::find_if(network.parts, [](const f12::Part &part) { return part.kind == f12::PartKind::Label; });
-  Check(f12::TargetAt(input, values, Middle(label->box)).kind == f12::Target::Kind::None, kName, "one on a label lands on nothing");
+  Check(f12::TargetAt(input, values, kMockup, Middle(label->box)).kind == f12::Target::Kind::None, kName, "one on a label lands on nothing");
   const f12::Box list = BoxOf(network, f12::PartKind::List, f12::Setting::WifiNetwork, -1);
   const prvsly::nextstep::Point first_row{.column = static_cast<int>(list.left + list.width) - 10, .row = static_cast<int>(list.top) + 8};
-  Check(f12::TargetAt(input, values, first_row).option == -1, kName, "a list of no networks has no row to land on");
+  Check(f12::TargetAt(input, values, kMockup, first_row).option == -1, kName, "a list of no networks has no row to land on");
   values.SetRows(f12::Setting::WifiNetwork, 3);
-  Check(f12::TargetAt(input, values, first_row).option == 0, kName, "a filled one has");
+  Check(f12::TargetAt(input, values, kMockup, first_row).option == 0, kName, "a filled one has");
 }
 
 void TestMoreControls() {
@@ -116,35 +157,51 @@ void TestMoreControls() {
   input.Open();
   Open(input, values, kStartup);
   const f12::Target verbose =
-      f12::TargetAt(input, values, Middle(BoxOf(f12::LayoutOf(f12::PanelId::Startup, false), f12::PartKind::Switch, f12::Setting::Verbose, -1)));
+      f12::TargetAt(input, values, kMockup, Middle(BoxOf(f12::LayoutOf(f12::PanelId::Startup), f12::PartKind::Switch, f12::Setting::Verbose, -1)));
   Check(verbose.control == f12::ControlOf(f12::PanelId::Startup, f12::Setting::Verbose) && verbose.option == -1, kName,
         "a click on a switch lands on it");
 
   Open(input, values, kMachine);
-  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine, false);
-  const f12::Target figure = f12::TargetAt(input, values, Middle(BoxOf(machine, f12::PartKind::Figure, f12::Setting::Memory, -1)));
+  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine);
+  const f12::Target figure = f12::TargetAt(input, values, kMockup, Middle(BoxOf(machine, f12::PartKind::Figure, f12::Setting::Memory, -1)));
   Check(figure.control == f12::ControlOf(f12::PanelId::Machine, f12::Setting::Memory) && figure.option == -1, kName,
         "one on the figure beside a slider lands on the slider and picks no step");
-  const auto cells = std::ranges::find_if(machine.parts, [](const f12::Part &part) { return part.kind == f12::PartKind::Cells; });
-  const prvsly::nextstep::Point beside{.column = static_cast<int>(cells->box.left + cells->box.width) - 3,
-                                       .row = Middle(cells->boxes[cells->boxes.size() - 1]).row};
-  Check(f12::TargetAt(input, values, beside).kind == f12::Target::Kind::None, kName, "one beside the last row of cells lands on nothing");
+  const f12::Box last = BoxOf(machine, f12::PartKind::Thing, f12::Setting::Model, 2);
+  const prvsly::nextstep::Point beside{.column = static_cast<int>(last.left + last.width) + 3, .row = Middle(last).row};
+  Check(f12::TargetAt(input, values, kMockup, beside).kind == f12::Target::Kind::None, kName,
+        "one between the shelf and the models lands on nothing");
 
   Open(input, values, kNetwork);
-  const f12::PanelLayout &network = f12::LayoutOf(f12::PanelId::Network, false);
-  Check(f12::TargetAt(input, values, Middle(BoxOf(network, f12::PartKind::Entry, f12::Setting::WifiName, -1))).control ==
+  const f12::PanelLayout &network = f12::LayoutOf(f12::PanelId::Network);
+  Check(f12::TargetAt(input, values, kMockup, Middle(BoxOf(network, f12::PartKind::Entry, f12::Setting::WifiName, -1))).control ==
             f12::ControlOf(f12::PanelId::Network, f12::Setting::WifiName),
         kName, "one on an entry lands on it");
-  Check(f12::TargetAt(input, values, Middle(BoxOf(network, f12::PartKind::Reading, f12::Setting::TimeZone, -1))).control ==
+  Check(f12::TargetAt(input, values, kMockup, Middle(BoxOf(network, f12::PartKind::Reading, f12::Setting::TimeZone, -1))).control ==
                 f12::ControlOf(f12::PanelId::Network, f12::Setting::TimeZone) &&
-            f12::TargetAt(input, values, Middle(BoxOf(network, f12::PartKind::Reading, f12::Setting::Address, -1))).kind ==
+            f12::TargetAt(input, values, kMockup, Middle(BoxOf(network, f12::PartKind::Reading, f12::Setting::Address, -1))).kind ==
                 f12::Target::Kind::None,
         kName, "one on the time zone lands on it, one on the address on nothing");
   const f12::Box list = BoxOf(network, f12::PartKind::List, f12::Setting::WifiNetwork, -1);
   values.SetRows(f12::Setting::WifiNetwork, 3);
-  const f12::Target bar = f12::TargetAt(input, values, {.column = static_cast<int>(list.left) + 4, .row = static_cast<int>(list.top) + 8});
+  const f12::Target bar = f12::TargetAt(input, values, kMockup, {.column = static_cast<int>(list.left) + 4, .row = static_cast<int>(list.top) + 8});
   Check(bar.control == f12::ControlOf(f12::PanelId::Network, f12::Setting::WifiNetwork) && bar.option == -1, kName,
         "one on a list's scroller lands on the list and picks no row");
+
+  Open(input, values, kAdministration);
+  const f12::PanelLayout &administration = f12::LayoutOf(f12::PanelId::Administration);
+  Check(input.OpenPanel() == f12::PanelId::Administration &&
+            f12::TargetAt(input, values, kMockup, Middle(BoxOf(administration, f12::PartKind::Switch, f12::Setting::Utcp, -1))).control ==
+                f12::ControlOf(f12::PanelId::Administration, f12::Setting::Utcp),
+        kName, "a click on the Administration panel's UTCP lands on its switch");
+  Check(f12::TargetAt(input, values, kMockup, Middle(BoxOf(administration, f12::PartKind::Entry, f12::Setting::AdminPasswordAgain, -1))).control ==
+                f12::ControlOf(f12::PanelId::Administration, f12::Setting::AdminPasswordAgain) &&
+            f12::TargetAt(input, values, kMockup, Middle(BoxOf(administration, f12::PartKind::Note, f12::Setting::AdminPassword, -1))).kind ==
+                f12::Target::Kind::None,
+        kName, "one on Repeat Password lands on it, one on the note under New Password on nothing");
+  const auto set = std::ranges::find_if(administration.parts, [](const f12::Part &part) { return part.action == f12::Action::SetAdminPassword; });
+  Check(set != administration.parts.end() &&
+            f12::TargetAt(input, values, kMockup, Middle(set->box)).control == f12::ButtonOf(f12::PanelId::Administration, f12::Action::SetAdminPassword),
+        kName, "and one on Set Password... on the button");
 }
 
 void TestShown() {
@@ -153,11 +210,20 @@ void TestShown() {
   input.Open();
   Open(input, values, kDisplay);
   const prvsly::nextstep::Point resolution =
-      Middle(BoxOf(f12::LayoutOf(f12::PanelId::Display, false), f12::PartKind::Radio, f12::Setting::Resolution, 0));
-  Check(f12::TargetAt(input, values, resolution).kind == f12::Target::Kind::None, kName,
+      Middle(BoxOf(f12::LayoutOf(f12::PanelId::Display), f12::PartKind::Radio, f12::Setting::Resolution, 0));
+  Check(f12::TargetAt(input, values, kMockup, resolution).kind == f12::Target::Kind::None, kName,
         "a resolution that doesn't apply takes no click");
   values.SetResolutionChoice(true);
-  Check(f12::TargetAt(input, values, resolution).kind == f12::Target::Kind::Control, kName, "one that applies does");
+  Check(f12::TargetAt(input, values, kMockup, resolution).kind == f12::Target::Kind::Control, kName, "one that applies does");
+
+  Open(input, values, kMachine);
+  const prvsly::nextstep::Point boost =
+      Middle(BoxOf(f12::LayoutOf(f12::PanelId::Machine, {.boost = true}), f12::PartKind::Switch, f12::Setting::ArmBoost, -1));
+  Check(f12::TargetAt(input, values, kMockup, boost).kind == f12::Target::Kind::None, kName,
+        "on a board that does not boost, a click where the ARM switch would stand lands on nothing");
+  values.SetArmBoostChoice(true);
+  Check(f12::TargetAt(input, values, kMockup, boost).control == f12::ControlOf(f12::PanelId::Machine, f12::Setting::ArmBoost), kName,
+        "on one that boosts it lands on the switch");
 }
 
 /**
@@ -168,9 +234,9 @@ void TestShown() {
  * @return The target.
  */
 f12::Target ClickOnDisksButton(const f12::MenuInput &input, const f12::MenuValues &values, f12::Action action) {
-  const f12::PanelLayout &disks = f12::LayoutOf(f12::PanelId::Disks, false);
+  const f12::PanelLayout &disks = f12::LayoutOf(f12::PanelId::Disks);
   const auto button = std::ranges::find_if(disks.parts, [action](const f12::Part &part) { return part.action == action; });
-  return f12::TargetAt(input, values, Middle(button->box));
+  return f12::TargetAt(input, values, kMockup, Middle(button->box));
 }
 
 void TestDisabled() {
@@ -198,11 +264,28 @@ void TestQuestion() {
   Open(input, values, kRestartNext);
   const f12::QuestionButtons buttons =
       f12::QuestionButtonsOf(f12::QuestionLayout(f12::Action::RestartNext), *f12::QuestionFor(f12::Action::RestartNext));
-  Check(f12::TargetAt(input, values, Middle(buttons.safe)).kind == f12::Target::Kind::Cancel &&
-            f12::TargetAt(input, values, Middle(buttons.acting)).kind == f12::Target::Kind::Acting,
+  Check(f12::TargetAt(input, values, kMockup, Middle(buttons.safe)).kind == f12::Target::Kind::Cancel &&
+            f12::TargetAt(input, values, kMockup, Middle(buttons.acting)).kind == f12::Target::Kind::Acting,
         kName, "a question's buttons take a click where the picture draws them");
-  Check(f12::TargetAt(input, values, Middle(f12::MenuEntryBoxes()[0])).kind == f12::Target::Kind::None, kName,
+  Check(f12::TargetAt(input, values, kMockup, Middle(f12::MenuEntryBoxes()[0])).kind == f12::Target::Kind::None, kName,
         "and nothing else does while it asks");
+  Check(f12::TargetAt(input, values, kLargest, MovedIn(Middle(buttons.safe), kLargest)).kind == f12::Target::Kind::Cancel &&
+            f12::TargetAt(input, values, kLargest, MovedIn(Middle(buttons.acting), kLargest)).kind == f12::Target::Kind::Acting &&
+            f12::TargetAt(input, values, kLargest, Middle(buttons.acting)).kind == f12::Target::Kind::None,
+        kName, "in a larger picture its buttons take a click where it stands, centered and a tenth down, and not where the mockup put them");
+}
+
+void TestLargerPicture() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  Check(f12::TargetAt(input, values, kLargest, Middle(f12::MenuEntryBoxes()[kMachine])).entry == kMachine, kName,
+        "in a larger picture the menu's entries stay where the mockup puts them");
+  Open(input, values, kNetwork);
+  const auto scan =
+      std::ranges::find_if(f12::LayoutOf(f12::PanelId::Network).parts, [](const f12::Part &part) { return part.action == f12::Action::ScanWifi; });
+  Check(f12::TargetAt(input, values, kLargest, Middle(scan->box)).control == f12::ButtonOf(f12::PanelId::Network, f12::Action::ScanWifi), kName,
+        "and so do a panel's parts");
 }
 
 void TestDrag() {
@@ -210,12 +293,12 @@ void TestDrag() {
   f12::MenuInput input(values);
   input.Open();
   Open(input, values, kMachine);
-  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine, false);
+  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine);
   const f12::Box memory = BoxOf(machine, f12::PartKind::Slider, f12::Setting::Memory, -1);
   const int middle_row = static_cast<int>(Middle(memory).row);
   Check(f12::DragTargetAt(input, values, {.column = 0, .row = middle_row}).kind == f12::Target::Kind::None, kName,
         "no drag, no target");
-  input.Click(f12::TargetAt(input, values, {.column = static_cast<int>(memory.left + memory.width) - 1, .row = middle_row}));
+  input.Click(f12::TargetAt(input, values, kMockup, {.column = static_cast<int>(memory.left + memory.width) - 1, .row = middle_row}));
   const f12::Control *control = f12::ControlOf(f12::PanelId::Machine, f12::Setting::Memory);
   const f12::Target far_right = f12::DragTargetAt(input, values, {.column = f12::kPictureWidth - 1, .row = 0});
   Check(input.Dragging() == control && far_right.kind == f12::Target::Kind::Control && far_right.control == control &&
@@ -236,7 +319,7 @@ void TestDrag() {
 void TestChooser() {
   namespace nextstep = prvsly::nextstep;
   f12::MenuValues values;
-  f12::MenuInput input(values, f12::testing::ReadCard);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard});
   const f12::PanelLayout &layout = f12::ChooserLayout(f12::Action::InsertDisk);
   input.SetBrowserRows(f12::ChooserRowsInView(layout));
   f12::testing::OpenChooser(input, f12::Action::InsertDisk);
@@ -245,32 +328,35 @@ void TestChooser() {
   const nextstep::BrowserView view = shown.View();
   const nextstep::Rect list = nextstep::ScrollerContent(nextstep::BrowserColumnAt(box, 1).list);
   const nextstep::Point second_row{.column = list.left + 8, .row = list.top + kit::kListRow + 2};
-  const f12::Target row = f12::TargetAt(input, values, second_row);
+  const f12::Target row = f12::TargetAt(input, values, kMockup, second_row);
   Check(view.first == 0 && row.kind == f12::Target::Kind::ChoiceRow && row.column == 1 && row.option == 1, kName,
         "a click on a row of the second column in view lands on it with its column and row");
   const nextstep::Rect first_list = nextstep::ScrollerContent(nextstep::BrowserColumnAt(box, 0).list);
-  Check(f12::TargetAt(input, values, {.column = first_list.left + 8, .row = first_list.top + 2}).column == 0, kName,
+  Check(f12::TargetAt(input, values, kMockup, {.column = first_list.left + 8, .row = first_list.top + 2}).column == 0, kName,
         "and one in the first on that column");
-  Check(f12::TargetAt(input, values, {.column = list.left + 8, .row = list.top + (4 * kit::kListRow)}).kind == f12::Target::Kind::None, kName,
+  Check(f12::TargetAt(input, values, kMockup, {.column = list.left + 8, .row = list.top + (4 * kit::kListRow)}).kind == f12::Target::Kind::None, kName,
         "one below the last row lands on nothing");
   const f12::QuestionButtons buttons = f12::QuestionButtonsOf(layout, f12::ChooserFor(f12::Action::InsertDisk));
-  Check(f12::TargetAt(input, values, Middle(buttons.safe)).kind == f12::Target::Kind::Cancel &&
-            f12::TargetAt(input, values, Middle(buttons.acting)).kind == f12::Target::Kind::None,
+  Check(f12::TargetAt(input, values, kMockup, Middle(buttons.safe)).kind == f12::Target::Kind::Cancel &&
+            f12::TargetAt(input, values, kMockup, Middle(buttons.acting)).kind == f12::Target::Kind::None,
         kName, "Cancel takes a click, and Insert none while no image is chosen");
+  Check(f12::TargetAt(input, values, kLargest, MovedIn(Middle(buttons.safe), kLargest)).kind == f12::Target::Kind::Cancel &&
+            f12::TargetAt(input, values, kLargest, MovedIn(second_row, kLargest)).kind == f12::Target::Kind::ChoiceRow,
+        kName, "in a larger picture the chooser takes them where it stands");
   input.Click(row);
   input.Click({.kind = f12::Target::Kind::ChoiceRow, .option = 1, .column = 1});
-  Check(f12::TargetAt(input, values, Middle(buttons.acting)).kind == f12::Target::Kind::Acting, kName, "Insert takes one once an image is");
-  Check(f12::TargetAt(input, values, Middle(f12::MenuEntryBoxes()[0])).kind == f12::Target::Kind::None, kName,
+  Check(f12::TargetAt(input, values, kMockup, Middle(buttons.acting)).kind == f12::Target::Kind::Acting, kName, "Insert takes one once an image is");
+  Check(f12::TargetAt(input, values, kMockup, Middle(f12::MenuEntryBoxes()[0])).kind == f12::Target::Kind::None, kName,
         "and nothing outside the panel does while it is open");
   const nextstep::Rect strip = nextstep::BrowserStrip(box);
-  Check(f12::TargetAt(input, values, {.column = strip.left + 30, .row = strip.top + 10}).kind == f12::Target::Kind::None, kName,
+  Check(f12::TargetAt(input, values, kMockup, {.column = strip.left + 30, .row = strip.top + 10}).kind == f12::Target::Kind::None, kName,
         "the strip's trough takes no click");
   input.Click({.kind = f12::Target::Kind::ChoiceRow, .option = 0, .column = 1});
   const nextstep::Rect path = nextstep::BrowserStrip(box);
   const f12::BrowserShown deeper{input.Browser(), false};
   bool found = false;
   for (int column = path.left; column < path.left + path.width; ++column) {
-    const f12::Target target = f12::TargetAt(input, values, {.column = column, .row = path.top + 10});
+    const f12::Target target = f12::TargetAt(input, values, kMockup, {.column = column, .row = path.top + 10});
     found = found || (target.kind == f12::Target::Kind::StripArrow && target.option == -1);
   }
   Check(deeper.View().columns.size() == 3 && found, kName, "with three columns the strip's left arrow takes a click");
@@ -279,28 +365,28 @@ void TestChooser() {
 void TestNewBlankDisk() {
   namespace nextstep = prvsly::nextstep;
   f12::MenuValues values;
-  f12::MenuInput input(values, f12::testing::ReadCard);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard});
   const f12::PanelLayout &layout = f12::ChooserLayout(f12::Action::NewBlankDisk);
   input.SetSizeRows(f12::ChooserRowsInView(layout));
   f12::testing::OpenChooser(input, f12::Action::NewBlankDisk);
   const nextstep::Rect box = f12::ChooserChoicesBox(layout);
   const nextstep::Rect view = nextstep::ScrollerContent(box);
-  const f12::Target row = f12::TargetAt(input, values, {.column = view.left + 8, .row = view.top + kit::kListRow + 2});
+  const f12::Target row = f12::TargetAt(input, values, kMockup, {.column = view.left + 8, .row = view.top + kit::kListRow + 2});
   Check(row.kind == f12::Target::Kind::ChoiceRow && row.column == 0 && row.option == 1, kName,
         "a click on a size's row lands on it, in the list's only column");
-  Check(f12::TargetAt(input, values, {.column = view.left - 2, .row = view.top + 2}).kind != f12::Target::Kind::ChoiceRow, kName,
+  Check(f12::TargetAt(input, values, kMockup, {.column = view.left - 2, .row = view.top + 2}).kind != f12::Target::Kind::ChoiceRow, kName,
         "and one on the scroller's bar on no row");
   bool arrow = false;
   for (int row_at = box.top; row_at < box.top + box.height; ++row_at) {
     for (int column = box.left; column < view.left; ++column) {
-      const f12::Target target = f12::TargetAt(input, values, {.column = column, .row = row_at});
+      const f12::Target target = f12::TargetAt(input, values, kMockup, {.column = column, .row = row_at});
       arrow = arrow || (target.kind == f12::Target::Kind::ChoiceArrow && target.option == 1 && target.column == 0);
     }
   }
   Check(arrow, kName, "the scroller's forward arrow takes a click, as a column's does");
   const f12::QuestionButtons buttons = f12::QuestionButtonsOf(layout, f12::ChooserFor(f12::Action::NewBlankDisk));
-  Check(f12::TargetAt(input, values, Middle(buttons.safe)).kind == f12::Target::Kind::Cancel &&
-            f12::TargetAt(input, values, Middle(buttons.acting)).kind == f12::Target::Kind::Acting,
+  Check(f12::TargetAt(input, values, kMockup, Middle(buttons.safe)).kind == f12::Target::Kind::Cancel &&
+            f12::TargetAt(input, values, kMockup, Middle(buttons.acting)).kind == f12::Target::Kind::Acting,
         kName, "Cancel and Create take a click, Create from the start since a size is chosen");
 }
 
@@ -313,6 +399,7 @@ int main() {
   TestShown();
   TestDisabled();
   TestQuestion();
+  TestLargerPicture();
   TestDrag();
   TestChooser();
   TestNewBlankDisk();

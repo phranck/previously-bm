@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""The admin's three edges as a C++ header, so the menu draws a surface's
-edge pixel for pixel as the admin does, without a pattern copied.
+"""The admin's edges as a C++ header, so the menu draws a surface's edge
+pixel for pixel as the admin does, without a pattern copied.
 
     python3 scripts/build/kit_edges.py OUT
 
-reads edge-sunken.svg, edge-raised.svg and edge-groove.svg out of
-admin/web/parts/ of this tree (interface_kit.py). design/edges.py draws each from a pattern of five by
+reads every edge-NAME.svg out of admin/web/parts/ of this tree
+(interface_kit.py), which holds edge-sunken.svg, edge-raised.svg,
+edge-groove.svg and edge-slot.svg. design/edges.py draws each from a pattern of five by
 five pixels, two lines on every side round a middle row and column, and
 widens that middle for the browser to stretch. This takes the pattern back
 out of the drawing: its first two rows and columns, the first of the
@@ -22,10 +23,12 @@ import sys
 import interface_kit
 import kit_tokens
 
-# The edges, by the name their picture carries.
-EDGES = ("sunken", "raised", "groove")
+# The folder design/edges.py draws the edges' pictures into.
+PARTS = "admin/web/parts"
 # Where an edge's picture is, by its name.
-PICTURE = "admin/web/parts/edge-%s.svg"
+PICTURE = PARTS + "/edge-%s.svg"
+# An edge's picture among the parts, the edge's name its group.
+EDGE_PICTURE = re.compile(r"^" + re.escape(PARTS) + r"/edge-([a-z]+)\.svg$")
 # The pixels of a pattern's side: two lines, the middle, two lines.
 PATTERN_SIZE = 5
 # The lines on each side of a pattern.
@@ -44,6 +47,14 @@ HEADER_GUARD = "PRVSLY_KIT_EDGES_HPP_"
 
 class EdgeError(Exception):
     """A picture that holds no edge pattern, with a message for people."""
+
+
+def edge_names(files):
+    """The edges among FILES, paths from the root of the tree as
+    interface_kit.kit_files() gives them: the name of each picture
+    design/edges.py draws, in the order FILES has them. So the edges are
+    the ones the drawer holds, and no list here has to follow it."""
+    return [match.group(1) for match in map(EDGE_PICTURE.match, files) if match]
 
 
 def grid(svg):
@@ -78,7 +89,7 @@ def pattern(cells):
 def header(patterns, source):
     """The header holding PATTERNS, a dict from an edge's name to its
     pattern, saying they came from SOURCE."""
-    lines = kit_tokens.opening(HEADER_GUARD, "The admin's three edges, as patterns of five by five pixels.",
+    lines = kit_tokens.opening(HEADER_GUARD, "The admin's edges, as patterns of five by five pixels.",
                                kit_tokens.generated("scripts/build/kit_edges.py", source), ["array", "cstddef", "cstdint"])
     lines += ["/// The pixels of an edge pattern's side: `%d`, two lines, the middle and" % PATTERN_SIZE,
              "/// two lines.",
@@ -107,7 +118,7 @@ def main(arguments):
         return 2
     try:
         patterns = {}
-        for name in EDGES:
+        for name in edge_names(interface_kit.kit_files(PARTS)):
             with open(interface_kit.kit_file(PICTURE % name), encoding="utf-8") as picture:
                 patterns[name] = pattern(grid(picture.read()))
     except (interface_kit.KitError, EdgeError) as error:

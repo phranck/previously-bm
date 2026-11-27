@@ -4,12 +4,13 @@
  *
  * The admin keeps its code in its frame (`admin::Frame::ClaimCode()`), which
  * the task asks once a second (`AdminTask::Run()`). The front end shows what
- * is here as a notification over the NeXT's picture (`ShowClaimCode` in
+ * is here in the admin's notification over the NeXT's picture (`ShowAdmin` in
  * `emulator/previous/machine/front_end.cpp`, through
  * `prvsly_admin_claim_code()`), and a test build's `GET /api/test/claim-code`
- * answers it (`PiTestMachine::ClaimCode()`). The task and both readers run on
- * core 1 as Circle's tasks or the emulator, which take turns, so nothing here
- * locks.
+ * answers it (`PiTestMachine::ClaimCode()`). The task and the test route run
+ * on the admin's core, the front end on the emulator's, so the code lives in
+ * one atomic word that each side reads and writes whole, and a reader gets a
+ * copy of it rather than a view.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -17,22 +18,25 @@
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_SHOWN_CLAIM_CODE_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_SHOWN_CLAIM_CODE_HPP_
 
+#include <cstddef>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace prvsly {
 
 /**
  * @brief Puts the code the Pi shows.
- * @param code The admin's code while it has no password; `std::nullopt` once it has, which takes the code away. A code longer than `admin::kClaimCodeDigits` is cut to that.
+ * @param code The admin's code while it has no password, its digits as `admin::Frame::ClaimCode()` gives them; `std::nullopt` once it has, which takes the code away. A code longer than `admin::kClaimCodeDigits` is cut to that, and one with a `0` byte ends before it.
  */
 void PublishClaimCode(std::optional<std::string_view> code);
 
 /**
- * @brief The code the Pi shows.
- * @return The code; `std::nullopt` before the admin put one, without an admin, and once the admin has a password. The view stays valid until the next `PublishClaimCode()`.
+ * @brief Copies the code the Pi shows.
+ * @param out Where its digits go, without a NUL; `admin::kClaimCodeDigits` bytes hold every code, and a shorter span gets the code's first digits.
+ * @return The digits copied, at most `out.size()`; `0` before the admin put a code, without an admin, and once the admin has a password.
  */
-[[nodiscard]] std::optional<std::string_view> PublishedClaimCode();
+[[nodiscard]] std::size_t PublishedClaimCode(std::span<char> out);
 
 }  // namespace prvsly
 

@@ -6,10 +6,13 @@
  * Previous keeps its settings in `ConfigureParams` and in `previous.cfg`
  * (`machine_settings.cpp`). These read the ones the menu offers in the terms
  * of `core/next/next_choices.hpp`, and write the changed ones back the way
- * Previous's own settings dialog does, which restarts the NeXT where a
- * change needs it. This header names none of Previous's types, so the menu
- * and its host tests use it without Previous. Only the emulator's thread
- * calls these.
+ * Previous's own settings dialog does, but for a change that needs the NeXT
+ * started again, which waits until NeXTSTEP has shut down
+ * (`CloseWithSettings()`). This header names none of Previous's types, so the menu
+ * and its host tests use it without Previous. The emulator and the F12 menu
+ * call these on the emulator's thread. The admin reads the settings the
+ * emulator last published (`LatestSettings()` in `state.hpp`), and a change it
+ * asks for is a request the emulator carries out (`RequestDimension()`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -22,7 +25,9 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace prvsly::machine {
@@ -91,6 +96,12 @@ struct NextSettings {
   /// banks laid out otherwise than the machine's sizes, which writing leaves
   /// as they are.
   std::optional<std::size_t> memory{};
+  /// Whether a cube holds a NeXTdimension in slot 2, Previous's
+  /// `Dimension.board[0].bEnabled`; off by default and always for a station.
+  bool dimension = false;
+  /// The board's memory, its place in the F12 slider's 4, 16, 32 and 64 MB;
+  /// none for banks laid out otherwise, which writing leaves as they are.
+  std::optional<std::size_t> dimension_memory{};
   /// The mouse's speed, its place in `next::kMouseSpeeds`; Normal, `2`, by
   /// default.
   std::size_t mouse_speed = 2;
@@ -102,6 +113,14 @@ struct NextSettings {
   std::size_t start_from = 0;
   StartupTests tests{};  ///< The power-on tests; all off by default.
   Drives drives{};       ///< The drives; each at its default, none and empty, by default.
+  /// A ROM chosen for the machine (Choose ROM...), its path as Previous's
+  /// settings hold it, from the card's root. Empty, the default and as
+  /// `ReadNextSettings()` gives it, for none, which leaves the machine on the
+  /// ROM it has, and a new machine on the card's ROM of its kind.
+  next::ImagePath rom{};
+  /// A ROM chosen for the NeXTdimension, in the same form as `rom`. Empty
+  /// leaves the board on the ROM it has or the card's NeXTdimension ROM.
+  next::ImagePath dimension_rom{};
 
   /**
    * @brief Whether two sets of settings are the same.
@@ -112,38 +131,128 @@ struct NextSettings {
 };
 
 /**
- * @brief Previous's settings as the menu shows them.
+ * @brief The settings the NeXT starts with next, as the menu shows them:
+ *        those an earlier close of the menu held for its next start where
+ *        there are any, Previous's own otherwise.
  * @return Them.
  */
 NextSettings ReadNextSettings();
 
+/** @brief What the F12 menu does as it closes, after the NeXT's settings it
+ *         chose. */
+enum class AfterSettings : std::uint8_t {
+  Nothing,      ///< It only closes: Hide, Escape or F12; the default.
+  RestartNext,  ///< Restart NeXT: the NeXT is switched off and on again (`prvsly_next_request_restart()`).
+  RestartPi,    ///< Restart Previously: the Pi restarts (`prvsly_next_request_power(PRVSLY_POWER_RESTART)`).
+  PowerOffPi,   ///< Power Off: the Pi switches off (`prvsly_next_request_power(PRVSLY_POWER_OFF)`).
+};
+
 /**
- * @brief Writes the menu's settings into Previous's and puts them into
- *        effect as Previous's own dialog does, which restarts the NeXT where
- *        a change needs it and saves `previous.cfg`.
+ * @brief Writes the NeXT's settings the F12 menu chose as it closes, where
+ *        they differ from those it showed, and then asks for what it closes
+ *        with.
  *
  * A new machine first takes Previous's defaults for it, with the largest
- * memory it takes, and the card's ROMs for it; the memory chosen then
- * replaces that where the machine takes it.
+ * memory it takes, and forgets every ROM, as the admin does when a machine is
+ * chosen, so it starts on the card's ROM of its kind and `previous.cfg` names
+ * no ROM afterwards (`ForgetRoms()` in `machine_internal.hpp`); the memory
+ * chosen then replaces that where the machine takes it. A ROM chosen goes
+ * into the setting of the machine's kind, the new machine's where the
+ * machine changed too, and `previous.cfg` then names it (`SetRom()` in
+ * `machine_internal.hpp`).
  *
- * A drive is written only where it changed. One whose disk is no longer in
- * it has it ejected: a CD-ROM, an optical disk or a floppy at once, as
- * Previous's own dialogs eject it, and a hard disk as the NeXT restarts. One
- * that has another disk has it put in as those dialogs put it in: a CD-ROM,
- * an optical disk or a floppy at once, a hard disk as the NeXT restarts. A
- * floppy image of a size the drive doesn't take is left out and the log says
- * so. The
- * drive is then left as those dialogs leave it: a SCSI target of no kind, or
- * an optical or floppy drive not connected, holds no disk and no write
- * protection, and a hard disk without a disk becomes no drive, as Previous
- * ignores it.
+ * A change that needs the NeXT started again, such as another machine, its
+ * memory, Variable Speed, Start From, a power-on test or a hard disk, is
+ * never put into effect on a NeXT that runs. The settings then wait for its
+ * next start, saved in `previous.cfg`, and the rest of the change with them.
+ * What happens next depends on @p after:
  *
- * @param settings The settings; a memory or a machine out of range leaves
- *        that setting as it is. A disk is taken out where `inserted` is off,
- *        and put in where `inserted` is on with another `image` than the
- *        drive holds, the one in it taken out first.
+ * - `AfterSettings::Nothing`: the NeXT's power key is pressed, NeXTSTEP shuts
+ *   down, and the NeXT starts again with the settings once it has switched
+ *   itself off. Where it doesn't within two minutes, the settings wait for
+ *   its next start.
+ * - `AfterSettings::RestartNext`: the NeXT is switched off and on at once,
+ *   with the settings, in one reset; NeXTSTEP is not shut down.
+ * - `AfterSettings::RestartPi` and `AfterSettings::PowerOffPi`: NeXTSTEP
+ *   shuts down first, and then the Pi restarts or switches off; it starts
+ *   with the settings from `previous.cfg`.
+ *
+ * A change the running NeXT can take is put into effect at once, as
+ * Previous's own dialog does: a CD-ROM, an optical disk or a floppy taken out
+ * and put in, the mouse and the keys. Where the NeXT doesn't run, every
+ * change is put into effect at once, and one that needs the NeXT started
+ * starts it.
+ *
+ * @param chosen The settings the menu chose; a memory or a machine out of
+ *        range leaves that setting as it is. A disk is taken out where
+ *        `inserted` is off, and put in where `inserted` is on with another
+ *        `image` than the drive holds, the one in it taken out first.
+ * @param shown The settings the menu opened with (`ReadNextSettings()`).
+ * @param after What the menu closes with; `AfterSettings::Nothing` asks for
+ *        nothing more than the settings need.
  */
-void WriteNextSettings(const NextSettings &settings);
+void CloseWithSettings(const NextSettings &chosen, const NextSettings &shown, AfterSettings after);
+
+/** @brief A NeXTdimension change the admin asks for (`RequestDimension()`). */
+struct DimensionChange {
+  /// Whether a cube holds the board; `false`, none, by default.
+  bool enabled = false;
+  /// The board's memory, as `NextSettings::dimension_memory`; none, the
+  /// default, leaves it as it is.
+  std::optional<std::size_t> memory{};
+  /// The board's ROM, as `NextSettings::dimension_rom`; empty, the default,
+  /// for the ROM it has or the card's NeXTdimension ROM.
+  next::ImagePath rom{};
+};
+
+/**
+ * @brief Asks the emulator to switch the NeXTdimension on or off, with its
+ *        memory and ROM, through the F12 menu's settings path
+ *        (`CloseWithSettings()`); any core may ask.
+ *
+ * The admin asks (`POST /api/test/dimension`). The emulator's next tick takes
+ * it up, and the NeXT starts again with the board at once, without NeXTSTEP
+ * shutting down (`AfterSettings::RestartNext`). While the NeXT doesn't run,
+ * the next round of a wait takes it up and the Pi restarts with it
+ * (`AfterSettings::RestartPi`), so a board that keeps Previous from running
+ * can be switched off. `previous.cfg` gets the board as asked, even where
+ * Previous switched it off in memory for a missing ROM.
+ *
+ * @param change The board's state, memory and ROM.
+ * @return `true` once it is asked; `false` while an earlier one waits.
+ */
+bool RequestDimension(const DimensionChange &change);
+
+/**
+ * @brief The ROM file a machine starts from: the one Previous runs on for the
+ *        machine it runs, and for another the card's newest of its kind, which
+ *        choosing that machine gives it (`CloseWithSettings()`).
+ * @param machine The machine's place in `next::kMachines`; one out of range
+ *        is the machine Previous runs.
+ * @return Its name without its folder; empty where the card has none of its
+ *         kind. Valid until Previous's settings or the card's ROMs change.
+ */
+std::string_view RomNameFor(std::size_t machine);
+
+/**
+ * @brief The NeXTdimension ROM the board uses, or the card's newest one where
+ *        its setting names no file that is there.
+ * @return Its name without its folder; empty where the card has none.
+ */
+std::string_view DimensionRomName();
+
+/**
+ * @brief `previous.cfg`'s text as it stands on the card now, which another
+ *        writer, such as the admin's `POST /api/machine`, may have changed
+ *        since Previous read it.
+ *
+ * It reads holding the turn at the files both the admin and the emulator
+ * write (`core/storage/shared_files.hpp`), so the caller holds no turn of its
+ * own.
+ *
+ * @return Its bytes; empty where it is not there or cannot be read.
+ */
+std::string SettingsFileText();
 
 /**
  * @brief The ROM file Previous starts the machine it is set to with.

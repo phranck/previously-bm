@@ -1,0 +1,843 @@
+/**
+ * @file menu_front.cpp
+ * @brief The F12 menu's turn on the emulator's thread, which every kernel
+ *        and the desktop simulator open for F12 (`prvsly_front_menu()` in
+ *        `emulator/previous/machine/front_calls.h`), and a message for F12 and
+ *        Previously Menu... (`message_front.cpp`): `RunMenu()` in
+ *        `menu_run.hpp`.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "emulator/previous/machine/front_calls.h"
+
+#include "core/cooling/fan_policy.hpp"
+#include "core/cooling/fan_settings.hpp"
+#include "core/input/us_layout.hpp"
+#include "core/input/usages.h"
+#include "core/memory/span_at.hpp"
+#include "core/next/next_choices.hpp"
+#include "core/next/next_folder.hpp"
+#include "core/next/next_images.hpp"
+#include "core/text/copy_text.hpp"
+#include "core/text/text_line.hpp"
+#include "emulator/previous/machine/card_folders.hpp"
+#include "emulator/previous/machine/next_machine.h"
+#include "emulator/previous/machine/next_settings.hpp"
+#include "emulator/previous/machine/state.hpp"
+#include "emulator/previous/sound/next_sound.h"
+#include "core/settings/settings.h"
+#include "core/settings/utcp_open.hpp"
+#include "host/admin.h"
+#include "host/clock.h"
+#include "host/input.h"
+#include "host/log.h"
+#include "host/networking.h"
+#include "host/picture.h"
+#include "host/settings.h"
+#include "host/sound_output.h"
+#include "host/system.h"
+#include "interface/boot/boot_settings.hpp"
+#include "interface/f12/front/front_picture.hpp"
+#include "interface/admin-board/live_readings.hpp"
+#include "interface/f12/admin_password.hpp"
+#include "interface/f12/administration/administration_panel.hpp"
+#include "interface/f12/disks/disk_actions.hpp"
+#include "interface/f12/menu_input.hpp"
+#include "interface/f12/menu_layout.hpp"
+#include "interface/f12/menu_picture.hpp"
+#include "interface/f12/front/menu_run.hpp"
+#include "interface/f12/menu_settings.hpp"
+#include "interface/f12/menu_structure.hpp"
+#include "interface/f12/menu_target.hpp"
+#include "interface/f12/menu_values.hpp"
+#include "interface/f12/network/network_panel.hpp"
+#include "interface/nextstep/canvas.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <utility>
+
+namespace prvsly::f12 {
+
+namespace {
+
+/// Either Shift, which types a key's upper half.
+constexpr unsigned kShift = PRVSLY_MODIFIER_LEFT_SHIFT | PRVSLY_MODIFIER_RIGHT_SHIFT;
+/// Either Control, with which a key types nothing, so a Control chord never
+/// lands in an entry as a letter.
+constexpr unsigned kControl = PRVSLY_MODIFIER_LEFT_CONTROL | PRVSLY_MODIFIER_RIGHT_CONTROL;
+/// The network's state as text, with its NUL: `64` bytes, more than any of
+/// the states `prvsly_network_status()` writes (`host/networking.h`), which
+/// it cuts to fit.
+constexpr std::size_t kStatusBytes = 64;
+/// The digits of the refresh rate after its point: `2`, as the mockup shows
+/// `60.34 Hz`.
+constexpr unsigned kRateDecimals = 2;
+/// Between a display's width and height: `" × "`, U+00D7 in UTF-8, as the
+/// mockup writes `1920 × 1080`.
+constexpr std::string_view kTimes = " \xC3\x97 ";
+/// The digits of `scale` after its point: `2`, as `"0.85"`, which the old
+/// menu wrote too.
+constexpr unsigned kScaleDecimals = 2;
+/// `prvsly_next_sound_test_tone()`'s choices: the tone the NeXT's way,
+/// `1`, through the NeXT's sound at 44.1 kHz; and straight at the output's
+/// rate, `0`.
+constexpr int kTheNextsWay = 1;
+constexpr int kAtTheOutput = 0;  ///< As `kTheNextsWay`.
+
+/** @brief What a round of keys asks of the menu, the strongest last. */
+enum class Next : std::uint8_t {
+  Stay,   ///< Nothing changed on the screen; the default.
+  Draw,   ///< The picture is drawn again.
+  Close,  ///< The menu closes.
+};
+
+/** @brief The menu; only the emulator's thread touches it. */
+struct Menu {
+  /// What the controls show, kept from one opening to the next; the
+  /// defaults at the start.
+  MenuValues values;
+  /// The focus, kept from one opening to the next, so the menu opens on the
+  /// entry lit when it closed; Info at the start. Insert Disk...'s browser
+  /// reads the card's folders, and Choose ROM... the card's ROMs.
+  MenuInput input{values, {.folders = machine::ReadCardFolder, .roms = machine::ReadRomFolder}};
+  /// The NeXT's settings as the menu opened, with the machine
+  /// `previous.cfg` holds then (`FileMachine()`), which its values were
+  /// filled from and which it writes back where they changed; the defaults
+  /// at the start.
+  machine::NextSettings shown{};
+  /// The machine Previous runs as the menu opened, its place in
+  /// `next::kMachines`, which the Info panel names; the NeXT Computer, `0`,
+  /// at the start.
+  std::size_t running_machine = 0;
+  /// The drives as the Disks panel changes them, `shown`'s as the menu
+  /// opens, which it writes back with the NeXT's settings as it closes; the
+  /// defaults at the start.
+  machine::Drives drives{};
+  /// The ROM Choose ROM... chose for the machine the Machine panel has
+  /// chosen, its path from the card's root, which the menu writes back with
+  /// the NeXT's settings as it closes; empty, none, at the start, as the menu
+  /// opens and when another machine is chosen.
+  next::ImagePath rom{};
+  /// The same for the NeXTdimension, while the Machine panel holds one.
+  next::ImagePath dimension_rom{};
+  /// Whether one of Previously's own settings changed since the menu
+  /// opened, which it then saves to the card as it closes; `false` at the
+  /// start and after it saved them.
+  bool settings_changed = false;
+  /// The Network panel beyond its values: the Wi-Fi file as the menu opened,
+  /// the networks the last scan found, kept from one opening to the next, and
+  /// what the panel changed; none found at the start.
+  NetworkPanel network;
+  /// The Administration panel beyond its values: whether the web UI's switch
+  /// was on as the menu opened, which decides whether the admin's start
+  /// counter is reset as it closes; off at the start.
+  AdministrationPanel administration;
+  /// What the menu does once it has closed and written the settings back:
+  /// Restart NeXT, Restart Previously or Power Off, answered yes; none at
+  /// the start and after it is done.
+  Action closing = Action::None;
+  /// What the Sound panel's Playing On says, as last read
+  /// (`ReadSoundPlaying()`); empty at the start.
+  TextLine sound_playing{};
+  /// The live readings' revision in the last picture, `0` at the start. The
+  /// Info panel is drawn again when their next update changes it.
+  std::uint32_t live_revision = 0;
+  /// Whether a new admin password waits for the admin or is being set
+  /// (`QueueAdminPassword()`, `PollAdminPassword()`), kept from one opening
+  /// to the next; `false` at the start and once its result is shown.
+  bool admin_password_pending = false;
+  /// What the note under New Password says, one of the `kAdminPassword`
+  /// notes; empty, the default, shows the mockup's words, the password's
+  /// rule.
+  std::string_view admin_password_note{};
+  /// Whether `config.txt` said `arm_boost=1` as the menu opened
+  /// (`ShowArmBoost()`), against which `WriteArmBoost()` tells a change;
+  /// `false` at the start.
+  bool arm_boost_shown = false;
+};
+
+/// The menu.
+Menu s_Menu;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one F12 menu, see above
+
+/**
+ * @brief The ROM the Machine panel shows: the one Choose ROM... chose, or the
+ *        one the machine the panel has chosen starts from.
+ * @return Its file name; empty where the card has none for the machine.
+ */
+std::string_view ShownMachineRom() {
+  if (!s_Menu.rom.View().empty()) {
+    return s_Menu.rom.FileName();
+  }
+  return machine::RomNameFor(static_cast<std::size_t>(std::max(s_Menu.values.Choice(Setting::Machine), 0)));
+}
+
+/**
+ * @brief The ROM shown beside the Machine panel's ROM choices.
+ * @return The NeXTdimension ROM while that board is enabled, otherwise the
+ *         machine ROM, as a file name without its folder.
+ */
+std::string_view ShownRom() {
+  if (s_Menu.values.On(Setting::Dimension)) {
+    if (!s_Menu.dimension_rom.View().empty()) {
+      return s_Menu.dimension_rom.FileName();
+    }
+    return machine::DimensionRomName();
+  }
+  return ShownMachineRom();
+}
+
+/**
+ * @brief Reads which output plays now (`prvsly_sound_playing()`), as the
+ *        Sound panel's Playing On says it (`SoundPlayingText()`).
+ * @return `true` where it says something else than at the last read, and
+ *         the picture is then out of date; `false` otherwise.
+ */
+bool ReadSoundPlaying() {
+  std::array<char, TextLine::kLengthMax + 1> name{};
+  const enum prvsly_sound_plays playing = prvsly_sound_playing(name.data(), static_cast<unsigned>(name.size()));
+  const TextLine text = SoundPlayingText(playing, name.data());
+  if (text.View() == s_Menu.sound_playing.View()) {
+    return false;
+  }
+  s_Menu.sound_playing = text;
+  return true;
+}
+
+/** @brief Tells Choose ROM... the ROM the Machine panel shows, which its list
+ *         has chosen as it opens. */
+void ShowRomInUse() { s_Menu.input.SetRomInUse(ShownRom()); }
+
+/**
+ * @brief Takes the ROM Choose ROM...'s list has chosen for the machine the
+ *        Machine panel has chosen, which the menu writes back as it closes.
+ *        The log hears of one whose path doesn't fit.
+ */
+void TakeChosenRom() {
+  const std::string_view name = s_Menu.input.ChosenRom();
+  if (name.empty()) {
+    return;
+  }
+  std::array<char, next::kCardPathBytes> folder{};
+  std::array<char, next::kCardPathBytes> file{};
+  std::array<char, next::kCardPathBytes> path{};
+  CopyText(next::kRomsFolder, folder);
+  CopyText(name, file);
+  prvsly_next_card_path(path.data(), static_cast<unsigned>(path.size()), folder.data(), file.data());
+  next::ImagePath &chosen = s_Menu.values.On(Setting::Dimension) ? s_Menu.dimension_rom : s_Menu.rom;
+  if (!chosen.Set(path.data())) {
+    TextLine line;
+    line << "F12 menu: " << name << " could not be chosen: its path is too long";
+    prvsly_log(line.CString());
+    return;
+  }
+  ShowRomInUse();
+}
+
+/**
+ * @brief Draws the picture as the menu stands, with what the running
+ *        machine says for the Info panel: the version, the machine and its
+ *        ROM as Previous runs them, the speed, the display, the network, and
+ *        the board's name and drawing; the output that plays, as last read
+ *        (`ReadSoundPlaying()`); the disk in each drive the Disks panel
+ *        still has one in; and the networks the last scan found, each with
+ *        its note.
+ * @param writing What New Blank Disk... says while it writes a disk, which
+ *        shows its panel (`MenuTexts::writing`); empty, the default, while
+ *        nothing is written.
+ */
+void Draw(std::string_view writing = {}) {
+  FrontPicture &picture = ThePicture();
+  if (picture.Pixels().empty()) {
+    return;
+  }
+  std::array<std::string_view, next::kDrives> disks{};
+  for (std::size_t drive = 0; drive < disks.size(); ++drive) {
+    const machine::DriveSettings &held = At(std::span{s_Menu.drives}, drive);
+    if (held.inserted) {
+      At(std::span{disks}, drive) = held.image.FileName();
+    }
+  }
+  std::array<std::string_view, kNetworksMax> network_names{};
+  std::array<std::string_view, kNetworksMax> network_notes{};
+  const std::span<const prvsly_wifi_network> listed = s_Menu.network.Listed();
+  for (std::size_t row = 0; row < listed.size(); ++row) {
+    const prvsly_wifi_network &network = At(listed, row);
+    At(std::span{network_names}, row) = NetworkName(network);
+    At(std::span{network_notes}, row) = NetworkNote(network);
+  }
+  TextLine version;
+  version << "Previously " << PRVSLY_VERSION;
+  TextLine speed;
+  speed << prvsly_next_speed_percent() << " % of the real NeXT";
+  int width = 0;
+  int height = 0;
+  prvsly_display_size(&width, &height);
+  TextLine display;
+  display << width << kTimes << height << " at " << Fixed{.value = prvsly_next_refresh_rate(), .decimals = kRateDecimals}
+          << " Hz";
+  std::array<char, kStatusBytes> status{};
+  prvsly_network_status(status.data(), static_cast<unsigned>(status.size()));
+
+  MenuTexts texts;
+  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Version)) = version.CString();
+  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Speed)) = speed.CString();
+  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Display)) = display.CString();
+  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Address)) = status.data();
+  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Machine)) =
+      At(std::span{next::kMachines}, s_Menu.running_machine).name;
+  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Rom)) =
+      s_Menu.input.OpenPanel() == PanelId::Machine ? ShownMachineRom() : machine::RomName();
+  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Board)) = prvsly_board_name();
+  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::SoundPlaying)) = s_Menu.sound_playing.View();
+  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::DimensionRom)) = ShownRom();
+  At(std::span{texts.notes}, static_cast<std::size_t>(Setting::AdminPassword)) = s_Menu.admin_password_note;
+  constexpr std::array<std::pair<Setting, LiveId>, kLiveReadings> kLive{{
+      {Setting::ArmClock, LiveId::ArmClock},
+      {Setting::Temperature, LiveId::Temperature},
+      {Setting::Power, LiveId::Power},
+      {Setting::MemoryAvailable, LiveId::Memory},
+      {Setting::CardSpace, LiveId::Card},
+      {Setting::Uptime, LiveId::Uptime},
+      {Setting::LoadAverage, LiveId::Load},
+      {Setting::Core0, LiveId::Core0},
+      {Setting::Core1, LiveId::Core1},
+      {Setting::Core2, LiveId::Core2},
+      {Setting::Core3, LiveId::Core3},
+      {Setting::EmulatorActivity, LiveId::Emulator},
+  }};
+  for (const auto &[setting, id] : kLive) {
+    At(std::span{texts.readings}, static_cast<std::size_t>(setting)) = LiveReadingText(id).CString();
+  }
+  s_Menu.live_revision = LiveReadingsRevision();
+  texts.drive_disks = disks;
+  texts.networks = std::span{network_names}.first(listed.size());
+  texts.network_notes = std::span{network_notes}.first(listed.size());
+  texts.writing = writing;
+  texts.board = prvsly_which_board();
+  nextstep::Canvas canvas = picture.Canvas();
+  DrawMenuPicture(canvas, s_Menu.input, s_Menu.values, texts);
+  picture.DrawPointer();
+}
+
+/**
+ * @brief Shows how far a blank disk is written, as `machine::BlankProgress`:
+ *        the panel of New Blank Disk... says so under its name, and the
+ *        emulator is kept going, as a big image takes a while to write to the
+ *        card.
+ * @param context Not used.
+ * @param file The image's name.
+ * @param percent How much is written, in percent.
+ */
+void ShowWriting(void *context, std::string_view file, int percent) {
+  static_cast<void>(context);
+  TextLine line;
+  line << "Writing " << file << ": " << percent << " %";
+  Draw(line.CString());
+  FrontPicture::Present();
+  prvsly_next_idle();
+}
+
+/** @brief Overwrites both admin password entries with zeroes and empties
+ *         them (`MenuValues::ClearText()`), so no typed password stays in
+ *         memory. */
+void ClearAdminPasswordEntries() {
+  s_Menu.values.ClearText(Setting::AdminPassword);
+  s_Menu.values.ClearText(Setting::AdminPasswordAgain);
+}
+
+/** @brief Brings the password's rule back under New Password in place of an
+ *         earlier request's result, unless a request is still on its way,
+ *         whose note stays until its result comes (`PollAdminPassword()`). */
+void ShowAdminPasswordRule() {
+  if (!s_Menu.admin_password_pending) {
+    s_Menu.admin_password_note = {};
+  }
+}
+
+/**
+ * @brief Hands the new admin password to the running admin, as Set
+ *        Password... does once its question is answered yes, after checking
+ *        both entries against each other and the admin's rule
+ *        (`ValidateAdminPassword()`). Neither entry reaches the settings or
+ *        the log.
+ *
+ * The note under New Password then says why it was not handed over, or that
+ * it is being set; both entries are cleared once the admin has the request.
+ * While an earlier request waits or runs, nothing more is handed over.
+ */
+void QueueAdminPassword() {
+  if (s_Menu.admin_password_pending) {
+    return;
+  }
+  const std::string_view typed = s_Menu.values.Text(Setting::AdminPassword);
+  switch (ValidateAdminPassword(typed, s_Menu.values.Text(Setting::AdminPasswordAgain))) {
+    case AdminPasswordProblem::kMismatch:
+      s_Menu.admin_password_note = kAdminPasswordMismatch;
+      return;
+    case AdminPasswordProblem::kUnacceptable:
+      s_Menu.admin_password_note = kAdminPasswordUnacceptable;
+      return;
+    case AdminPasswordProblem::kNone:
+      break;
+  }
+  if (prvsly_admin_password_set(typed.data(), static_cast<unsigned>(typed.size())) == 0) {
+    s_Menu.admin_password_note = kAdminPasswordUnavailable;
+    return;
+  }
+  s_Menu.admin_password_pending = true;
+  s_Menu.admin_password_note = kAdminPasswordWorking;
+  ClearAdminPasswordEntries();
+}
+
+/**
+ * @brief Asks how the new admin password's request stands, while one waits
+ *        or runs, and puts its result under New Password once it is done.
+ * @return `Next::Draw` once a result has come, which the note then says;
+ *         `Next::Stay` while it waits or runs, and without a request.
+ */
+Next PollAdminPassword() {
+  if (!s_Menu.admin_password_pending) {
+    return Next::Stay;
+  }
+  const enum prvsly_admin_password_status status = prvsly_admin_password_poll();
+  if (status == PRVSLY_ADMIN_PASSWORD_IDLE || status == PRVSLY_ADMIN_PASSWORD_BUSY) {
+    return Next::Stay;
+  }
+  s_Menu.admin_password_pending = false;
+  if (status == PRVSLY_ADMIN_PASSWORD_CHANGED) {
+    s_Menu.admin_password_note = kAdminPasswordChanged;
+  } else if (status == PRVSLY_ADMIN_PASSWORD_UNAVAILABLE) {
+    s_Menu.admin_password_note = kAdminPasswordUnavailable;
+  } else {
+    s_Menu.admin_password_note = kAdminPasswordFailed;
+  }
+  return Next::Draw;
+}
+
+/**
+ * @brief Takes what a button or an answered question asks.
+ * @param action The action.
+ * @return `Next::Close` for Restart NeXT, Restart Previously and Power Off,
+ *         which are done once the menu has closed (`Finish()`), and for Hide;
+ *         `Next::Stay` for the test tones, which start here and play on as
+ *         the menu goes round (`RunMenu()`); `Next::Draw` for Eject, whose drive is then empty in the
+ *         Disks panel and is written back as the menu closes, for Insert
+ *         in Insert Disk...'s panel and Create in New Blank Disk...'s, whose
+ *         disk is then in the drive the panel shows and is written back as
+ *         the menu closes, for Choose in Choose ROM...'s, whose ROM the
+ *         Machine panel then shows and the menu writes back as it closes, for
+ *         Scan, whose networks the Network panel then lists, for Set
+ *         Password..., whose note under New Password then says how its
+ *         request stands (`QueueAdminPassword()`), and for the actions the
+ *         panels bring later, which do nothing yet.
+ */
+Next Act(Action action) {
+  switch (action) {
+    case Action::Eject:
+      EjectDisk(s_Menu.values, s_Menu.drives);
+      return Next::Draw;
+    case Action::InsertDisk:
+      InsertChosenDisk(s_Menu.input.Browser(), s_Menu.values, s_Menu.drives);
+      return Next::Draw;
+    case Action::NewBlankDisk:
+      if (const next::BlankDisk *blank = s_Menu.input.ChosenBlank()) {
+        CreateBlankDisk(*blank, s_Menu.values, s_Menu.drives, ShowWriting);
+      }
+      return Next::Draw;
+    case Action::ChooseRom:
+    case Action::ChooseDimensionRom:
+      TakeChosenRom();
+      return Next::Draw;
+    case Action::RestartNext:
+    case Action::RestartPreviously:
+    case Action::PowerOff:
+      s_Menu.closing = action;
+      return Next::Close;
+    case Action::Hide:
+      return Next::Close;
+    case Action::PlayNextTone:
+      prvsly_next_sound_test_tone(kTheNextsWay);
+      return Next::Stay;
+    case Action::PlayTestTone:
+      prvsly_next_sound_test_tone(kAtTheOutput);
+      return Next::Stay;
+    case Action::ScanWifi:
+      s_Menu.network.Scan(s_Menu.values);
+      return Next::Draw;
+    case Action::SetAdminPassword:
+      QueueAdminPassword();
+      return Next::Draw;
+    default:
+      return Next::Draw;
+  }
+}
+
+/**
+ * @brief Sets one of Previously's own settings, which the menu saves to the
+ *        card as it closes; the log hears where the settings file takes no
+ *        more of them.
+ * @param name Its key (`core/settings/settings.h`).
+ * @param value Its value.
+ * @return Whether it is set; `false` where the settings file takes no more.
+ */
+bool SetSetting(const char *name, const char *value) {
+  if (prvsly_setting_set(name, value) == 0) {
+    TextLine line;
+    line << "F12 menu: " << name << " cannot be set";
+    prvsly_log(line.CString());
+    return false;
+  }
+  s_Menu.settings_changed = true;
+  return true;
+}
+
+/**
+ * @brief Puts a change of one of Previously's own settings into effect as
+ *        it is made: the picture's size and the display's mode at once, the
+ *        volume at once and kept by the emulator, the sound's output, the
+ *        boot screen and how long it stands, the web UI (the `admin` setting), its address at each
+ *        start (`admin_address`), UTCP (`utcp`), the fan's mode (`fan`) and
+ *        switch-on temperature (`fan_on_temp`) at the kernel's next look at
+ *        the temperature, and the time zone for the next start. A change of an admin password entry brings the password's
+ *        rule back under New Password while no request runs, and is saved
+ *        nowhere. The NeXT's settings, the connection and the Wi-Fi file wait
+ *        for the menu to close (`Finish()`), as a network chosen from the
+ *        list changes the name and the connection together; the Network
+ *        panel notes those (`NetworkPanel::Follow()`).
+ * @param changed The value that changed.
+ */
+void ApplyChange(Setting changed) {
+  const MenuValues &values = s_Menu.values;
+  switch (changed) {
+    case Setting::WebUi:
+      SetSetting(PRVSLY_SETTING_ADMIN, values.On(changed) ? PRVSLY_SWITCH_ON : PRVSLY_SWITCH_OFF);
+      break;
+    case Setting::AdminAddress:
+      SetSetting(PRVSLY_SETTING_ADMIN_ADDRESS, values.On(changed) ? PRVSLY_SWITCH_ON : PRVSLY_SWITCH_OFF);
+      break;
+    case Setting::Utcp:
+      // The admin answers on its own core and reads the switch, never the setting.
+      if (SetSetting(PRVSLY_SETTING_UTCP, values.On(changed) ? PRVSLY_SWITCH_ON : PRVSLY_SWITCH_OFF)) {
+        SetUtcpOpen(values.On(changed));
+      }
+      break;
+    case Setting::Fan: {
+      // The kernel drives the fan on its own core and reads what is stored
+      // there (`core/cooling/fan_settings.hpp`), never the setting.
+      const char *mode = FanValue(values.Choice(changed));
+      if (SetSetting(PRVSLY_SETTING_FAN, mode)) {
+        SetFanMode(FanModeFromSetting(mode));
+      }
+      break;
+    }
+    case Setting::FanOnTemp: {
+      const int celsius = FanOnTempValue(values.Choice(changed));
+      TextLine degrees;
+      degrees << celsius;
+      if (SetSetting(PRVSLY_SETTING_FAN_ON_TEMP, degrees.CString())) {
+        SetFanOnTemp(celsius);
+      }
+      break;
+    }
+    case Setting::TimeZone: {
+      TextLine minutes;
+      minutes << TimeZoneMinutes(values.Choice(changed));
+      SetSetting(PRVSLY_SETTING_TIMEZONE, minutes.CString());
+      break;
+    }
+    case Setting::PictureSize: {
+      TextLine scale;
+      scale << Fixed{.value = PictureSizeScale(values.Choice(changed)), .decimals = kScaleDecimals};
+      SetSetting(PRVSLY_SETTING_SCALE, scale.CString());
+      prvsly_next_video_settings_changed();
+      break;
+    }
+    case Setting::Resolution:
+      SetSetting(PRVSLY_SETTING_RESOLUTION, ResolutionValue(values.Choice(changed)));
+      prvsly_next_display_mode_changed();
+      break;
+    case Setting::Output:
+      SetSetting(PRVSLY_SETTING_AUDIO_OUT, OutputValue(values.Choice(changed)));
+      break;
+    case Setting::Volume:
+      prvsly_next_set_volume(VolumePercent(values.Choice(changed)));
+      break;
+    case Setting::BootScreen:
+      SetSetting(PRVSLY_SETTING_BOOT_SCREEN, values.On(changed) ? PRVSLY_SWITCH_ON : PRVSLY_SWITCH_OFF);
+      break;
+    case Setting::BootScreenSeconds: {
+      TextLine seconds;
+      seconds << BootScreenSecondsValue(values.Choice(changed));
+      SetSetting(PRVSLY_SETTING_BOOT_SCREEN_SECONDS, seconds.CString());
+      break;
+    }
+    case Setting::AdminPassword:
+    case Setting::AdminPasswordAgain:
+      // An entry is no setting: it is kept nowhere.
+      ShowAdminPasswordRule();
+      break;
+    default:
+      break;
+  }
+}
+
+/** @brief Fills the Startup panel's boot screen and the Display, Sound,
+ *         Network, Administration and Cooling panels' values from Previously's own
+ *         settings, the emulator's volume, the Wi-Fi file and the HTTP
+ *         admin's start counter, as the menu opens (`NetworkPanel::Show()`,
+ *         `AdministrationPanel::Show()`). */
+void ShowPreviouslySettings() {
+  MenuValues &values = s_Menu.values;
+  s_Menu.network.Show(values);
+  s_Menu.administration.Show(values);
+  values.SetOn(Setting::BootScreen, boot::BootScreenOn());
+  values.SetChoice(Setting::BootScreenSeconds, BootScreenSecondsChoice(boot::BootScreenSeconds()));
+  values.SetChoice(Setting::PictureSize,
+                   PictureSizeChoice(prvsly_setting_real(PRVSLY_SETTING_SCALE, PRVSLY_SETTING_SCALE_DEFAULT)));
+  values.SetChoice(Setting::Resolution,
+                   ResolutionChoice(prvsly_setting_text(PRVSLY_SETTING_RESOLUTION, PRVSLY_SETTING_RESOLUTION_DEFAULT)));
+  values.SetChoice(Setting::Output,
+                   OutputChoice(prvsly_setting_text(PRVSLY_SETTING_AUDIO_OUT, PRVSLY_SETTING_AUDIO_OUT_DEFAULT)));
+  values.SetChoice(Setting::Volume, VolumeChoice(prvsly_next_volume()));
+  values.SetChoice(Setting::Fan, FanChoice(prvsly_setting_text(PRVSLY_SETTING_FAN, PRVSLY_SETTING_FAN_DEFAULT)));
+  values.SetChoice(Setting::FanOnTemp,
+                   FanOnTempChoice(prvsly_setting_int(PRVSLY_SETTING_FAN_ON_TEMP, PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT)));
+}
+
+/** @brief Fills the Machine panel's ARM switch from the card's `config.txt`
+ *         as the menu opens, and shows it only where `prvsly_arm_boost()`
+ *         offers it. */
+void ShowArmBoost() {
+  const enum prvsly_arm_boost_state boost = prvsly_arm_boost();
+  s_Menu.arm_boost_shown = boost == PRVSLY_ARM_BOOST_ON;
+  s_Menu.values.SetArmBoostChoice(boost != PRVSLY_ARM_BOOST_NONE);
+  s_Menu.values.SetOn(Setting::ArmBoost, s_Menu.arm_boost_shown);
+}
+
+/** @brief Turns `config.txt`'s boost line as the ARM switch says, once the
+ *         menu has closed and only where the switch changed, so the card is
+ *         written once however often it was turned; the host logs a write the
+ *         card refused (`prvsly_arm_boost_set()`). */
+void WriteArmBoost() {
+  const bool on = s_Menu.values.On(Setting::ArmBoost);
+  if (!s_Menu.values.ArmBoostChoice() || on == s_Menu.arm_boost_shown) {
+    return;
+  }
+  if (prvsly_arm_boost_set(on ? 1 : 0) != 0) {
+    s_Menu.arm_boost_shown = on;
+  }
+}
+
+/**
+ * @brief What the menu does after a key or a click.
+ * @param outcome What the key or the click did.
+ * @return What the menu asks for.
+ */
+Next NextOf(const Outcome &outcome) {
+  switch (outcome.kind) {
+    case Outcome::Kind::None:
+      return Next::Stay;
+    case Outcome::Kind::Changed:
+      FollowChange(outcome.setting, s_Menu.values);
+      if (ChoosesMachine(outcome.setting)) {
+        // A ROM was chosen for the machine before; the new one starts on its own.
+        s_Menu.rom.Clear();
+        ShowRomInUse();
+      }
+      if (outcome.setting == Setting::Dimension) {
+        // The switch moves Choose ROM... between the machine and its board.
+        ShowRomInUse();
+      }
+      FollowDriveChange(outcome.setting, s_Menu.values, s_Menu.drives);
+      s_Menu.network.Follow(outcome.setting, s_Menu.values);
+      ApplyChange(outcome.setting);
+      return Next::Draw;
+    case Outcome::Kind::Moved:
+      return Next::Draw;
+    case Outcome::Kind::Act:
+      return Act(outcome.action);
+    case Outcome::Kind::Leave:
+      return Next::Close;
+  }
+  return Next::Stay;
+}
+
+/**
+ * @brief Gives a pressed key to the menu.
+ * @param usage The key's USB HID usage.
+ * @return What the menu asks for after it.
+ */
+Next Take(int usage) {
+  const unsigned modifiers = prvsly_key_modifiers();
+  char32_t typed = 0;
+  if ((modifiers & kControl) == 0) {
+    if (const std::optional<char> character = input::UsCharacter(static_cast<unsigned>(usage), (modifiers & kShift) != 0)) {
+      typed = static_cast<unsigned char>(*character);
+    }
+  }
+  return NextOf(s_Menu.input.Key({.usage = static_cast<unsigned>(usage), .modifiers = modifiers, .typed = typed}));
+}
+
+/**
+ * @brief Moves the pointer as the mouse moved, and gives the left button's
+ *        press to the menu as a click at the pointer's tip, the pointer's
+ *        moves with the button held as a drag of the slider the press was
+ *        on, and its letting go as the end of the drag.
+ * @return What the menu asks for after it; `Next::Stay` without a mouse,
+ *         after a move alone, while the button is held and the pointer
+ *         still, and after the button let go.
+ */
+Next TakeMouse() {
+  const MouseStep mouse = ThePicture().TakeMouse();
+  switch (mouse.step) {
+    case ButtonStep::Pressed:
+      return NextOf(s_Menu.input.Click(TargetAt(s_Menu.input, s_Menu.values, ThePicture().Area(), mouse.tip)));
+    case ButtonStep::Dragged:
+      return NextOf(s_Menu.input.Drag(DragTargetAt(s_Menu.input, s_Menu.values, mouse.tip)));
+    case ButtonStep::Released:
+      s_Menu.input.Release();
+      break;
+    case ButtonStep::None:
+      break;
+  }
+  return Next::Stay;
+}
+
+/**
+ * @brief Takes the keys pressed since the last round.
+ * @return The strongest of what they ask for; `Next::Stay` without any.
+ *         The keys after one that closes the menu are left for the NeXT.
+ */
+Next TakeKeys() {
+  Next next = Next::Stay;
+  int usage = 0;
+  int pressed = 0;
+  while (next != Next::Close && prvsly_key_event(&usage, &pressed) != 0) {
+    if (pressed != 0) {
+      next = std::max(next, Take(usage));
+    }
+  }
+  return next;
+}
+
+/**
+ * @brief Puts what the menu chose into effect once it has closed, after
+ *        clearing both admin password entries: the admin's start counter
+ *        reset where the web UI was switched on (`AdministrationPanel::Write()`),
+ *        what the Network panel changed (`NetworkPanel::Write()`), its connection as
+ *        one of Previously's own settings, those saved to the card once where
+ *        they changed, `config.txt`'s boost line where the ARM switch changed
+ *        (`WriteArmBoost()`), then the NeXT's settings and what the menu closes
+ *        with, Restart NeXT, Restart Previously or Power Off where one was
+ *        answered yes (`AfterSettingsOf()`, `machine::CloseWithSettings()`).
+ *
+ * Restart NeXT is a request (`prvsly_next_request_restart()`), as the web
+ * UI's is: the emulator starts the NeXT once for it, whether it runs or
+ * waits to be switched on, so a menu opened over that wait does not start
+ * it a second time.
+ */
+void Finish() {
+  ClearAdminPasswordEntries();
+  s_Menu.administration.Write(s_Menu.values);
+  if (const char *connection = s_Menu.network.Write(s_Menu.values)) {
+    SetSetting(PRVSLY_SETTING_NETWORK, connection);
+  }
+  if (s_Menu.settings_changed) {
+    s_Menu.settings_changed = false;
+    if (prvsly_settings_save() == 0) {
+      prvsly_log("F12 menu: " PRVSLY_SETTINGS_FILE " was not saved");
+    }
+  }
+  WriteArmBoost();
+  machine::NextSettings chosen = ChosenNextSettings(s_Menu.values, s_Menu.shown);
+  chosen.drives = s_Menu.drives;
+  chosen.rom = s_Menu.rom;
+  chosen.dimension_rom = s_Menu.dimension_rom;
+  const Action closing = s_Menu.closing;
+  s_Menu.closing = Action::None;
+  machine::CloseWithSettings(chosen, s_Menu.shown, AfterSettingsOf(closing));
+}
+
+}  // namespace
+
+void RunMenu(std::optional<PanelId> panel) {
+  FrontPicture &picture = ThePicture();
+  if (picture.Pixels().empty()) {
+    return;
+  }
+  // Before a panel is shown, which shows Cooling only with its entry.
+  s_Menu.values.SetFanChoice(prvsly_fan_connector() != 0);
+  if (panel) {
+    s_Menu.input.Show(*panel);
+  } else {
+    s_Menu.input.Open();
+  }
+  s_Menu.closing = Action::None;
+  s_Menu.input.SetBrowserRows(ChooserRowsInView(ChooserLayout(Action::InsertDisk)));
+  s_Menu.input.SetSizeRows(ChooserRowsInView(ChooserLayout(Action::NewBlankDisk)));
+  s_Menu.input.SetRomRows(ChooserRowsInView(ChooserLayout(Action::ChooseRom)));
+  s_Menu.rom.Clear();
+  s_Menu.dimension_rom.Clear();
+  const machine::NextSettings running = machine::ReadNextSettings();
+  s_Menu.running_machine = running.machine;
+  s_Menu.shown = FileMachine(running, machine::SettingsFileText());
+  s_Menu.drives = s_Menu.shown.drives;
+  ShowNextSettings(s_Menu.shown, s_Menu.values);
+  ShowRomInUse();
+  ShowPreviouslySettings();
+  // Both password entries open empty.
+  ClearAdminPasswordEntries();
+  ShowAdminPasswordRule();
+  s_Menu.values.SetResolutionChoice(prvsly_display_resolution_choice() != 0);
+  ShowArmBoost();
+  static_cast<void>(ReadSoundPlaying());
+  UpdateLiveReadings(prvsly_time());
+  Draw();
+  picture.Show();
+  machine::SetMenuShown(true);
+  for (;;) {
+    // Before the idle round, which keeps the output half full with silence and would put it between the tone's pieces.
+    static_cast<void>(prvsly_next_sound_test_tone_step());
+    prvsly_next_idle();
+    if (prvsly_next_pending_requests() != 0) {
+      break;
+    }
+    Next next = std::max(PollAdminPassword(), TakeKeys());
+    if (next != Next::Close) {
+      next = std::max(next, TakeMouse());
+    }
+    // The readings keep their interval (`kLiveReadingSeconds`) here too while
+    // the machine's own tick is paused for the menu. Only a changed text causes
+    // a redraw.
+    UpdateLiveReadings(prvsly_time());
+    if (s_Menu.input.OpenPanel() == PanelId::Info && LiveReadingsRevision() != s_Menu.live_revision) {
+      next = std::max(next, Next::Draw);
+    }
+    // A USB sound device plugged in or removed changes the output while the
+    // Sound panel shows it, so its Playing On is read each round it is open.
+    if (s_Menu.input.OpenPanel() == PanelId::Sound && ReadSoundPlaying()) {
+      next = std::max(next, Next::Draw);
+    }
+    if (next == Next::Close) {
+      break;
+    }
+    if (next == Next::Draw) {
+      Draw();
+    }
+    FrontPicture::Present();
+  }
+  picture.Hide();
+  machine::SetMenuShown(false);
+  Finish();
+}
+
+}  // namespace prvsly::f12
+
+extern "C" void prvsly_front_menu() { prvsly::f12::RunMenu(std::nullopt); }

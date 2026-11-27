@@ -13,8 +13,9 @@ namespace prvsly::admin {
 
 bool StreamCount::Take(SourceAddress source) {
   const auto held = static_cast<std::size_t>(std::ranges::count_if(m_Slots, [source](const Slot &slot) { return slot.used && slot.source == source; }));
+  const auto open = static_cast<std::size_t>(std::ranges::count_if(m_Slots, [](const Slot &slot) { return slot.used; }));
   const auto free_slot = std::ranges::find_if(m_Slots, [](const Slot &slot) { return !slot.used; });
-  if (held >= kStreamsPerSource || free_slot == m_Slots.end()) {
+  if (held >= m_nPerSource || open >= m_nInAll || free_slot == m_Slots.end()) {
     return false;
   }
   *free_slot = Slot{.used = true, .source = source};

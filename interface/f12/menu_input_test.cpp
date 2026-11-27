@@ -5,10 +5,15 @@
 // values it changes (menu_values.hpp): walking the menu, opening a panel and
 // going back, Tab through a panel's controls, each kind of control's keys,
 // the controls left out for the drive chosen and without the resolution
-// choice, typing into an entry, the questions, Restart NeXT's and Eject's,
-// whose Return presses nothing and whose Escape is the safe answer, a click
-// on an entry, a control or a
-// question's button, and a panel opened for a message.
+// choice, the Administration panel's switches and entries, typing into an
+// entry up to its length in bytes and in code points, the Cooling entry and
+// panel only on a board with a fan connector, an entry cleared, a
+// list's chosen row taken again, the questions, Restart NeXT's, Eject's and
+// Set Password...'s, whose Return presses nothing and whose Escape is the
+// safe answer, a click on an entry, a control
+// or a question's button, Write Protected withheld from the disk the NeXT
+// starts from, a panel opened for a message, and Choose ROM...'s list of the
+// card's ROMs.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -18,11 +23,16 @@
 #include "interface/f12/menu_input.hpp"
 
 #include "core/input/usages.h"
+#include "core/network/wifi_config.hpp"
+#include "core/network/wifi_scan.hpp"
 #include "core/next/next_blanks.hpp"
+#include "core/next/next_choices.hpp"
 #include "core/next/next_folder.hpp"
+#include "core/settings/settings.h"
 #include "core/testing/check.hpp"
 #include "interface/f12/test_layout.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -41,12 +51,26 @@ constexpr int kMachine = 2;          ///< As `kDisks`.
 constexpr int kStartup = 3;          ///< As `kDisks`.
 constexpr int kDisplay = 4;          ///< As `kDisks`.
 constexpr int kNetwork = 6;          ///< As `kDisks`.
-constexpr int kRestartNext = 7;      ///< As `kDisks`.
-constexpr int kRestartPreviously = 8;  ///< As `kDisks`.
-constexpr int kPowerOff = 9;         ///< As `kDisks`.
-constexpr int kHide = 10;            ///< As `kDisks`.
+constexpr int kAdministration = 7;   ///< As `kDisks`.
+constexpr int kCooling = 8;          ///< As `kDisks`, shown only on a board with a fan connector.
+constexpr int kRestartNext = 9;      ///< As `kDisks`.
+constexpr int kRestartPreviously = 10;  ///< As `kDisks`.
+constexpr int kPowerOff = 11;        ///< As `kDisks`.
+constexpr int kHide = 12;            ///< As `kDisks`.
+/// A character UTF-8 writes in its widest form, four bytes: U+1F600.
+constexpr char32_t kWidest = U'\U0001F600';
 /// The first optical drive's row in the Disks panel's list.
 constexpr int kOpticalDrive = 7;
+/// The Disks panel's row of the SCSI target the NeXT starts from (`next::kStartTarget`).
+constexpr auto kStartTarget = static_cast<int>(prvsly::next::kStartTarget);
+/// The row of another SCSI target, the one after it.
+constexpr int kOtherTarget = kStartTarget + 1;
+/// The Startup panel's choices of the SCSI disk and of the ROM monitor.
+constexpr auto kStartsFromScsiDisk = static_cast<int>(prvsly::next::StartDeviceOf(prvsly::next::BootDevice::ScsiDisk));
+constexpr auto kStartsFromRomMonitor = static_cast<int>(prvsly::next::StartDeviceOf(prvsly::next::BootDevice::RomMonitor));  ///< As `kStartsFromScsiDisk`.
+/// A SCSI target's kinds of a hard disk and of a CD-ROM drive, as its radio buttons choose them.
+constexpr auto kHardDiskKind = static_cast<int>(prvsly::next::ScsiKindOf(prvsly::next::ScsiDevice::HardDisk));
+constexpr auto kCdRomKind = static_cast<int>(prvsly::next::ScsiKindOf(prvsly::next::ScsiDevice::CdRom));  ///< As `kHardDiskKind`.
 /// The keys 1 and 2 above the letters, by USB HID usage: `0x1E` and `0x1F`.
 constexpr unsigned kKeyOne = 0x1E;
 constexpr unsigned kKeyTwo = 0x1F;  ///< As `kKeyOne`.
@@ -96,7 +120,7 @@ void TestMenu() {
   f12::MenuValues values;
   f12::MenuInput input(values);
   input.Open();
-  Check(input.Where() == f12::Place::Menu && input.Lit() == 0 && !input.OpenPanel(), kName, "the menu has the focus first");
+  Check(input.Where() == f12::Place::Menu && input.Lit() == f12::kNoEntry && !input.OpenPanel(), kName, "the menu has the focus first");
   Press(input, PRVSLY_USAGE_UP);
   Check(input.Lit() == kHide, kName, "the up arrow from the top lights the last entry");
   Check(OpenEntry(input, 0).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel &&
@@ -107,8 +131,8 @@ void TestMenu() {
   Check(input.Where() == f12::Place::Menu && !input.OpenPanel(), kName, "Escape closes the panel");
   Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Leave, kName, "and from the menu leaves it");
   input.Open();
-  Check(input.Lit() == 0 && OpenEntry(input, kHide).kind == f12::Outcome::Kind::Leave, kName,
-        "the menu opens again on the entry lit, and Hide leaves");
+  Check(input.Lit() == f12::kNoEntry && OpenEntry(input, kHide).kind == f12::Outcome::Kind::Leave, kName,
+        "the menu left without a panel opens again with no entry lit, and Hide leaves");
   OpenEntry(input, kMachine);
   Check(Press(input, PRVSLY_USAGE_F12).kind == f12::Outcome::Kind::Leave, kName, "F12 leaves from a panel too");
   input.Open();
@@ -118,20 +142,71 @@ void TestMenu() {
         kName, "a panel opened for a message stands beside the menu, its entry lit");
 }
 
+void TestReopen() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  Check(input.Where() == f12::Place::Menu && input.Lit() == f12::kNoEntry && !input.OpenPanel(), kName,
+        "the menu opens first with no entry lit and no panel");
+  Check(Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None && !input.OpenPanel(), kName,
+        "so Return opens nothing");
+  Press(input, PRVSLY_USAGE_DOWN);
+  Check(input.Lit() == 0, kName, "and the down arrow lights the first entry");
+  OpenEntry(input, kNetwork);
+  Press(input, PRVSLY_USAGE_TAB);
+  const f12::Control *focused = input.Focused();
+  Press(input, PRVSLY_USAGE_F12);
+  input.Open();
+  Check(input.Where() == f12::Place::Panel && input.OpenPanel() == f12::PanelId::Network && input.Lit() == kNetwork &&
+            input.Focused() == focused,
+        kName, "a panel open as the menu closed opens again, its entry lit and the focus where it was");
+  Press(input, PRVSLY_USAGE_ESCAPE);
+  Press(input, PRVSLY_USAGE_ESCAPE);
+  input.Open();
+  Check(input.Where() == f12::Place::Menu && input.Lit() == f12::kNoEntry && !input.OpenPanel(), kName,
+        "a menu left without a panel opens with no entry lit");
+  OpenEntry(input, kRestartNext);
+  Press(input, PRVSLY_USAGE_F12);
+  input.Open();
+  Check(!input.Asking() && input.Lit() == f12::kNoEntry, kName, "nor with a question it was asking");
+  OpenEntry(input, kDisks);
+  values.SetDiskInDrive(true);
+  while (input.Focused()->action != f12::Action::Eject) {
+    Press(input, PRVSLY_USAGE_TAB);
+  }
+  Press(input, PRVSLY_USAGE_SPACE);
+  Press(input, PRVSLY_USAGE_F12);
+  input.Open();
+  Check(!input.Asking() && input.Where() == f12::Place::Panel && input.OpenPanel() == f12::PanelId::Disks && input.Lit() == kDisks,
+        kName, "a question asked over a panel does not come back, the panel under it does");
+}
+
 void TestMachinePanel() {
   f12::MenuValues values;
   f12::MenuInput input(values);
   input.Open();
   OpenEntry(input, kMachine);
-  Check(input.Focused() != nullptr && input.Focused()->setting == f12::Setting::Machine, kName,
-        "a panel focuses its first control");
-  Check(ChangedOf(Press(input, PRVSLY_USAGE_RIGHT), f12::Setting::Machine) && values.Choice(f12::Setting::Machine) == 1,
-        kName, "the right arrow chooses the next machine");
+  Check(input.Focused() != nullptr && input.Focused()->setting == f12::Setting::Model, kName,
+        "a panel focuses its first control, the shelf of boards");
+  Check(ChangedOf(Press(input, PRVSLY_USAGE_RIGHT), f12::Setting::Model) && values.Choice(f12::Setting::Model) == 1,
+        kName, "the right arrow chooses the next board");
   Press(input, PRVSLY_USAGE_LEFT);
-  Check(Press(input, PRVSLY_USAGE_LEFT).kind == f12::Outcome::Kind::None && values.Choice(f12::Setting::Machine) == 0, kName,
+  Check(Press(input, PRVSLY_USAGE_LEFT).kind == f12::Outcome::Kind::None && values.Choice(f12::Setting::Model) == 0, kName,
         "and the left arrow stops at the first");
   Press(input, PRVSLY_USAGE_TAB);
-  Check(ActOf(Press(input, PRVSLY_USAGE_SPACE), f12::Action::ChooseRom), kName, "Tab reaches Choose ROM..., Space presses it");
+  Check(input.Focused()->setting == f12::Setting::Variant &&
+            ChangedOf(Press(input, PRVSLY_USAGE_DOWN), f12::Setting::Variant) && values.Choice(f12::Setting::Variant) == 1,
+        kName, "Tab reaches the models beside the shelf, and the arrows choose one");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::Dimension && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::Dimension) &&
+            values.On(f12::Setting::Dimension),
+        kName, "Tab reaches the NeXTdimension switch on a cube, and Space turns it on");
+  Press(input, PRVSLY_USAGE_SPACE);
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(Press(input, PRVSLY_USAGE_SPACE).kind == f12::Outcome::Kind::Moved && input.Choosing() == f12::Action::ChooseRom, kName,
+        "the next Tab reaches Choose ROM..., Space presses it, and its panel opens");
+  Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel, kName,
+        "Escape takes the focus back to the Machine panel");
   Press(input, PRVSLY_USAGE_TAB);
   values.SetChoice(f12::Setting::Memory, 4);
   Check(input.Focused()->setting == f12::Setting::Memory && Press(input, PRVSLY_USAGE_RIGHT).kind == f12::Outcome::Kind::None,
@@ -147,7 +222,7 @@ void TestMachinePanel() {
   Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
-  Check(input.Focused()->setting == f12::Setting::Machine, kName, "and Tab wraps from the last control to the first");
+  Check(input.Focused()->setting == f12::Setting::Model, kName, "and Tab wraps from the last control to the first");
 }
 
 void TestShownControls() {
@@ -166,15 +241,33 @@ void TestShownControls() {
   const f12::Panel &display = f12::PanelOf(f12::PanelId::Display);
   const std::size_t without = f12::FocusableOf(display, values).count;
   values.SetResolutionChoice(true);
-  // The picture's size and the boot screen's time and kind, and the
-  // resolution between them only where it applies.
-  Check(without == 3 && f12::FocusableOf(display, values).count == 4, kName,
+  // The picture's size, and the resolution beside it only where it applies.
+  Check(without == 1 && f12::FocusableOf(display, values).count == 2, kName,
         "the resolution only where the resolution setting applies");
+
+  // The Startup panel's Duration slider takes the focus only while the boot
+  // screen's switch is on.
+  const f12::Panel &startup = f12::PanelOf(f12::PanelId::Startup);
+  values.SetOn(f12::Setting::BootScreen, false);
+  const std::size_t boot_off = f12::FocusableOf(startup, values).count;
+  values.SetOn(f12::Setting::BootScreen, true);
+  Check(f12::FocusableOf(startup, values).count == boot_off + 1, kName,
+        "the boot screen's Duration only while the boot screen is on");
   bool fits = true;
   for (const f12::Panel &panel : f12::Panels()) {
     fits = fits && f12::FocusableOf(panel, values).count < f12::kMaxFocusable;
   }
   Check(fits, kName, "every panel's controls fit the room kept for them");
+  const f12::Panel &machine = f12::PanelOf(f12::PanelId::Machine);
+  values.SetChoice(f12::Setting::Model, 0);
+  values.SetOn(f12::Setting::Dimension, false);
+  const std::size_t cube_without = f12::FocusableOf(machine, values).count;
+  values.SetOn(f12::Setting::Dimension, true);
+  Check(cube_without == 9 && f12::FocusableOf(machine, values).count == cube_without + 2, kName,
+        "a cube's NeXTdimension adds its ROM button and memory slider to the tab order while enabled");
+  values.SetChoice(f12::Setting::Model, 2);
+  Check(!values.On(f12::Setting::Dimension) && f12::FocusableOf(machine, values).count == cube_without - 1, kName,
+        "a station offers neither the switch nor the board's controls");
 }
 
 void TestEntries() {
@@ -182,23 +275,107 @@ void TestEntries() {
   f12::MenuInput input(values);
   input.Open();
   OpenEntry(input, kNetwork);
+  Check(input.Focused()->setting == f12::Setting::Connection, kName, "the Network panel focuses the connection first");
   Press(input, PRVSLY_USAGE_TAB);
-  Press(input, PRVSLY_USAGE_TAB);
-  Check(input.Focused()->setting == f12::Setting::WebUiPin, kName, "Tab reaches the PIN");
-  input.Key({.usage = kKeyOne, .typed = U'1'});
-  Check(ChangedOf(input.Key({.usage = kKeyTwo, .typed = U'2'}), f12::Setting::WebUiPin) && values.Text(f12::Setting::WebUiPin) == "12", kName,
-        "what is typed goes into the entry");
-  Press(input, PRVSLY_USAGE_BACKSPACE);
-  Check(values.Text(f12::Setting::WebUiPin) == "1", kName, "Backspace deletes the last character");
-  Press(input, PRVSLY_USAGE_DELETE);
-  Check(values.Text(f12::Setting::WebUiPin).empty(), kName, "Delete empties it");
-  Press(input, PRVSLY_USAGE_RETURN);
   Check(input.Focused()->setting == f12::Setting::TimeZone && ChangedOf(Press(input, PRVSLY_USAGE_RIGHT), f12::Setting::TimeZone),
-        kName, "Return goes on to the time zone, which the arrows step");
+        kName, "Tab goes from the connection to the time zone, which the arrows step");
   Press(input, PRVSLY_USAGE_TAB);
-  Check(Press(input, PRVSLY_USAGE_DOWN).kind == f12::Outcome::Kind::None, kName, "an empty list of networks takes no arrow");
+  Check(Press(input, PRVSLY_USAGE_DOWN).kind == f12::Outcome::Kind::None && Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None,
+        kName, "an empty list of networks takes no arrow and no Return");
   values.SetRows(f12::Setting::WifiNetwork, 3);
   Check(ChangedOf(Press(input, PRVSLY_USAGE_DOWN), f12::Setting::WifiNetwork), kName, "a filled one does");
+  Check(ChangedOf(Press(input, PRVSLY_USAGE_RETURN), f12::Setting::WifiNetwork) && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::WifiNetwork) &&
+            values.Choice(f12::Setting::WifiNetwork) == 1,
+        kName, "and Return or Space takes its chosen row again, the network the scan has chosen among them");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::WifiName, kName, "Tab reaches the network's name");
+  values.SetText(f12::Setting::WifiName, "");
+  input.Key({.usage = kKeyOne, .typed = U'1'});
+  Check(ChangedOf(input.Key({.usage = kKeyTwo, .typed = U'2'}), f12::Setting::WifiName) && values.Text(f12::Setting::WifiName) == "12", kName,
+        "what is typed goes into the entry");
+  Press(input, PRVSLY_USAGE_BACKSPACE);
+  Check(values.Text(f12::Setting::WifiName) == "1", kName, "Backspace deletes the last character");
+  Press(input, PRVSLY_USAGE_DELETE);
+  Check(values.Text(f12::Setting::WifiName).empty(), kName, "Delete empties it");
+  for (std::size_t typed = 0; typed <= prvsly::kSsidBytesMax; ++typed) {
+    input.Key({.usage = kKeyOne, .typed = U'1'});
+  }
+  Check(input.Focused()->setting == f12::Setting::WifiName && values.Text(f12::Setting::WifiName).size() == prvsly::kSsidBytesMax, kName,
+        "the network's name takes no more than 32 bytes");
+  Press(input, PRVSLY_USAGE_RETURN);
+  for (std::size_t typed = 0; typed <= prvsly::kWifiCountryBytes; ++typed) {
+    input.Key({.usage = kKeyOne, .typed = U'1'});
+  }
+  Check(input.Focused()->setting == f12::Setting::WifiCountry && values.Text(f12::Setting::WifiCountry).size() == prvsly::kWifiCountryBytes,
+        kName, "Return goes on to the country, which takes two letters");
+}
+
+/** @brief Administration... opens its panel, whose switches and entries Tab walks in the mockup's order. */
+void TestAdministrationPanel() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  Check(OpenEntry(input, kAdministration).kind == f12::Outcome::Kind::Moved && input.OpenPanel() == f12::PanelId::Administration &&
+            input.Lit() == kAdministration,
+        kName, "Administration..., between Network... and Restart NeXT, opens its panel");
+  const bool web_ui = values.On(f12::Setting::WebUi);
+  Check(input.Focused()->setting == f12::Setting::WebUi && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::WebUi) &&
+            values.On(f12::Setting::WebUi) != web_ui,
+        kName, "it focuses Activate Web UI first, which Space turns over");
+  Press(input, PRVSLY_USAGE_TAB);
+  const bool address_shown = values.On(f12::Setting::AdminAddress);
+  Check(input.Focused()->setting == f12::Setting::AdminAddress && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::AdminAddress) &&
+            values.On(f12::Setting::AdminAddress) != address_shown,
+        kName, "Tab goes on to Show Address at Start, which Space turns over");
+  Press(input, PRVSLY_USAGE_TAB);
+  const bool utcp_enabled = values.On(f12::Setting::Utcp);
+  Check(input.Focused()->setting == f12::Setting::Utcp && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::Utcp) &&
+            values.On(f12::Setting::Utcp) != utcp_enabled,
+        kName, "and on to UTCP, which Space turns over");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::AdminPassword &&
+            ChangedOf(input.Key({.usage = kKeyOne, .typed = U'1'}), f12::Setting::AdminPassword) &&
+            values.Text(f12::Setting::AdminPassword) == "1",
+        kName, "then New Password, which takes what is typed");
+  Press(input, PRVSLY_USAGE_RETURN);
+  Check(input.Focused()->setting == f12::Setting::AdminPasswordAgain, kName, "Return goes on to Repeat Password");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->kind == f12::Kind::Button && input.Focused()->action == f12::Action::SetAdminPassword, kName,
+        "and Tab to Set Password..., the last");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::WebUi, kName, "from where Tab wraps to the first");
+}
+
+/** @brief Cooling... stands in the menu only on a board with a fan connector, and its panel's radio buttons and slider take the keys. */
+void TestCoolingPanel() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kAdministration);
+  Press(input, PRVSLY_USAGE_ESCAPE);
+  Press(input, PRVSLY_USAGE_DOWN);
+  Check(input.Lit() == kRestartNext, kName, "without a fan connector the down arrow goes from Administration... to Restart NeXT");
+  input.Show(f12::PanelId::Cooling);
+  Check(!input.OpenPanel() && input.Where() == f12::Place::Menu, kName, "and the Cooling panel opens for nothing");
+  Check(input.Click({.kind = f12::Target::Kind::Entry, .entry = kCooling}).kind == f12::Outcome::Kind::None && !input.OpenPanel(), kName,
+        "nor for a click on its entry");
+  values.SetFanChoice(true);
+  input.Open();
+  Press(input, PRVSLY_USAGE_UP);
+  Check(input.Lit() == kHide, kName, "with one the up arrow from the top still lights Hide, the last");
+  Check(OpenEntry(input, kCooling).kind == f12::Outcome::Kind::Moved && input.OpenPanel() == f12::PanelId::Cooling &&
+            input.Lit() == kCooling,
+        kName, "Cooling..., between Administration... and Restart NeXT, opens its panel");
+  Check(input.Focused()->setting == f12::Setting::Fan && ChangedOf(Press(input, PRVSLY_USAGE_DOWN), f12::Setting::Fan) &&
+            values.Choice(f12::Setting::Fan) == 1,
+        kName, "it focuses the fan's mode first, which the arrows choose");
+  Press(input, PRVSLY_USAGE_TAB);
+  const int temperature = values.Choice(f12::Setting::FanOnTemp);
+  Check(input.Focused()->setting == f12::Setting::FanOnTemp && ChangedOf(Press(input, PRVSLY_USAGE_RIGHT), f12::Setting::FanOnTemp) &&
+            values.Choice(f12::Setting::FanOnTemp) == temperature + 1,
+        kName, "Tab goes on to the switch-on temperature, which the arrows step");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::Fan, kName, "and Tab wraps to the fan's mode");
 }
 
 void TestText() {
@@ -211,11 +388,40 @@ void TestText() {
   Check(!values.Type(f12::Setting::WifiName, U'\t') && !values.Type(f12::Setting::WifiName, 0xD800) &&
             !values.Type(f12::Setting::WifiName, 0x110000),
         kName, "control characters, surrogates and no code points stay out");
+  const std::string wifi_full(prvsly::kWifiPasswordBytesMax, 'x');
+  Check(values.SetText(f12::Setting::WifiPassword, wifi_full) &&
+            !values.Type(*f12::ControlOf(f12::PanelId::Network, f12::Setting::WifiPassword), U'y'),
+        kName, "the Wi-Fi password takes nothing past its 63 bytes");
   const std::string full(f12::kTextMax, 'x');
-  Check(values.SetText(f12::Setting::WifiPassword, full) && !values.Type(f12::Setting::WifiPassword, U'y') &&
-            !values.SetText(f12::Setting::WifiPassword, full + "y"),
-        kName, "nothing past 63 bytes");
-  Check(!values.Erase(f12::Setting::WebUiPin), kName, "and nothing to delete in empty text");
+  Check(values.SetText(f12::Setting::WifiName, full) && !values.Type(f12::Setting::WifiName, U'y') &&
+            !values.SetText(f12::Setting::WifiName, full + "y"),
+        kName, "and no entry anything past the bytes every entry holds");
+  values.SetText(f12::Setting::WifiName, "");
+  Check(!values.Erase(f12::Setting::WifiCountry), kName, "and nothing to delete in empty text");
+  const f12::Control one_byte{.kind = f12::Kind::Entry, .setting = f12::Setting::WifiCountry, .length_max = 1};
+  const f12::Control three_bytes{.kind = f12::Kind::Entry, .setting = f12::Setting::WifiName, .length_max = 3};
+  Check(values.Type(one_byte, U'A') && !values.Type(one_byte, U'T') && !values.Type(three_bytes, kWidest) &&
+            values.Text(f12::Setting::WifiCountry) == "A",
+        kName, "nor past a smaller limit, which takes a character whole or not at all");
+
+  const f12::Control &admin = *f12::ControlOf(f12::PanelId::Administration, f12::Setting::AdminPassword);
+  bool each_taken = true;
+  for (std::size_t typed = 0; typed < prvsly::admin::kPasswordLongest; ++typed) {
+    each_taken = values.Type(admin, kWidest) && each_taken;
+  }
+  Check(each_taken && values.Text(f12::Setting::AdminPassword).size() == prvsly::admin::kPasswordBytesMax &&
+            !values.Type(admin, U'x'),
+        kName, "the admin password takes 128 code points of four bytes each and no 129th");
+  values.SetText(f12::Setting::AdminPassword, "");
+  for (std::size_t typed = 0; typed < prvsly::admin::kPasswordLongest; ++typed) {
+    static_cast<void>(values.Type(admin, U'x'));
+  }
+  Check(values.Text(f12::Setting::AdminPassword).size() == prvsly::admin::kPasswordLongest && !values.Type(admin, U'x'), kName,
+        "and 128 of one byte each, its code points counted rather than its bytes");
+  const std::string_view held = values.Text(f12::Setting::AdminPassword);
+  values.ClearText(f12::Setting::AdminPassword);
+  Check(values.Text(f12::Setting::AdminPassword).empty() && std::ranges::all_of(held, [](char byte) { return byte == 0; }), kName,
+        "clearing an entry overwrites every byte it held");
 }
 
 void TestQuestions() {
@@ -237,9 +443,26 @@ void TestQuestions() {
   Check(ActOf(Press(input, PRVSLY_USAGE_POWER), f12::Action::PowerOff) && !input.Asking(), kName,
         "the power key powers off as Power Off does, without asking");
   Press(input, PRVSLY_USAGE_ESCAPE);
-  Check(ActOf(OpenEntry(input, kRestartPreviously), f12::Action::RestartPreviously) &&
-            ActOf(OpenEntry(input, kPowerOff), f12::Action::PowerOff) && !input.Asking(),
-        kName, "Restart Previously and Power Off act at once: the NeXT asks itself");
+  OpenEntry(input, kRestartPreviously);
+  Check(input.Where() == f12::Place::Question && input.Asking() == f12::Action::RestartPreviously && !input.ActingFocused(), kName,
+        "Restart Previously asks first, Cancel focused, as Restart NeXT does");
+  Press(input, PRVSLY_USAGE_ESCAPE);
+  OpenEntry(input, kPowerOff);
+  Check(input.Where() == f12::Place::Question && input.Asking() == f12::Action::PowerOff && !input.ActingFocused(), kName,
+        "Power Off asks first, Cancel focused, as Restart NeXT does");
+  Press(input, PRVSLY_USAGE_ESCAPE);
+  OpenEntry(input, kAdministration);
+  const f12::Control *set_password = f12::ButtonOf(f12::PanelId::Administration, f12::Action::SetAdminPassword);
+  Check(input.Click({.kind = f12::Target::Kind::Control, .control = set_password}).kind == f12::Outcome::Kind::Moved &&
+            input.Asking() == f12::Action::SetAdminPassword && !input.ActingFocused() &&
+            Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None,
+        kName, "Set Password... asks first, Cancel focused and Return doing nothing");
+  Check(Press(input, PRVSLY_USAGE_SPACE).kind == f12::Outcome::Kind::Moved && !input.Asking() &&
+            input.OpenPanel() == f12::PanelId::Administration,
+        kName, "Cancel keeps the old password, back in the Administration panel");
+  input.Click({.kind = f12::Target::Kind::Control, .control = set_password});
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(ActOf(Press(input, PRVSLY_USAGE_SPACE), f12::Action::SetAdminPassword), kName, "only the acting button sets the new password");
 }
 
 void TestEject() {
@@ -267,15 +490,14 @@ void TestEject() {
 }
 
 /**
- * @brief Whether Tab reaches a button of the open panel.
- * @param input The menu's input, a panel open with its first control focused.
- * @param action The button's action.
- * @return `true` if the button takes the focus on a walk round the panel.
+ * @brief Whether Tab reaches a control of the open panel.
+ * @param input The menu's input, a panel open.
+ * @param control The control.
+ * @return `true` if the control takes the focus on a walk round the panel.
  */
-bool TabReaches(f12::MenuInput &input, f12::Action action) {
+bool TabReaches(f12::MenuInput &input, const f12::Control *control) {
   for (std::size_t step = 0; step < f12::kMaxFocusable; ++step) {
-    const f12::Control *focused = input.Focused();
-    if (focused != nullptr && focused->kind == f12::Kind::Button && focused->action == action) {
+    if (input.Focused() == control) {
       return true;
     }
     Press(input, PRVSLY_USAGE_TAB);
@@ -293,16 +515,15 @@ void TestDisabledButtons() {
   const f12::Control *insert = f12::ButtonOf(f12::PanelId::Disks, f12::Action::InsertDisk);
   Check(!f12::IsEnabled(*eject, values) && f12::IsEnabled(*blank, values) && f12::IsEnabled(*insert, values), kName,
         "a SCSI target with no disk in it leaves Eject disabled and the other two buttons enabled");
-  Check(!TabReaches(input, f12::Action::Eject) && TabReaches(input, f12::Action::NewBlankDisk) &&
-            TabReaches(input, f12::Action::InsertDisk),
-        kName, "Tab passes the disabled Eject and reaches the other two");
+  Check(!TabReaches(input, eject) && TabReaches(input, blank) && TabReaches(input, insert), kName,
+        "Tab passes the disabled Eject and reaches the other two");
   Check(input.Click({.kind = f12::Target::Kind::Control, .control = eject}).kind == f12::Outcome::Kind::None &&
             input.Where() == f12::Place::Panel && !input.Asking(),
         kName, "a click on the disabled Eject does nothing, and asks nothing");
   values.SetDiskInDrive(true);
-  Check(f12::IsEnabled(*eject, values) && TabReaches(input, f12::Action::Eject), kName, "a disk in the drive enables Eject and Tab reaches it");
+  Check(f12::IsEnabled(*eject, values) && TabReaches(input, eject), kName, "a disk in the drive enables Eject and Tab reaches it");
   values.SetChoice(f12::Setting::Drive, kOpticalDrive);
-  Check(!f12::IsEnabled(*blank, values) && !TabReaches(input, f12::Action::NewBlankDisk) && TabReaches(input, f12::Action::InsertDisk), kName,
+  Check(!f12::IsEnabled(*blank, values) && !TabReaches(input, blank) && TabReaches(input, insert), kName,
         "an optical drive leaves New Blank Disk... disabled for Tab, and Insert Disk... enabled");
   Check(input.Click({.kind = f12::Target::Kind::Control, .control = blank}).kind == f12::Outcome::Kind::None &&
             input.Where() == f12::Place::Panel && !input.Choosing(),
@@ -336,7 +557,7 @@ void TestClicks() {
   Check(ChangedOf(input.Click(On(f12::PanelId::Startup, f12::Setting::Verbose, -1)), f12::Setting::Verbose) &&
             values.On(f12::Setting::Verbose) && input.Focused()->setting == f12::Setting::Verbose,
         kName, "a click on a switch turns it over and focuses it");
-  Check(input.Click(On(f12::PanelId::Machine, f12::Setting::Machine, 1)).kind == f12::Outcome::Kind::None, kName,
+  Check(input.Click(On(f12::PanelId::Machine, f12::Setting::Model, 1)).kind == f12::Outcome::Kind::None, kName,
         "a control of a panel that isn't open takes no click");
 
   input.Click({.kind = f12::Target::Kind::Entry, .entry = kNetwork});
@@ -346,6 +567,10 @@ void TestClicks() {
   Check(ActOf(input.Click({.kind = f12::Target::Kind::Control, .control = f12::ButtonOf(f12::PanelId::Network, f12::Action::ScanWifi)}),
               f12::Action::ScanWifi),
         kName, "a click on a button presses it");
+  values.SetRows(f12::Setting::WifiNetwork, 2);
+  Check(ChangedOf(input.Click(On(f12::PanelId::Network, f12::Setting::WifiNetwork, 0)), f12::Setting::WifiNetwork) &&
+            values.Choice(f12::Setting::WifiNetwork) == 0,
+        kName, "a click on a list's chosen row takes it again");
 
   input.Click({.kind = f12::Target::Kind::Entry, .entry = kRestartNext});
   Check(input.Where() == f12::Place::Question && input.Click({.kind = f12::Target::Kind::Entry, .entry = 0}).kind == f12::Outcome::Kind::None &&
@@ -355,6 +580,35 @@ void TestClicks() {
         "a click on Cancel answers no, back in the panel");
   input.Click({.kind = f12::Target::Kind::Entry, .entry = kRestartNext});
   Check(ActOf(input.Click({.kind = f12::Target::Kind::Acting}), f12::Action::RestartNext), kName, "and one on Restart restarts");
+}
+
+void TestStartDiskProtection() {
+  f12::MenuValues values;
+  values.SetChoice(f12::Setting::StartFrom, kStartsFromScsiDisk);
+  values.SetChoice(f12::Setting::Drive, kStartTarget);
+  values.SetChoice(f12::Setting::DriveKind, kHardDiskKind);
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kDisks);
+  const f12::Control *protect = f12::ControlOf(f12::PanelId::Disks, f12::Setting::WriteProtected);
+  const f12::Target click = On(f12::PanelId::Disks, f12::Setting::WriteProtected, -1);
+  Check(protect != nullptr && !f12::IsEnabled(*protect, values) && !TabReaches(input, protect), kName,
+        "the hard disk the NeXT starts from leaves Write Protected disabled, and Tab passes it");
+  Check(input.Click(click).kind == f12::Outcome::Kind::None && !values.On(f12::Setting::WriteProtected), kName,
+        "and a click on it leaves the disk unprotected");
+  values.SetChoice(f12::Setting::DriveKind, kCdRomKind);
+  Check(f12::IsEnabled(*protect, values) && TabReaches(input, protect), kName, "a CD-ROM drive in that target can be protected");
+  values.SetChoice(f12::Setting::DriveKind, kHardDiskKind);
+  values.SetChoice(f12::Setting::Drive, kOtherTarget);
+  Check(f12::IsEnabled(*protect, values), kName, "so can a hard disk in another target");
+  values.SetChoice(f12::Setting::Drive, kStartTarget);
+  values.SetChoice(f12::Setting::StartFrom, kStartsFromRomMonitor);
+  Check(f12::IsEnabled(*protect, values), kName, "and the first target's hard disk where the NeXT starts from its ROM monitor");
+  values.SetChoice(f12::Setting::StartFrom, kStartsFromScsiDisk);
+  values.SetOn(f12::Setting::WriteProtected, true);
+  Check(f12::IsEnabled(*protect, values) && ChangedOf(input.Click(click), f12::Setting::WriteProtected) &&
+            !values.On(f12::Setting::WriteProtected) && !f12::IsEnabled(*protect, values),
+        kName, "a start disk already protected takes the click that unprotects it, and then no other");
 }
 
 /**
@@ -369,7 +623,7 @@ std::string ChosenPath(const f12::MenuInput &input) {
 
 void TestChooserKeys() {
   f12::MenuValues values;
-  f12::MenuInput input(values, f12::testing::ReadCard);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard});
   input.SetBrowserRows(8);
   input.Open();
   OpenEntry(input, kDisks);
@@ -408,7 +662,7 @@ void TestChooserKeys() {
 
 void TestChooserButtons() {
   f12::MenuValues values;
-  f12::MenuInput input(values, f12::testing::ReadCard);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard});
   f12::testing::OpenChooser(input, f12::Action::InsertDisk);
   Check(Press(input, PRVSLY_USAGE_TAB).kind == f12::Outcome::Kind::Moved && input.ChooserAt() == f12::ChooserFocus::Cancel &&
             Press(input, PRVSLY_USAGE_TAB).kind == f12::Outcome::Kind::Moved && input.ChooserAt() == f12::ChooserFocus::Choices,
@@ -433,12 +687,13 @@ void TestChooserButtons() {
   f12::testing::OpenChooser(input, f12::Action::InsertDisk);
   Check(Press(input, PRVSLY_USAGE_F12).kind == f12::Outcome::Kind::Leave, kName, "F12 leaves the menu");
   input.Open();
-  Check(!input.Choosing() && input.Where() == f12::Place::Menu, kName, "and the menu opens again without the panel");
+  Check(!input.Choosing() && input.Where() == f12::Place::Panel && input.OpenPanel() == f12::PanelId::Disks, kName,
+        "and the menu opens again on the Disks panel, without the chooser");
 }
 
 void TestChooserClicks() {
   f12::MenuValues values;
-  f12::MenuInput input(values, f12::testing::ReadCard);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard});
   input.SetBrowserRows(1);
   Check(f12::testing::OpenChooser(input, f12::Action::InsertDisk).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Chooser, kName,
         "a click on Insert Disk... opens its panel");
@@ -484,7 +739,7 @@ int DriveTaking(std::optional<prvsly::next::BlankKind> kind) {
 
 void TestNewBlankDisk() {
   f12::MenuValues values;
-  f12::MenuInput input(values, f12::testing::ReadCard);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard});
   input.SetSizeRows(kSizesInView);
   Check(f12::testing::OpenChooser(input, f12::Action::NewBlankDisk).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Chooser &&
             input.Choosing() == f12::Action::NewBlankDisk && input.ChooserAt() == f12::ChooserFocus::Choices,
@@ -514,7 +769,7 @@ void TestNewBlankDisk() {
 
 void TestNewBlankDiskClicks() {
   f12::MenuValues values;
-  f12::MenuInput input(values, f12::testing::ReadCard);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard});
   input.SetSizeRows(kSizesInView);
   f12::testing::OpenChooser(input, f12::Action::NewBlankDisk);
   Check(input.Click({.kind = f12::Target::Kind::ChoiceRow, .option = 1, .column = 0}).kind == f12::Outcome::Kind::Moved &&
@@ -535,7 +790,7 @@ void TestNewBlankDiskClicks() {
 
 void TestNewBlankDiskDrives() {
   f12::MenuValues values;
-  f12::MenuInput input(values, f12::testing::ReadCard);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard});
   values.SetChoice(f12::Setting::Drive, DriveTaking(prvsly::next::BlankKind::Floppy));
   f12::testing::OpenChooser(input, f12::Action::NewBlankDisk);
   Check(input.Where() == f12::Place::Chooser && input.ChosenBlank() != nullptr && input.ChosenBlank()->file == "blank1440.fd", kName,
@@ -545,6 +800,59 @@ void TestNewBlankDiskDrives() {
   Check(f12::testing::OpenChooser(input, f12::Action::NewBlankDisk).kind == f12::Outcome::Kind::None && input.Where() == f12::Place::Panel &&
             !input.Choosing(),
         kName, "an optical drive has no blank disk, and the button opens nothing");
+}
+
+/// The rows Choose ROM...'s list shows at once in the test.
+constexpr std::size_t kRomsInView = 3;
+/// The Turbos' ROM's row in `f12::testing::ReadRoms` for a 68040 machine.
+constexpr std::size_t kTurboRomRow = 1;
+/// The NeXTstation Turbo Color's place in `next::kMachines`.
+constexpr int kStationTurboColor = 6;
+
+void TestChooseRom() {
+  f12::MenuValues values;
+  values.SetChoice(f12::Setting::Machine, kStationTurboColor);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard, .roms = f12::testing::ReadRoms});
+  input.SetRomRows(kRomsInView);
+  input.SetRomInUse("Rev_3.3_v74.BIN");
+  Check(f12::testing::OpenChooser(input, f12::Action::ChooseRom, f12::PanelId::Machine).kind == f12::Outcome::Kind::Moved &&
+            input.Where() == f12::Place::Chooser && input.Choosing() == f12::Action::ChooseRom &&
+            input.ChooserAt() == f12::ChooserFocus::Choices,
+        kName, "Choose ROM... opens its panel, the keyboard at the list of the card's ROMs");
+  Check(input.ListNames().size() == 2 && input.ListNotes()[1] == "Turbos and Color" && input.ListChoice().Chosen() == kTurboRomRow &&
+            input.ChosenRom() == "Rev_3.3_v74.BIN" && input.CanAct(),
+        kName, "each ROM that starts the machine chosen with the machines it starts, the one in use chosen");
+  Check(Press(input, PRVSLY_USAGE_UP).kind == f12::Outcome::Kind::Moved && input.ChosenRom() == "Rev_2.5_v66.BIN" &&
+            ActOf(Press(input, PRVSLY_USAGE_RETURN), f12::Action::ChooseRom) && input.Where() == f12::Place::Panel &&
+            input.ChosenRom() == "Rev_2.5_v66.BIN",
+        kName, "up chooses the ROM before it, and Return presses Choose, the ROM staying to be asked for");
+  f12::testing::OpenChooser(input, f12::Action::ChooseRom, f12::PanelId::Machine);
+  Check(input.ChosenRom() == "Rev_3.3_v74.BIN" && Press(input, PRVSLY_USAGE_DOWN).kind == f12::Outcome::Kind::None, kName,
+        "it opens on the ROM in use again, and down stays on the last");
+  Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel && !input.Choosing(), kName,
+        "Escape cancels, acting on nothing");
+  f12::testing::OpenChooser(input, f12::Action::ChooseRom, f12::PanelId::Machine);
+  Check(input.Click({.kind = f12::Target::Kind::ChoiceRow, .option = 0, .column = 0}).kind == f12::Outcome::Kind::Moved &&
+            input.ChosenRom() == "Rev_2.5_v66.BIN" && input.Click({.kind = f12::Target::Kind::Cancel}).kind == f12::Outcome::Kind::Moved &&
+            !input.Choosing(),
+        kName, "a click on a ROM chooses it, and one on Cancel closes the panel without acting");
+  values.SetChoice(f12::Setting::Machine, 0);
+  f12::testing::OpenChooser(input, f12::Action::ChooseRom, f12::PanelId::Machine);
+  Check(input.ListNames().size() == 1 && input.ListNames()[0] == "Rev_1.0_v41.BIN" && !input.ListChoice().Chosen(), kName,
+        "the NeXT Computer chosen, it lists the ROMs that start it, the one in use not among them");
+  static_cast<void>(Press(input, PRVSLY_USAGE_ESCAPE));
+  input.SetRomInUse("Rev_0.8_v31.BIN");
+  f12::testing::OpenChooser(input, f12::Action::ChooseRom, f12::PanelId::Machine);
+  Check(!input.ListChoice().Chosen() && input.ChosenRom().empty() && !input.CanAct() &&
+            Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None,
+        kName, "a ROM in use the card doesn't hold chooses none, and Choose can't be pressed until one is");
+  static_cast<void>(Press(input, PRVSLY_USAGE_ESCAPE));
+  values.SetOn(f12::Setting::Dimension, true);
+  input.SetRomInUse("ND_step1_v43.BIN");
+  f12::testing::OpenChooser(input, f12::Action::ChooseDimensionRom, f12::PanelId::Machine);
+  Check(input.ListNames().size() == 1 && input.ListNames()[0] == "ND_step1_v43.BIN" && input.ListNotes()[0] == "NeXTdimension" &&
+            input.ChosenRom() == "ND_step1_v43.BIN",
+        kName, "with a NeXTdimension chosen, the same chooser lists only its own ROM, not the machine's");
 }
 
 void TestDrag() {
@@ -572,7 +880,7 @@ void TestDrag() {
   Check(input.Dragging() == nullptr && input.Drag(On(f12::PanelId::Machine, f12::Setting::Memory, 4)).kind == f12::Outcome::Kind::None &&
             values.Choice(f12::Setting::Memory) == 0,
         kName, "letting go ends the drag");
-  static_cast<void>(input.Click(On(f12::PanelId::Machine, f12::Setting::Machine, 2)));
+  static_cast<void>(input.Click(On(f12::PanelId::Machine, f12::Setting::Model, 2)));
   Check(input.Dragging() == nullptr, kName, "a press on a control that is no slider starts none");
   static_cast<void>(input.Click(On(f12::PanelId::Machine, f12::Setting::Memory, 2)));
   input.Open();
@@ -588,6 +896,9 @@ void TestOffered() {
   Check(f12::Offered(memory, values) == 5, kName, "a control offers all its options until told fewer");
   values.SetRows(f12::Setting::Memory, 3);
   values.SetChoice(f12::Setting::Memory, 2);
+  // Past the shelf, the models, the NeXTdimension switch and Choose ROM....
+  Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
   Check(f12::Offered(memory, values) == 3 && input.Focused() == &memory &&
@@ -599,12 +910,21 @@ void TestOffered() {
   values.SetRows(f12::Setting::WifiNetwork, 4);
   Check(f12::Offered(*f12::ControlOf(f12::PanelId::Network, f12::Setting::WifiNetwork), values) == 4, kName,
         "a list the machine fills offers its rows");
+  values.SetRows(f12::Setting::Variant, 2);
+  values.SetChoice(f12::Setting::Variant, 1);
+  Press(input, PRVSLY_USAGE_ESCAPE);
+  OpenEntry(input, kMachine);
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::Variant && Press(input, PRVSLY_USAGE_DOWN).kind == f12::Outcome::Kind::None &&
+            input.Click(On(f12::PanelId::Machine, f12::Setting::Variant, 3)).kind == f12::Outcome::Kind::Moved &&
+            values.Choice(f12::Setting::Variant) == 1,
+        kName, "the models stop at the last a NeXTcube comes in, and a click on one it doesn't changes nothing");
 }
 
 void TestLookUps() {
-  const f12::Control *machine = f12::ControlOf(f12::PanelId::Machine, f12::Setting::Machine);
+  const f12::Control *shelf = f12::ControlOf(f12::PanelId::Machine, f12::Setting::Model);
   const f12::Control *rom = f12::ControlOf(f12::PanelId::Info, f12::Setting::Rom);
-  Check(machine != nullptr && machine->kind == f12::Kind::Cells && rom != nullptr && rom->kind == f12::Kind::Reading &&
+  Check(shelf != nullptr && shelf->kind == f12::Kind::Shelf && rom != nullptr && rom->kind == f12::Kind::Reading &&
             f12::ControlOf(f12::PanelId::Info, f12::Setting::Volume) == nullptr,
         kName, "a panel's control for a value, a reading where nothing changes it, none where the panel lacks it");
   const f12::Control *eject = f12::ButtonOf(f12::PanelId::Disks, f12::Action::Eject);
@@ -617,14 +937,18 @@ void TestLookUps() {
 
 int main() {
   TestMenu();
+  TestReopen();
   TestMachinePanel();
   TestShownControls();
   TestEntries();
+  TestAdministrationPanel();
+  TestCoolingPanel();
   TestText();
   TestQuestions();
   TestEject();
   TestDisabledButtons();
   TestClicks();
+  TestStartDiskProtection();
   TestDrag();
   TestChooserKeys();
   TestChooserButtons();
@@ -632,6 +956,7 @@ int main() {
   TestNewBlankDisk();
   TestNewBlankDiskClicks();
   TestNewBlankDiskDrives();
+  TestChooseRom();
   TestOffered();
   TestLookUps();
   return prvsly::test::Finish();

@@ -39,10 +39,14 @@ constexpr float kPixelMiddle = 0.5F;
  * @param values The values, for whether the control is there now and can be
  *        used.
  * @return The target; nothing for none, a control not there now, a disabled
- *         one, or a reading.
+ *         one, a reading, or an option the control doesn't offer now, as a
+ *         model the board doesn't come in.
  */
 Target Clicked(const Control *control, int option, const MenuValues &values) {
   if (control == nullptr || control->kind == Kind::Reading || !IsShown(*control, values) || !IsEnabled(*control, values)) {
+    return {};
+  }
+  if (option != kNoOption && static_cast<std::size_t>(option) >= Offered(*control, values)) {
     return {};
   }
   return {.kind = Target::Kind::Control, .control = control, .option = option};
@@ -90,6 +94,7 @@ Target PartTarget(PanelId panel, const MenuValues &values, const Part &part, nex
     case PartKind::Button:
       return Clicked(ButtonOf(panel, part.action), kNoOption, values);
     case PartKind::Radio:
+    case PartKind::Thing:
       return Clicked(ControlOf(panel, part.setting), part.option, values);
     case PartKind::Switch:
     case PartKind::Entry:
@@ -101,13 +106,6 @@ Target PartTarget(PanelId panel, const MenuValues &values, const Part &part, nex
       const Control *control = ControlOf(panel, part.setting);
       return control == nullptr ? Target{} : Clicked(control, SliderStep(part, *control, values, pixel), values);
     }
-    case PartKind::Cells:
-      for (std::size_t cell = 0; cell < part.boxes.size(); ++cell) {
-        if (Contains(At(part.boxes, cell), pixel)) {
-          return Clicked(ControlOf(panel, part.setting), static_cast<int>(cell), values);
-        }
-      }
-      return {};
     case PartKind::List: {
       const Control *control = ControlOf(panel, part.setting);
       return control == nullptr ? Target{} : Clicked(control, ListRowAt(part, *control, values, pixel), values);
@@ -180,16 +178,16 @@ Target BrowserTarget(const nextstep::Rect &box, const next::CardBrowser &browser
 }
 
 /**
- * @brief What a click lands on in the chooser's list of sizes: a row, or one
- *        of the scroller's arrows.
+ * @brief What a click lands on in the chooser's list of sizes or of ROMs: a
+ *        row, or one of the scroller's arrows.
  * @param box The list's box.
  * @param input What the list holds and how far it is scrolled.
  * @param pixel The pixel.
  * @return The target, in the list's only column; nothing for a pixel on
  *         neither.
  */
-Target SizesTarget(const nextstep::Rect &box, const MenuInput &input, nextstep::Point pixel) {
-  const nextstep::ScrolledRows rows{.count = input.BlankNames().size(), .scrolled = static_cast<int>(input.Sizes().Top()) * kit::kListRow};
+Target ListTarget(const nextstep::Rect &box, const MenuInput &input, nextstep::Point pixel) {
+  const nextstep::ScrolledRows rows{.count = input.ListNames().size(), .scrolled = static_cast<int>(input.ListChoice().Top()) * kit::kListRow};
   if (const std::optional<std::size_t> row = nextstep::ScrolledListRowAt(box, rows, pixel)) {
     return {.kind = Target::Kind::ChoiceRow, .option = static_cast<int>(*row), .column = 0};
   }
@@ -198,8 +196,8 @@ Target SizesTarget(const nextstep::Rect &box, const MenuInput &input, nextstep::
 }
 
 /**
- * @brief What a click lands on while a chooser is open: its browser or list
- *        of sizes, Cancel, or the acting button where it can be pressed
+ * @brief What a click lands on while a chooser is open: its browser or list,
+ *        Cancel, or the acting button where it can be pressed
  *        (`MenuInput::CanAct()`).
  * @param input Where the focus is and what the chooser holds.
  * @param action The chooser's action.
@@ -219,7 +217,7 @@ Target ChooserTarget(const MenuInput &input, Action action, nextstep::Point pixe
   if (!Contains(box, pixel)) {
     return {};
   }
-  return ChoosesFromList(action) ? SizesTarget(box, input, pixel) : BrowserTarget(box, input.Browser(), pixel);
+  return ChoosesFromList(action) ? ListTarget(box, input, pixel) : BrowserTarget(box, input.Browser(), pixel);
 }
 
 }  // namespace
@@ -230,7 +228,7 @@ Target DragTargetAt(const MenuInput &input, const MenuValues &values, nextstep::
   if (dragged == nullptr || !panel) {
     return {};
   }
-  for (const Part &part : LayoutOf(*panel, !IsScsiDrive(values.Choice(Setting::Drive))).parts) {
+  for (const Part &part : ShownLayoutOf(*panel, values).parts) {
     if (part.kind == PartKind::Slider && ControlOf(*panel, part.setting) == dragged) {
       return Clicked(dragged, SliderStep(part, *dragged, values, pixel), values);
     }
@@ -238,24 +236,29 @@ Target DragTargetAt(const MenuInput &input, const MenuValues &values, nextstep::
   return {};
 }
 
-Target TargetAt(const MenuInput &input, const MenuValues &values, nextstep::Point pixel) {
+Target TargetAt(const MenuInput &input, const MenuValues &values, MenuSize area, nextstep::Point pixel) {
+  const nextstep::Point offset = AttentionOffset(area);
+  const nextstep::Point in_mockup{.column = pixel.column - offset.column, .row = pixel.row - offset.row};
   if (const std::optional<Action> asking = input.Asking()) {
-    return QuestionTarget(*asking, pixel);
+    return QuestionTarget(*asking, in_mockup);
   }
   if (const std::optional<Action> choosing = input.Choosing()) {
-    return ChooserTarget(input, *choosing, pixel);
+    return ChooserTarget(input, *choosing, in_mockup);
   }
-  const std::span<const Box> entries = MenuEntryBoxes();
-  for (std::size_t entry = 0; entry < entries.size(); ++entry) {
-    if (Contains(At(entries, entry), pixel)) {
-      return {.kind = Target::Kind::Entry, .entry = static_cast<int>(entry)};
+  // The entries there now stand one a row from the top, so a row's box is
+  // the entry shown at that row, and the rows past the last shown are none.
+  const std::span<const Box> rows = MenuEntryBoxes();
+  const ShownEntries shown = ShownEntriesOf(values);
+  for (std::size_t row = 0; row < rows.size() && row < shown.count; ++row) {
+    if (Contains(At(rows, row), pixel)) {
+      return {.kind = Target::Kind::Entry, .entry = static_cast<int>(At(std::span{shown.indexes}, row))};
     }
   }
   const std::optional<PanelId> panel = input.OpenPanel();
   if (!panel) {
     return {};
   }
-  for (const Part &part : LayoutOf(*panel, !IsScsiDrive(values.Choice(Setting::Drive))).parts) {
+  for (const Part &part : ShownLayoutOf(*panel, values).parts) {
     if (Contains(part.box, pixel)) {
       if (const Target target = PartTarget(*panel, values, part, pixel); target.kind != Target::Kind::None) {
         return target;

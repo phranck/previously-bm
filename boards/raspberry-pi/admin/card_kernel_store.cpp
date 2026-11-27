@@ -8,6 +8,7 @@
 #include "boards/raspberry-pi/admin/card_kernel_store.hpp"
 
 #include "boards/raspberry-pi/admin/log_source.hpp"
+#include "boards/raspberry-pi/circle/clock.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/storage/replaced_file.hpp"
 #include "core/text/copy_text.hpp"
@@ -25,6 +26,9 @@ constexpr std::string_view kCardRoot = "/";
 
 /// The bytes the digest reads back at a time: `4096`, eight of the card's sectors.
 constexpr std::size_t kDigestChunkBytes = 4096;
+
+/// The digits after the point of the seconds the card took to write a new kernel, as the log gives them: `2`.
+constexpr unsigned kWriteSecondsDecimals = 2;
 
 /**
  * @brief Logs what `config.txt` names now.
@@ -154,24 +158,6 @@ bool CardKernelFiles::NamePrefix() { return m_Switch.Name(); }
 
 bool CardKernelFiles::UnnamePrefix() { return m_Switch.Unname(); }
 
-std::optional<std::string_view> CardKernelFiles::ReadWhole(std::string_view path, std::span<char> room) {
-  card::File file;
-  std::size_t length = 0;
-  if (file.Open(path, card::Mode::Read) != card::Result::Ok || file.Read(room, length) != card::Result::Ok || !file.AtEnd()) {
-    return std::nullopt;
-  }
-  return std::string_view{room.data(), length};
-}
-
-bool CardKernelFiles::WriteAt(std::string_view path, const admin::ConfigEdit &edit) {
-  // Opened to write at the end rather than emptied, then moved back to the edit's place.
-  card::File file;
-  const bool written = file.Open(path, card::Mode::Append) == card::Result::Ok && file.Seek(edit.offset) == card::Result::Ok &&
-                       file.Write(edit.bytes) == card::Result::Ok;
-  const bool closed = file.Close() == card::Result::Ok;
-  return written && closed;
-}
-
 CardKernelStore::CardKernelStore()
     : m_Paths{.root = PathInto(kCardRoot, kBoardKernelName, {}, m_Root),
               .root_incoming = PathInto(kCardRoot, kBoardKernelName, card::kNewSuffix, m_RootIncoming),
@@ -193,13 +179,19 @@ bool CardKernelStore::Begin() {
     return false;
   }
   static_cast<void>(m_Hash.Finish());  // Starts the digest afresh.
+  m_nWrittenBytes = 0;
+  m_fWriteSeconds = 0.0;
   return !Incoming().empty() && m_File.Open(Incoming(), card::Mode::Write) == card::Result::Ok;
 }
 
 bool CardKernelStore::Append(std::span<const char> bytes) {
-  if (m_File.Write(bytes) != card::Result::Ok) {
+  const ClockTicks started = ClockNow();
+  const bool written = m_File.Write(bytes) == card::Result::Ok;
+  m_fWriteSeconds += Seconds(ClockNow() - started);
+  if (!written) {
     return false;
   }
+  m_nWrittenBytes += bytes.size();
   m_Hash.Update(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t *>(bytes.data()), bytes.size()));  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the piece's bytes as bytes
   return true;
 }
@@ -216,7 +208,9 @@ bool CardKernelStore::Commit() {
     m_Installed = sent;
   }
   const std::string_view slot = m_Target == admin::KernelSlot::kPreferred ? m_Paths.preferred : m_Paths.root;
-  LogLine(kAdminLogSource, placed ? LogNotice : LogError) << "New kernel written to " << Incoming() << ", " << SwitchWords(placed.made) << " as " << slot;
+  LogLine(kAdminLogSource, placed ? LogNotice : LogError) << "New kernel of " << m_nWrittenBytes << " bytes written to " << Incoming() << " in "
+                                                          << Fixed{.value = m_fWriteSeconds, .decimals = kWriteSecondsDecimals} << " s of card writes, "
+                                                          << SwitchWords(placed.made) << " as " << slot;
   LogConfigPrefix(m_Files, "After the install");
   return static_cast<bool>(placed);
 }

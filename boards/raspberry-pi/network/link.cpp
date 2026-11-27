@@ -7,6 +7,7 @@
 
 #include "boards/raspberry-pi/network/link.hpp"
 
+#include "boards/raspberry-pi/circle/core0_call.hpp"
 #include "boards/raspberry-pi/circle/headers.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/network/clock.hpp"
@@ -71,8 +72,24 @@ constexpr unsigned kScanMs = 4000;
 /// How often a scan takes what the chip heard: every `100` ms, so `40`
 /// looks a scan, each followed by a wait that lets Circle's tasks run.
 constexpr unsigned kScanStepMs = 100;
-/// Microseconds in a millisecond: `1000`, for the scan's wait.
-constexpr unsigned kUsPerMs = 1000;
+/// The receive window every TCP connection of the stack offers, in segments
+/// of 1460 bytes: `44`, which is 64,240 bytes. It is the largest window a
+/// connection offers: the window shrinks by the data its reader has not taken
+/// yet (`CTCPConnection::Receive()` in Circle's `lib/net/tcpconnection.cpp`),
+/// so a reader slower than its peer holds the peer to one window of data that
+/// waits. A window can't be larger
+/// without window scaling, which Circle's TCP doesn't offer, and
+/// `CTCPConnection::SetReceiveWindow()` takes from `1` up to this many;
+/// Circle's own default is `10`, 14,600 bytes. Circle's tasks run on core 0
+/// once after each of its interrupts (`Kernel::Run()` in
+/// `boards/raspberry-pi/kernel/pi_kernel.cpp`), and a peer sends at most one
+/// window before the stack acknowledges it in the next run, so this window
+/// is what an upload to the admin gets per run. Ethernet's receive ring
+/// holds such a window between two runs, with 256 frames on the Pi 4
+/// (Circle's `lib/bcm54213.cpp`) and 64 on the Pi 5 (`lib/macb.cpp`), and
+/// the Wi-Fi chip's driver queues what it receives without a limit
+/// (`addon/wlan/bcm4343.cpp`).
+constexpr unsigned kTcpReceiveWindowSegments = 44;
 /// The chip's command to start scanning: `"escan 3"`, which has Circle's
 /// driver start a scan every `3` seconds until it is stopped
 /// (`addon/wlan/ether4330.c`).
@@ -81,18 +98,28 @@ constexpr const char *kScanStart = "escan 3";
 /// interval of `0`.
 constexpr const char *kScanStop = "escan 0";
 
-/**
- * @brief Which network was chosen: `None` for `network` `off` or unknown,
- *        the start; `Ethernet` for `network=ethernet`; `Wifi` for
- *        `network=wifi`.
- */
-enum class Medium { None, Ethernet, Wifi };
+/** @brief Which network `StartNetwork()` chose from the card's `network` setting (`PRVSLY_SETTING_NETWORK`). */
+enum class Medium {
+  /// No network: `network` is `off` (`PRVSLY_NETWORK_OFF`, the default) or a
+  /// value that names none. `Link::medium` starts with it, and
+  /// `StartNetwork()` then starts no stack, so `CurrentNetworkState()` gives
+  /// `NetworkState::Off`.
+  None,
+  /// `network` is `ethernet` (`PRVSLY_NETWORK_ETHERNET`): `StartNetwork()`
+  /// starts Ethernet (`StartEthernet()`), and `CurrentNetworkState()` names a
+  /// stack with an address `NetworkState::EthernetConnected`.
+  Ethernet,
+  /// `network` is `wifi` (`PRVSLY_NETWORK_WIFI`): `StartNetwork()` starts
+  /// Wi-Fi (`StartWifi()`) and joins the network the card's
+  /// `wpa_supplicant.conf` names (`JoinWifi()`), and `CurrentNetworkState()`
+  /// names a stack with an address `NetworkState::WifiConnected`.
+  Wifi,
+};
 
 // The network is set up once, by StartNetwork() on core 0 before any task
-// or core 1 runs, and that is the only time Link::state is set. Afterwards
-// core 1 reads it, for the menu and for the admin, which runs as Circle's
-// tasks there; the stack's address, which says whether it is connected,
-// changes in those tasks.
+// or core 1 runs, and that is the only time Link::state is set. Core 0 owns
+// the stack and its tasks afterwards. Calls from core 1 arrive through the
+// blocking owner handoff, including the menu's address and scan requests.
 
 /** @brief The one network's parts. */
 struct Link {
@@ -110,11 +137,11 @@ struct Link {
   Medium medium = Medium::None;
   /// How far it got; `NetworkState::Off` at the start.
   std::atomic<NetworkState> state{NetworkState::Off};
-  /// The firmware folder with its volume, `"SD:/firmware/"`; Circle keeps
-  /// the pointer.
+  /// The firmware folder with the card's volume (`card::Volume()`), as
+  /// `"SD:/firmware/"` or `"USB:/firmware/"`; Circle keeps the pointer.
   std::array<char, card::kPathBytes> firmware_path{};
-  /// The Wi-Fi settings with their volume, `"SD:/wpa_supplicant.conf"`,
-  /// likewise.
+  /// The Wi-Fi settings with the card's volume, as
+  /// `"SD:/wpa_supplicant.conf"`; Circle keeps the pointer likewise.
   std::array<char, card::kPathBytes> wpa_path{};
 };
 
@@ -276,6 +303,8 @@ void StartNetwork(const CardSettings &settings) {
   if (!SetTimeZone(settings.Integer(PRVSLY_SETTING_TIMEZONE, PRVSLY_SETTING_TIMEZONE_DEFAULT))) {
     LogLine(kNetworkLogSource, LogWarning) << "Cannot set the time zone";
   }
+  // Circle reads it when a connection is made, so it is set before the stack exists.
+  CTCPConnection::SetReceiveWindow(kTcpReceiveWindowSegments);
   // The Pi 4, 400, 5, 500 and 500+ all have Ethernet and Wi-Fi on board.
   if (s_Link.medium == Medium::Ethernet) {
     if (CNetSubSystem *stack = StartEthernet(hostname)) {
@@ -326,42 +355,46 @@ std::string_view NetworkStateText(NetworkState state) {
 }
 
 bool NetworkAddress(std::span<char> out) {
-  if (out.empty() || !s_Link.stack || !s_Link.stack->IsRunning()) {
-    return false;
-  }
-  CString formatted;
-  s_Link.stack->GetConfig()->GetIPAddress()->Format(&formatted);
-  const std::string_view address{static_cast<const char *>(formatted)};
-  if (address == kNoAddress || address.size() >= out.size()) {
-    return false;
-  }
-  std::copy(address.begin(), address.end(), out.begin());
-  At(out, address.size()) = '\0';
-  return true;
+  return EvaluateOnCore0<bool>([&] {
+    if (out.empty() || !s_Link.stack || !s_Link.stack->IsRunning()) {
+      return false;
+    }
+    CString formatted;
+    s_Link.stack->GetConfig()->GetIPAddress()->Format(&formatted);
+    const std::string_view address{static_cast<const char *>(formatted)};
+    if (address == kNoAddress || address.size() >= out.size()) {
+      return false;
+    }
+    std::copy(address.begin(), address.end(), out.begin());
+    At(out, address.size()) = '\0';
+    return true;
+  });
 }
 
 CNetSubSystem *NetworkStack() { return s_Link.stack ? &*s_Link.stack : nullptr; }
 
-int ScanWifi(std::span<AccessPoint> found, void (*wait_us)(unsigned)) {
-  if (!s_Link.wifi) {
-    return -1;
-  }
-  CBcm4343Device &wifi = s_Link.wifi.value();
-  // What the chip heard before is no answer to this scan.
-  static_cast<void>(TakeScanResults(wifi, {}, 0));
-  if (!wifi.Control(kScanStart)) {  // NOLINT(cppcoreguidelines-pro-type-vararg): Circle's Control() takes a printf format, and the command has no arguments
-    LogLine(kNetworkLogSource, LogError) << "Cannot start a Wi-Fi scan";
-    return 0;
-  }
-  std::size_t count = 0;
-  for (unsigned waited = 0; waited < kScanMs; waited += kScanStepMs) {
+int ScanWifi(std::span<AccessPoint> found, void (*wait_ms)(unsigned)) {
+  return EvaluateOnCore0<int>([&] {
+    if (!s_Link.wifi) {
+      return -1;
+    }
+    CBcm4343Device &wifi = s_Link.wifi.value();
+    // What the chip heard before is no answer to this scan.
+    static_cast<void>(TakeScanResults(wifi, {}, 0));
+    if (!wifi.Control(kScanStart)) {  // NOLINT(cppcoreguidelines-pro-type-vararg): Circle's Control() takes a printf format, and the command has no arguments
+      LogLine(kNetworkLogSource, LogError) << "Cannot start a Wi-Fi scan";
+      return 0;
+    }
+    std::size_t count = 0;
+    for (unsigned waited = 0; waited < kScanMs; waited += kScanStepMs) {
+      count = TakeScanResults(wifi, found, count);
+      wait_ms(kScanStepMs);
+    }
+    static_cast<void>(wifi.Control(kScanStop));  // NOLINT(cppcoreguidelines-pro-type-vararg): as kScanStart's
     count = TakeScanResults(wifi, found, count);
-    wait_us(kScanStepMs * kUsPerMs);
-  }
-  static_cast<void>(wifi.Control(kScanStop));  // NOLINT(cppcoreguidelines-pro-type-vararg): as kScanStart's
-  count = TakeScanResults(wifi, found, count);
-  LogLine(kNetworkLogSource, LogNotice) << "Wi-Fi scan found " << count << " networks";
-  return static_cast<int>(count);
+    LogLine(kNetworkLogSource, LogNotice) << "Wi-Fi scan found " << count << " networks";
+    return static_cast<int>(count);
+  });
 }
 
 }  // namespace prvsly

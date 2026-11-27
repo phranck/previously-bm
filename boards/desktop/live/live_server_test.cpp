@@ -571,6 +571,54 @@ void TestAReaderThatGoesAwayEndsTheFrame() {
   Check(Status(Exchange(server, "GET /key?u=4&p=1"), kOkLine), kName, "a frame whose reader went away ends, and the server answers the next");
 }
 
+/// A stalled-client test's outer cleanup deadline. Crossing it forces the old
+/// implementation to end and makes the regression fail rather than hang.
+constexpr std::chrono::seconds kStalledTestLimit{4};
+/// Whole-millisecond rounding when the send deadline is checked.
+constexpr std::chrono::milliseconds kSendRounding{1};
+
+void TestAStalledClientTimesOutAndTheServerContinues() {
+  SimInput input;
+  SimPicture picture;
+  Check(OpenCountingNextScreen(picture), kName, "the stalled-client picture opens at the NeXT's size");
+  LiveServer server(input, picture, kPageFile);
+  Check(server.Listen(0), kName, "the stalled-client server listens");
+  const int connection = Connect(server, kSmallReceiveBytes);
+  SendRequest(connection, "GET /frame");
+  std::atomic<bool> done{false};
+  const auto started = std::chrono::steady_clock::now();
+  std::thread answering([&server, &done] {
+    server.Poll();
+    done.store(true);
+  });
+  bool forced = false;
+  while (!done.load() && std::chrono::steady_clock::now() - started < kStalledTestLimit) {
+    std::this_thread::sleep_for(kPollPause);
+  }
+  if (!done) {
+    // The old implementation waits forever. Reset the client to release it and
+    // keep the failed test's process and server usable for cleanup.
+    const linger reset{.l_onoff = 1, .l_linger = 0};
+    static_cast<void>(setsockopt(connection, SOL_SOCKET, SO_LINGER, &reset, sizeof reset));
+    prvsly::desktop::CloseSocket(connection);
+    forced = true;
+  }
+  answering.join();
+  const auto waited = std::chrono::steady_clock::now() - started;
+  Check(done && !forced && waited >= std::chrono::milliseconds(prvsly::desktop::kLiveSendMilliseconds) - kSendRounding,
+        kName, "a client that reads nothing times out at the live protocol's send inactivity deadline");
+  if (!forced) {
+    const Answer partial = ReadAnswer(connection);
+    const std::size_t whole_body = kFrameHeaderBytes + (2U * std::size_t{kNextWidth} * kNextHeight);
+    Check(Status(partial, kOkLine) && partial.body.size() < whole_body, kName,
+          "the stalled frame was sent in part before its connection closed");
+  }
+  Check(Status(Exchange(server, "GET /key?u=4&p=1"), kOkLine), kName,
+        "the server answers a well-behaved client after the stalled connection");
+  const std::optional<input::KeyChange> key = input.Next();
+  Check(key && key->usage == 4 && key->pressed, kName, "and that later request still reaches the emulator's input");
+}
+
 }  // namespace
 
 int main() {
@@ -590,5 +638,6 @@ int main() {
   TestARequestCutShortIsNotFoundAtOnce();
   TestASlowReaderGetsTheWholeFrame();
   TestAReaderThatGoesAwayEndsTheFrame();
+  TestAStalledClientTimesOutAndTheServerContinues();
   return prvsly::test::Finish();
 }

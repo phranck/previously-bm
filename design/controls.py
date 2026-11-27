@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Cuts NeXTSTEP's switch, radio button, knob dimple, scroller arrows and a
-browser's folder arrow out of three grabs of the running system.
+"""Cuts NeXTSTEP's switch, radio button, knob dimple, scroller arrows, a
+browser's folder arrow and a slider's knob out of four grabs of the running
+system.
 
     python3 controls.py
 
@@ -15,28 +16,45 @@ arrows. Those two screens were grabbed with the emulator's own Ctrl+Alt+G on
 next5 on 26 October 2026. Edit's Open panel shows the folder arrow on a plain
 row and on the chosen one; that screen was grabbed from NeXTSTEP 3.3 on a
 NeXTcube Turbo in the desktop simulator on 1 November 2026, its four grays
-written as the machine has them. All three are at the machine's 1120 by 832.
+written as the machine has them. Preferences' Display module shows a
+slider's knob, two raised halves with a groove between them, on its
+Automatic Screen Dimmer; that screen was grabbed from NeXTSTEP 3.3 on next4
+through the test build's screenshot on 18 November 2026. All four are at the
+machine's 1120 by 832.
 
 Each control is cut at its own pixel bounds into ../admin/web/parts/, the
 folder the admin serves its pictures from, gray face and all: the kit lays
-them on the same gray, so nothing has to be taken out. The left and right
+them on the same gray, so nothing has to be taken out. Every pixel of a cut
+is put on the nearest of the four grays kit/base.css declares. The grabs
+from the emulator hold them exactly, and the one from the test build, whose
+framebuffer has 16 bits a pixel, holds each a step off in red and blue,
+such as (82, 85, 82) for #555555. The left and right
 arrows are the up arrow turned, because the one scroller in the grabs that
 runs across is cut off before its arrows.
 """
 
 import pathlib
+import sys
 
 from PIL import Image
 
 HERE = pathlib.Path(__file__).parent
+# edges.py beside this file reads the grays where kit/base.css declares them,
+# and is found from here however this file is run or loaded, the admin's
+# tests loading it by its path included.
+sys.path.insert(0, str(HERE))
+from edges import palette  # noqa: E402
+#: Where each channel of a gray written as #rrggbb starts: red, green, blue.
+HEX_CHANNELS = (1, 3, 5)
 GRABS = HERE / "grabs"
 #: Where the controls go: beside every other picture the admin serves.
 PARTS = HERE.parent / "admin" / "web" / "parts"
 
 #: Each control, the grab it is cut from, and its bounds as (left, top, right,
 #: bottom), right and bottom exclusive. The switches and radio buttons are 15
-#: by 15, the dimple 6 by 6, the scroller's arrows 9 by 9 and the folder arrow
-#: 7 by 7, on a plain row's light gray and on the chosen row's white.
+#: by 15, the dimple 6 by 6, the scroller's arrows 9 by 9, the folder arrow
+#: 7 by 7, on a plain row's light gray and on the chosen row's white, and the
+#: slider's knob 19 by 14, the inside of its trough's height.
 CONTROLS = {
     "switch": ("preferences-expert.png", (583, 393, 598, 408)),
     "switch-on": ("preferences-expert.png", (583, 458, 598, 473)),
@@ -47,6 +65,7 @@ CONTROLS = {
     "arrow-down": ("preferences-mouse.png", (206, 516, 215, 525)),
     "branch": ("edit-open-panel.png", (545, 246, 552, 253)),
     "branch-chosen": ("edit-open-panel.png", (545, 231, 552, 238)),
+    "slider-knob": ("preferences-display.png", (473, 408, 492, 422)),
 }
 
 #: The arrows the grabs do not show, each as one they do turned, and by how
@@ -57,10 +76,26 @@ TURNED = {
 }
 
 
+def four_grays():
+    """@returns list of the four grays kit/base.css declares, each as an
+    (r, g, b) tuple, read by edges.palette() from where they are declared."""
+    return [tuple(int(value[start:start + 2], 16) for start in HEX_CHANNELS) for value in palette().values()]
+
+
+def nearest(pixel, grays):
+    """@returns tuple, the one of GRAYS nearest PIXEL, an (r, g, b) tuple, by
+    the sum of the squares of its channels' differences."""
+    return min(grays, key=lambda gray: sum((channel - want) ** 2 for channel, want in zip(pixel, gray)))
+
+
 def cut(name):
-    """@returns PIL.Image of one control, as the grab holds it."""
+    """@returns PIL.Image of one control, as the grab holds it, each pixel
+    on the one of the four grays nearest it."""
     grab, box = CONTROLS[name]
-    return Image.open(GRABS / grab).convert("RGB").crop(box)
+    control = Image.open(GRABS / grab).convert("RGB").crop(box)
+    grays = four_grays()
+    control.putdata([nearest(pixel, grays) for pixel in control.get_flattened_data()])
+    return control
 
 
 def path(name):

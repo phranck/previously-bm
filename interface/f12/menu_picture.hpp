@@ -1,6 +1,7 @@
 /**
  * @file menu_picture.hpp
- * @brief The F12 menu drawn into its 800 by 600 picture.
+ * @brief The F12 menu drawn into its picture, from 800 by 600 to 1120 by
+ *        832 (`menu_area.hpp`).
  *
  * The kit's desk, the menu at the upper left with its lit entry, the panel
  * open beside it with every control as the values have it and the keyboard's
@@ -18,6 +19,7 @@
 #define PRVSLY_INTERFACE_F12_MENU_PICTURE_HPP_
 
 #include "host/system.h"
+#include "interface/f12/menu_area.hpp"
 #include "interface/f12/menu_input.hpp"
 #include "interface/f12/menu_layout.hpp"
 #include "interface/f12/menu_structure.hpp"
@@ -38,12 +40,20 @@ struct MenuTexts {
   /// the speed, the display, the address, the board. An empty one shows the
   /// mockup's sample in its place, all empty by default.
   std::array<std::string_view, kSettings> readings{};
+  /// A note's words given at run time, by the `Setting` the note is bound
+  /// to, such as how the admin password's request stands under its first
+  /// entry. An empty one shows the mockup's words, all empty by default.
+  std::array<std::string_view, kSettings> notes{};
   /// The disk in each drive of the Disks panel's list, by row; a row past
   /// these, or an empty one, says `"empty"`. None by default.
   std::span<const std::string_view> drive_disks{};
   /// The Wi-Fi networks in reach, as the Network panel lists them; none by
   /// default.
   std::span<const std::string_view> networks{};
+  /// What stands beside each of them, at the right of its row in the small
+  /// type, as `"secure, strong"` (`NetworkNote()` in `menu_settings.hpp`); a
+  /// row past these, or an empty one, shows none. None by default.
+  std::span<const std::string_view> network_notes{};
   /// The board Previously runs on, whose drawing the Info panel's portrait
   /// shows: the Pi 4's, the Pi 5's, the Compute Module 4's or 5's, and the
   /// Pi 5's for any other. `PRVSLY_BOARD_OTHER` by default.
@@ -125,9 +135,22 @@ nextstep::Rect ChooserChoicesBox(const PanelLayout &layout);
 std::size_t ChooserRowsInView(const PanelLayout &layout);
 
 /**
+ * @brief How many rows a panel's selection list shows at once, which it
+ *        shows without scrolling: the Disks panel's drives, the Network
+ *        panel's networks.
+ * @param panel The panel.
+ * @param setting The list's value, `Setting::Drive` or
+ *        `Setting::WifiNetwork`.
+ * @return The whole rows its box shows; `0` for a panel without such a list.
+ */
+std::size_t PanelListRowsInView(PanelId panel, Setting setting);
+
+/**
  * @brief Draws the menu as it stands.
- * @param canvas The picture, `kPictureWidth` by `kPictureHeight`; a larger
- *        one is drawn into at its top left.
+ * @param canvas The picture, as large as `MenuArea()` makes it, at least
+ *        `kPictureWidth` by `kPictureHeight`: the desk fills it, the menu and
+ *        its panel stand at its top left, and a question or a chooser stands
+ *        moved by `AttentionOffset()`.
  * @param input Where the focus is: the lit entry, the open panel, the
  *        focused control, the question asked.
  * @param values What each control shows.
@@ -139,8 +162,9 @@ void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const Men
  * @brief Draws a message why the NeXT stopped: the kit's desk alone, without
  *        the menu, and the attention panel over it, as the mockup has it
  *        (`docs/f12-mockup/desk.html`).
- * @param canvas The picture, `kPictureWidth` by `kPictureHeight`; a larger
- *        one is drawn into at its top left.
+ * @param canvas The picture, as large as `MenuArea()` makes it, at least
+ *        `kPictureWidth` by `kPictureHeight`: the desk fills it, and the
+ *        attention panel stands moved by `AttentionOffset()`.
  * @param layout Where its parts stand (`MessageLayout()` in
  *        `menu_layout.hpp`).
  * @param message What it says and offers (`MessageFor()` in

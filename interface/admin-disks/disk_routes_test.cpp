@@ -12,10 +12,13 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/next/next_folder.hpp"
 #include "core/testing/check.hpp"
 #include "interface/admin-disks/disk_routes.hpp"
 #include "interface/admin-disks/known_systems.hpp"
 #include "interface/admin-disks/memory_disk_store.hpp"
+#include "interface/admin-disks/release_test_disk.hpp"
+#include "interface/admin-disks/system_fetcher.hpp"
 #include "interface/admin-frame/fixed_platform.hpp"
 #include "interface/admin-frame/json_bodies.hpp"
 #include "interface/admin-frame/folder_part.hpp"
@@ -33,20 +36,28 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
 using prvsly::admin::Answer;
+using prvsly::admin::Capabilities;
 using prvsly::admin::ConfigurationRoutes;
 using prvsly::admin::DiskRoutes;
 using prvsly::admin::FixedPlatform;
 using prvsly::admin::FolderPart;
+using prvsly::admin::JobRecord;
+using prvsly::admin::KnownSystem;
+using prvsly::admin::SystemFetcher;
 using prvsly::admin::MachineRoutes;
 using prvsly::admin::MemoryDiskStore;
 using prvsly::admin::MemoryMachineStore;
+using prvsly::admin::NextDiskHolding;
 using prvsly::admin::Request;
 using prvsly::admin::RouteAccess;
 using prvsly::admin::Routes;
+using prvsly::admin::kTestVersion33;
+using prvsly::admin::kTestVersion42;
 using prvsly::http::Method;
 using prvsly::json::Document;
 using prvsly::test::Check;
@@ -57,8 +68,49 @@ constexpr std::size_t kTextBytes = 128;
 constexpr std::string_view kDisk33 = "/disks/nextstep-3.3.dd";
 constexpr std::string_view kDisk42 = "/disks/Openstep 4.2 HD Image With Previous/OS42.dd";
 constexpr std::string_view kDisc = "/disks/discs/developer.iso";
+/// A disk on the card that is no known system's: `/disks/blank.dd`.
+constexpr std::string_view kOtherDisk = "/disks/blank.dd";
+/// A disk copied onto the card under a name of the user's: `/disks/nextstep-3.3.img`, as the test Pis boot it.
+constexpr std::string_view kCopiedDisk = "/disks/nextstep-3.3.img";
+/// A disk taken out of its archive's folder and put into the disks folder as it is: `/disks/OS42_2GB.dd`.
+constexpr std::string_view kMovedDisk = "/disks/OS42_2GB.dd";
 constexpr double kNow = 50.0;
 constexpr int kTicksMax = 100;
+/// What the setup says the rig's two sets offer: no terminal, and no `POST /api/setup`, since the disks have its `GET` alone.
+constexpr std::string_view kNeitherCapability = R"("capabilities":{"terminal":false,"setup":[]})";
+/// What it says with a fetcher: no terminal, and the one job `fetch`.
+constexpr std::string_view kFetchCapability = R"("capabilities":{"terminal":false,"setup":["fetch"]})";
+/// The ticks a test fetch runs for before it ends.
+constexpr int kFetchTicks = 3;
+
+/** @brief A fetch that writes nothing: it records what it was asked and ends after `kFetchTicks` ticks. */
+class TestFetcher final : public SystemFetcher {
+public:
+  [[nodiscard]] bool Running() const override { return m_Record.running; }
+  [[nodiscard]] const JobRecord *Record() const override { return m_Started ? &m_Record : nullptr; }
+
+  void Start(const KnownSystem *system, std::int64_t started_at, double now, prvsly::next::CardFolder &scratch) override {
+    static_cast<void>(now);
+    static_cast<void>(scratch);
+    m_Started = true;
+    m_Record = JobRecord{.job = prvsly::admin::kJobFetch, .system = system, .step = "system", .started_at = started_at, .running = true};
+    systems.push_back(system);
+    m_TicksLeft = kFetchTicks;
+  }
+
+  void Tick(double now) override {
+    if (m_Record.running && --m_TicksLeft == 0) {
+      m_Record.Succeed(now);
+    }
+  }
+
+  std::vector<const KnownSystem *> systems;  ///< The system of each `Start()`, in order; empty by default.
+
+private:
+  JobRecord m_Record;     ///< The record of the last fetch; no job by default.
+  bool m_Started = false; ///< Whether `Start()` was called; `false` by default.
+  int m_TicksLeft = 0;    ///< The ticks until the fetch ends; `0` by default.
+};
 
 /** @brief An answer, its status, its reason and its whole body. */
 struct Served {
@@ -120,15 +172,23 @@ struct Served {
   }
 };
 
-/** @brief The routes, their machine, their platform and its status, and the routes that answer the tree of files with theirs. */
+/** @brief The routes, their machine, their platform and its status, the routes that answer the tree of files with theirs, and what the two sets offer. */
 struct Rig {
+  /**
+   * @brief A rig whose routes have a fetcher or none.
+   * @param fetcher The fetch `POST /api/setup` starts; `nullptr` by default, for routes without that route.
+   */
+  explicit Rig(SystemFetcher *fetcher = nullptr) : routes{store, platform, status, capabilities, fetcher} {}
+
   MemoryDiskStore store;                         ///< The card and the drives.
   FixedPlatform platform;                        ///< The machine's facts.
   MachineRoutes status{platform};                ///< The machine's whole status: its facts alone, as no part is added.
-  DiskRoutes routes{store, platform, status};    ///< The routes.
+  DiskRoutes routes;                             ///< The routes, which read `capabilities` only at a request.
   MemoryMachineStore machines;                   ///< Where the tree's routes find `previous.cfg` and the saved configurations: neither, so Machines holds System alone.
   std::array<FolderPart *, 1> folders{&routes};  ///< The tree's parts: the routes alone.
   ConfigurationRoutes files{machines, folders};  ///< The routes that answer `GET /api/files`.
+  std::array<Routes *, 2> sets{&files, &routes};  ///< The sets an admin would give the frame: the tree's and the disks'.
+  Capabilities capabilities{sets};               ///< What the two offer: neither a terminal nor `POST /api/setup`.
 
   /**
    * @brief Gives a request to the set that has its route, `files` before `routes` as the admin asks them, and reads the answer whole.
@@ -288,7 +348,7 @@ void TestTheTreeOfFiles() {
   Check(second != std::string::npos && first != std::string::npos && second < first && tree->Has(R"("kind":"backup","system":"nextstep-3.3","bytes":4)"), kName,
         "the copies under Backups, newest first");
   Check(!tree->Has("_3.dd.new") && !tree->Has("notes.txt"), kName, "a copy cut short and a file that is no disc are not listed");
-  Check(tree->Has(R"({"id":"developer.iso","name":"developer","icon":"scsi","path":"/Discs/developer.iso","kind":"disc","slot":4,"iso":false,"bytes":4})"), kName,
+  Check(tree->Has(R"({"id":"developer.iso","name":"developer","icon":"cdrom","path":"/Discs/developer.iso","kind":"disc","slot":4,"iso":false,"bytes":4})"), kName,
         "the disc, and the drive it is in");
 }
 
@@ -305,6 +365,7 @@ void TestTheStateOfTheSystems() {
             setup->Has(R"({"identifier":"nextstep-2.2","name":"NeXTSTEP 2.2","size":23459626,"unpacked":2012774400,"here":false,"booting":false})"),
         kName, "each of the six with whether it is here and booted");
   Check(setup->Has(R"("emulator":{"here":true,"version":"1.2.3-test","newest":null,"newer":false})"), kName, "the emulator is the kernel's own");
+  Check(setup->Has(kNeitherCapability), kName, "and the setup says the admin takes no installation and has no terminal, as no set registers either route");
   rig.store.free_bytes.reset();
   Check(rig.Serve(Method::kGet, "/api/setup")->KindOf("room") == prvsly::json::Kind::kNull, kName, "a card that cannot say its room says none");
 }
@@ -319,6 +380,53 @@ void TestWhetherASystemIsOnTheCard() {
   Rig filled;
   filled.Fill();
   Check(filled.routes.AnySystemHere(), kName, "and so is one under its own name");
+  Rig others;
+  others.store.Put(kOtherDisk, "blank");
+  others.store.Put(kDisc, "disc");
+  Check(!others.routes.AnySystemHere() && others.store.listings == 1 && others.store.file_lookups == 0, kName,
+        "a disks folder without a system's file or folder is listed once and looked into no further");
+  Rig crowded;
+  for (std::size_t row = 0; row <= prvsly::next::kFolderRows; ++row) {
+    crowded.store.Put("/disks/blank-" + std::to_string(row) + ".dd", "blank");
+  }
+  crowded.store.Put(kDisk33, "disk 3.3");
+  Check(crowded.routes.AnySystemHere(), kName, "a system past what one listing holds is found by its name");
+}
+
+void TestTheSystemTheMachineBoots() {
+  Rig empty;
+  Check(!empty.routes.BootedSystem(), kName, "a machine whose drives hold no disk boots no system");
+  Rig rig;
+  rig.Fill();
+  Check(rig.routes.BootedSystem() == "nextstep-3.3", kName, "the disk of the first drive is a known system's, which is the one booted");
+  rig.store.slots.at(0).image.Set(kDisk42);
+  Check(rig.routes.BootedSystem() == "openstep-4.2", kName, "and so is one in its archive's folder");
+  rig.store.Put(kOtherDisk, "blank");
+  rig.store.slots.at(0).image.Set(kOtherDisk);
+  Check(!rig.routes.BootedSystem(), kName, "a disk that is no known system's boots none");
+  rig.store.slots.at(0).inserted = false;
+  Check(!rig.routes.BootedSystem(), kName, "nor does a drive that holds nothing");
+}
+
+void TestTheSystemADiskHoldsWhateverItsName() {
+  Rig rig;
+  rig.store.Put(kCopiedDisk, NextDiskHolding(kTestVersion33));
+  rig.store.slots.at(0) = {.device = prvsly::next::ScsiDevice::HardDisk, .inserted = true, .write_protected = false, .image = {}};
+  rig.store.slots.at(0).image.Set(kCopiedDisk);
+  Check(rig.routes.BootedSystem() == "nextstep-3.3", kName, "a disk under a name of the user's is the system its version file names");
+  const int reads = rig.store.reads;
+  Check(rig.routes.BootedSystem() == "nextstep-3.3" && rig.store.reads == reads, kName, "and its disk is read once, not at every ask");
+  rig.store.Put(kMovedDisk, NextDiskHolding(kTestVersion42));
+  rig.store.slots.at(0).image.Set(kMovedDisk);
+  Check(rig.routes.BootedSystem() == "openstep-4.2", kName, "and so is one moved out of its archive's folder");
+  rig.store.Put(kDisk33, NextDiskHolding(kTestVersion42));
+  rig.store.slots.at(0).image.Set(kDisk33);
+  Check(rig.routes.BootedSystem() == "openstep-4.2", kName, "what the disk holds counts before its name");
+  rig.store.Put(kOtherDisk, NextDiskHolding("5.0\n"));
+  rig.store.slots.at(0).image.Set(kOtherDisk);
+  Check(!rig.routes.BootedSystem(), kName, "a disk whose release is no known system's boots none");
+  const auto files = rig.Serve(Method::kGet, "/api/files");
+  Check(files->status == 200, kName, "and the tree of files is still answered");
 }
 
 void TestOneCopyAtATime() {
@@ -328,8 +436,8 @@ void TestOneCopyAtATime() {
   Check(rig.Serve(Method::kPost, "/api/disk/backup", R"({"system":"nextstep-9.9"})")->Outcome(409, "setup.no-such-system"), kName, "a system there is none of is refused");
   const auto taken = rig.Serve(Method::kPost, "/api/disk/backup", R"({"system":"nextstep-3.3"})");
   Check(taken->Outcome(200, "setup.asked") && taken->Text("job") == "back-up" && taken->Has(R"("progress":{"do":"back-up","system":"nextstep-3.3")") &&
-            taken->Has(R"("systems":[)"),
-        kName, "a copy is taken, and the setup with its record rides along");
+            taken->Has(R"("systems":[)") && taken->Has(kNeitherCapability),
+        kName, "a copy is taken, and the setup with its record and what the admin offers rides along");
   const auto second = rig.Serve(Method::kPost, "/api/disk/restore", R"({"system":"nextstep-3.3","backup":"nextstep-3.3_1.dd"})");
   Check(second->Outcome(409, "setup.one-at-a-time") && second->reason == "setup.one-at-a-time", kName, "a second while it runs is refused");
   rig.RunTheCopy();
@@ -340,6 +448,42 @@ void TestOneCopyAtATime() {
   rig.RunTheCopy();
   const auto finished = rig.Serve(Method::kGet, "/api/setup");
   Check(during->Has(R"("finished_at":null)") && finished->Has(R"("do":"restore")") && finished->Has(R"("ok":true)"), kName, "and its record is read through the setup");
+}
+
+void TestTheFetchOfASystem() {
+  TestFetcher fetcher;
+  Rig rig(&fetcher);
+  rig.Fill();
+  rig.store.slots.at(0).inserted = false;
+  Check(rig.routes.AccessOf(Method::kPost, "/api/setup") == RouteAccess::kSession && rig.capabilities.Setup(), kName,
+        "with a fetcher the setup's POST needs a session, and the admin takes installation requests");
+  Check(rig.Serve(Method::kGet, "/api/setup")->Has(kFetchCapability), kName, "and the setup names fetch as the one job it takes");
+  Check(rig.Serve(Method::kPost, "/api/setup", R"({"do":"fetch","more":1})")->status == prvsly::http::kStatusBadRequest, kName, "a key it does not take is unreadable");
+  constexpr std::array<std::string_view, 4> kNoJobs{R"({"do":"install","system":"nextstep-3.3"})", R"({"do":"remove"})", R"({"do":1})", R"({"system":"nextstep-3.3"})"};
+  for (const std::string_view body : kNoJobs) {
+    Check(rig.Serve(Method::kPost, "/api/setup", body)->Outcome(409, "setup.no-such-job"), kName, "a job it does not take, or none, is no such job");
+  }
+  Check(rig.Serve(Method::kPost, "/api/setup", R"({"do":"fetch","system":"nextstep-9.9"})")->Outcome(409, "setup.no-such-system") &&
+            rig.Serve(Method::kPost, "/api/setup", R"({"do":"fetch","system":"../x"})")->Outcome(409, "setup.no-such-system"),
+        kName, "a system there is none of is refused");
+  Check(fetcher.systems.empty(), kName, "and nothing refused starts a fetch");
+  const auto taken = rig.Serve(Method::kPost, "/api/setup", R"({"do":"fetch","system":"nextstep-2.2"})");
+  Check(taken->Outcome(200, "setup.asked") && taken->Text("job") == "fetch" && taken->Has(R"("progress":{"do":"fetch","system":"nextstep-2.2")") &&
+            taken->Has(kFetchCapability),
+        kName, "a fetch is taken, and the setup with its record rides along");
+  Check(fetcher.systems.size() == 1 && fetcher.systems.front() == prvsly::admin::FindSystem("nextstep-2.2"), kName, "for the system the request named");
+  Check(rig.Serve(Method::kPost, "/api/setup", R"({"do":"fetch","system":"nextstep-3.0"})")->Outcome(409, "setup.one-at-a-time") &&
+            rig.Serve(Method::kPost, "/api/disk/backup", R"({"system":"nextstep-3.3"})")->Outcome(409, "setup.one-at-a-time"),
+        kName, "while it runs neither a second fetch nor a copy is taken");
+  rig.RunTheCopy();
+  Check(!fetcher.Running() && rig.Serve(Method::kGet, "/api/setup")->Has(R"("ok":true)"), kName, "the routes' tick moves the fetch on until it ends");
+  Check(rig.Serve(Method::kPost, "/api/disk/backup", R"({"system":"nextstep-3.3"})")->Outcome(200, "setup.asked"), kName, "then a copy is taken");
+  Check(rig.Serve(Method::kGet, "/api/setup")->Has(R"("progress":{"do":"back-up")"), kName, "and its record, the later, is the setup's progress");
+  Check(rig.Serve(Method::kPost, "/api/setup", R"({"do":"fetch"})")->Outcome(409, "setup.one-at-a-time"), kName, "and while the copy runs no fetch is taken");
+  rig.RunTheCopy();
+  Check(rig.Serve(Method::kPost, "/api/setup", R"({"do":"fetch"})")->Outcome(200, "setup.asked") && fetcher.systems.size() == 2 && fetcher.systems.back() == nullptr,
+        kName, "a fetch that names no system is the fetcher's to record as such");
+  Check(rig.Serve(Method::kGet, "/api/setup")->Has(R"("progress":{"do":"fetch")"), kName, "and the newer fetch is the progress again");
 }
 
 void TestEveryKeptBodyHeld() {
@@ -366,7 +510,10 @@ int main() {
   TestTheTreeOfFiles();
   TestTheStateOfTheSystems();
   TestWhetherASystemIsOnTheCard();
+  TestTheSystemTheMachineBoots();
+  TestTheSystemADiskHoldsWhateverItsName();
   TestOneCopyAtATime();
+  TestTheFetchOfASystem();
   TestEveryKeptBodyHeld();
   return prvsly::test::Finish();
 }

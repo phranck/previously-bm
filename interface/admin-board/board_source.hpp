@@ -1,6 +1,6 @@
 /**
  * @file board_source.hpp
- * @brief What the admin asks of the board it runs on to tell how it is doing: its temperature and power, its memory, its card, how busy its cores are and what the emulator costs.
+ * @brief What the admin asks of the board it runs on to tell how it is doing: its temperature, power and supply voltage, its memory, its card, how busy its cores are, what the emulator costs and which sound output plays.
  *
  * The board answers from its hardware (the Pi's firmware and counters), a test
  * or the desktop simulator from values it sets (`fixed_board.hpp`). A reading
@@ -14,6 +14,7 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_BOARD_BOARD_SOURCE_HPP_
 #define PRVSLY_INTERFACE_ADMIN_BOARD_BOARD_SOURCE_HPP_
 
+#include "core/sound/sound_state.hpp"
 #include "host/system.h"
 
 #include <cstddef>
@@ -23,7 +24,12 @@
 
 namespace prvsly::admin {
 
-/// The most cores a board reports: `4`, as many as a Pi 4 or a Pi 5 has.
+/**
+ * The most cores the admin holds readings of: `4`, one for each of the
+ * readings `LiveId::Core0` to `LiveId::Core3` of the F12 menu. A board with
+ * fewer reports fewer; the Pi's board layer checks at compile time that its
+ * cores fit (`boards/raspberry-pi/admin/pi_board_source.cpp`).
+ */
 inline constexpr std::size_t kCoresMax = 4;
 
 /// The per cent of a whole: `100`. A share of a core or of the card is written in per cent.
@@ -40,6 +46,22 @@ struct DiskReading {
   std::uint32_t total_mb = 0;  ///< The card's size, in megabytes of `1024 * 1024` bytes; `0` by default, which is no card to speak of.
   std::uint32_t free_mb = 0;   ///< What is free on it, in the same megabytes; `0` by default.
 };
+
+/**
+ * @brief The share of the card that is used, as `GET /api/pi`, the admin's
+ *        notifications and the F12 menu's Info panel give it.
+ * @param disk The card.
+ * @return The used share in per cent, from `0` to `kPercentOfAll`, rounded to
+ *         a whole number (half up); `0` for a card of no size and for one with
+ *         as much free as it holds, or more.
+ */
+[[nodiscard]] constexpr std::uint32_t UsedPercent(const DiskReading &disk) {
+  if (disk.total_mb == 0) {
+    return 0;
+  }
+  const std::uint64_t used = disk.free_mb >= disk.total_mb ? 0 : disk.total_mb - disk.free_mb;
+  return static_cast<std::uint32_t>((used * kPercentOfAll + disk.total_mb / 2) / disk.total_mb);
+}
 
 /// How long one core has existed and how much of that it was busy. Both only grow.
 struct CoreTime {
@@ -83,6 +105,12 @@ public:
   [[nodiscard]] virtual std::optional<std::uint32_t> Throttled() const = 0;
 
   /**
+   * @brief The voltage the board is supplied with.
+   * @return Volts, as a Raspberry Pi 5's PMIC measures them (`supply_voltage.hpp`); none on a board that cannot measure it, such as the Pi 4.
+   */
+  [[nodiscard]] virtual std::optional<double> SupplyVolts() const = 0;
+
+  /**
    * @brief The memory.
    * @return Its total and what is available, or none where the board cannot tell.
    */
@@ -106,6 +134,12 @@ public:
    * @return Its reading, or none where it is not running.
    */
   [[nodiscard]] virtual std::optional<EmulatorReading> Emulator() const = 0;
+
+  /**
+   * @brief Which sound output plays.
+   * @return The state the board keeps of it (`core/sound/sound_state.hpp`), whose output is none while nothing plays; none where the board has no sound of its own to tell.
+   */
+  [[nodiscard]] virtual std::optional<SoundState> Sound() const = 0;
 };
 
 }  // namespace prvsly::admin

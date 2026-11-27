@@ -12,6 +12,7 @@
 #include "core/text/any_case.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <functional>
@@ -46,8 +47,30 @@ constexpr double kLowestRate = 20.0;
 constexpr double kHighestRate = 250.0;
 /// All of a share, in percent: `100.0`.
 constexpr double kPercent = 100.0;
+/// The machines each kind of ROM starts, by `RomKind`, in the approved
+/// mockup's words (`desk.html`).
+constexpr std::array<std::string_view, 4> kRomMachines{"NeXT Computer", "NeXTcube, NeXTstation, NeXTstation Color",
+                                                       "Turbos and Color", "NeXTdimension"};
+/// The prefix of a NeXTdimension ROM's name, as Previous's `ND_step1_v43.BIN`.
+constexpr std::string_view kDimensionPrefix = "ND_";
 
 }  // namespace
+
+std::string_view RomMachines(RomKind kind) { return At(std::span{kRomMachines}, static_cast<std::size_t>(kind)); }
+
+bool RomStarts(RomKind kind, const next::Machine &machine) {
+  // A Color that is no Turbo starts from a Turbo's ROM 3.x as well as from
+  // the 68040's ROM 2.x it is set up with (`RomKindOf()`).
+  const bool color_too = kind == RomKind::kTurbo && machine.color && !machine.turbo;
+  return kind == RomKindOf(machine) || color_too;
+}
+
+RomKind RomKindOf(const next::Machine &machine) {
+  if (machine.model == next::Model::Cube030) {
+    return RomKind::k68030;
+  }
+  return machine.turbo ? RomKind::kTurbo : RomKind::k68040;
+}
 
 std::optional<RomKind> KindOfRom(std::string_view name, std::uint64_t bytes) {
   if (bytes == k68030RomBytes) {
@@ -55,6 +78,9 @@ std::optional<RomKind> KindOfRom(std::string_view name, std::uint64_t bytes) {
   }
   if (bytes != k68040RomBytes) {
     return std::nullopt;
+  }
+  if (name.size() >= kDimensionPrefix.size() && EqualAnyCase(name.substr(0, kDimensionPrefix.size()), kDimensionPrefix)) {
+    return RomKind::kDimension;
   }
   // The first major revision in the name decides: a 2 or a 3 before '.' or '_'.
   const auto revision = std::ranges::adjacent_find(name, [](char digit, char next) {
@@ -121,6 +147,21 @@ double SpeedFactor(std::uint64_t cycles, double megahertz, std::uint64_t microse
     return 1.0;
   }
   return static_cast<double>(cycles) / megahertz / static_cast<double>(microseconds);
+}
+
+std::uint64_t CyclesSince(std::uint64_t now, std::uint64_t before) {
+  return now >= before ? now - before : now;
+}
+
+SpeedShares SharesBetween(const machine::SpeedReading &before, const machine::SpeedReading &after) {
+  const std::uint64_t microseconds =
+      after.uptime_microseconds > before.uptime_microseconds ? after.uptime_microseconds - before.uptime_microseconds : 0;
+  SpeedShares shares;
+  shares.next = SpeedFactor(CyclesSince(after.m68k_cycles, before.m68k_cycles), after.m68k_megahertz, microseconds);
+  if (after.i860_cycles) {
+    shares.i860 = SpeedFactor(CyclesSince(*after.i860_cycles, before.i860_cycles.value_or(0)), after.i860_megahertz, microseconds);
+  }
+  return shares;
 }
 
 int Percent(double share) {

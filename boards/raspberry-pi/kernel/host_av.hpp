@@ -4,14 +4,16 @@
  *
  * What `host/picture.h`'s and `host/sound_output.h`'s functions do. The Pi
  * 4 and 5 show the picture through the firmware's framebuffer or the
- * kernel's own display driver, and play sound through Circle's HDMI and PWM
- * drivers (`boards/raspberry-pi/sound/`, `host_av_pi4.cpp`). `host_av.cpp`
+ * kernel's own display driver, and play sound through Circle's USB audio,
+ * HDMI and PWM drivers (`boards/raspberry-pi/sound/`, `host_av_pi4.cpp`). `host_av.cpp`
  * holds `Present()`, which does not depend on the display.
  *
- * The display and sound are set up on core 0 at start up; everything else
- * is the emulator's, on core 1, and tells core 0's watch
- * (`core1_watch.hpp`) what it is doing, but for the sound's write job, which
- * runs on a worker core (`boards/raspberry-pi/circle/workers.hpp`).
+ * The display and sound are set up on core 0 at start up, and core 0
+ * switches the sound's output as USB sound devices come and go
+ * (`AttachUsbSound()`). Everything else is the emulator's, on core 1, and
+ * tells core 0's watch (`core1_watch.hpp`) what it is doing, but for the
+ * sound's write job, which runs on a worker core
+ * (`boards/raspberry-pi/circle/workers.hpp`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -20,8 +22,10 @@
 #define PRVSLY_BOARDS_RASPBERRY_PI_KERNEL_HOST_AV_HPP_
 
 #include "boards/raspberry-pi/circle/clock.hpp"
+#include "boards/raspberry-pi/circle/pi_cores.hpp"
 #include "core/picture/replacement.h"
 #include "core/watch/core1_watch.hpp"
+#include "host/picture.h"
 #include "host/view.hpp"
 #include "boards/raspberry-pi/log/log_device.hpp"
 #include "boards/raspberry-pi/settings/card_settings.hpp"
@@ -43,16 +47,6 @@ struct DisplaySize {
 };
 
 /**
- * @brief Seconds `HostAv::Present()` spent in its parts, which the front end
- *        logs as shares every 10 s (`prvsly_picture_times()`).
- */
-struct PresentTimes {
-  double tasks = 0.0;            ///< Circle's tasks, from `0` up; `0` by default.
-  double log = 0.0;              ///< Writing the log file, likewise.
-  double picture = 0.0;          ///< Showing the picture, likewise.
-};
-
-/**
  * @brief The display and the sound output.
  *
  * The kernel holds one (`Kernel::GetAv()`); `host_entry.cpp` passes the
@@ -67,8 +61,11 @@ public:
    * @param log The log, which `Present()` writes out.
    * @param beat Core 1's beat, for core 0's watch.
    * @param workers The work queue the sound's write job goes to.
+   * @param meters The cores' meters, which hear core 1's wait for a frame's
+   *        refresh as its idle time; they outlive this.
    */
-  HostAv(const prvsly::CardSettings &settings, prvsly::LogDevice &log, Core1Beat &beat, prvsly::Workers &workers);
+  HostAv(const prvsly::CardSettings &settings, prvsly::LogDevice &log, Core1Beat &beat, prvsly::Workers &workers,
+         prvsly::PiCoreMeters &meters);
   HostAv(const HostAv &) = delete;
   HostAv &operator=(const HostAv &) = delete;
   HostAv(HostAv &&) = delete;
@@ -82,12 +79,27 @@ public:
    * `audio_out`, `auto` by default, at full volume (`kFullVolume` in
    * `host_av_pi4.cpp`). The log is written out after each.
    *
+   * Neither can stop the start: without a display the Pi runs headless
+   * (`Pi4Video::Initialize()`), and without sound the emulator still runs.
+   *
    * @param interrupt Circle's interrupt system, for the sound's DMA.
-   * @return `false` without a display, and the start then fails with
-   *         `"Cannot start the display"`; `true` otherwise, as without
-   *         sound the emulator still runs.
    */
-  bool Initialize(CInterruptSystem &interrupt);
+  void Initialize(CInterruptSystem &interrupt);
+
+  /**
+   * @brief Lets the sound follow the USB sound devices plugged in and
+   *        removed (`Pi4Sound::Attach()`); core 0, from
+   *        `Kernel::AttachUsbDevices()`.
+   * @param names Circle's device names, where the USB sound devices are.
+   */
+  void AttachUsbSound(CDeviceNameService &names) { m_Sound.Attach(names); }
+
+  /**
+   * @brief The sound, whose state the admin's status tells
+   *        (`Pi4Sound::State()`).
+   * @return It; it lives as long as the kernel.
+   */
+  [[nodiscard]] Pi4Sound &Sound() { return m_Sound; }
 
   /**
    * @brief Gives the emulator its frame buffer (`prvsly_picture_open()`);
@@ -97,7 +109,8 @@ public:
    * @param height Its rows, more than `0`: `832`.
    * @param pixels Where the buffer's address goes.
    * @param pitch Where its bytes a row go.
-   * @return `0`, or `-1` without a framebuffer or the memory.
+   * @return `0`, or `-1` without the memory; a Pi without a display gives
+   *         the buffer all the same.
    */
   int VideoInit(int width, int height, std::uint16_t **pixels, int *pitch);
 
@@ -122,7 +135,8 @@ public:
   /**
    * @brief The display's size (`prvsly_display_size()`).
    * @return The video mode's with the kernel's display driver, else the
-   *         display's as the firmware reports it.
+   *         display's as the firmware reports it; `0` by `0` without a
+   *         display.
    */
   [[nodiscard]] DisplaySize Display();
 
@@ -148,8 +162,8 @@ public:
   [[nodiscard]] bool ResolutionChoice() const;
 
   /**
-   * @brief Lets Circle's tasks run, writes the log and shows the frame
-   *        (`prvsly_picture_show()`), and counts the time of each part.
+   * @brief Writes the log, posts the frame's worker job and counts the time
+   *        of each part (`prvsly_picture_show()`). Circle's tasks run on core 0.
    *
    * A test build first takes up the change its test route asked for between the
    * test card and the NeXT's picture, and the display's capture then copies
@@ -157,8 +171,9 @@ public:
    * (`ScreenCapture::Present()`). Core 0's watch hears `RunningTasks`,
    * `WritingLog`, `ShowingFrame` and then `Emulating`.
    *
-   * @param wait_vsync `true` to wait for the vertical blank, `false` to show
-   *        the frame and return.
+   * @param wait_vsync `true` to wait for the frame's refresh
+   *        (`Pi4Video::AwaitRefresh()`), a wait the admin counts as core 1's
+   *        idle time; `false` to show the frame and return.
    */
   void Present(bool wait_vsync);
 
@@ -173,9 +188,11 @@ public:
   /**
    * @brief The time `Present()` spent since the last call
    *        (`prvsly_picture_times()`), which starts the count anew.
-   * @return Its parts, in seconds.
+   * @return Its parts, in seconds, which the front end logs as shares every
+   *         10 s, and how the HVS's flips fell on its refreshes in that time
+   *         (`Pi4Video::TakeFlipCounts()`).
    */
-  PresentTimes TakePresentTimes();
+  prvsly_show_times TakePresentTimes();
 
   /**
    * @brief Opens the sound (`prvsly_sound_open()`).
@@ -216,6 +233,8 @@ public:
 private:
   /** @brief Clock time `Present()` spent in its parts. */
   struct PresentSpent {
+    /// The test card's change and the screen's capture; `0` at the start.
+    ClockTicks capture{};
     ClockTicks tasks{};          ///< Circle's tasks; `0` at the start.
     ClockTicks log{};            ///< Writing the log file; `0` at the start.
     ClockTicks picture{};        ///< Showing the picture; `0` at the start.
@@ -223,7 +242,7 @@ private:
 
   /**
    * @brief Shows the frame on this board's display: `Present()`'s last part.
-   * @param wait_vsync `true` to wait for the vertical blank.
+   * @param wait_vsync `true` to wait for its refresh, as core 1's idle time.
    */
   void ShowFrame(bool wait_vsync);
 
@@ -231,6 +250,7 @@ private:
   prvsly::LogDevice *m_pLog;     ///< The log, from the constructor.
   Core1Beat *m_pBeat;            ///< Core 1's beat, from the constructor.
   prvsly::Workers *m_pWorkers;   ///< The work queue, from the constructor; never null.
+  prvsly::PiCoreMeters *m_pMeters;  ///< The cores' meters, from the constructor; never null.
   /// `Present()`'s time since `TakePresentTimes()`, `0` at the start; core 1
   /// alone writes it and takes it.
   PresentSpent m_Spent;

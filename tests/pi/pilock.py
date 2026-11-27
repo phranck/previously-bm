@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Shares the test Pis between sessions: first come, first served, with a lease.
 
-    pilock.py run --who NAME --host next4|next5 [--lease MINUTES] [--wait SECONDS] -- COMMAND ...
-    pilock.py acquire --who NAME [--host next4|next5|any] [--lease MINUTES] [--wait SECONDS]
+    pilock.py run --who NAME --host next4|next5|next500 [--lease MINUTES] [--wait SECONDS] -- COMMAND ...
+    pilock.py acquire --who NAME [--host next4|next5|next500|any] [--lease MINUTES] [--wait SECONDS]
     pilock.py release HOST --who NAME [--token TOKEN]
     pilock.py extend HOST --who NAME [--token TOKEN] [--lease MINUTES]
     pilock.py status
@@ -12,8 +12,10 @@ HOST as "acquire" does, starts COMMAND only once the lease is held, releases
 the lease afterwards even when COMMAND fails, and exits with COMMAND's exit
 status. Without the lease within --wait seconds, COMMAND does not start and
 "run" exits 3. When COMMAND cannot be started at all, "run" exits 127. "run"
-never extends its lease: a COMMAND still running when the lease is about to
-run out gets SIGTERM, then SIGKILL, and "run" exits 5.
+never extends its lease, but COMMAND may, with "extend" and the lease token
+"run" passes it in PILOCK_TOKEN, and "run" then keeps it running until the
+extended lease's end. A COMMAND still running when the lease is about to run
+out gets SIGTERM, then SIGKILL, and "run" exits 5.
 
 "acquire" prints the host and lease token it got and exits 0, or exits 3 after
 --wait seconds without one; the caller does other work and asks again, and
@@ -53,7 +55,11 @@ LOCK_ROOT = "/tmp/pi-locks"
 QUEUE_FOLDER = ".queue"
 MUTEX_FILE = ".mutex"
 OWNER_FILE = "owner"
-HOSTS = ("next4", "next5")
+# The test Pis, by the first label of the name each answers to: `next4`, the
+# Pi 4; `next5`, the Pi 5; `next500`, the Pi 500 (Ethernet, no display
+# attached). pi_name() compares the whole label, so `next500` never stands
+# for `next5`. A session that asks for ANY_HOST may get any of them.
+HOSTS = ("next4", "next5", "next500")
 ANY_HOST = "any"
 # The environment variable through which "run" gives its command its lease token.
 TOKEN_VARIABLE = "PILOCK_TOKEN"
@@ -68,8 +74,10 @@ MAX_LEASE_MINUTES = 15.0
 LEGACY_LEASE_MINUTES = 15.0
 # How long a ticket outlives the last call of its session, in seconds: `300`.
 TICKET_LIFETIME_SECONDS = 300.0
-# How often "acquire" looks again while it waits, in seconds: `3`.
-POLL_SECONDS = 3.0
+# How often "acquire" looks again while it waits, in seconds: `0.1`. A look reads
+# and writes a few small files on the local disk, so a waiting session takes a
+# Pi within a tenth of a second of its release.
+POLL_SECONDS = 0.1
 # How long "acquire" waits by default before it gives up for this call, in seconds: `120`.
 DEFAULT_WAIT_SECONDS = 120.0
 # The exit code of "acquire" and "run" when no Pi was free within the wait: `3`.
@@ -395,6 +403,20 @@ def seconds_until_stop(root, host, who, token):
     return max(0.0, seconds_until_lease_end(root, host, who, token) - STOP_GRACE_SECONDS)
 
 
+def wait_within_lease(process, root, host, who, token):
+    """Waits for PROCESS while WHO and TOKEN hold HOST's lease, and returns its
+    return code. Each time the wait reaches the lease's end, the end is read
+    again, so time the command added with extend() under the same name and
+    token keeps it running. Raises subprocess.TimeoutExpired once no more
+    than STOP_GRACE_SECONDS are left of the lease (seconds_until_stop())."""
+    while True:
+        try:
+            return process.wait(timeout=seconds_until_stop(root, host, who, token))
+        except subprocess.TimeoutExpired:
+            if seconds_until_stop(root, host, who, token) <= 0:
+                raise
+
+
 def run(root, who, host, lease_minutes, wait_seconds, command):
     """Runs COMMAND (a list of the program and its arguments) while WHO holds
     HOST, and returns its exit status. Waits for HOST as "acquire" does, in
@@ -402,10 +424,13 @@ def run(root, who, host, lease_minutes, wait_seconds, command):
     held within WAIT_SECONDS, so a command that exits with EXIT_BUSY itself
     is not taken for a busy Pi.
 
-    COMMAND runs in a process group of its own. When it is still running
-    STOP_GRACE_SECONDS before the lease runs out, the group is stopped as
-    stop() does, a line on stderr names the host and the lease, and the
-    result is EXIT_LEASE_EXPIRED; "run" never extends its lease. The group is
+    COMMAND runs in a process group of its own, with the lease token in
+    TOKEN_VARIABLE. When it is still running STOP_GRACE_SECONDS before the
+    lease runs out, the group is stopped as stop() does, a line on stderr
+    names the host and the lease, and the result is EXIT_LEASE_EXPIRED. "run"
+    never extends its lease, but COMMAND may, with extend() and that token,
+    and the end that counts is the one the owner file holds at that moment
+    (wait_within_lease()). The group is
     stopped the same way when "run" itself is interrupted. The lease is
     released afterwards in every case, also when COMMAND fails or cannot be
     started; the OSError of a command that cannot be started is passed on to
@@ -441,7 +466,7 @@ def run(root, who, host, lease_minutes, wait_seconds, command):
             except ValueError:
                 # Python permits signal handlers only in the main thread.
                 pass
-            result = exit_status(process.wait(timeout=seconds_until_stop(root, host, who, token)))
+            result = exit_status(wait_within_lease(process, root, host, who, token))
             stop_command()
             return result
         except CommandInterrupted as interrupted:

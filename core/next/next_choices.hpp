@@ -19,6 +19,7 @@
 #ifndef PRVSLY_CORE_NEXT_NEXT_CHOICES_HPP_
 #define PRVSLY_CORE_NEXT_NEXT_CHOICES_HPP_
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -63,6 +64,100 @@ inline constexpr std::array<Machine, 7> kMachines{{
  *         them, such as a Color cube.
  */
 [[nodiscard]] std::optional<std::size_t> MachineOf(Model model, bool turbo, bool color);
+
+/// The boards in the order the Machine panel shows them, each as an icon:
+/// the NeXT Computer, the NeXTcube and the NeXTstation. A board's place here
+/// is its value in the panel.
+inline constexpr std::array<Model, 3> kModels{Model::Cube030, Model::Cube040, Model::Station};
+
+/**
+ * @brief What the Machine panel calls a board: the name of its first machine
+ *        in `kMachines`, which is its Standard model.
+ *
+ * A constant expression, so the menu's structure holds the words and not
+ * the code that finds them.
+ *
+ * @param model The board.
+ * @return `"NeXT Computer"`, `"NeXTcube"` or `"NeXTstation"`.
+ */
+[[nodiscard]] constexpr std::string_view ModelNameOf(Model model) { return std::ranges::find(kMachines, model, &Machine::model)->name; }
+
+/** @brief One of the models a board comes in, as the Machine panel offers them. */
+struct Variant {
+  std::string_view name{};  ///< What the menu calls it, as `"Turbo Color"`; empty by default.
+  bool turbo = false;       ///< Whether it is a Turbo; `false` by default.
+  bool color = false;       ///< Whether it is a Color; `false` by default.
+};
+
+/// The models, in the radio buttons' order: Standard, Turbo, Color and Turbo
+/// Color. Each board comes in the first few of them (`VariantsOf()`).
+inline constexpr std::array<Variant, 4> kVariants{{
+    {.name = "Standard"},
+    {.name = "Turbo", .turbo = true},
+    {.name = "Color", .color = true},
+    {.name = "Turbo Color", .turbo = true, .color = true},
+}};
+
+/**
+ * @brief How many of the models a board comes in.
+ * @param model The board.
+ * @return The first few of `kVariants` it comes in: `1` for the NeXT
+ *         Computer, `2` for the NeXTcube, `4` for the NeXTstation.
+ */
+[[nodiscard]] std::size_t VariantsOf(Model model);
+
+/**
+ * @brief The machine a board in one of its models is.
+ * @param model The board.
+ * @param variant The model's place in `kVariants`, any.
+ * @return Its place in `kMachines`; none for a model the board doesn't come
+ *         in, or past `kVariants`.
+ */
+[[nodiscard]] std::optional<std::size_t> MachineOf(Model model, std::size_t variant);
+
+/**
+ * @brief The machine a board is when it is chosen while a model is: the
+ *        board in that model where it comes in it, and its Standard, which
+ *        every board comes in, where it doesn't.
+ * @param model The board.
+ * @param variant The model chosen, its place in `kVariants`, any.
+ * @return Its place in `kMachines`.
+ */
+[[nodiscard]] std::size_t MachineFor(Model model, std::size_t variant);
+
+/**
+ * @brief A board's place in the order the Machine panel shows them.
+ * @param model The board.
+ * @return Its place in `kModels`.
+ */
+[[nodiscard]] std::size_t ModelPlaceOf(Model model);
+
+/**
+ * @brief The model a machine is of its board.
+ * @param machine The machine.
+ * @return Its place in `kVariants`.
+ */
+[[nodiscard]] std::size_t VariantOf(const Machine &machine);
+
+/// The clock of a NeXT that is no Turbo, in megahertz: `25`.
+inline constexpr int kPlainMegahertz = 25;
+/// The clock of a Turbo: `33`.
+inline constexpr int kTurboMegahertz = 33;
+
+/**
+ * @brief A machine's processor's clock.
+ * @param machine The machine.
+ * @return `kTurboMegahertz` for a Turbo, `kPlainMegahertz` for any other.
+ */
+[[nodiscard]] constexpr int MegahertzOf(const Machine &machine) { return machine.turbo ? kTurboMegahertz : kPlainMegahertz; }
+
+/**
+ * @brief The processor a board has.
+ * @param model The board.
+ * @return `"68030"` for the NeXT Computer, `"68040"` for the NeXTcube and the
+ *         NeXTstation.
+ */
+[[nodiscard]] constexpr std::string_view ProcessorOf(Model model) { return model == Model::Cube030 ? "68030" : "68040"; }
 
 /// The memory in one of the four banks, in megabytes, as Previous's
 /// `nMemoryBankSize` has it; `0` for an empty bank.
@@ -155,21 +250,40 @@ inline constexpr std::array<StartDevice, 5> kStartDevices{{
 
 /**
  * @brief The menu's choice for a device.
+ *
+ * A constant expression, so a rule that compares the F12 menu's choices
+ * with it needs no compiled code of this module.
+ *
  * @param device The device.
  * @return Its place in `kStartDevices`.
  */
-[[nodiscard]] std::size_t StartDeviceOf(BootDevice device);
+[[nodiscard]] constexpr std::size_t StartDeviceOf(BootDevice device) {
+  const auto found = std::ranges::find(kStartDevices, device, &StartDevice::device);
+  return static_cast<std::size_t>(found - kStartDevices.begin());
+}
 
 /// The SCSI targets the NeXT has: `7`, as Previous's `ESP_MAX_DEVS`.
 inline constexpr std::size_t kScsiTargets = 7;
+/// The SCSI target the NeXT starts from when it starts from the SCSI disk
+/// (`BootDevice::ScsiDisk`): `0`, the first of the `kScsiTargets`. Previous
+/// writes the boot command `sd` and no unit into the NeXT's NVRAM
+/// (`nvram_init()` in `rtcnvram.c`), the unit `0` of `sd(0,0,0)`, and
+/// Previously's own start from a disk image puts the image into this target
+/// (`StartFrom()` in `emulator/previous/machine/requests.cpp`).
+inline constexpr std::size_t kStartTarget = 0;
 /// Its optical drives: `2`, as Previous's `MO_MAX_DRIVES`.
 inline constexpr std::size_t kOpticalDrives = 2;
-/// Its floppy drives the menu offers: `1`, the first of Previous's four, as
-/// today's menu has it.
+/// Its floppy drives the menu offers: `1`, the first of Previous's four, the
+/// floppy drive of the 68040 machines.
 inline constexpr std::size_t kFloppyDrives = 1;
 /// Every drive the Disks panel lists: the SCSI targets, then the optical
 /// drives, then the floppy drive, `10` in all.
 inline constexpr std::size_t kDrives = kScsiTargets + kOpticalDrives + kFloppyDrives;
+/// The first optical drive's place among the drives the Disks panel lists:
+/// `7`, after the SCSI targets.
+inline constexpr std::size_t kFirstOpticalDrive = kScsiTargets;
+/// The floppy drive's place among them: `9`, after the optical drives.
+inline constexpr std::size_t kFirstFloppyDrive = kFirstOpticalDrive + kOpticalDrives;
 
 /** @brief What a SCSI target is, in the order of Previous's `SCSI_DEVTYPE`. */
 enum class ScsiDevice : std::uint8_t {
@@ -196,10 +310,16 @@ inline constexpr std::array<ScsiKind, 4> kScsiKinds{{
 
 /**
  * @brief The menu's choice for a SCSI target's device.
+ *
+ * A constant expression, as `StartDeviceOf()` is.
+ *
  * @param device The device.
  * @return Its place in `kScsiKinds`.
  */
-[[nodiscard]] std::size_t ScsiKindOf(ScsiDevice device);
+[[nodiscard]] constexpr std::size_t ScsiKindOf(ScsiDevice device) {
+  const auto found = std::ranges::find(kScsiKinds, device, &ScsiKind::device);
+  return static_cast<std::size_t>(found - kScsiKinds.begin());
+}
 
 }  // namespace prvsly::next
 

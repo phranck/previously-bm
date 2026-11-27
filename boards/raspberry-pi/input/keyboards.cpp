@@ -2,15 +2,12 @@
  * @file keyboards.cpp
  * @brief The USB keyboards: see `keyboards.hpp`.
  *
- * Based on BMC64's kernel.cpp; those parts remain under the Apache License
- * 2.0 (sdcard/licenses/Apache-2.0.txt).
- *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
 #include "boards/raspberry-pi/input/keyboards.hpp"
 
-#include "boards/raspberry-pi/input/device_lookup.hpp"
+#include "boards/raspberry-pi/circle/device_lookup.hpp"
 
 #include "boards/raspberry-pi/input/log_source.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
@@ -42,7 +39,7 @@ void Keyboards::Attach(CDeviceNameService &names) {
     if (slot.device != nullptr) {
       continue;
     }
-    slot.device = FindDevice<CUSBKeyboardDevice>(names, kKeyboardName, slot.index + 1);
+    slot.device = prvsly::FindDevice<CUSBKeyboardDevice>(names, kKeyboardName, slot.index + 1);
     if (slot.device == nullptr) {
       continue;
     }
@@ -79,8 +76,9 @@ void Keyboards::RemovedHandler(CDevice * /*device*/, void *context) {
 
 void Keyboards::Take(unsigned keyboard, const KeyReport &report) {
   m_State.Report(keyboard, report, [this](const KeyChange &change) {
-    // A full queue means the emulator isn't reading: the change is dropped.
-    m_Queue.Push(change);
+    // A full queue means the emulator isn't reading: a press is dropped, a
+    // release of a key passed on pressed always fits.
+    static_cast<void>(m_Queue.Push(change));
   });
 }
 

@@ -1,12 +1,13 @@
 /**
  * @file next_machine.h
  * @brief The NeXT as a machine: starting and running it, its display's
- *        frame buffer and pace, the requests to restart it or switch the
- *        Pi off, and Previous's settings on the card.
+ *        pace, the requests to restart it or switch the Pi off, and
+ *        Previous's settings on the card.
  *
  * The board starts it (`prvsly_next_main()`); the menu, the admin and the
- * Pi's power button ask it things. The emulator's thread runs it, and only
- * `prvsly_next_request_power()` is called from another core.
+ * Pi's power button ask it things. The emulator's thread runs it. Every
+ * request, and `prvsly_next_pending_requests()`, may be called from any core
+ * (`emulator/previous/machine/requests.cpp`).
  *
  * This header is C, for the emulator's C as much as its C++.
  *
@@ -15,8 +16,6 @@
 
 #ifndef PRVSLY_EMULATOR_PREVIOUS_MACHINE_NEXT_MACHINE_H_
 #define PRVSLY_EMULATOR_PREVIOUS_MACHINE_NEXT_MACHINE_H_
-
-#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -36,19 +35,33 @@ extern "C" {
  *
  * The board calls it once, on the emulator's thread
  * (`boards/raspberry-pi/kernel/pi_kernel.cpp`,
- * `boards/desktop/simulator/main.cpp`). Without a display it logs
+ * `boards/desktop/simulator/previously_sim.cpp`). Without a display it logs
  * `"no display"` and waits for good; once Previous stops it shows why and
  * keeps the display and the sound going.
  */
 void prvsly_next_main(void);
 
 /**
- * @brief The folder on the card the NeXT's files are in.
+ * @brief Takes the folder on the card the NeXT's files are in from the
+ *        `root` setting, once, and makes it Previous's home folder, the
+ *        environment's `HOME`.
  *
- * The NeXT's paths on the card start from it, and the menu shows it
- * (`src/port/menu.c`).
+ * The board calls it once its settings are read and before the emulator's
+ * thread and the admin start (`Kernel::StartCard()` in
+ * `boards/raspberry-pi/kernel/pi_kernel.cpp`, `main()` in
+ * `boards/desktop/simulator/previously_sim.cpp`). From then on nothing
+ * changes the folder or the environment, so the admin's core and the
+ * emulator's read both while the F12 menu rewrites the settings.
+ */
+void prvsly_next_settle_card_root(void);
+
+/**
+ * @brief The folder on the card the NeXT's files are in; any core may ask.
  *
- * @return The `root` setting, or its default, `"/"`.
+ * The NeXT's paths on the card start from it.
+ *
+ * @return The `root` setting as `prvsly_next_settle_card_root()` took it, up
+ *         to `127` characters; its default, `"/"`, before.
  */
 const char *prvsly_next_card_root(void);
 
@@ -66,93 +79,16 @@ const char *prvsly_next_card_root(void);
 void prvsly_next_card_path(char *path, unsigned size, const char *folder, const char *name);
 
 /**
- * @brief The extensions disk images go by, for the menu's file browser
- *        (`src/port/menu.c`).
- * @return Each extension, small letters without its dot, as
- *         `prvsly::next::kImageTypes` lists them (`core/next/next_images.hpp`),
- *         and a `NULL` after the last.
- */
-const char *const *prvsly_next_disk_extensions(void);
-
-/** `prvsly_next_blank_name()`'s and `prvsly_next_make_blank()`'s hard disks:
- *  `0`. */
-#define PRVSLY_BLANK_HARD_DISKS 0
-/** Their floppies: `1`. */
-#define PRVSLY_BLANK_FLOPPIES 1
-
-/** `prvsly_next_make_blank()`'s result: the image is written, `0`. */
-#define PRVSLY_BLANK_MADE 0
-/** The image could not be made: no file could be opened, or the path doesn't
- *  fit; `1`. */
-#define PRVSLY_BLANK_NOT_CREATED 1
-/** The card took only part of the image, which is removed again; `2`. */
-#define PRVSLY_BLANK_NOT_WRITTEN 2
-
-/**
- * @brief The name of a blank disk New Blank Disk... offers, for the menu
- *        (`src/port/menu.c`).
- * @param floppies `PRVSLY_BLANK_FLOPPIES` for the floppies; any other value
- *        for the hard disks.
- * @param index The disk's place in the list, from `0`.
- * @return Its name, as `"660 MB"`; `NULL` for a place past the last.
- */
-const char *prvsly_next_blank_name(int floppies, unsigned index);
-
-/** @brief Told how far a blank disk is written (`prvsly_next_make_blank()`).
- *  @param file The name of the image, as `"blank660-2.sd"`.
- *  @param percent How much is written, from `0` to `100`. */
-typedef void (*prvsly_blank_progress)(const char *file, int percent);
-
-/**
- * @brief Writes a blank disk image into the card's `disks` folder, for the
- *        menu (`src/port/menu.c`).
+ * @brief Keeps the sound fed and the files written while a menu waits,
+ *        takes up a request to switch the Pi off, and publishes the settings
+ *        for the admin where they changed.
  *
- * A name already taken is not written over: the image goes by the next free
- * one.
- *
- * @param floppies `PRVSLY_BLANK_FLOPPIES` for the floppies; any other value
- *        for the hard disks.
- * @param index The disk's place in the list `prvsly_next_blank_name()` gives.
- * @param path Where the image's path goes with its NUL, as Previous's disk
- *        settings hold it.
- * @param size The bytes @p path holds.
- * @param progress Told how far it is written; `NULL` for none.
- * @return `PRVSLY_BLANK_MADE`, `PRVSLY_BLANK_NOT_CREATED` (also for an
- *         @p index past the last) or `PRVSLY_BLANK_NOT_WRITTEN`.
- */
-int prvsly_next_make_blank(int floppies, unsigned index, char *path, unsigned size, prvsly_blank_progress progress);
-
-/**
- * @brief The frame buffer the display shows, for the menu to draw in
- *        (`src/port/osd.c`).
- * @param pitch Where the pixels from one line's start to the next's go; `0`
- *        before the display is open.
- * @return The frame buffer, RGB565; `NULL` before the display is open.
- */
-uint16_t *prvsly_next_frame_buffer(int *pitch);
-
-/**
- * @brief Shows the menu's 640x460 area of the frame buffer, or the NeXT's
- *        picture again.
- *
- * The menu's on-screen display asks for its area as it opens and gives it
- * back as it closes (`src/port/osd.c`); the picture comes back whole.
- *
- * @param menu Any value but `0` for the menu's area; `0` for the NeXT's
- *        picture.
- */
-void prvsly_next_show_menu_area(int menu);
-
-/**
- * @brief Keeps the sound fed and the files written while a menu waits, and
- *        takes up a request to switch the Pi off.
- *
- * The menu, the on-screen display and the front end's waits call it on
- * each of their rounds (`src/port/menu.c`, `src/port/osd.c`,
- * `emulator/previous/machine/front_end.cpp`). It feeds silence to the sound
+ * The F12 menu, its messages (`interface/f12/`) and the front end's waits
+ * call it on each of their rounds
+ * (`emulator/previous/machine/front_end.cpp`). It feeds silence to the sound
  * output, pushes the files out once a second, and with a request for the Pi
- * to restart or switch off takes up every request that waits, while the NeXT
- * doesn't run. While it runs, the request waits for the emulator's next
+ * to restart or switch off, or for the NeXTdimension, takes up every request
+ * that waits, while the NeXT doesn't run. While it runs, the request waits for the emulator's next
  * tick, which asks the NeXT to switch itself off first, and a menu closes
  * for it (`prvsly_next_pending_requests()`).
  */
@@ -161,8 +97,8 @@ void prvsly_next_idle(void);
 /**
  * @brief The display's refresh rate, as measured.
  *
- * The front end shows a frame for each refresh, and the menu shows the
- * rate (`src/port/menu.c`).
+ * The front end shows a frame for each refresh, and the F12 menu's Info
+ * panel shows the rate (`interface/f12/front/menu_front.cpp`).
  *
  * @return Hz: the last plausible measure, from above `20` to below `250`;
  *         `PRVSLY_NEXT_DISPLAY_HZ` until one is made.
@@ -172,14 +108,15 @@ double prvsly_next_refresh_rate(void);
 /** @brief The picture's settings changed: the frame buffer is cleared and
  *         the picture shown anew, at the `aspect` setting. It runs after
  *         Previous's settings are applied (`prvsly_next_settings_apply()`)
- *         and after the menu changes the `scale` setting
- *         (`src/port/menu.c`). Without a display it does nothing. */
+ *         and after the F12 menu's Display panel changes the `scale`
+ *         setting (`interface/f12/front/menu_front.cpp`). Without a display it
+ *         does nothing. */
 void prvsly_next_video_settings_changed(void);
 
 /** @brief The display's resolution setting changed: its rate is measured
  *         again, where the board set a new mode, and the sound opened anew.
- *         The menu calls it after the resolution changed
- *         (`src/port/menu.c`). */
+ *         The F12 menu's Display panel calls it after the resolution changed
+ *         (`interface/f12/front/menu_front.cpp`). */
 void prvsly_next_display_mode_changed(void);
 
 /** `prvsly_next_request_power()`'s restart of the Pi: `0`. */
@@ -191,19 +128,52 @@ void prvsly_next_display_mode_changed(void);
  * @brief Asks for the Pi to restart or switch off, once the NeXT's files are
  *        written out; any core may ask.
  *
- * The keyboard's power key, the Pi 5's power button
- * (`boards/raspberry-pi/kernel/pi_kernel.cpp`), the menu, the admin and the
- * desktop simulator's script ask. The next tick, or the next round of a
- * menu's wait, takes the request up; a later request before then replaces
- * an earlier one. While the NeXT runs, its power key is pressed first, the
- * NeXT asks itself and shuts down, and the Pi follows once it has switched
- * itself off; a NeXT that doesn't within 120 s leaves the Pi on
+ * The menu, the admin and the desktop simulator's script ask, each having
+ * asked its person already. The next tick, or the next round of a menu's
+ * wait, takes the request up; a later request before then replaces an
+ * earlier one. While the NeXT runs, its power key is pressed first, the
+ * requests answer NeXTSTEP's Power panel with Turn It Off, NeXTSTEP shuts
+ * down, and the Pi follows once the NeXT has switched itself off. Switching
+ * off is dropped where that takes more than 120 s; a restart keeps waiting
  * (`emulator/previous/machine/requests.cpp`).
  *
  * @param power_off `PRVSLY_POWER_OFF`, or any value but `0`, to switch off;
  *        `PRVSLY_POWER_RESTART` to restart.
  */
 void prvsly_next_request_power(int power_off);
+
+/**
+ * @brief The keyboard's power key or the Pi 5's power button was pressed:
+ *        the Pi is to switch off, as `prvsly_next_request_power()` asks, but
+ *        NeXTSTEP's Power panel is left for the person at the Pi, who may
+ *        still cancel; any core may call it.
+ *
+ * The front end calls it for the key (`GuiEvent_EventHandler()` in
+ * `emulator/previous/machine/front_end.cpp`), the Pi's kernel for the button
+ * (`boards/raspberry-pi/kernel/pi_kernel.cpp`).
+ */
+void prvsly_next_press_power(void);
+
+/**
+ * @brief Asks the emulator to answer NeXTSTEP's Power panel if it is shown.
+ *
+ * The admin's kiosk asks. The next tick checks the same title as the menu's
+ * shutdown request before pressing Return. Another window, or a NeXT that no
+ * longer runs, receives no key.
+ */
+void prvsly_next_request_panel_answer(void);
+
+/**
+ * @brief Asks the emulator to press the NeXT's power key, so NeXTSTEP shows
+ *        its Power panel to the person at the Pi.
+ *
+ * The admin's kiosk asks (`interface/admin-emulator/kiosk.hpp`). The next
+ * tick presses the key (`prvsly_next_press_power_key()` in
+ * `emulator/previous/input/next_input.h`), so only the emulator's thread
+ * fills the NeXT's key queue. It waits only while the NeXT runs, and a
+ * request that finds the NeXT stopped is dropped.
+ */
+void prvsly_next_request_power_key(void);
 
 /**
  * @brief Asks for the Pi to restart at once, once the NeXT's files are
@@ -225,7 +195,8 @@ void prvsly_next_request_restart_at_once(void);
  *         script ask. While the NeXT runs, the next tick takes it up and
  *         starts it again; a NeXT that waits to be switched on after it
  *         stopped is started once, as a key starts it, when the request ends
- *         that wait. */
+ *         that wait. Settings the F12 menu held for the NeXT's next start
+ *         come with that start's one reset. */
 void prvsly_next_request_restart(void);
 
 /**
@@ -279,6 +250,92 @@ void prvsly_next_request_start_from(const char *path);
 int prvsly_next_request_drive(unsigned slot, int device, const char *path, int write_protected);
 
 /**
+ * @brief Asks to connect or disconnect an optical or floppy drive for the NeXT's next start.
+ *
+ * The admin asks (`/api/test/drive-connection`). The next tick writes the connection through the F12 menu's settings path. A changed connection restarts the NeXT after NeXTSTEP has shut down. While the drive is being disconnected, its disk is ejected and its protection is cleared.
+ *
+ * @param slot The drive, from `7` to `9`; other values are dropped.
+ * @param connected `1` to connect, `0` to disconnect.
+ * @return `1` once it is asked; `0` while an earlier one waits, and for a request that is dropped.
+ */
+int prvsly_next_request_drive_connection(unsigned slot, int connected);
+
+/**
+ * @brief Asks to eject the image from any of the NeXT's drives.
+ *
+ * The admin asks (`/api/test/drive-eject`). A hard disk is ejected as the NeXT restarts after NeXTSTEP has shut down, while a CD-ROM, an optical disk or a floppy is ejected at once. The image path and write protection are cleared. The drive's connection and a CD-ROM or floppy target's kind are kept.
+ *
+ * @param slot The drive, from `0` to `9`; a higher one is dropped.
+ * @return `1` once it is asked; `0` while an earlier one waits, and for a request that is dropped.
+ */
+int prvsly_next_request_eject(unsigned slot);
+
+/**
+ * @brief Asks to create a blank floppy image and insert it, as the F12 menu's New Blank Disk... does.
+ *
+ * The admin asks (`/api/test/blank-floppy`). The next tick creates the image in the card's `disks` folder without overwriting an existing name and inserts it into the floppy drive. The drive is connected if necessary. With an already connected drive, the image goes in at once. With a disconnected one, the connection and insertion take effect as the NeXT restarts after NeXTSTEP has shut down.
+ *
+ * @param bytes The image size: `737280`, `1474560` or `2949120`; other values are dropped.
+ * @param write_protected `1` to protect the inserted image, `0` to leave it writable; other values are dropped.
+ * @return `1` once it is asked; `0` while an earlier one waits, and for a request that is dropped.
+ */
+int prvsly_next_request_blank_floppy(unsigned bytes, int write_protected);
+
+/** No file placement is asked or answered (`prvsly_next_take_place_outcome()`):
+ *  `0`, the start, and what each outcome taken leaves. */
+#define PRVSLY_PLACE_NONE 0
+/** The placement waits for the emulator: `1`. */
+#define PRVSLY_PLACE_WAITS 1
+/** The file is in its place: `2`. */
+#define PRVSLY_PLACE_DONE 2
+/** A drive holds the guarded image, so nothing moved: `3`. */
+#define PRVSLY_PLACE_HELD 3
+/** The card refused the move: `4`. The place may be empty then, and the
+ *  file is where it was. */
+#define PRVSLY_PLACE_FAILED 4
+
+/**
+ * @brief Asks to put a file in another's place, but only while none of the
+ *        NeXT's drives holds an image.
+ *
+ * The admin asks for the last step of a disk's copy
+ * (`interface/admin-disks/copy_job.hpp`). The next tick, or the next round of
+ * a menu or a wait, takes it up on the emulator's thread, which alone changes
+ * what the drives hold, so no drive can take the image between the check and
+ * the move. The drives checked are those the NeXT runs with and those it
+ * starts with next, every SCSI target, optical drive and floppy drive. Where
+ * one holds @p guarded, nothing moves and the outcome is
+ * `PRVSLY_PLACE_HELD`. Otherwise the file at @p to is removed, as the card
+ * renames only onto a free name, @p from takes its path, and the outcome is
+ * `PRVSLY_PLACE_DONE`, or `PRVSLY_PLACE_FAILED` where the card refused. The
+ * log hears `"a file is not put in place, because a drive holds "` and the
+ * image for a held one.
+ *
+ * @param from The file, as Previous's settings name paths
+ *        (`prvsly_next_card_path()`).
+ * @param to The path it takes, in the same form.
+ * @param guarded The image no drive may hold, in the same form: the disk a
+ *        restore writes over, or the disk a backup read.
+ * @return `1` once it is asked, and the outcome is `PRVSLY_PLACE_WAITS`;
+ *         `0` while an earlier one waits or its outcome is not taken, and for
+ *         a null path, which is dropped.
+ */
+int prvsly_next_request_place(const char *from, const char *to, const char *guarded);
+
+/**
+ * @brief The outcome of the placement asked last
+ *        (`prvsly_next_request_place()`); any core.
+ *
+ * A final outcome is taken: the next call answers `PRVSLY_PLACE_NONE`, and
+ * the next placement may be asked.
+ *
+ * @return `PRVSLY_PLACE_NONE` where none is asked, `PRVSLY_PLACE_WAITS` while
+ *         it waits, and `PRVSLY_PLACE_DONE`, `PRVSLY_PLACE_HELD` or
+ *         `PRVSLY_PLACE_FAILED` once it is taken up.
+ */
+int prvsly_next_take_place_outcome(void);
+
+/**
  * @brief Asks for the NeXT to be switched off at once, without asking
  *        NeXTSTEP, as though it had switched itself off.
  *
@@ -292,44 +349,24 @@ int prvsly_next_request_drive(unsigned slot, int device, const char *path, int w
 void prvsly_next_request_switch_off(void);
 
 /**
- * @brief Whether the NeXT runs, switched on, as the admin tells it.
- * @return `1` from its start until it switches itself off, halts or
- *         Previous stops, and again once it starts again; paused by the
- *         menu, it still runs. `0` otherwise.
- */
-int prvsly_next_runs(void);
-
-/**
- * @brief Whether Previous runs and can switch the NeXT on, as the admin
- *        tells it.
- * @return `1` once the NeXT has started once, until Previous stops for good;
- *         `0` before and after.
- */
-int prvsly_next_previous_runs(void);
-
-/**
  * @brief How often the NeXT has started, a start being every cold reset:
  *        the first, each switching on after it switched itself off or
- *        halted, and each restart.
- * @return The count, from `0` before the first start up. The admin tells by
- *         it a NeXT that somebody switched on again after the admin switched
- *         it off.
+ *        halted, and each restart; the emulator's thread only.
+ *
+ * The front end looks for the start disk after each new start by it
+ * (`emulator/previous/machine/front_end.cpp`). The admin reads the count on
+ * its own core with the rest of the run (`prvsly::machine::LatestRun()` in
+ * `emulator/previous/machine/state.hpp`).
+ *
+ * @return The count, from `0` before the first start up.
  */
 unsigned prvsly_next_starts(void);
 
 /**
- * @brief When the NeXT last started.
- * @return Seconds on `prvsly_time()`'s clock (`host/clock.h`); `0.0` before
- *         the first start. The admin gives the NeXT's running time from it.
- */
-double prvsly_next_switched_on_at(void);
-
-/**
  * @brief Whether a request waits; menus close for one.
  *
- * The menu and the on-screen display ask it on each round
- * (`src/port/menu.c`, `src/port/osd.c`), and so does the front end's wait
- * for a key.
+ * The F12 menu and its messages ask it on each round (`interface/f12/`), and
+ * so does the front end's wait for a key.
  *
  * @return `1` if one does, `0` if none.
  */
@@ -361,7 +398,8 @@ void prvsly_next_settings_apply(int force_reset);
 /** @brief Looks for the machine's ROMs in the card's `roms` folder and its
  *         root where the settings' aren't there, and logs what it found for
  *         each of the three kinds. The emulator calls it as it starts, and
- *         the menu after a machine change (`src/port/menu.c`). */
+ *         again after a machine change (`ForgetRoms()` in
+ *         `emulator/previous/machine/rom_settings.cpp`). */
 void prvsly_next_find_roms(void);
 
 /**
@@ -369,7 +407,7 @@ void prvsly_next_find_roms(void);
  *        (`boards/raspberry-pi/admin/pi_board_source.cpp`); any core may ask.
  * @return Its size in whole megabytes, by the machine `32`, `64` or `128`,
  *         without the video memory and the ROM; `0` before Previous allocates
- *         it and after it is freed (`prvsly_next_ram_allocated()` in
+ *         it and after it is freed (`host_ram_allocated()` in
  *         `emulator/previous/host/prefix.h`).
  */
 unsigned prvsly_next_ram_megabytes(void);
@@ -377,7 +415,10 @@ unsigned prvsly_next_ram_megabytes(void);
 /**
  * @brief How fast the NeXT runs.
  *
- * The log's report every 10 s and the menu show it.
+ * The F12 menu's Info panel shows it. The log's report every 10 s measures
+ * the time since its last report instead, from the counters the admin's
+ * structured state gives as well (`SharesBetween()` in
+ * `emulator/previous/machine/machine_rules.hpp`).
  *
  * @return In percent of the real machine's speed, over the last two
  *         seconds, rounded to the nearest; `100` before the first measure.

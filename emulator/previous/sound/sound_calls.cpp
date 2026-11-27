@@ -17,11 +17,11 @@
 
 #include "emulator/previous/sound/next_sound.h"
 
-#include "core/memory/span_at.hpp"
 #include "core/settings/settings.h"
 #include "core/text/text_line.hpp"
 #include "emulator/previous/profile/profile.h"
 #include "emulator/previous/sound/sound_pacing.hpp"
+#include "emulator/previous/sound/test_tone.hpp"
 #include "host/clock.h"
 #include "host/log.h"
 #include "host/settings.h"
@@ -29,9 +29,7 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdint>
-#include <numbers>
 #include <span>
 
 #include <configuration.h>
@@ -50,18 +48,6 @@ constexpr unsigned kMillisecondsPerSecond = 1000;
 constexpr std::size_t kWriteFrames = 1024;
 /// The frames of silence written at a time: `2048`.
 constexpr std::size_t kSilenceFrames = 2048;
-/// The test tone's pitch: `440.0` Hz, the A above middle C.
-constexpr double kToneHz = 440.0;
-/// Its loudness: `12000.0` of `32767`, before the volume.
-constexpr double kToneAmplitude = 12000.0;
-/// Its length: `2` seconds, at the rate it is made at.
-constexpr unsigned kToneSeconds = 2;
-/// The wait while the output is full: `1000` microseconds, 1 ms, before the
-/// test tone looks again.
-constexpr unsigned kToneWaitUs = 1000;
-/// A sine's full turn, in radians: 2 pi. The test tone's phase stays below
-/// it.
-constexpr double kFullTurn = 2.0 * std::numbers::pi;
 
 /** @brief The NeXT's sound; only the emulator's thread touches it. */
 struct NextSound {
@@ -86,6 +72,12 @@ struct NextSound {
   std::array<std::int16_t, kWriteFrames * prvsly::kSoundChannels> scaled{};
   /// Silence, `kSilenceFrames` frames of `0`.
   std::array<std::int16_t, kSilenceFrames * prvsly::kSoundChannels> silence{};
+  /// The test tone, which `prvsly_next_sound_test_tone()` starts and
+  /// `prvsly_next_sound_test_tone_step()` plays on; none at the start.
+  prvsly::TestTone tone;
+  /// Whether the tone goes the NeXT's way, paced and converted, rather than
+  /// straight to the output; `false` at the start.
+  bool tone_next_way = false;
 };
 
 /// The NeXT's sound.
@@ -163,26 +155,6 @@ void Play(std::span<const std::int16_t> samples) {
   }
 }
 
-/**
- * @brief Fills a piece with the test tone, carrying on from where the last
- *        one ended.
- * @param samples The piece, interleaved; both channels get the tone, from
- *        `-12000` to `12000` (`kToneAmplitude`).
- * @param phase The tone's phase, from `0` up to `kFullTurn`, carried on; `0`
- *        for the first piece.
- * @param step The phase from one frame to the next: `kFullTurn` times
- *        `kToneHz` over the rate the tone is made at.
- */
-void Tone(std::span<std::int16_t> samples, double &phase, double step) {
-  for (std::size_t frame = 0; frame < samples.size() / prvsly::kSoundChannels; ++frame) {
-    const auto value = static_cast<std::int16_t>(std::sin(phase) * kToneAmplitude);
-    for (std::size_t channel = 0; channel < prvsly::kSoundChannels; ++channel) {
-      prvsly::At(samples, (frame * prvsly::kSoundChannels) + channel) = value;
-    }
-    phase = std::fmod(phase + step, kFullTurn);
-  }
-}
-
 }  // namespace
 
 extern "C" {
@@ -218,31 +190,32 @@ void prvsly_next_sound_test_tone(int next_way) {
     return;
   }
   const unsigned rate = next_way != 0 ? prvsly::kNextSoundRate : s_Sound.pacing.Rate();
-  const unsigned total = rate * kToneSeconds;
-  const double step = kFullTurn * kToneHz / rate;
-  double phase = 0.0;
-  std::array<std::int16_t, prvsly::kSoundPieceFrames * prvsly::kSoundChannels> piece{};
+  s_Sound.tone.Start(rate);
+  s_Sound.tone_next_way = next_way != 0;
   prvsly::TextLine line;
   line << "sound: test tone, 440 Hz at " << rate << " Hz" << (next_way != 0 ? " (the NeXT's way)" : "");
   prvsly_log(line.CString());
-  unsigned done = 0;
-  while (done < total) {
-    const auto frames = static_cast<unsigned>(std::min<std::size_t>(total - done, prvsly::kSoundPieceFrames));
-    const bool full = next_way != 0 ? s_Sound.pacing.QueuedBytes({.free = prvsly_sound_free_frames()}) > 0
-                                    : prvsly_sound_free_frames() < frames;
+  static_cast<void>(prvsly_next_sound_test_tone_step());
+}
+
+int prvsly_next_sound_test_tone_step() {
+  std::array<std::int16_t, prvsly::kSoundPieceFrames * prvsly::kSoundChannels> piece{};
+  while (s_Sound.tone.Playing()) {
+    const auto frames = static_cast<unsigned>(std::min<std::size_t>(s_Sound.tone.Left(), prvsly::kSoundPieceFrames));
+    const bool full = s_Sound.tone_next_way ? s_Sound.pacing.QueuedBytes({.free = prvsly_sound_free_frames()}) > 0
+                                            : prvsly_sound_free_frames() < frames;
     if (full) {
-      prvsly_sleep_us(kToneWaitUs);
-      continue;
+      break;
     }
     const std::span<std::int16_t> samples = std::span{piece}.first(frames * prvsly::kSoundChannels);
-    Tone(samples, phase, step);
-    if (next_way != 0) {
+    static_cast<void>(s_Sound.tone.Fill(samples));
+    if (s_Sound.tone_next_way) {
       Play(samples);
     } else {
       Write(samples);
     }
-    done += frames;
   }
+  return s_Sound.tone.Playing() ? 1 : 0;
 }
 
 int prvsly_next_volume() {

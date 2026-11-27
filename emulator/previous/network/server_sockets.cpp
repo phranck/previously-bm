@@ -189,11 +189,27 @@ struct ServerSide {
 };
 
 /**
+ * @brief Closes and frees a server socket.
+ * @param socket The socket; nothing for `nullptr`.
+ * @return `nullptr`, for the field that held it.
+ */
+csocket_t *DeleteConnection(csocket_t *socket) {
+  if (socket != nullptr) {
+    CloseConnection(socket);
+    xdr_uninit(socket->m_Input);
+    xdr_uninit(socket->m_Output);
+    delete socket;  // NOLINT(cppcoreguidelines-owning-memory): NewConnection()'s
+  }
+  return nullptr;
+}
+
+/**
  * @brief A new server socket, with Previous's buffers for requests and
  *        answers, 1 MiB each (`xdr_init` in Previous's `rpc/xdr.c`).
  * @param side What it is for.
  * @return The socket, closed and without a descriptor, or `nullptr` without
- *         the memory.
+ *         the memory for the socket itself. Previous's `xdr_init()` takes
+ *         its buffers for granted.
  */
 csocket_t *NewConnection(const ServerSide &side) {
   auto *socket = new (std::nothrow) csocket_t{};  // NOLINT(cppcoreguidelines-owning-memory): owned through Previous's C structures, freed by DeleteConnection()
@@ -207,21 +223,6 @@ csocket_t *NewConnection(const ServerSide &side) {
   socket->m_Input = xdr_init();
   socket->m_Output = xdr_init();
   return socket;
-}
-
-/**
- * @brief Closes and frees a server socket.
- * @param socket The socket; nothing for `nullptr`.
- * @return `nullptr`, for the field that held it.
- */
-csocket_t *DeleteConnection(csocket_t *socket) {
-  if (socket != nullptr) {
-    CloseConnection(socket);
-    xdr_uninit(socket->m_Input);
-    xdr_uninit(socket->m_Output);
-    delete socket;  // NOLINT(cppcoreguidelines-owning-memory): NewConnection()'s
-  }
-  return nullptr;
 }
 
 /**
@@ -601,11 +602,18 @@ uint16_t tcpsocket_open(struct tcpsocket_t *ts, uint16_t nPort) {
     CloseDescriptor(fd);
     return 0;
   }
+  for (csocket_t *&socket : slot->connections) {
+    socket = NewConnection({.type = SOCK_STREAM, .port = nPort != 0 ? nPort : port, .server = ts->m_Server});
+    if (socket == nullptr) {
+      for (csocket_t *&created : slot->connections) {
+        created = DeleteConnection(created);
+      }
+      CloseDescriptor(fd);
+      return 0;
+    }
+  }
   ts->m_ServerSocket = fd;
   ts->m_nPort = nPort != 0 ? nPort : port;
-  for (csocket_t *&socket : slot->connections) {
-    socket = NewConnection({.type = SOCK_STREAM, .port = ts->m_nPort, .server = ts->m_Server});
-  }
   slot->server = ts;
   ts->m_pSockets = slot->connections.data();
   ts->m_nClosed = 0;

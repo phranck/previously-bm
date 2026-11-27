@@ -7,10 +7,14 @@
 
 #include "interface/admin-board/pi_readings.hpp"
 
+#include "core/sound/sound_port.hpp"
+#include "core/sound/sound_state.hpp"
 #include "interface/admin-board/shared_members.hpp"
 
 #include <array>
 #include <cstddef>
+#include <optional>
+#include <string_view>
 
 namespace prvsly::admin {
 
@@ -23,8 +27,15 @@ constexpr std::string_view kKeyThrottling = "throttling";                ///< Th
 constexpr std::string_view kKeyRaw = "raw";                              ///< In the throttling: the firmware's bits as a number.
 constexpr std::string_view kKeyNow = "now";                              ///< In the throttling: the causes that are happening now.
 constexpr std::string_view kKeySinceBoot = "since_boot";                 ///< In the throttling: the causes that have happened since the board started.
+constexpr std::string_view kKeySupply = "supply_v";                      ///< The member that gives the supply voltage; `null` where the board cannot measure it.
 constexpr std::string_view kKeyCrashes = "crashes";                      ///< The member that would give how often the emulator ended badly; always `null` here.
-constexpr std::string_view kKeySound = "sound";                          ///< The member that would give the sound card's state; always `null` here.
+constexpr std::string_view kKeySound = "sound";                          ///< The member that gives the sound output playing; `null` where the board has no sound to tell.
+constexpr std::string_view kKeyOutput = "output";                        ///< In the sound: which output plays, one of `kOutputUsb`, `kOutputHdmi`, `kOutputJack` and `kOutputNone`.
+constexpr std::string_view kKeyName = "name";                            ///< In the sound: the output's name (`SoundState::name`), such as a USB sound device's product name or `HDMI0`; empty while nothing plays.
+constexpr std::string_view kOutputUsb = "usb";                           ///< The output of a USB sound device (`SoundPort::Usb`): `"usb"`.
+constexpr std::string_view kOutputHdmi = "hdmi";                         ///< The output of HDMI (`SoundPort::Hdmi`): `"hdmi"`.
+constexpr std::string_view kOutputJack = "jack";                         ///< The output of the headphone jack (`SoundPort::HeadphoneJack`): `"jack"`.
+constexpr std::string_view kOutputNone = "none";                         ///< The output while nothing plays: `"none"`.
 constexpr std::string_view kKeyDisk = "disk";                            ///< The member that gives the card.
 constexpr std::string_view kKeyFreeMb = "free_mb";                       ///< In the card: what is free.
 constexpr std::string_view kKeyUsedPercent = "used_percent";             ///< In the card: the used share.
@@ -117,6 +128,45 @@ void WriteEmulator(json::Writer &body, const std::optional<EmulatorReading> &emu
 }
 
 /**
+ * @brief The word the page reads for a sound output.
+ * @param port The output playing, or none while nothing plays.
+ * @return `kOutputUsb`, `kOutputHdmi` or `kOutputJack` for @p port; `kOutputNone` for none.
+ */
+std::string_view OutputWord(const std::optional<SoundPort> &port) {
+  if (!port) {
+    return kOutputNone;
+  }
+  switch (*port) {
+  case SoundPort::Usb:
+    return kOutputUsb;
+  case SoundPort::Hdmi:
+    return kOutputHdmi;
+  case SoundPort::HeadphoneJack:
+    return kOutputJack;
+  }
+  return kOutputNone;
+}
+
+/**
+ * @brief Writes the member `sound`.
+ * @param body The writer, inside an object.
+ * @param sound The sound output playing and its name, or none, which is written as `null`.
+ */
+void WriteSound(json::Writer &body, const std::optional<SoundState> &sound) {
+  body.Key(kKeySound);
+  if (!sound) {
+    body.Null();
+    return;
+  }
+  body.BeginObject();
+  body.Key(kKeyOutput);
+  body.String(OutputWord(sound->port));
+  body.Key(kKeyName);
+  body.String(sound->name.View());
+  body.EndObject();
+}
+
+/**
  * @brief Writes the member `disk`.
  * @param body The writer, inside an object.
  * @param disk The card, or none, which is written as `null`.
@@ -147,17 +197,11 @@ PiReadings ReadPi(const Platform &platform, const BoardSource &board) {
           .uptime_seconds = facts.uptime_seconds,
           .temperature_celsius = board.TemperatureCelsius(),
           .throttled = board.Throttled(),
+          .supply_volts = board.SupplyVolts(),
           .emulator = board.Emulator(),
           .disk = board.Disk(),
-          .memory = board.Memory()};
-}
-
-std::uint32_t UsedPercent(const DiskReading &disk) {
-  if (disk.total_mb == 0) {
-    return 0;
-  }
-  const std::uint64_t used = disk.free_mb >= disk.total_mb ? 0 : disk.total_mb - disk.free_mb;
-  return static_cast<std::uint32_t>((used * kPercentOfAll + disk.total_mb / 2) / disk.total_mb);
+          .memory = board.Memory(),
+          .sound = board.Sound()};
 }
 
 bool UnderVoltageNow(std::uint32_t throttled) { return CauseSet(throttled, kThrottledNowFirstBit, kUnderVoltageCause); }
@@ -179,11 +223,16 @@ void WritePi(json::Writer &body, const PiReadings &readings) {
   body.Key(kKeyTemperatureLimit);
   body.Integer(kTemperatureLimitCelsius);
   WriteThrottling(body, readings.throttled);
+  body.Key(kKeySupply);
+  if (readings.supply_volts) {
+    body.Decimal(*readings.supply_volts, kSupplyPlaces);
+  } else {
+    body.Null();
+  }
   WriteEmulator(body, readings.emulator);
   body.Key(kKeyCrashes);
   body.Null();
-  body.Key(kKeySound);
-  body.Null();
+  WriteSound(body, readings.sound);
   WriteDisk(body, readings.disk);
   WriteMemory(body, readings.memory);
   body.EndObject();

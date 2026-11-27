@@ -10,6 +10,9 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_MACHINE_MACHINE_STORE_HPP_
 #define PRVSLY_INTERFACE_ADMIN_MACHINE_MACHINE_STORE_HPP_
 
+#include "core/storage/shared_files.hpp"
+#include "interface/admin-frame/read_outcome.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -25,13 +28,6 @@ inline constexpr std::size_t kStoredBytesMax = std::size_t{64} * 1024;
 enum class StoredFile : std::uint8_t {
   kEmulatorConfig,  ///< The emulator's `previous.cfg`, which Previous reads when the NeXT starts.
   kSavedMachines,   ///< The configurations somebody saved, which only the admin reads.
-};
-
-/** @brief What a read of a stored file found. */
-enum class ReadOutcome : std::uint8_t {
-  kFound,   ///< The file was read whole into the text.
-  kAbsent,  ///< There is no such file, which is not an error: the text is left as it was.
-  kFailed,  ///< The file is there and could not be read whole, so the text is left as it was.
 };
 
 /** @brief The place the two files are kept. */
@@ -59,6 +55,17 @@ public:
    * @return `true` once the new text is in place; `false` if the store could not write it.
    */
   [[nodiscard]] virtual bool Replace(StoredFile file, std::string_view text) = 0;
+
+  /**
+   * @brief Replaces one file with new text only where it still holds what the caller read, as one step that no other writer of the file comes between.
+   *
+   * The emulator writes `previous.cfg` too, so a text worked out from a read and written back without this could write over the emulator's save in between.
+   *
+   * @param file Which file.
+   * @param change The file's text as the caller's `Read()` found it, and the new text, at most `kStoredBytesMax` bytes.
+   * @return `Replacement::kReplaced` once the new text is in place; `kChanged` where the file holds anything other than what the caller read, and is left as it is; `kFailed` where the store could not read or write it.
+   */
+  [[nodiscard]] virtual Replacement ReplaceIfUnchanged(StoredFile file, const TextChange &change) = 0;
 
   /**
    * @brief When one file was last written, which the status answers as `file.changed_at` for `previous.cfg`.

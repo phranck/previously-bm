@@ -3,7 +3,7 @@
  * @brief Previous's dialogs, answered without one.
  *
  * Previous's SDL front end has settings dialogs of its own
- * (`src/gui-sdl/dlg*.c`); here the menu has what they do. What Previous asks
+ * (`src/gui-sdl/dlg*.c`); here the F12 menu has what they do. What Previous asks
  * its dialogs while it runs is answered here:
  *
  *   a question             no; the question goes to the log
@@ -21,24 +21,67 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/next/next_choices.hpp"
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
 #include "emulator/previous/machine/front_calls.h"
 #include "emulator/previous/machine/machine_internal.hpp"
 #include "host/log.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <span>
+#include <string_view>
 
 // Previous's headers here declare C functions without saying so.
 extern "C" {
 #include <dialog.h>
 }
 
+namespace {
+
+/// The kind Previous names a SCSI target's drive by as it asks for a missing
+/// disk: `"SCSI disk"` (`Dialog_CheckFiles` in `dialog.c`).
+constexpr std::string_view kScsiDiskType = "SCSI disk";
+/// An optical drive's: `"MO disk"`.
+constexpr std::string_view kOpticalDiskType = "MO disk";
+/// A floppy drive's: `"Floppy"`.
+constexpr std::string_view kFloppyDiskType = "Floppy";
+
+/**
+ * @brief A drive's row in the Disks panel's list, as Previous names it.
+ * @param type Its kind: `kScsiDiskType`, `kOpticalDiskType` or
+ *        `kFloppyDiskType`.
+ * @param number Its number among the drives of its kind, from `0`.
+ * @return The row: the SCSI targets first, then the optical drives
+ *         (`next::kFirstOpticalDrive`), then the floppy drive
+ *         (`next::kFirstFloppyDrive`); `PRVSLY_NOTICE_NO_DRIVE` for another
+ *         kind and for a number past the drives the list has of it.
+ */
+int DriveRow(std::string_view type, int number) {
+  std::size_t first = 0;
+  std::size_t drives = 0;
+  if (type == kScsiDiskType) {
+    drives = prvsly::next::kScsiTargets;
+  } else if (type == kOpticalDiskType) {
+    first = prvsly::next::kFirstOpticalDrive;
+    drives = prvsly::next::kOpticalDrives;
+  } else if (type == kFloppyDiskType) {
+    first = prvsly::next::kFirstFloppyDrive;
+    drives = prvsly::next::kFloppyDrives;
+  }
+  if (number < 0 || static_cast<std::size_t>(number) >= drives) {
+    return PRVSLY_NOTICE_NO_DRIVE;
+  }
+  return static_cast<int>(first + static_cast<std::size_t>(number));
+}
+
+}  // namespace
+
 extern "C" {
 
 /**
- * @brief Previous's settings dialog, which is the menu here: nothing changes.
+ * @brief Previous's settings dialog, which is the F12 menu here: nothing changes.
  *
  * Only Previous's `Dialog_DoProperty` (`dialog.c`) calls it, which only
  * Previous's own main loop and shortcuts call, and neither runs here.
@@ -85,7 +128,9 @@ bool DlgAlert_Notice(const char *text) {
   prvsly::TextLine line;
   line << "Previous: " << text;
   prvsly_log(line.CString());
-  prvsly_front_notify(text);
+  const prvsly_notification notification{
+      .notice = PRVSLY_NOTICE_PREVIOUS, .drive = PRVSLY_NOTICE_NO_DRIVE, .subject = text, .code = ""};
+  prvsly_front_notify(&notification);
   return true;
 }
 
@@ -136,7 +181,8 @@ void DlgMissing_Dir(const char *type, char *dirname, const char *defname) {
  * @brief A disk image Previous can't find: that drive is left empty, in
  *        `previous.cfg` too (`NoteSettingsChanged()`).
  *
- * The log and a notification over the picture say which.
+ * The log and a notification over the picture say which, the notification
+ * naming the drive by its row in the Disks panel's list (`DriveRow()`).
  *
  * @param type The drive's kind: `"SCSI disk"`, `"MO disk"` or `"Floppy"`.
  * @param num Its number, from `0`.
@@ -147,7 +193,9 @@ void DlgMissing_Disk(const char *type, int num, char *imgname, bool *ins, bool *
   prvsly::TextLine line;
   line << type << ' ' << num << ": " << imgname << " is not there";
   prvsly_log(line.CString());
-  prvsly_front_notify(line.CString());
+  const prvsly_notification notification{
+      .notice = PRVSLY_NOTICE_MISSING_DISK, .drive = DriveRow(type, num), .subject = imgname, .code = ""};
+  prvsly_front_notify(&notification);
   *ins = false;
   *imgname = '\0';
   prvsly::machine::NoteSettingsChanged();

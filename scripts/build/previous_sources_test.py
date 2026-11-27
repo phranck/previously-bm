@@ -67,7 +67,7 @@ class ReadingTest(unittest.TestCase):
 
     def test_sources(self):
         """Only C and C++ files, without those the port replaces."""
-        self.assertEqual(previous_sources.sources(["a.c", "header.h", "main.c", "NextBus.cpp", "b.cpp"]), ["a.c", "b.cpp"])
+        self.assertEqual(previous_sources.sources(["a.c", "header.h", "main.c", "NextBus.cpp", "b.cpp"]), ["a.c", "NextBus.cpp", "b.cpp"])
 
     def test_options_from_config(self):
         """The ENABLE_ options config.h defines as 1 are on, nothing else."""
@@ -97,6 +97,7 @@ class PreviousTest(unittest.TestCase):
             "dsp": self.lists["PREVIOUS_DSP_SRCS"],
             "debug": self.lists["PREVIOUS_DEBUG_SRCS"],
             "slirp": self.lists["PREVIOUS_SLIRP_SRCS"],
+            "dimension": self.lists["PREVIOUS_DIMENSION_SRCS"],
         }
         missed = []
         for folder, built in built_by_folder.items():
@@ -123,6 +124,11 @@ class PreviousTest(unittest.TestCase):
     def test_every_list_has_sources(self):
         """No list comes out empty, as a CMake file read wrongly would make it."""
         self.assertEqual([name for name, files in self.lists.items() if not files], [])
+
+    def test_dimension_contains_only_permitted_board_sources(self):
+        """The board builds without SDL or Previous's noncommercial i860 files."""
+        self.assertEqual(self.lists["PREVIOUS_DIMENSION_SRCS"],
+                         ["dimension.cpp", "nd_mem.cpp", "nd_nbic.cpp", "nd_devs.cpp", "nd_vio.cpp", "nd_rom.cpp"])
 
 
 if __name__ == "__main__":

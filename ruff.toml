@@ -1,0 +1,10 @@
+# The rules scripts/gates/lint.sh holds the repository's own Python to, which
+# make check runs: pyflakes' (F), which fail a name that is used but never
+# defined and a function or an import defined twice, and pycodestyle's errors
+# (E) and warnings (W). The line length (E501) is not checked. admin/ checks
+# its Python with flake8 (admin/setup.cfg), and third_party/ is not ours.
+extend-exclude = ["admin", "third_party"]
+
+[lint]
+select = ["E", "F", "W"]
+ignore = ["E501"]

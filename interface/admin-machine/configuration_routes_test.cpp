@@ -14,6 +14,7 @@
 
 #include "core/testing/check.hpp"
 #include "interface/admin-frame/connection.hpp"
+#include "interface/admin-frame/fixed_systems.hpp"
 #include "interface/admin-frame/reasons.hpp"
 #include "interface/admin-machine/configuration_routes.hpp"
 #include "interface/admin-machine/machine_catalogue.hpp"
@@ -34,6 +35,7 @@ namespace {
 
 using prvsly::admin::Answer;
 using prvsly::admin::ConfigurationRoutes;
+using prvsly::admin::FixedSystems;
 using prvsly::admin::MemoryMachineStore;
 using prvsly::admin::Request;
 using prvsly::admin::RouteAccess;
@@ -235,6 +237,39 @@ void TestTheTreeOfTheMachines() {
   Check(broken.json == tree.json, kName, "so does one that is no list of configurations");
 }
 
+void TestATreeStillBeingSentIsNeverWrittenOver() {
+  Rig rig;
+  // The first tree holds a saved configuration no later tree holds, so a tree written over it shows.
+  Served kept;
+  Post(rig, "/api/machine/save", std::string(R"({"name":"First Cube","configuration":)") + std::string(kMyCube) + "}", kept);
+  Check(kept.answer.Status() == 200, kName, "the first tree's own configuration is kept");
+  Served first;
+  Serve(rig, Method::kGet, "/api/files", {}, first);
+  Check(first.Has("First Cube"), kName, "and is in the first tree");
+  // Every request after the first finds another tree than the one before it, so each is a new text.
+  for (std::size_t made = 1; made < prvsly::admin::kTreesKept; ++made) {
+    if (made % 2 == 1) {
+      rig.store.Put(StoredFile::kSavedMachines, kPythonSavedFile);
+    } else {
+      rig.store.MakeUnreadable(StoredFile::kSavedMachines);
+    }
+    Served next;
+    Serve(rig, Method::kGet, "/api/files", {}, next);
+    Check(next.answer.Status() == 200, kName, "each connection is lent a tree of its own");
+  }
+  rig.store.MakeUnreadable(StoredFile::kSavedMachines);  // the last request above found a saved file, so this tree differs from it
+  Served past;
+  Serve(rig, Method::kGet, "/api/files", {}, past);
+  Check(past.answer.Status() == 503 && past.answer.Reason() == prvsly::admin::kReasonBodiesBusy, kName,
+        "with every tree still being sent, one more request is refused");
+  Check(WholeOf(*first.answer.Source()) == first.json, kName, "and the first tree still being sent keeps its bytes");
+  first.answer.Source()->Release();
+  rig.store.Put(StoredFile::kSavedMachines, kPythonSavedFile);
+  Served again;
+  Serve(rig, Method::kGet, "/api/files", {}, again);
+  Check(again.answer.Status() == 200 && again.Has(std::string(kPythonUserHead)), kName, "a tree given back is lent again");
+}
+
 void TestSavingAConfiguration() {
   Rig rig;
   Served kept;
@@ -364,6 +399,23 @@ void TestChoosingAMachine() {
         kName, "a saved configuration is set by its name, and the status names it");
 }
 
+/// `previous.cfg` as the admin reads it before it writes a machine into it: a NeXT Computer with its sound on.
+constexpr std::string_view kSoundOnConfig = "[System]\nnMachineType = 0\n\n[Sound]\nbEnableSound = TRUE\n";
+/// The same file as the emulator saves it between the admin's read and its write: the sound switched off in the F12 menu.
+constexpr std::string_view kSoundOffConfig = "[System]\nnMachineType = 0\n\n[Sound]\nbEnableSound = FALSE\n";
+
+/** @brief A save of the emulator between the admin's read and its write stays: the machine is written into the emulator's text. */
+void TestChoosingAMachineWhileTheEmulatorSaves() {
+  Rig rig;
+  rig.store.Put(StoredFile::kEmulatorConfig, kSoundOnConfig);
+  rig.store.ChangeBeforeNextReplace(kSoundOffConfig);
+  Served chosen;
+  Post(rig, "/api/machine", R"({"machine":"nextcube-turbo"})", chosen);
+  const prvsly::AppliedConfig expected = prvsly::admin::ApplySettled(kSoundOffConfig, prvsly::admin::Settle(prvsly::admin::FindMachine("nextcube-turbo")->machine));
+  Check(chosen.answer.Status() == 200 && rig.store.Text(StoredFile::kEmulatorConfig) == expected.text, kName,
+        "a save of the emulator between the admin's read and its write stays, with the machine written into it");
+}
+
 void TestChoosingAMachineThatCannotBe() {
   Rig rig;
   Served nobody;
@@ -447,15 +499,6 @@ void TestTheStatus() {
   Check(StatusOf(rig.routes).ends_with(R"("catalogue":null})" + TailOf(true)), kName, "a saved file that cannot be read leaves the catalogue alone to match");
 }
 
-/** @brief A machine whose systems a test sets. */
-class FixedSystems final : public prvsly::admin::InstalledSystems {
-public:
-  /** @brief Whether a system is there. @return What `here` holds. */
-  [[nodiscard]] bool AnySystemHere() override { return here; }
-
-  bool here = false;  ///< Whether a system's disk is on the machine; `false` by default.
-};
-
 /// When the test's `previous.cfg` was written: `1790000000`, seconds since 1970 UTC, a moment in 2026.
 constexpr std::int64_t kWrittenAt = 1'790'000'000;
 
@@ -486,11 +529,13 @@ int main() {
   TestWhichRoutesExist();
   TestTheSettledDraft();
   TestTheTreeOfTheMachines();
+  TestATreeStillBeingSentIsNeverWrittenOver();
   TestSavingAConfiguration();
   TestSavingWhereTheFileFails();
   TestRenamingAndRemoving();
   TestUnreadableBodies();
   TestChoosingAMachine();
+  TestChoosingAMachineWhileTheEmulatorSaves();
   TestChoosingAMachineThatCannotBe();
   TestTheStatus();
   TestTheStatusSaysWhatTheFileIsAndWhetherTheMachineIsSetUp();

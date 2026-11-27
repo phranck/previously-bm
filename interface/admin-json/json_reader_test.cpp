@@ -145,6 +145,13 @@ void TestLimits() {
   const auto keyed = [](std::size_t bytes) { return "{\"" + std::string(bytes, 'k') + "\":1}"; };
   Check(Parses(keyed(prvsly::json::kKeyBytesMax)) && !Parses(keyed(prvsly::json::kKeyBytesMax + 1)), kName,
         "a key of 128 bytes parses, 129 are refused");
+  constexpr std::size_t kLongerStrings = prvsly::json::kStringBytesMax * 4;
+  Document document;
+  Check(document.Parse(string_of(kLongerStrings), kLongerStrings) && !document.Parse(string_of(kLongerStrings + 1), kLongerStrings),
+        kName, "a document given a longer string limit takes strings up to it and refuses one past it");
+  Check(!document.Parse(keyed(prvsly::json::kKeyBytesMax + 1), kLongerStrings), kName, "a longer string limit leaves the key limit");
+  Check(document.Parse(R"("a\nb")") && document.Root().WrittenBytes() == 4 && Document{}.Root().WrittenBytes() == 0, kName,
+        "a string's written bytes count its escapes as written, and a value that is no string has none");
 }
 
 void TestCapacity() {

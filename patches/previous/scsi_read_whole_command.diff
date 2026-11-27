@@ -1,0 +1,80 @@
+--- a/src/scsi.c
++++ b/src/scsi.c
+@@ -555,7 +555,48 @@
+     Log_Printf(LOG_SCSI_LEVEL, "[SCSI] Write sector: %i block(s) at offset %i (blocksize: %i byte)",
+                SCSIdisk[target].blockcounter, SCSIdisk[target].lba, SCSIdisk[target].blocksize);
+ }
++
++/* The blocks of one read command, read from the image file in one read
++ * rather than one read per block, as far as they fit. The image's stream is
++ * unbuffered (SCSI_Insert()), so the read reaches the file as one read. The
++ * run serves only the command that read it: each read command starts a new
++ * one, as a write can change the blocks between two commands. */
++#define SCSI_READ_RUN_BYTES (64 * 1024)  /* 128 blocks of SCSI_BLOCKSIZE */
++
++static struct {
++    uint8_t data[SCSI_READ_RUN_BYTES];
++    uint32_t lba;     /* the first block */
++    uint32_t blocks;  /* how many there are; 0 for none */
++} scsi_read_run;
+ 
++/* Copies the target's current block into scsi_buffer from the run. Where the
++ * run does not hold it, reads a new run from that block on: the command's
++ * remaining blocks, as many as fit and the disk holds. Where that read
++ * fails, the run stays empty, and scsi_buffer keeps what it held. */
++static void scsi_read_block(uint8_t target) {
++    uint32_t lba = SCSIdisk[target].lba;
++    uint32_t blocksize = SCSIdisk[target].blocksize;
++
++    if (lba < scsi_read_run.lba || lba - scsi_read_run.lba >= scsi_read_run.blocks) {
++        uint32_t blocks = SCSIdisk[target].blockcounter;
++        uint64_t left = SCSIdisk[target].size / blocksize - lba;
++
++        if (blocks > SCSI_READ_RUN_BYTES / blocksize) {
++            blocks = SCSI_READ_RUN_BYTES / blocksize;
++        }
++        if (blocks > left) {
++            blocks = (uint32_t)left;
++        }
++        scsi_read_run.blocks = 0;
++        if (!File_Read(scsi_read_run.data, blocks * blocksize, ((uint64_t)lba) * blocksize, SCSIdisk[target].dsk)) {
++            return;
++        }
++        scsi_read_run.lba = lba;
++        scsi_read_run.blocks = blocks;
++    }
++    memcpy(scsi_buffer.data, scsi_read_run.data + (lba - scsi_read_run.lba) * blocksize, blocksize);
++}
++
+ static void scsi_read_sector(void) {
+     uint8_t target = SCSIbus.target;
+     uint64_t offset = 0;
+@@ -575,7 +616,7 @@
+         if (SCSIdisk[target].shadow && SCSIdisk[target].shadow[SCSIdisk[target].lba]) {
+             memcpy(scsi_buffer.data, SCSIdisk[target].shadow[SCSIdisk[target].lba], SCSIdisk[target].blocksize);
+         } else {
+-            File_Read(scsi_buffer.data, SCSIdisk[target].blocksize, offset, SCSIdisk[target].dsk);
++            scsi_read_block(target);
+         }
+         scsi_buffer.size = scsi_buffer.limit = SCSIdisk[target].blocksize;
+         
+@@ -600,6 +641,7 @@
+     scsi_buffer.size = scsi_buffer.limit = 0;
+     scsi_buffer.disk = true;
+     scsi_buffer.time = SCSI_GetTime(target);
++    scsi_read_run.blocks = 0;
+     
+     SCSIdisk[target].status = STAT_GOOD;
+     SCSIdisk[target].sense.key = SK_NOSENSE;
+@@ -1108,6 +1150,11 @@
+             SCSIdisk[i].dsk = File_Open(ConfigureParams.SCSI.target[i].szImageName, "rb");
+             SCSIdisk[i].readonly = true;
+         }
++        if (SCSIdisk[i].dsk != NULL) {
++            /* Unbuffered, so that a run of blocks reaches the file in one
++             * read or write rather than in pieces of the stream's buffer. */
++            setvbuf(SCSIdisk[i].dsk, NULL, _IONBF, 0);
++        }
+         if (SCSIdisk[i].dsk == NULL || SCSIdisk[i].size == 0) {
+             Log_Printf(LOG_WARN, "SCSI disk %i: Cannot open image file %s",
+                        i, ConfigureParams.SCSI.target[i].szImageName);

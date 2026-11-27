@@ -14,17 +14,35 @@
      at a time. */
   .two-columns { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; row-gap: 3px; }
   .one-column { display: grid; row-gap: 3px; }
-  /* Groups side by side, the room the panel's width gives them. */
-  .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+  /* Groups side by side, the room the panel's width gives them. Each is as
+     tall as the row, so the taller group sets the bottom edge of both. */
+  .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: stretch; }
   .columns > .readings { gap: var(--reading-gap); }
   .group > .two-columns { margin-top: 2px; }
   .group > label.two-state { margin: 3px 0; }
   /* One column that may grow narrower than its widest row, so a row can never
      push a group past its panel. */
   .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .pair { display: flex; align-items: center; gap: 8px; }
+  /* Between a label and what it names, as the kit's nx-row leaves it. */
+  :root { --label-gap: 8px; }
+  .pair { display: flex; align-items: center; gap: var(--label-gap); }
   .pair nx-field { flex: 1 1 auto; min-width: 0; }
   .pair input.entry { flex: 1 1 auto; min-width: 0; }
+  /* Rows of labels and fields in one grid. Each row is the kit's nx-row with
+     its box given up to the grid, so its labels stand in a column of their
+     own, at the right of it and so directly before their fields, and the
+     fields of one column share both edges. The rows step by the kit's gap
+     between two readings. */
+  .fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: var(--label-gap);
+            row-gap: var(--reading-gap); align-items: center; }
+  .fields > nx-row { display: contents; }
+  /* A field takes its column's width rather than its own, so a column a
+     button shares is as wide as the button. */
+  .fields input.entry, .fields nx-field { width: 0; min-width: 100%; }
+  /* A note or a row of buttons among the rows stands in the fields' column,
+     a row of its own, the grid's gap above and below it in place of its
+     margin. */
+  .fields > .note, .fields > .buttons { grid-column: 2; margin: 0; }
 
   /* The drives as a selection list, each with the disk that is in it. */
   .disks { display: grid; grid-template-columns: 230px 1fr; gap: 12px; }
@@ -42,12 +60,27 @@
      gives it. */
   .browser { height: 168px; }
   .choice:focus-visible { outline: 1px solid var(--black); outline-offset: 1px; }
-  /* The seven machines wrap onto a second row, as the Config Editor's do. */
-  #machines { flex-wrap: wrap; }
+  /* The three machines as icons on a shelf, the chosen one's model beside
+     them. The shelf is as wide as its three tiles and no wider, so the models
+     stand right beside the last one. */
+  .machine { display: grid; grid-template-columns: max-content 1fr; gap: 12px; align-items: center; }
+  #machines { grid-template-columns: repeat(3, var(--tile)); padding: 2px 0; background: none; }
+  /* The processor a machine has with the model chosen, under its name,
+     smaller and gray as what a list row says beside its name. */
+  #machines .cpu { font-size: var(--status-size); color: var(--dark); margin-top: 2px; }
+  /* No ring round the machine chosen: its white mark shows it. */
+  #machines nx-thing:focus-visible { outline: none; }
+  /* The NeXTdimension switch is no model, so it stands apart from them. */
+  #variants .dimension { margin-top: 6px; }
 
-  /* What a slider sets, said beside it, as the Controls chapter asks. */
+  /* What a slider sets, said beside it, as the Controls chapter asks. It
+     stands right after the slider, in a column wide enough for the longest
+     figure, so the slider keeps its width whatever the figure says. */
   .slid { display: grid; grid-template-columns: 1fr 64px; gap: 8px; align-items: end; }
-  .slid .figure { text-align: right; }
+  .slid .figure { text-align: left; }
+  /* The figure of a slider that can't be used, gray as a disabled switch's
+     words (design/kit/switches.css). */
+  .slid .figure.disabled { color: var(--dark); }
 </style>
 </head>
 <body>
@@ -60,6 +93,11 @@
   <nx-menu-item opens="f12-display">Display...</nx-menu-item>
   <nx-menu-item opens="f12-sound">Sound...</nx-menu-item>
   <nx-menu-item opens="f12-network">Network...</nx-menu-item>
+  <nx-menu-item opens="f12-administration">Administration...</nx-menu-item>
+  <!-- Only on a board with a fan connector, a Pi 5 and a CM5
+       (prvsly_fan_connector in host/system.h); elsewhere the entries below
+       move up by one. -->
+  <nx-menu-item opens="f12-cooling">Cooling...</nx-menu-item>
   <nx-menu-item name="restart-next">Restart NeXT</nx-menu-item>
   <nx-menu-item name="restart-previously">Restart Previously</nx-menu-item>
   <nx-menu-item name="power-off">Power Off</nx-menu-item>
@@ -67,7 +105,7 @@
 </nx-menu>
 
 <!-- Info: what this is and how it runs. -->
-<nx-window data-f12="Info" name="f12-info" title="Info" fixed x="164" y="8" w="628" closed>
+<nx-window data-f12="Info" name="f12-info" title="Info" fixed y="8" w="628" closed>
   <div class="info-body">
     <nx-portrait>
       <i class="art icon board-picture"></i>
@@ -86,11 +124,32 @@
       </div>
     </div>
   </div>
+  <fieldset class="group">
+    <legend>Live</legend>
+    <div class="columns">
+      <div class="fields">
+        <nx-row><label>ARM</label><nx-field data-f12="ArmClock">1500 MHz</nx-field></nx-row>
+        <nx-row><label>Temperature</label><nx-field data-f12="Temperature">52.1 °C</nx-field></nx-row>
+        <nx-row><label>Power</label><nx-field data-f12="Power">0x00000000</nx-field></nx-row>
+        <nx-row><label>Memory</label><nx-field data-f12="MemoryAvailable">7000 / 8192 MB free</nx-field></nx-row>
+        <nx-row><label>Card</label><nx-field data-f12="CardSpace">20000 / 30000 MB free, 33 % used</nx-field></nx-row>
+        <nx-row><label>Uptime</label><nx-field data-f12="Uptime">1d 01:01:01</nx-field></nx-row>
+      </div>
+      <div class="fields">
+        <nx-row><label>Load</label><nx-field data-f12="LoadAverage">0.32 / 0.07 / 0.02</nx-field></nx-row>
+        <nx-row><label>Core 0</label><nx-field data-f12="Core0">100 %</nx-field></nx-row>
+        <nx-row><label>Core 1</label><nx-field data-f12="Core1">100 %</nx-field></nx-row>
+        <nx-row><label>Core 2</label><nx-field data-f12="Core2">50 %</nx-field></nx-row>
+        <nx-row><label>Core 3</label><nx-field data-f12="Core3">25 %</nx-field></nx-row>
+        <nx-row><label>Emulator</label><nx-field data-f12="EmulatorActivity">100 %, 128 MB</nx-field></nx-row>
+      </div>
+    </div>
+  </fieldset>
   <p class="note">The NeXT is emulated by Previous, by Andreas Grabher, Simon Schubiger and Gilles Fetis. Its ROM and NeXTSTEP are your own.</p>
 </nx-window>
 
 <!-- Disks: every drive the NeXT has, and what is in it. -->
-<nx-window data-f12="Disks" name="f12-disks" title="Disks" fixed x="164" y="8" w="628">
+<nx-window data-f12="Disks" name="f12-disks" title="Disks" fixed y="8" w="628">
   <div class="disks">
     <nx-scroller class="drives"><div class="options" id="drives" tabindex="0" data-f12="Drive"></div></nx-scroller>
     <fieldset class="group">
@@ -117,17 +176,38 @@
 </nx-window>
 
 <!-- Machine: which NeXT, its ROM and memory, and how it is used. -->
-<nx-window data-f12="Machine" name="f12-machine" title="Machine" fixed x="164" y="8" w="628" closed>
+<nx-window data-f12="Machine" name="f12-machine" title="Machine" fixed y="8" w="628" closed>
   <div class="stack">
     <fieldset class="group">
       <legend>Machine</legend>
-      <div class="choices" id="machines" data-f12="Machine"></div>
+      <div class="machine">
+        <nx-shelf id="machines" data-f12="Model"></nx-shelf>
+        <div class="one-column" id="variants">
+          <label class="two-state"><input type="radio" class="radio" name="variant" data-f12="Variant:0"><span>Standard</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="variant" data-f12="Variant:1"><span>Turbo</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="variant" data-f12="Variant:2"><span>Color</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="variant" data-f12="Variant:3"><span>Turbo Color</span></label>
+          <label class="two-state dimension"><input type="checkbox" class="switch" id="dimension" data-f12="Dimension"><span>NeXTdimension</span></label>
+        </div>
+      </div>
+    </fieldset>
+    <!-- What only the NeXTdimension board has, as Previous's own dialog shows
+         it: its fixed processor, then its memory and its ROM. -->
+    <fieldset class="group" id="dimension-group" hidden>
+      <legend>NeXTdimension</legend>
+      <div class="columns" style="margin-bottom: var(--reading-gap)">
+        <div class="pair"><b>Processor</b><nx-field data-f12="DimensionProcessor">i860XR, 33 MHz</nx-field></div>
+      </div>
+      <div class="columns">
+        <div class="slid"><nx-slider id="dimension-memory" data-f12="DimensionMemory"></nx-slider><span class="figure" id="dimension-memory-figure" data-f12="DimensionMemory">32 MB</span></div>
+        <div class="pair"><button id="choose-dimension-rom" data-f12="ChooseDimensionRom">Choose ROM...</button><nx-field data-f12="DimensionRom">ND_step1_v43.BIN</nx-field></div>
+      </div>
     </fieldset>
     <div class="columns">
       <fieldset class="group">
         <legend>ROM and Memory</legend>
         <div class="stack">
-          <div class="pair"><nx-field data-f12="Rom">Rev_3.3_v74.BIN</nx-field><button id="choose-rom" data-f12="ChooseRom">Choose ROM...</button></div>
+          <div class="pair"><button id="choose-rom" data-f12="ChooseRom">Choose ROM...</button><nx-field id="rom" data-f12="Rom">Rev_3.3_v74.BIN</nx-field></div>
           <div class="slid"><nx-slider id="memory" data-f12="Memory"></nx-slider><span class="figure" id="memory-figure" data-f12="Memory">32 MB</span></div>
         </div>
       </fieldset>
@@ -141,48 +221,87 @@
     </div>
     <fieldset class="group">
       <legend>Running</legend>
-      <div class="two-columns">
-        <label class="two-state"><input type="checkbox" class="switch" checked data-f12="EthernetConnected"><span>Ethernet Connected</span></label>
-        <label class="two-state"><input type="checkbox" class="switch" data-f12="VariableSpeed"><span>Variable Speed</span></label>
+      <!-- Each switch says under it what it does as it stands, in the kit's
+           note, as the admin's Config Editor says it under its controls: the
+           words for on and for off are the note's data-on and data-off. A
+           second row of a switch and its note stands the kit's gap between
+           two readings under the first. -->
+      <div class="two-columns" style="row-gap: var(--reading-gap)">
+        <div>
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="EthernetConnected"><span>Ethernet Connected</span></label>
+          <p class="note" data-f12="EthernetConnected"
+             data-on="The NeXT's Ethernet cable is plugged in. NeXTSTEP reaches the network and the internet through the Pi."
+             data-off="The NeXT's Ethernet cable is unplugged. NeXTSTEP has no network."></p>
+        </div>
+        <div>
+          <label class="two-state"><input type="checkbox" class="switch" data-f12="VariableSpeed"><span>Variable Speed</span></label>
+          <p class="note" data-f12="VariableSpeed"
+             data-on="The NeXT is running as fast as the Pi can, no longer at its exact clock."
+             data-off="The NeXT is keeping its exact clock, as the real machine does."></p>
+        </div>
+        <!-- Only on a board that boosts, a Pi 4 B of revision 1.4 or later
+             and a Pi 400, whose config.txt has the boost line to turn. -->
+        <div id="arm-boost" hidden>
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="ArmBoost"><span>ARM at 1800 MHz</span></label>
+          <p class="note" data-f12="ArmBoost"
+             data-on="The ARM runs at up to 1800 MHz. A change takes effect after Previously restarts."
+             data-off="The ARM runs at up to 1500 MHz. A change takes effect after Previously restarts."></p>
+        </div>
       </div>
     </fieldset>
   </div>
-  <p class="note">A change of machine, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x.</p>
+  <p class="note">A change of machine, NeXTdimension, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x.</p>
 </nx-window>
 
-<!-- Startup: what the NeXT starts from and what it tests first. -->
-<nx-window data-f12="Startup" name="f12-startup" title="Startup" fixed x="164" y="8" w="628" closed>
-  <div class="columns" style="grid-template-columns: 180px 1fr">
+<!-- Startup: what the NeXT starts from, what it tests first, and the boot
+     screen Previously shows while it starts, with how long it stands. -->
+<nx-window data-f12="Startup" name="f12-startup" title="Startup" fixed y="8" w="628" closed>
+  <div class="stack">
+    <div class="columns" style="grid-template-columns: 180px 1fr">
+      <fieldset class="group">
+        <legend>Start From</legend>
+        <div class="one-column">
+          <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:0"><span>ROM Monitor</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:1" checked><span>SCSI Disk</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:2"><span>Optical Disk</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:3"><span>Floppy Disk</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:4"><span>Network</span></label>
+        </div>
+      </fieldset>
+      <fieldset class="group">
+        <legend>Tests at Power-On</legend>
+        <div class="two-columns">
+          <label class="two-state"><input type="checkbox" class="switch" data-f12="MemoryTest"><span>Memory Test</span></label>
+          <label class="two-state"><input type="checkbox" class="switch" data-f12="ExtendedDiagnostics"><span>Extended Diagnostics</span></label>
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="PowerOnTest"><span>Power-On Test</span></label>
+          <label class="two-state"><input type="checkbox" class="switch" data-f12="ShowDisplay"><span>Show the Display</span></label>
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="SoundOutTest"><span>Sound Out Test</span></label>
+          <label class="two-state"><input type="checkbox" class="switch" data-f12="LoopUntilKey"><span>Loop Until a Key</span></label>
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="ScsiTests"><span>SCSI Tests</span></label>
+          <label class="two-state"><input type="checkbox" class="switch" data-f12="Verbose"><span>Verbose</span></label>
+        </div>
+      </fieldset>
+    </div>
+    <!-- The switch and its note at the left, and beside them how long the
+         photo stands, which can be set while the switch is on. -->
     <fieldset class="group">
-      <legend>Start From</legend>
-      <div class="one-column">
-        <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:0"><span>ROM Monitor</span></label>
-        <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:1" checked><span>SCSI Disk</span></label>
-        <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:2"><span>Optical Disk</span></label>
-        <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:3"><span>Floppy Disk</span></label>
-        <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:4"><span>Network</span></label>
-      </div>
-    </fieldset>
-    <fieldset class="group">
-      <legend>Tests at Power-On</legend>
-      <div class="two-columns">
-        <label class="two-state"><input type="checkbox" class="switch" data-f12="MemoryTest"><span>Memory Test</span></label>
-        <label class="two-state"><input type="checkbox" class="switch" data-f12="ExtendedDiagnostics"><span>Extended Diagnostics</span></label>
-        <label class="two-state"><input type="checkbox" class="switch" checked data-f12="PowerOnTest"><span>Power-On Test</span></label>
-        <label class="two-state"><input type="checkbox" class="switch" data-f12="ShowDisplay"><span>Show the Display</span></label>
-        <label class="two-state"><input type="checkbox" class="switch" checked data-f12="SoundOutTest"><span>Sound Out Test</span></label>
-        <label class="two-state"><input type="checkbox" class="switch" data-f12="LoopUntilKey"><span>Loop Until a Key</span></label>
-        <label class="two-state"><input type="checkbox" class="switch" checked data-f12="ScsiTests"><span>SCSI Tests</span></label>
-        <label class="two-state"><input type="checkbox" class="switch" data-f12="Verbose"><span>Verbose</span></label>
+      <legend>Boot Screen</legend>
+      <div class="columns">
+        <div>
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="BootScreen"><span>Custom Boot-Screen</span></label>
+          <p class="note" data-f12="BootScreen"
+             data-on="While the NeXT starts, Previously shows it on a dark gradient: a NeXTcube or a NeXTstation, as the Machine panel sets it."
+             data-off="The NeXT's own picture shows from the start."></p>
+        </div>
+        <div class="slid" style="align-self: start"><nx-slider id="boot-seconds" data-f12="BootScreenSeconds"></nx-slider><span class="figure" id="boot-seconds-figure" data-f12="BootScreenSeconds">4 s</span></div>
       </div>
     </fieldset>
   </div>
-  <p class="note">A change here restarts the NeXT. Its ROM monitor (NeXT&gt;) offers more: p sets these, b starts from a device.</p>
+  <p class="note">A change of the start device or the tests restarts the NeXT. The boot screen changes the next time Previously starts. Its ROM monitor (NeXT&gt;) offers more: p sets these, b starts from a device.</p>
 </nx-window>
 
-<!-- Display: how large the picture is, the mode the screen runs in, and the
-     boot screen before the NeXT's picture. -->
-<nx-window data-f12="Display" name="f12-display" title="Display" fixed x="164" y="8" w="628" closed>
+<!-- Display: how large the picture is, and the mode the screen runs in. -->
+<nx-window data-f12="Display" name="f12-display" title="Display" fixed y="8" w="628" closed>
   <div class="stack">
     <div class="columns" style="grid-template-columns: 1fr 180px">
       <fieldset class="group">
@@ -195,20 +314,7 @@
           <label class="two-state"><input type="radio" class="radio" name="mode" data-f12="Resolution:0" checked><span>Automatic</span></label>
           <label class="two-state"><input type="radio" class="radio" name="mode" data-f12="Resolution:1"><span>1920 × 1080</span></label>
           <label class="two-state"><input type="radio" class="radio" name="mode" data-f12="Resolution:2"><span>1280 × 720</span></label>
-        </div>
-      </fieldset>
-    </div>
-    <div class="columns" style="grid-template-columns: 1fr 180px">
-      <fieldset class="group">
-        <legend>Boot Screen Time</legend>
-        <div class="slid"><nx-slider id="boot-time" data-f12="BootScreenTime"></nx-slider><span class="figure" id="boot-time-figure" data-f12="BootScreenTime">3.5 s</span></div>
-      </fieldset>
-      <fieldset class="group">
-        <legend>Boot Screen</legend>
-        <div class="one-column">
-          <label class="two-state"><input type="radio" class="radio" name="boot" data-f12="BootScreen:0"><span>Off</span></label>
-          <label class="two-state"><input type="radio" class="radio" name="boot" data-f12="BootScreen:1"><span>Still</span></label>
-          <label class="two-state"><input type="radio" class="radio" name="boot" data-f12="BootScreen:2" checked><span>Animated</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="mode" data-f12="Resolution:3"><span>1024 × 768</span></label>
         </div>
       </fieldset>
     </div>
@@ -217,62 +323,116 @@
 </nx-window>
 
 <!-- Sound: how loud, and where it goes. -->
-<nx-window data-f12="Sound" name="f12-sound" title="Sound" fixed x="164" y="8" w="628" closed>
-  <div class="columns" style="grid-template-columns: 1fr 180px">
-    <fieldset class="group">
-      <legend>Volume</legend>
-      <div class="slid"><nx-slider id="volume" data-f12="Volume"></nx-slider><span class="figure" id="volume-figure" data-f12="Volume">80 %</span></div>
-    </fieldset>
-    <fieldset class="group">
-      <legend>Output</legend>
-      <div class="one-column">
-        <label class="two-state"><input type="radio" class="radio" name="output" data-f12="Output:0" checked><span>Automatic</span></label>
-        <label class="two-state"><input type="radio" class="radio" name="output" data-f12="Output:1"><span>HDMI</span></label>
-        <label class="two-state"><input type="radio" class="radio" name="output" data-f12="Output:2"><span>Headphone Jack</span></label>
-      </div>
-    </fieldset>
+<nx-window data-f12="Sound" name="f12-sound" title="Sound" fixed y="8" w="628" closed>
+  <div class="stack">
+    <div class="columns" style="grid-template-columns: 1fr 180px">
+      <fieldset class="group">
+        <legend>Volume</legend>
+        <div class="slid"><nx-slider id="volume" data-f12="Volume"></nx-slider><span class="figure" id="volume-figure" data-f12="Volume">80 %</span></div>
+      </fieldset>
+      <fieldset class="group">
+        <legend>Output</legend>
+        <div class="one-column">
+          <label class="two-state"><input type="radio" class="radio" name="output" data-f12="Output:0" checked><span>Automatic</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="output" data-f12="Output:1"><span>USB</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="output" data-f12="Output:2"><span>HDMI</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="output" data-f12="Output:3"><span>Headphone Jack</span></label>
+        </div>
+      </fieldset>
+    </div>
+    <div class="pair"><b>Playing On</b><nx-field data-f12="SoundPlaying">NeXT SoundBox mini (USB)</nx-field></div>
   </div>
-  <p class="note">Previously takes a new output after it restarts.</p>
+  <p class="note">A USB sound device takes over as it is plugged in. Previously takes another choice after it restarts.</p>
   <div class="buttons">
     <button data-f12="PlayNextTone">Play NeXT Tone</button>
     <button data-f12="PlayTestTone">Play Test Tone</button>
   </div>
 </nx-window>
 
-<!-- Network: how the Pi is connected, Wi-Fi, the web UI, the time zone. -->
-<nx-window data-f12="Network" name="f12-network" title="Network" fixed x="164" y="8" w="628" closed>
+<!-- Network: how the Pi is connected, Wi-Fi, the time zone. -->
+<nx-window data-f12="Network" name="f12-network" title="Network" fixed y="8" w="628" closed>
   <div class="stack">
     <div class="pair"><b>Address</b><nx-field data-f12="Address">10.0.0.159 on Ethernet</nx-field></div>
-    <div class="columns" style="grid-template-columns: 200px 1fr">
-      <div class="stack">
-        <fieldset class="group">
-          <legend>Connection</legend>
-          <div class="one-column">
-            <label class="two-state"><input type="radio" class="radio" name="net" data-f12="Connection:0"><span>Off</span></label>
-            <label class="two-state"><input type="radio" class="radio" name="net" data-f12="Connection:1" checked><span>Ethernet</span></label>
-            <label class="two-state"><input type="radio" class="radio" name="net" data-f12="Connection:2"><span>Wi-Fi</span></label>
-          </div>
-        </fieldset>
-        <fieldset class="group">
-          <legend>Web UI and Time</legend>
-          <div class="stack" style="gap: 6px">
-            <label class="two-state"><input type="checkbox" class="switch" checked data-f12="WebUi"><span>Web UI</span></label>
-            <div class="pair"><b>PIN</b><input class="entry" data-f12="WebUiPin" value="" placeholder="none"></div>
-            <div class="pair"><b>Time Zone</b><nx-field data-f12="TimeZone">UTC+1</nx-field></div>
-          </div>
-        </fieldset>
-      </div>
+    <!-- Connection over Time, and Wi-Fi beside both. The second row takes
+         whatever Wi-Fi needs beyond the first, so the taller column sets the
+         bottom edge of both. -->
+    <div class="columns" style="grid-template-columns: 200px 1fr; grid-template-rows: auto 1fr">
       <fieldset class="group">
+        <legend>Connection</legend>
+        <div class="one-column">
+          <label class="two-state"><input type="radio" class="radio" name="net" data-f12="Connection:0"><span>Off</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="net" data-f12="Connection:1" checked><span>Ethernet</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="net" data-f12="Connection:2"><span>Wi-Fi</span></label>
+        </div>
+      </fieldset>
+      <fieldset class="group">
+        <legend>Time</legend>
+        <div class="fields">
+          <nx-row><label>Time Zone</label><nx-field data-f12="TimeZone">UTC+1</nx-field></nx-row>
+        </div>
+      </fieldset>
+      <fieldset class="group" style="grid-column: 2; grid-row: 1 / span 2">
         <legend>Wi-Fi</legend>
-        <div class="stack" style="gap: 6px">
+        <div class="stack" style="gap: var(--reading-gap)">
           <nx-scroller class="networks"><div class="options" id="networks" tabindex="0" data-f12="WifiNetwork"></div></nx-scroller>
-          <div class="pair"><b>Name</b><input class="entry" data-f12="WifiName" value="Brandstätter"><b>Country</b><input class="entry" data-f12="WifiCountry" value="AT" style="flex: 0 0 36px"></div>
-          <div class="pair"><b>Password</b><input class="entry" type="password" data-f12="WifiPassword" value="secret password"><button data-f12="ScanWifi">Scan</button></div>
+          <!-- Country and Scan in a column at the right, which Scan's width
+               sets; Scan stands in it under Country's field. -->
+          <div class="fields" style="grid-template-columns: max-content minmax(0, 1fr) max-content max-content">
+            <nx-row><label>Name</label><input class="entry" data-f12="WifiName" value="Brandstätter"><label>Country</label><input class="entry" data-f12="WifiCountry" value="AT"></nx-row>
+            <nx-row><label>Password</label><input class="entry" type="password" data-f12="WifiPassword" value="secret password"><button data-f12="ScanWifi" style="grid-column: -2">Scan</button></nx-row>
+          </div>
         </div>
       </fieldset>
     </div>
   </div>
-  <p class="note">Previously takes changes here after it restarts.</p>
+  <p class="note">Previously takes connection and time zone changes after it restarts.</p>
+</nx-window>
+
+<!-- Administration: how the Pi is reached from elsewhere, the web UI, its
+     address at start and UTCP, and the admin's password (approved on
+     November 20, 2026). The note under New Password gives the password's
+     rule, and the kernel says there how a new password's request stands. -->
+<nx-window data-f12="Administration" name="f12-administration" title="Administration" fixed y="8" w="628" closed>
+  <div class="stack">
+    <div class="columns" style="grid-template-columns: 200px 1fr">
+      <fieldset class="group">
+        <legend>Remote Control</legend>
+        <div class="stack" style="gap: var(--reading-gap)">
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="WebUi"><span>Activate Web UI</span></label>
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="AdminAddress"><span>Show Address at Start</span></label>
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="Utcp"><span>UTCP</span></label>
+        </div>
+      </fieldset>
+      <fieldset class="group">
+        <legend>Admin Password</legend>
+        <div class="fields">
+          <nx-row><label>New Password</label><input class="entry" type="password" autocomplete="new-password" minlength="8" maxlength="128" required data-f12="AdminPassword" value="new password"></nx-row>
+          <p class="note" data-f12="AdminPassword">8 to 128 characters.</p>
+          <nx-row><label>Repeat Password</label><input class="entry" type="password" autocomplete="new-password" minlength="8" maxlength="128" required data-f12="AdminPasswordAgain" value="new password"></nx-row>
+          <div class="buttons">
+            <button id="set-admin-password" data-f12="SetAdminPassword">Set Password...</button>
+          </div>
+        </div>
+      </fieldset>
+    </div>
+  </div>
+  <p class="note">Web UI and address changes take effect after Previously restarts. UTCP and a new admin password take effect at once.</p>
+</nx-window>
+
+<!-- Cooling: how the fan runs, at intervals or all the time, and the
+     temperature it speeds up at (#258). Only on a board with a fan
+     connector. -->
+<nx-window data-f12="Cooling" name="f12-cooling" title="Cooling" fixed x="164" y="8" w="628" closed>
+  <fieldset class="group">
+    <legend>Fan</legend>
+    <div class="stack">
+      <div class="two-columns">
+        <label class="two-state"><input type="radio" class="radio" name="fan" data-f12="Fan:0" checked><span>Interval</span></label>
+        <label class="two-state"><input type="radio" class="radio" name="fan" data-f12="Fan:1"><span>Continuous</span></label>
+      </div>
+      <div class="slid"><nx-slider id="fan-on-temp" data-f12="FanOnTemp"></nx-slider><span class="figure" id="fan-on-temp-figure" data-f12="FanOnTemp">60 °C</span></div>
+    </div>
+  </fieldset>
 </nx-window>
 
 <nx-ask id="ask"></nx-ask>
@@ -323,6 +483,23 @@ function choose(list, at) {
   options.forEach((option, each) => option.toggleAttribute("chosen", each === index));
   list.dispatchEvent(new CustomEvent("pick", { detail: index }));
 }
+/* Tab reaches every control, as it does in the kernel's menu. Safari's Tab
+   passes buttons, switches and radio buttons unless its setting to highlight
+   each item is on, and stops at them once they carry a tabindex, so each one
+   gets it, the attention panels' buttons too as the kit makes them. */
+const CONTROLS = "input, button";
+const tabbable = (root) => {
+  const controls = [...(root.querySelectorAll?.(CONTROLS) ?? [])];
+  if (root.matches?.(CONTROLS)) controls.push(root);
+  for (const control of controls) {
+    if (!control.hasAttribute("tabindex")) control.tabIndex = 0;
+  }
+};
+tabbable(document);
+new MutationObserver((changes) => {
+  for (const change of changes) change.addedNodes.forEach(tabbable);
+}).observe(document.body, { childList: true, subtree: true });
+
 /* A selection list takes the arrow keys while it has the focus, which the kit's
    lists do not: the F12 menu has to be usable without a mouse. */
 for (const list of document.querySelectorAll(".options[tabindex]")) {
@@ -362,21 +539,99 @@ fill(byId("networks"), [["Brandstätter", "secure, strong"], ["Bodensee-Gast", "
     option.append(label, signal);
   });
 
-/* The machines, as the Config Editor offers them: raised cells, the chosen one
-   white. */
+/* The three machines as icons, and the models each comes in, in the order of
+   the radio buttons beside them: Standard, Turbo, Color, Turbo Color. A model
+   a machine does not come in is disabled, so the buttons stand in the same
+   place whatever machine is chosen. Each machine and model together is one of
+   Previous's seven (kMachines and kVariants in core/next/next_choices.hpp). */
+const VARIANTS = { STANDARD: 0, TURBO: 1, COLOR: 2, TURBO_COLOR: 3 };
+const MACHINES = [
+  { name: "NeXT Computer", icon: "nextcube", cpu: "68030", variants: 1 },
+  { name: "NeXTcube", icon: "nextcube", cpu: "68040", variants: 2 },
+  { name: "NeXTstation", icon: "nextstation", cpu: "68040", variants: 4 },
+];
+/* The clock of a plain machine and of a Turbo (kPlainMegahertz and
+   kTurboMegahertz in core/next/next_choices.hpp). */
+const PLAIN_MHZ = 25;
+const TURBO_MHZ = 33;
+const isTurbo = (variant) => variant === VARIANTS.TURBO || variant === VARIANTS.TURBO_COLOR;
+/* The model a machine takes when it is chosen: the one chosen where it comes
+   in that one, Standard where it does not. */
+const variantFor = (at, variant) => (variant < MACHINES[at].variants ? variant : VARIANTS.STANDARD);
+
 const machines = byId("machines");
-for (const [name, chosen] of [["NeXT Computer", false], ["NeXTcube", false], ["NeXTcube Turbo", false],
-                              ["NeXTstation", false], ["NeXTstation Turbo", false],
-                              ["NeXTstation Color", false], ["NeXTstation Turbo Color", true]]) {
-  const cell = document.createElement("div");
-  cell.className = "choice";
-  cell.tabIndex = 0;
-  cell.textContent = name;
-  cell.toggleAttribute("chosen", chosen);
-  cell.addEventListener("click", () => {
-    for (const each of machines.children) each.toggleAttribute("chosen", each === cell);
+const variants = [...byId("variants").querySelectorAll("input.radio")];
+const dimension = byId("dimension");
+/* Each cube keeps whether it holds a NeXTdimension; the station never does. */
+const dimensionOf = MACHINES.map(() => false);
+let machineAt = 2;
+let variantAt = VARIANTS.TURBO_COLOR;
+
+const things = MACHINES.map((machine) => {
+  const thing = document.createElement("nx-thing");
+  thing.setAttribute("icon", machine.icon);
+  thing.setAttribute("label", machine.name);
+  thing.tabIndex = 0;
+  machines.append(thing);
+  const cpu = document.createElement("span");
+  cpu.className = "cpu";
+  thing.append(cpu);
+  return thing;
+});
+
+/* Says under each icon the processor it has with the model it would take,
+   marks the chosen machine, and sets the radio buttons to the models it
+   comes in. */
+function showMachine() {
+  things.forEach((thing, at) => {
+    const mhz = isTurbo(variantFor(at, variantAt)) ? TURBO_MHZ : PLAIN_MHZ;
+    thing.querySelector(".cpu").textContent = `${MACHINES[at].cpu}, ${mhz} MHz`;
+    thing.toggleAttribute("chosen", at === machineAt);
+    // The shelf is one stop for Tab, at the machine chosen, as in the menu.
+    thing.tabIndex = at === machineAt ? 0 : -1;
   });
-  machines.append(cell);
+  variants.forEach((radio, variant) => {
+    radio.disabled = variant >= MACHINES[machineAt].variants;
+    radio.checked = variant === variantAt;
+  });
+  /* A station has no NeXTbus, so it shows no switch. Its room stays, so the
+     models above it stand where they stand for a cube. */
+  dimension.closest("label").style.visibility = machineAt === 2 ? "hidden" : "";
+  dimension.checked = machineAt !== 2 && dimensionOf[machineAt];
+  byId("dimension-group").hidden = !dimension.checked;
+}
+dimension.addEventListener("change", () => { dimensionOf[machineAt] = dimension.checked; showMachine(); });
+/* Each change of machine or model shows it, and the ROM follows it. */
+const chooseMachine = (at) => {
+  machineAt = at;
+  variantAt = variantFor(at, variantAt);
+  showMachine();
+  followRom();
+};
+things.forEach((thing, at) => {
+  thing.addEventListener("click", () => chooseMachine(at));
+  /* The arrow keys walk the shelf while it has the focus, as a list's do. */
+  thing.addEventListener("keydown", (event) => {
+    const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (by === undefined) return;
+    event.preventDefault();
+    const next = Math.max(0, Math.min(at + by, things.length - 1));
+    things[next].focus();
+    chooseMachine(next);
+  });
+});
+variants.forEach((radio, variant) => {
+  radio.addEventListener("change", () => { variantAt = variant; showMachine(); followRom(); });
+});
+showMachine();
+
+/* A note bound to a switch (data-f12) says its data-on while the switch is on
+   and its data-off while it is off, again each time it is switched. */
+for (const note of document.querySelectorAll("p.note[data-on]")) {
+  const toggle = document.querySelector(`input.switch[data-f12="${note.dataset.f12}"]`);
+  const show = () => { note.textContent = toggle.checked ? note.dataset.on : note.dataset.off; };
+  toggle.addEventListener("change", show);
+  show();
 }
 
 /* --- the sliders, each with what it sets beside it ------------------------- */
@@ -390,24 +645,50 @@ function slider(id, steps, value, figure) {
   });
 }
 slider("memory", [8, 16, 32, 64, 128].map((mb) => ({ value: mb, label: `${mb} MB`, tick: String(mb) })), 32, "memory-figure");
+slider("dimension-memory", [4, 16, 32, 64].map((mb) => ({ value: mb, label: `${mb} MB`, tick: String(mb) })), 32, "dimension-memory-figure");
 slider("mouse", ["Slowest", "Slow", "Normal", "Fast", "Fastest"].map((name) => ({ value: name, label: name, tick: "" })), "Normal", "mouse-figure");
 slider("size", [80, 85, 90, 95, 100].map((size) => ({ value: size, label: `${size} %`, tick: String(size) })), 100, "size-figure");
 slider("volume", Array.from({ length: 11 }, (_, at) => at * 10).map((level) => ({
   value: level, label: level === 0 ? "Off" : `${level} %`, tick: level % 50 === 0 ? String(level) : "" })), 80, "volume-figure");
-/* How long the boot screen stands, from 2 to 6 s in steps of half a second,
-   3.5 s unless it is changed (phranck on November 1, 2026). */
-slider("boot-time", Array.from({ length: 9 }, (_, at) => 2 + at / 2).map((seconds) => ({
-  value: seconds, label: `${seconds} s`, tick: Number.isInteger(seconds) ? String(seconds) : "" })), 3.5, "boot-time-figure");
 byId("memory").says = "MB";
+byId("dimension-memory").says = "MB";
 byId("size").says = "%";
-byId("boot-time").says = "s";
 byId("volume").says = "%";
 byId("mouse").says = "Mouse";
+/* How long the boot screen's photo stands, 1 to 10 s (PRVSLY_BOOT_SCREEN_SECONDS_MIN
+   and _MAX in core/settings/settings.h), ticks at 1, 5 and 10. */
+slider("boot-seconds", Array.from({ length: 10 }, (_, at) => at + 1).map((seconds) => ({
+  value: seconds, label: `${seconds} s`, tick: seconds === 1 || seconds % 5 === 0 ? String(seconds) : "" })), 4, "boot-seconds-figure");
+byId("boot-seconds").says = "Duration";
+/* The temperature the fan switches on or speeds up at, 40 to 80 °C in steps
+   of 5 (PRVSLY_FAN_ON_TEMP_MIN, _MAX and _STEP in core/settings/settings.h),
+   ticks at 40, 60 and 80. */
+slider("fan-on-temp", Array.from({ length: 9 }, (_, at) => 40 + at * 5).map((celsius) => ({
+  value: celsius, label: `${celsius} °C`, tick: celsius % 20 === 0 ? String(celsius) : "" })), 60, "fan-on-temp-figure");
+byId("fan-on-temp").says = "°C";
+/* The Duration slider is disabled while the boot screen is off, its figure
+   gray as a disabled switch's words, as the kernel's menu has it
+   (Enabled::BootScreenOn in interface/f12/menu_structure.hpp). */
+const bootScreen = document.querySelector('input.switch[data-f12="BootScreen"]');
+const followBootScreen = () => {
+  byId("boot-seconds").toggleAttribute("disabled", !bootScreen.checked);
+  byId("boot-seconds-figure").classList.toggle("disabled", !bootScreen.checked);
+};
+bootScreen.addEventListener("change", followBootScreen);
+followBootScreen();
 
 /* --- one panel at a time, and the keyboard --------------------------------- */
 
 const menu = document.querySelector("nx-menu");
 const entries = [...menu.querySelectorAll("nx-menu-item")];
+/* The panels stand PANEL_GAP to the right of the menu, which is as wide as
+   its widest entry, so they follow the menu's width rather than a place
+   written into each panel's markup. The menu's right edge is rounded as the
+   kernel rounds the menu's width, so a panel starts on a whole pixel. */
+const PANEL_GAP = 8;
+for (const panel of document.querySelectorAll("nx-window[fixed]")) {
+  panel.style.left = `${Math.round(menu.getBoundingClientRect().right) + PANEL_GAP}px`;
+}
 let lit = 1;
 function light(at) {
   lit = (at + entries.length) % entries.length;
@@ -422,11 +703,13 @@ document.addEventListener("nx-open", (event) => {
 
 const ask = byId("ask");
 /* Restart NeXT asks first, as it switches the NeXT off and on at once.
-   Restart Previously and Power Off ask nothing here: the NeXT asks itself
-   whether to shut down, and Previously follows once it has (phranck on
-   November 1, 2026). */
+   Restart Previously and Power Off ask first too, and NeXTSTEP then shuts
+   down before Previously restarts or the Pi switches off (P158). Their words
+   are shown to phranck before they are built. */
 const ACTIONS = {
   "restart-next": { name: "Restart NeXT", text: ["The NeXT is switched off and on again.", "Whatever NeXTSTEP has not saved is lost."], confirm: "Restart", icon: "Workspace" },
+  "restart-previously": { name: "Restart Previously", text: ["NeXTSTEP shuts down first, then Previously restarts."], confirm: "Restart", icon: "Workspace" },
+  "power-off": { name: "Power Off", text: ["NeXTSTEP shuts down first, then the Pi switches off."], confirm: "Power Off", icon: "Workspace" },
 };
 for (const [name, question] of Object.entries(ACTIONS)) {
   menu.querySelector(`nx-menu-item[name="${name}"]`).addEventListener("click", () => {
@@ -438,6 +721,11 @@ for (const [name, question] of Object.entries(ACTIONS)) {
 byId("eject").addEventListener("click", () => ask.ask({
   name: "Eject", text: ["The disk is taken out of the drive.", "Whatever NeXTSTEP has not written to it is lost."],
   confirm: "Eject", cancel: "Cancel", dangerous: true, icon: "Workspace" }));
+/* The Administration panel's Set Password... asks first too, as the new
+   password signs every browser out of the admin. */
+byId("set-admin-password").addEventListener("click", () => ask.ask({
+  name: "Set Admin Password", text: ["The new password replaces the current admin password.", "Every browser has to sign in again."],
+  confirm: "Set Password", cancel: "Cancel", dangerous: true, icon: "Workspace" }));
 
 /* What the front end says when the NeXT stops, in the panel the menu asks its
    questions in: the button Return presses at the right, the other beside it. */
@@ -445,9 +733,11 @@ const MESSAGES = {
   "switched-off": { name: "Switched Off", text: ["The NeXT has switched itself off.", "Switch it on again, or shut Previously down as well."], confirm: "Switch NeXT On", cancel: "Power Off Previously", icon: "Workspace" },
   "halted": { name: "CPU Halted", text: ["The NeXT's CPU halted, as it does with another machine's ROM.", "Choose its ROM in the Machine panel, or restart the NeXT."], confirm: "Restart NeXT", cancel: "Previously Menu...", icon: "Workspace" },
   "stopped": { name: "Previous Stopped", text: ["No ROM for the NeXTcube Turbo: Rev_3.3_v74.BIN is not there.", "The log says more, as the User Guide explains."], confirm: "Restart Previously", cancel: "Power Off Previously", icon: "Workspace" },
-  /* Before the NeXT starts from a disk no drive holds, in place of the
-     minute its ROM waits for one. Shown to phranck before it is built (P121). */
-  "no-start-disk": { name: "No Start Disk", text: ["The NeXT starts from SCSI Disk, and no SCSI drive holds a disk.", "Without one its ROM waits a minute and stops at NeXT>."], confirm: "Previously Menu...", cancel: "Start NeXT", icon: "Workspace" },
+  /* Before the NeXT starts from a disk no drive holds, each message names
+     its drive and offers the same next step. ROM responses differ by ROM. */
+  "no-start-disk": { name: "No Start Disk", text: ["The NeXT starts from SCSI Disk, and no SCSI drive holds a disk.", "Insert a disk or choose another start device."], confirm: "Previously Menu...", cancel: "Start NeXT", icon: "Workspace" },
+  "no-start-optical-disk": { name: "No Start Disk", text: ["The NeXT starts from Optical Disk, and no optical drive holds a disk.", "Insert a disk or choose another start device."], confirm: "Previously Menu...", cancel: "Start NeXT", icon: "Workspace" },
+  "no-start-floppy-disk": { name: "No Start Disk", text: ["The NeXT starts from Floppy Disk, and no floppy drive holds a disk.", "Insert a disk or choose another start device."], confirm: "Previously Menu...", cancel: "Start NeXT", icon: "Workspace" },
 };
 
 function openLit() {
@@ -486,15 +776,54 @@ function listed(rows, chosen) {
   });
   return scroller;
 }
-/* Choose ROM... lists the ROM files in the card's roms folder, each with the
-   machines it starts, as docs/ROMS.txt says, the one in use chosen; the
-   panel wears the machine's picture. Shown to phranck before it is built
+/* The ROM files in the card's roms folder, each with the machines it starts,
+   as card/roms.txt says: `starts` tells whether it starts a machine in a
+   model, numbered as MACHINES and VARIANTS are (RomStarts in
+   emulator/previous/machine/machine_rules.hpp). */
+const ROMS = [
+  { file: "Rev_1.0_v41.BIN", says: "NeXT Computer", starts: (machine) => machine === 0 },
+  { file: "Rev_2.5_v66.BIN", says: "NeXTcube, NeXTstation, NeXTstation Color",
+    starts: (machine, variant) => machine !== 0 && !isTurbo(variant) },
+  { file: "Rev_3.3_v74.BIN", says: "Turbos and Color",
+    starts: (machine, variant) => machine !== 0 && variant !== VARIANTS.STANDARD },
+];
+const VARIANT_NAMES = ["", " Turbo", " Color", " Turbo Color"];
+/* A ROM that does not start the machine and model chosen gives way to the
+   first that does, as Previously finds a machine's ROM where none is
+   chosen. */
+function followRom() {
+  const field = byId("rom");
+  const fits = ROMS.filter((rom) => rom.starts(machineAt, variantAt));
+  if (!fits.some((rom) => rom.file === field.textContent)) field.textContent = fits[0].file;
+}
+/* Choose ROM... lists only the ROMs that start the machine and model chosen,
+   the one in use chosen, in a panel that wears the machine's picture; Choose
+   puts the one chosen in the field. Shown to phranck before it is built
    (P118). */
-byId("choose-rom").addEventListener("click", () => ask.ask({
-  name: "Choose ROM", subtitle: "for the NeXTstation Turbo Color", icon: "nextstation",
-  text: [listed([["Rev_1.0_v41.BIN", "NeXT Computer"], ["Rev_2.5_v66.BIN", "NeXTcube, NeXTstation"],
-                 ["Rev_3.3_v74.BIN", "Turbos and Color"]], 2)],
-  confirm: "Choose", cancel: "Cancel" }));
+byId("choose-rom").addEventListener("click", () => {
+  const machine = MACHINES[machineAt];
+  const roms = ROMS.filter((rom) => rom.starts(machineAt, variantAt));
+  const field = byId("rom");
+  const list = listed(roms.map((rom) => [rom.file, rom.says]), Math.max(roms.findIndex((rom) => rom.file === field.textContent), 0));
+  ask.ask({ name: "Choose ROM", subtitle: `for the ${machine.name}${VARIANT_NAMES[variantAt]}`, icon: machine.icon,
+            text: [list], confirm: "Choose", cancel: "Cancel" })
+    .then((chose) => {
+      const at = [...list.querySelector(".options").children].findIndex((option) => option.hasAttribute("chosen"));
+      if (chose && at >= 0) field.textContent = roms[at].file;
+    });
+});
+/* The NeXTdimension's button lists its own ROMs alone. */
+byId("choose-dimension-rom").addEventListener("click", () => {
+  const roms = [{ file: "ND_step1_v43.BIN", says: "NeXTdimension" }];
+  const field = document.querySelector('nx-field[data-f12="DimensionRom"]');
+  const list = listed(roms.map((rom) => [rom.file, rom.says]), Math.max(roms.findIndex((rom) => rom.file === field.textContent), 0));
+  ask.ask({ name: "Choose ROM", subtitle: "for the NeXTdimension", icon: MACHINES[machineAt].icon,
+            text: [list], confirm: "Choose", cancel: "Cancel" })
+    .then((chose) => {
+      const at = [...list.querySelector(".options").children].findIndex((option) => option.hasAttribute("chosen"));
+      if (chose && at >= 0) field.textContent = roms[at].file;
+    });
+});
 /* A card to browse: what each folder holds, a folder's name ending in "/".
    Only folders and disk images are listed, as the Open panel lists only what
    the application can open. */

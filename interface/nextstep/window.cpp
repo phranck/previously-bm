@@ -26,13 +26,9 @@ namespace {
 constexpr int kBarInset = kit::kFrameLine + kit::kTitleLedge;
 /// From the bar's edge to the title's room: the inset, a button and the gap.
 constexpr int kTitleRoomInset = kit::kTitleInset + kit::kWindowButton + kit::kTitleGap;
-/// How far an attention panel's shadow lies off it, right and down: `4`
-/// pixels, `nx-ask .panel`'s `box-shadow` in the kit
-/// (`admin/interface/nextstep.css`), which writes it as a number rather than
-/// a token.
-constexpr int kAskShadowOffset = 4;
-/// How much the shadow darkens what it falls on: 35 percent black, the
-/// shadow's `rgba(0,0,0,.35)`, as a share of `kFullCoverage`, rounded.
+/// How much an attention panel's shadow darkens what it falls on: 35
+/// percent black, the shadow's `rgba(0,0,0,.35)`, as a share of
+/// `kFullCoverage`, rounded.
 constexpr std::uint8_t kAskShadowCoverage = 89;
 
 /**
@@ -99,23 +95,34 @@ Rect DrawBar(Canvas &canvas, const Rect &frame, WindowState state) {
   return bar;
 }
 
-}  // namespace
+/**
+ * @brief The row a bar's buttons stand on.
+ * @param bar The bar.
+ * @return Their top row: centered in the bar's rows above its shadow.
+ */
+int ButtonTop(const Rect &bar) { return bar.top + ((kit::kTitleBar - kit::kWindowButton) / kSides); }
 
-void DrawWindow(Canvas &canvas, const Rect &frame, std::string_view title, WindowState state) {
-  DrawFrame(canvas, frame);
-  const Rect bar = DrawBar(canvas, frame, state);
-  const int button_top = bar.top + ((kit::kTitleBar - kit::kWindowButton) / kSides);
-  DrawPicture(canvas, {.column = bar.left + kit::kTitleInset, .row = button_top}, kit::kWbtnMini);
-  DrawPicture(canvas, {.column = bar.left + bar.width - kit::kTitleInset - kit::kWindowButton, .row = button_top},
+/**
+ * @brief Draws the close button at a bar's right inset.
+ * @param canvas Where.
+ * @param bar The bar.
+ */
+void DrawCloseButton(Canvas &canvas, const Rect &bar) {
+  DrawPicture(canvas, {.column = bar.left + bar.width - kit::kTitleInset - kit::kWindowButton, .row = ButtonTop(bar)},
               kit::kWbtnClose);
-  DrawTitle(canvas, bar, title);
 }
 
-void DrawAttentionPanel(Canvas &canvas, const Rect &frame) {
+/**
+ * @brief Draws an attention panel's shadow, frame, face and bar.
+ * @param canvas Where.
+ * @param frame The panel.
+ * @return The bar, for what stands on it.
+ */
+Rect DrawPanel(Canvas &canvas, const Rect &frame) {
   // The shadow first, so the panel covers the part of it under the panel:
   // what shows is a strip down the right and one along the foot.
-  const Rect shadow{.left = frame.left + kAskShadowOffset,
-                    .top = frame.top + kAskShadowOffset,
+  const Rect shadow{.left = frame.left + kPanelShadowOffset,
+                    .top = frame.top + kPanelShadowOffset,
                     .width = frame.width,
                     .height = frame.height};
   for (int row = shadow.top; row < shadow.top + shadow.height; row++) {
@@ -124,7 +131,21 @@ void DrawAttentionPanel(Canvas &canvas, const Rect &frame) {
     }
   }
   DrawFrame(canvas, frame);
-  DrawBar(canvas, frame, WindowState::Active);
+  return DrawBar(canvas, frame, WindowState::Active);
 }
+
+}  // namespace
+
+void DrawWindow(Canvas &canvas, const Rect &frame, std::string_view title, WindowState state) {
+  DrawFrame(canvas, frame);
+  const Rect bar = DrawBar(canvas, frame, state);
+  DrawPicture(canvas, {.column = bar.left + kit::kTitleInset, .row = ButtonTop(bar)}, kit::kWbtnMini);
+  DrawCloseButton(canvas, bar);
+  DrawTitle(canvas, bar, title);
+}
+
+void DrawAttentionPanel(Canvas &canvas, const Rect &frame) { DrawPanel(canvas, frame); }
+
+void DrawNotificationPanel(Canvas &canvas, const Rect &frame) { DrawCloseButton(canvas, DrawPanel(canvas, frame)); }
 
 }  // namespace prvsly::nextstep

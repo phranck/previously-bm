@@ -5,7 +5,8 @@
 // a picture is copied only at the frame after it was asked for, a capture
 // without a frame buffer, a size or a frame says which, a picture in place of
 // the emulator's is what is copied, the pixels are the PPM without its
-// header, and two readers that wait at once share one copy.
+// header, two readers that wait at once share one copy, and a copy made
+// after its reader gave up is no later reader's picture.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -13,6 +14,7 @@
 //
 
 #include "core/screenshot/screen_capture.hpp"
+#include "core/testing/allocation_failure.hpp"
 #include "core/testing/check.hpp"
 
 #include <algorithm>
@@ -26,6 +28,7 @@ using prvsly::Capture;
 using prvsly::CaptureResult;
 using prvsly::ScreenCapture;
 using prvsly::test::Check;
+using prvsly::test::SetAllocationFailure;
 
 constexpr const char *kName = "screen capture";
 constexpr int kPitch = 4;                 ///< The test buffer's pixels a row.
@@ -85,6 +88,16 @@ void TestNothingIsCopiedUnasked() {
   Check(g_nWaits == prvsly::kCaptureWaitMs / prvsly::kCapturePollMs, kName, "and the wait for one ends after its time");
 }
 
+void TestACopyMadeAfterItsReaderGaveUpIsNoPicture() {
+  ScreenCapture capture;
+  Show(capture, {.left = 0, .top = 0, .width = 2, .height = 1});
+  Check(capture.Take(WaitForNothing).result == CaptureResult::kNoFrame, kName, "a reader whose frame does not come gives up");
+  capture.Present();
+  Check(capture.Take(WaitForNothing).result == CaptureResult::kNoFrame, kName,
+        "the frame copied after it gave up, which is older than the next reader, is not that reader's picture");
+  Check(capture.Take(WaitForAFrame).result == CaptureResult::kTaken, kName, "a reader whose frame comes gets it");
+}
+
 void TestWhatCannotBeCopiedSaysWhy() {
   ScreenCapture capture;
   g_pCapture = &capture;
@@ -132,6 +145,16 @@ void TestTwoReadersAtOnceShareTheCopy() {
   Check(capture.Take(WaitForNothing).result == CaptureResult::kNoFrame, kName, "once both have it, a new reader waits for a frame of its own");
 }
 
+void TestNoMemory() {
+  SetAllocationFailure(true);
+  ScreenCapture capture;
+  Show(capture, {.left = 0, .top = 0, .width = 2, .height = 1});
+  const Capture refused = capture.Take(WaitForAFrame);
+  Check(refused.result == CaptureResult::kNoMemory && refused.ppm.empty() && refused.Pixels().empty(), kName, "a capture without buffer space reports no memory and no picture");
+  SetAllocationFailure(false);
+  Check(capture.Take(WaitForAFrame).result == CaptureResult::kTaken, kName, "and the next capture works once memory is available again");
+}
+
 void TestTheMachineHasOneCapture() { Check(&prvsly::TheScreenCapture() == &prvsly::TheScreenCapture(), kName, "the board and its readers share one capture"); }
 
 }  // namespace
@@ -139,9 +162,11 @@ void TestTheMachineHasOneCapture() { Check(&prvsly::TheScreenCapture() == &prvsl
 int main() {
   TestAPictureIsCopiedAtTheNextFrame();
   TestNothingIsCopiedUnasked();
+  TestACopyMadeAfterItsReaderGaveUpIsNoPicture();
   TestWhatCannotBeCopiedSaysWhy();
   TestAPictureInPlaceOfTheEmulatorsIsCopied();
   TestTwoReadersAtOnceShareTheCopy();
+  TestNoMemory();
   TestTheMachineHasOneCapture();
   return prvsly::test::Finish();
 }

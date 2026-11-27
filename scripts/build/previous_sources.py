@@ -55,7 +55,6 @@ OPTIONS = on_options()
 REPLACED = {
     "": {
         "main.c": "its main() and SDL main loop; emulator/previous/machine/ runs the CPU on the one thread there is",
-        "NextBus.cpp": "the NeXTbus with the NeXTdimension board; emulator/previous/bus/ has the bus without it",
         "enet_slirp.c": "SLiRP on a thread of its own; emulator/previous/network/ runs it on the emulator's",
         "enet_pcap.c": "the host's network card through libpcap, which no build has",
         "scandir.c": "scandir() and alphasort() for C libraries without them; only the SDL file selector calls them",
@@ -65,15 +64,19 @@ REPLACED = {
         "rpc/udpsocket.c": "the same, for UDP",
         "rpc/tcpsocket.c": "the same, for TCP",
     },
+    "dimension": {
+        "nd_sdl.cpp": "the NeXTdimension's SDL windows and repaint thread; emulator/previous/screen/nd_sdl.cpp holds no host window",
+        "i860.cpp": "Previous's noncommercial i860 core; emulator/dimension/ uses MAME's BSD-licensed core instead",
+        "i860dis.cpp": "the disassembler of Previous's noncommercial i860 core, which is not imported",
+    },
 }
 
 # The folders src/CMakeLists.txt adds whose sources are read here.
-READ_FOLDERS = ("cpu", "softfloat", "dsp", "debug", "slirp")
+READ_FOLDERS = ("cpu", "softfloat", "dsp", "debug", "slirp", "dimension")
 
 # The folders it adds that no build here compiles, each with its reason.
 LEFT_OUT_FOLDERS = {
-    "gui-sdl": "the SDL front end, whose functions emulator/previous/ and the menu in src/port/ have",
-    "dimension": "the NeXTdimension board, an i860 on a thread of its own",
+    "gui-sdl": "the SDL front end, whose functions emulator/previous/ and the F12 menu in interface/f12/ have",
     "ditool": "a separate disk image tool",
 }
 
@@ -210,6 +213,7 @@ def lists(previous_src=PREVIOUS_SRC, zlib=ZLIB):
         "PREVIOUS_DSP_SRCS": library_sources(previous_src, "dsp"),
         "PREVIOUS_DEBUG_SRCS": library_sources(previous_src, "debug"),
         "PREVIOUS_SLIRP_SRCS": library_sources(previous_src, "slirp"),
+        "PREVIOUS_DIMENSION_SRCS": library_sources(previous_src, "dimension"),
         "ZLIB_SRCS": sources(read(os.path.join(zlib, "CMakeLists.txt")).variables.get("ZLIB_SRCS", []), "zlib"),
     }
 

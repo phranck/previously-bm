@@ -8,17 +8,32 @@
 #include "boards/raspberry-pi/kernel/pi_kernel.hpp"
 
 #include "boards/raspberry-pi/admin/admin_start.hpp"
+#include "boards/raspberry-pi/circle/card_core_call.hpp"
 #include "boards/raspberry-pi/circle/clock.hpp"
+#include "boards/raspberry-pi/circle/core0_call.hpp"
+#include "boards/raspberry-pi/circle/core_event.hpp"
+#include "boards/raspberry-pi/circle/prompt_rounds.hpp"
+#include "boards/raspberry-pi/gpio/scsi_led.hpp"
 #include "boards/raspberry-pi/kernel/idle_wait.hpp"
 #include "boards/raspberry-pi/kernel/log_source.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/network/link.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
+#include "boards/raspberry-pi/storage/card_devices.hpp"
+#include "core/cooling/fan_policy.hpp"
+#include "core/cooling/fan_settings.hpp"
 #include "core/settings/settings.h"
+#include "core/settings/utcp_open.hpp"
+#include "core/text/text_line.hpp"
 #include "host/log.h"
+#include "host/system.h"
+#include "interface/admin-board/live_readings.hpp"
 
 #include <circle/bcmpropertytags.h>
 #include <circle/bcmwatchdog.h>
+#include <circle/devicetreeblob.h>
+#include <circle/machineinfo.h>
+#include <circle/screen.h>
 #include <circle/startup.h>
 #include <circle/synchronize.h>
 #include <circle_glue.h>
@@ -27,8 +42,14 @@
 #include "boards/raspberry-pi/kernel/pi5_power_button.hpp"
 #endif
 
+#if PRVSLY_TEST_API
+#include "boards/raspberry-pi/profiler/sampler.hpp"
+#endif
+
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -43,6 +64,8 @@ namespace {
 /// The serial port's speed, in bits a second: `115200`, which a terminal on
 /// GPIO14 and GPIO15 has to be set to.
 constexpr unsigned kSerialBaud = 115200;
+/// The IPI that wakes core 0 for a call from core 1. The profiler uses `IPI_USER`.
+constexpr unsigned kCore0CallIpi = IPI_USER + 1;
 /// The serial port on GPIO14/15, as on every board: Circle's device number
 /// `0`, which the Pi 5's kernel asks for. Circle's default on the Pi 5 is
 /// the 3-pin debug connector, which the Pi 500 lacks (Circle,
@@ -53,6 +76,38 @@ constexpr unsigned kSerialGpio14 = 0;
 /// `cmdline.txt`: `"/previously.cfg"`, `PRVSLY_SETTINGS_FILE` in the card's
 /// root. `StartCard()` loads it, and its saves go there.
 constexpr const char *kSettingsFile = "/" PRVSLY_SETTINGS_FILE;
+/// The log's name for a Compute Module's eMMC as the card's storage:
+/// `"eMMC"` (`Kernel::OpenCard()`).
+constexpr const char *kEmmcName = "eMMC";
+/// The log's name for an SD card as the card's storage: `"SD card"`
+/// (`Kernel::OpenCard()`).
+constexpr const char *kSdCardName = "SD card";
+/// The log's name for a USB stick or SSD as the card's storage:
+/// `"USB drive"` (`Kernel::OpenCard()`).
+constexpr const char *kUsbDriveName = "USB drive";
+/// Circle's name for the first USB mass storage device, a block device:
+/// `"umsd1"` (`lib/usb/usbmassdevice.cpp`), the device Circle's
+/// `addon/fatfs/diskio.cpp` reads for the volume `card::kUsbVolume`.
+constexpr const char *kUsbDriveDevice = "umsd1";
+/// The device tree's node where the bootloader says how the Pi started:
+/// `"/chosen/bootloader"` (Raspberry Pi documentation, "Device Trees,
+/// overlays, and parameters", `/chosen/bootloader`).
+constexpr const char *kBootloaderNode = "/chosen/bootloader";
+/// Its property for the medium the Pi started from: `"boot-mode"`, one
+/// 32-bit word holding a `BOOT_ORDER` value, such as `card::kBootModeUsbMsd`.
+constexpr const char *kBootModeProperty = "boot-mode";
+/// What a failed start names when the board's own storage comes first and
+/// none of the card's storage opens: `"the SD card"`.
+constexpr std::string_view kSdCardStep = "the SD card";
+/// What it names when the board's own storage comes first and a storage
+/// opens without a file system FatFs mounts: `"the SD card's file system"`.
+constexpr std::string_view kSdCardFileSystemStep = "the SD card's file system";
+/// What it names after a start from USB when none of the card's storage
+/// opens: `"the USB drive"`.
+constexpr std::string_view kUsbDriveStep = "the USB drive";
+/// What it names after a start from USB when a storage opens without a
+/// file system FatFs mounts: `"the USB drive's file system"`.
+constexpr std::string_view kUsbDriveFileSystemStep = "the USB drive's file system";
 /// The logger's text is copied to a new log file in pieces of this size:
 /// `512` bytes, a buffer on the stack, until the logger has none left.
 constexpr std::size_t kLogCopyBytes = 512;
@@ -64,32 +119,97 @@ constexpr unsigned kUartDrainMs = 100;
 /// `PowerOff()` sends it before the halt, as Linux does.
 constexpr u32 kTagNotifyReboot = 0x00030048;
 
+/// What a failed start says before the step that failed: `"Cannot start "`.
+constexpr std::string_view kCannotStart = "Cannot start ";
+/// What the screen says before that: `"Previously: "`, so the person at the
+/// Pi knows which program speaks.
+constexpr std::string_view kScreenPrefix = "Previously: ";
+/// The screen's size for Circle's text output: `0` by `0`, the display's own
+/// (`CScreenDevice`).
+constexpr unsigned kDisplayOwnSize = 0;
+
 /**
- * @brief Logs that a step of the start failed: `"Cannot start "` and the
- *        step, as an error.
- * @param step What failed, such as `"the timer"`, `"the SD card"`,
- *        `"stdio"`, `"USB"`, `"the display"` or `"the cores"`.
- * @return `false`, for the start to return.
+ * @brief The medium the Pi started from, as the bootloader put it into the
+ *        device tree it hands the kernel.
+ * @return `boot-mode` of `/chosen/bootloader`, a `BOOT_ORDER` value such as
+ *         `card::kBootModeSdCard` or `card::kBootModeUsbMsd`; `std::nullopt`
+ *         without a device tree, without the node or the property, or with
+ *         a property that is not one 32-bit word.
  */
-bool StartFailed(std::string_view step) {
-  LogLine(kKernelLogSource, LogError) << "Cannot start " << step;
-  return false;
+std::optional<std::uint32_t> BootMode() {
+  const CDeviceTreeBlob *tree = CMachineInfo::Get()->GetDTB();
+  if (tree == nullptr) {
+    return std::nullopt;
+  }
+  const TDeviceTreeNode *node = tree->FindNode(kBootloaderNode);
+  if (node == nullptr) {
+    return std::nullopt;
+  }
+  const TDeviceTreeProperty *property = tree->FindProperty(node, kBootModeProperty);
+  if (property == nullptr || tree->GetPropertyValueLength(property) != sizeof(std::uint32_t)) {
+    return std::nullopt;
+  }
+  return tree->GetPropertyValueWord(property, 0);
+}
+
+/**
+ * @brief The log's name for a storage of the card.
+ * @param device The storage.
+ * @return `kEmmcName`, `kUsbDriveName` or `kSdCardName`.
+ */
+const char *StorageName(card::Device device) {
+  switch (device) {
+  case card::Device::EmbeddedMmc:
+    return kEmmcName;
+  case card::Device::UsbDrive:
+    return kUsbDriveName;
+  case card::Device::SdCard:
+    break;
+  }
+  return kSdCardName;
 }
 
 }  // namespace
 
+bool Kernel::StartFailed(std::string_view step) {
+  LogLine(kKernelLogSource, LogError) << kCannotStart << step;
+  if (!m_bPictureStarted) {
+    // Circle's text output takes the firmware's framebuffer, which nothing
+    // holds yet; without a display it fails and the screen stays dark.
+    static CScreenDevice screen(kDisplayOwnSize, kDisplayOwnSize);
+    if (screen.Initialize()) {
+      TextLine line;
+      line << kScreenPrefix << kCannotStart << step << '\n';
+      static_cast<void>(screen.Write(line.View().data(), line.View().size()));
+    }
+  }
+  return false;
+}
+
 Kernel *Kernel::s_pThis = nullptr;
 
-EmulatorCores::EmulatorCores(CMemorySystem *memory, Core1Beat &beat, CoreMeters &meters, Workers &workers)
-    : CMultiCoreSupport(memory), m_pBeat(&beat), m_pMeters(&meters), m_pWorkers(&workers) {}
+EmulatorCores::EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers,
+                             const CoreTasks &tasks)
+    : CMultiCoreSupport(memory), m_pBeat(&beat), m_pMeters(&meters), m_pWorkers(&workers), m_Tasks(tasks) {}
 
 void EmulatorCores::Launch() {
   m_bLaunch.store(true, std::memory_order_release);
-  DataSyncBarrier();
-  SendEvent();
+  WakeWaitingCores();
 }
 
+#if PRVSLY_TEST_API
+void EmulatorCores::IPIHandler(unsigned nCore, unsigned nIPI) {
+  if (!profiler::HandleIpi(nIPI)) {
+    CMultiCoreSupport::IPIHandler(nCore, nIPI);
+  }
+}
+#endif
+
 void EmulatorCores::Run(unsigned nCore) {
+#if PRVSLY_TEST_API
+  // The profiler's interrupt is private to a core, which enables it for itself; core 0 did in Kernel::Start().
+  profiler::EnableOnThisCore();
+#endif
   if (nCore == kEmulatorCore) {
     {
       const IdleWait wait(*m_pMeters, nCore);
@@ -108,8 +228,19 @@ void EmulatorCores::Run(unsigned nCore) {
   }
   // Every other core Circle starts is a worker. A post sends the event after
   // its job is in the queue, so a post between RunAll() and the wait ends the
-  // wait at once.
+  // wait at once, and so does a function given to the spare core.
   for (;;) {
+    // The spare core's function keeps the core until it returns, and the
+    // queue's jobs are the other workers' meanwhile.
+    if (nCore == kSpareCore && m_Tasks.spare->RunIfGiven()) {
+      continue;
+    }
+    // Core 0 yields to its scheduler while core 3 runs its card call, and
+    // waits for interrupts between, so the IPI wakes it to look.
+    if (nCore == kCardCore && m_Tasks.card->RunIfGiven()) {
+      SendIPI(kKernelCore, kCore0CallIpi);
+      continue;
+    }
     m_pWorkers->RunAll();
     const IdleWait wait(*m_pMeters, nCore);
     WaitForEvent();
@@ -125,11 +256,11 @@ Kernel::Kernel()
       m_Timer(&m_Interrupt),
       m_Logger(m_KernelOptions.GetLogLevel(), &m_Timer),
       m_CpuThrottle(CPUSpeedMaximum),
-      m_Emmc(&m_Interrupt, &m_Timer, &m_ActLed),
       m_Usb(&m_Interrupt, &m_Timer, TRUE),
       m_Console(&m_Serial, &m_Log),
-      m_Cores(CMemorySystem::Get(), m_Core1Beat, m_Meters, m_Workers),
-      m_Av(m_Settings, m_Log, m_Core1Beat, m_Workers) {
+      m_Cores(CMemorySystem::Get(), m_Core1Beat, m_Meters, m_Workers, {.spare = &m_SpareTask, .card = &m_CardTask}),
+      m_Av(m_Settings, m_Log, m_Core1Beat, m_Workers, m_Meters),
+      m_BoardSource(m_Meters, m_Av.Sound()) {
   s_pThis = this;
 }
 
@@ -148,16 +279,22 @@ bool Kernel::Start() {
   if (!StartCard() || !StartConsole()) {
     return false;
   }
+  StartFans();
   StartNetwork(m_Settings);
-  StartAdminServer(m_Settings, m_Meters);
+  StartAdminServer(m_Settings, m_Meters, m_Av.Sound());
   m_Log.Flush();
-  if (!m_Usb.Initialize()) {
+  if (!StartUsb()) {
     return StartFailed("USB");
   }
   m_Log.Flush();
-  if (!m_Av.Initialize(m_Interrupt)) {
-    return StartFailed("the display");
-  }
+  // Without a display the Pi runs headless, so the display stops no start.
+  m_Av.Initialize(m_Interrupt);
+  m_bPictureStarted = true;
+  f12::SetLiveBoardSource(m_BoardSource);
+#if PRVSLY_TEST_API
+  // The profiler's handler is connected before the other cores start and enable its interrupt.
+  profiler::Connect(m_Interrupt);
+#endif
   const bool cores = m_Cores.Initialize();
   m_Log.Flush();
   return cores || StartFailed("the cores");
@@ -171,15 +308,92 @@ bool Kernel::StartLog() {
   return true;
 }
 
-bool Kernel::StartCard() {
-  if (!m_Emmc.Initialize()) {
-    return StartFailed("the SD card");
+bool Kernel::StartUsb() {
+  if (!m_UsbStarted.has_value()) {
+    m_UsbStarted = m_Usb.Initialize() != FALSE;
   }
-  if (card::Mount(m_FileSystem) != card::Result::Ok) {
-    return StartFailed("the SD card's file system");
+  return *m_UsbStarted;
+}
+
+bool Kernel::OpenStorage(card::Device device) {
+  if (device == card::Device::UsbDrive) {
+    return StartUsb() && m_DeviceNames.GetDevice(kUsbDriveDevice, TRUE) != nullptr;
+  }
+  if (m_Emmc.has_value()) {
+    // Circle's CEMMCDevice keeps its name emmc1 after it goes, so a second one would be found under the first's name.
+    return false;
+  }
+  const bool embedded = device == card::Device::EmbeddedMmc;
+  m_Emmc.emplace(&m_Interrupt, &m_Timer, &m_ActLed, embedded ? CEMMCDevice::EmbeddedMMC : CEMMCDevice::SDCardOnBoard);
+  if (m_Emmc->Initialize()) {
+    return true;
+  }
+  m_Emmc.reset();
+  return false;
+}
+
+Kernel::CardOpening Kernel::OpenCard(std::span<const card::Device> devices) {
+  CardOpening opening = CardOpening::NoStorage;
+  for (const card::Device device : devices) {
+    if (!OpenStorage(device)) {
+      continue;
+    }
+    if (card::Mount(m_FileSystem, device) == card::Result::Ok) {
+      LogLine(kKernelLogSource, LogNotice) << "Card on the " << StorageName(device);
+      return CardOpening::Mounted;
+    }
+    LogLine(kKernelLogSource, LogWarning) << "No file system on the " << StorageName(device);
+    opening = CardOpening::NoFileSystem;
+  }
+  return opening;
+}
+
+bool Kernel::StartCard() {
+  const std::optional<std::uint32_t> boot_mode = BootMode();
+  if (boot_mode.has_value()) {
+    LogLine(kKernelLogSource, LogNotice) << "Boot mode " << *boot_mode;
+  } else {
+    LogLine(kKernelLogSource, LogNotice) << "No boot mode in the device tree";
+  }
+  // DevicesToTry() never gives an empty list.
+  const std::span<const card::Device> devices = card::DevicesToTry(prvsly_which_board(), boot_mode);
+  const bool usb_first = devices.front() == card::Device::UsbDrive;
+  switch (OpenCard(devices)) {
+  case CardOpening::NoStorage:
+    return StartFailed(usb_first ? kUsbDriveStep : kSdCardStep);
+  case CardOpening::NoFileSystem:
+    return StartFailed(usb_first ? kUsbDriveFileSystemStep : kSdCardFileSystemStep);
+  case CardOpening::Mounted:
+    break;
   }
   m_Settings.Load(kSettingsFile);
+  // What the admin reads on core 0 while core 1's F12 menu rewrites the settings.
+  prvsly_next_settle_card_root();
+  SetUtcpOpen(m_Settings.On(PRVSLY_SETTING_UTCP, PRVSLY_SETTING_UTCP_DEFAULT));
+  SetFanMode(FanModeFromSetting(m_Settings.Text(PRVSLY_SETTING_FAN, PRVSLY_SETTING_FAN_DEFAULT)));
+  SetFanOnTemp(m_Settings.Integer(PRVSLY_SETTING_FAN_ON_TEMP, PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT));
+  const int configured = m_Settings.Integer(PRVSLY_SETTING_SCSI_LED_GPIO, PRVSLY_SETTING_SCSI_LED_GPIO_DEFAULT);
+  if (const std::optional<unsigned> pin = ScsiLedPin(configured, FanPin{m_KernelOptions.GetGPIOFanPin()})) {
+    static_cast<void>(m_ScsiActivity.Start(*pin));
+    LogLine(kKernelLogSource, LogNotice) << "SCSI activity LED on GPIO " << *pin;
+  } else if (configured >= 0) {
+    LogLine(kKernelLogSource, LogWarning) << "SCSI activity LED: GPIO " << configured << " is not available";
+  }
   return true;
+}
+
+void Kernel::StartFans() {
+  const unsigned throttle_fan = m_KernelOptions.GetGPIOFanPin();
+  m_bThrottleSwitchesFan = throttle_fan != kNoFanPin;
+#if RASPPI >= 5
+  if (m_Fan.Start()) {
+    // The settings are stored, so the first look runs by them.
+    m_Fan.Update(m_CpuThrottle, ClockNow());
+  }
+  // The fan connector's pin is the PWM's once it starts, whatever Circle's
+  // CPU throttle set it to as it was constructed.
+  m_bThrottleSwitchesFan = m_bThrottleSwitchesFan && !m_Fan.Drives(throttle_fan);
+#endif
 }
 
 bool Kernel::StartConsole() {
@@ -202,6 +416,7 @@ bool Kernel::StartConsole() {
 void Kernel::AttachUsbDevices() {
   m_Keyboards.Attach(m_DeviceNames);
   m_Mouse.Attach(m_DeviceNames);
+  m_Av.AttachUsbSound(m_DeviceNames);
 }
 
 void Kernel::Run() {
@@ -209,6 +424,7 @@ void Kernel::Run() {
   m_Log.Flush();
   m_bStarting.store(false, std::memory_order_release);
   m_Cores.Launch();
+  m_bCardCoreOpen.store(true, std::memory_order_release);
 
   // Interrupts keep being handled on core 0, between the looks below.
   Core1Watch watch;
@@ -217,22 +433,66 @@ void Kernel::Run() {
       AttachUsbDevices();
     }
     const ClockTicks now = ClockNow();
+    // The activity output extends or ends the LED's pulse on this clock.
+    m_ScsiActivity.Update(now);
     ReportCore1(watch.Look(m_Core1Beat.Count(), now));
 #if RASPPI >= 5
     if (m_PowerButton.Update(Pi5PowerButtonDown(), now)) {
       LogLine(kKernelLogSource, LogNotice) << "Power button: Shut Down";
-      prvsly_next_request_power(PRVSLY_POWER_OFF);
+      // The person at the Pi pressed it, and answers NeXTSTEP's Power panel.
+      prvsly_next_press_power();
     }
+    m_Fan.Update(m_CpuThrottle, now);
 #endif
+    if (m_bThrottleSwitchesFan) {
+      // With a fan of its own, every 4 s it switches the fan on above
+      // `socmaxtemp` and off 5 C below it, and leaves the clock alone
+      // (Circle, `lib/cputhrottle.cpp:182` to `:208`); in between it returns
+      // at once.
+      static_cast<void>(m_CpuThrottle.Update());
+    }
+    if (m_Core0Task.RunIfGiven()) {
+      WakeWaitingCores();
+    }
     // Core 0 is a worker too, between its interrupts, which keep their order
     // since they interrupt a job as they interrupt anything else. Core 0
     // waits for interrupts, not events, so a post wakes the other workers
     // first, and core 0 runs what is left at its next interrupt.
     m_Workers.RunAll();
+    // Core 0 is the only owner of Circle's cooperative scheduler and its tasks.
+    CScheduler::Get()->Yield();
     // The wait ends when its interrupt is taken, so the handlers' time is core 0's busy time.
-    AwaitInterrupt(m_Meters, kKernelCore);
+    // It is left out for a short while after a request arrived at the admin or a piece of its answer waited (`PromptRoundsWanted()`), so a frame that crosses several tasks does not wait for a tick at each hand-over.
+    if (!PromptRoundsWanted(ClockNowCount())) {
+      AwaitInterrupt(m_Meters, kKernelCore);
+    }
   }
 }
+
+void Kernel::RunCore0(CoreTask::Function function, void *context) {
+  if (CMultiCoreSupport::ThisCore() == kKernelCore) {
+    function(context);
+    return;
+  }
+  // Core 0 sends the event once a call returned, which also ends the wait for a free task.
+  m_Core0Task.HandOver(
+      function, context, [] { CMultiCoreSupport::SendIPI(kKernelCore, kCore0CallIpi); },
+      [this] {
+        const IdleWait wait(m_Meters, kEmulatorCore);
+        WaitForEvent();
+      });
+}
+
+void Kernel::RunCardCall(CoreTask::Function function, void *context) {
+  if (CMultiCoreSupport::ThisCore() != kKernelCore || !m_bCardCoreOpen.load(std::memory_order_acquire)) {
+    function(context);
+    return;
+  }
+  // Core 3 waits for the workers' event; core 0's other tasks run while it waits.
+  m_CardTask.HandOver(function, context, [] { WakeWaitingCores(); }, [this] { m_pCardWait(); });
+}
+
+void Kernel::YieldForCardCall() { CScheduler::Get()->Yield(); }
 
 void Kernel::ReportCore1(const WatchEvent &event) {
   switch (event.kind) {
@@ -247,9 +507,8 @@ void Kernel::ReportCore1(const WatchEvent &event) {
     // The line is on the serial port now, and reaches the file once core 1
     // moves again. Core 0 never writes the file itself: core 1 may be stuck
     // inside FatFs with the card's volume locked, reading the NeXT's disk,
-    // and the lock spins (Circle's addon/fatfs/ffsystem.cpp:78, a
-    // CGenericLock built without NO_BUSY_WAIT), which would stop USB and
-    // the Pi 5's power button with core 0.
+    // and this loop would wait in its card call (`RunCardCall()`) until core
+    // 1 lets go, with USB's plug and play and the Pi 5's power button.
     break;
   }
 }
@@ -291,6 +550,8 @@ void Kernel::PowerOff() {
 void Kernel::PanicHandler() {
   Kernel *kernel = Kernel::Get();
   if (kernel != nullptr) {
+    // Core 3 may be halted already, so the log's card calls run where the panic is.
+    kernel->m_bCardCoreOpen.store(false, std::memory_order_release);
     kernel->m_Log.Flush();
   }
 }
@@ -314,6 +575,10 @@ bool Kernel::SetLogDestination(int destination) {
   return true;
 }
 
+void RunOnCore0(CoreTask::Function function, void *context) { Kernel::Get()->RunCore0(function, context); }
+
+void RunOnCardCore(CoreTask::Function function, void *context) { Kernel::Get()->RunCardCall(function, context); }
+
 }  // namespace prvsly
 
 /**
@@ -322,7 +587,9 @@ bool Kernel::SetLogDestination(int destination) {
  *
  * A crash during the start then leaves the log so far, with the crash
  * report, on the card before the Pi halts. The display's start calls it
- * (`boards/raspberry-pi/picture/video_output.cpp`).
+ * (`boards/raspberry-pi/picture/video_output.cpp`), and `main()` before the
+ * cores halt after a failed start, so the line that says which step failed
+ * reaches the card (`boards/raspberry-pi/kernel/boot.cpp`).
  */
 void FlushStartupLog() {
   prvsly::Kernel *kernel = prvsly::Kernel::Get();

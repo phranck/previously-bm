@@ -1,0 +1,10 @@
+--- a/src/scsi.c
++++ b/src/scsi.c
+@@ -1115,6 +1115,7 @@
+     }
+     
+     scsi_buffer.time = 0;
++    host_scsi_time_modeled(scsitime);
+     
+     return scsitime;
+ }

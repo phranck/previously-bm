@@ -187,11 +187,16 @@ public:
   SocketResult Receive(std::size_t socket, std::span<std::uint8_t> data, SocketAddress *from);
 
   /**
-   * @brief Ends a 127.0.0.1 connection's sending: the other end reads to its
-   *        end, and can still send.
+   * @brief Ends a TCP connection's sending: the other end reads to its end,
+   *        and can still send, which this end reads.
+   *
+   * A send afterwards fails with `EPIPE`. On 127.0.0.1 the other end reads
+   * its end once it has read what was sent before; a connection out ends
+   * the sending of the machine's connection (`prvsly_tcp_shutdown()`).
+   *
    * @param socket The socket.
-   * @param sending `true` ends the sending; with `false`, and for a socket
-   *        that isn't on 127.0.0.1, nothing happens.
+   * @param sending `true` ends the sending; with `false`, for a UDP socket,
+   *        and for a TCP socket that isn't connected, nothing happens.
    * @return `0`, or `EBADF`.
    */
   SocketResult Shutdown(std::size_t socket, bool sending);
@@ -326,6 +331,9 @@ private:
     /// The other end has stopped sending, by `Shutdown()` or `Close()`:
     /// once `ring` is empty a read gives the end. `false` at the start.
     bool peer_gone = false;
+    /// This end has stopped sending, by `Shutdown()`: a send fails with
+    /// `EPIPE`, and a read goes on. `false` at the start.
+    bool sending_ended = false;
     /// What the other end sent, on 127.0.0.1, up to `ByteRing::kCapacity`.
     ByteRing ring;
     /// Datagrams from 127.0.0.1, a ring of `kQueuedDatagrams`.

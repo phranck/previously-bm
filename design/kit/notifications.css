@@ -77,10 +77,12 @@ nx-notification .sign {
 }
 
 /* The headline in the bold and the size nx-ask names itself in, and the
-   message in the panel's ordinary type. */
+   message in the panel's ordinary type. A line break in the message starts a
+   new line, so a code or a figure can stand on a line of its own under the
+   sentence; the Pi's kernel draws its notifications with the same breaks. */
 nx-notification .headline {
   margin: 2px 0 4px;
   font-size: calc(var(--text-size) * 14 / 11);
   font-weight: bold;
 }
-nx-notification .message { margin: 0; line-height: 1.35; }
+nx-notification .message { margin: 0; line-height: 1.35; white-space: pre-line; }

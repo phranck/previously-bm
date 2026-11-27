@@ -22,7 +22,7 @@ constexpr std::int64_t kNoClock = 0;
 /// no memory `Settle()` keeps.
 constexpr std::int64_t kNoSize = 0;
 /// The three machine types the editor offers, in Previous's order.
-constexpr std::array<std::int64_t, 3> kKinds{kNextComputer, kNextCube, kNextStation};
+constexpr std::array<MachineType, 3> kKinds{MachineType::kNextComputer, MachineType::kNextCube, MachineType::kNextStation};
 /// How many sockets the 1988 machine has: thin wire alone, the first of `kSockets`.
 constexpr std::size_t kSocketsWithoutTwistedPair = 1;
 
@@ -53,7 +53,7 @@ SettledMachine Drafted(const Draft &draft) {
   const std::optional<std::vector<std::int64_t>> banks = SizesAskedFor(draft.banks);
   const std::vector<std::int64_t> dimensions = SizesAskedFor(draft.dimensions).value_or(std::vector<std::int64_t>{});
   const Machine machine{
-      .kind = WholeOr(draft.kind, kNextCube),
+      .kind = MachineTypeFrom(WholeOr(draft.kind, MachineTypeNumber(MachineType::kNextCube))),
       .turbo = draft.turbo,
       .mhz = WholeOr(draft.mhz, kNoClock),
       .colour = draft.colour,
@@ -81,8 +81,8 @@ SettledMachine Drafted(const Draft &draft) {
 Offers OffersOf(const SettledMachine &settled) {
   const Machine &machine = settled.Get();
   Offers offers{
-      .turbo = machine.kind != kNextComputer,
-      .colour = machine.kind == kNextStation,
+      .turbo = machine.kind != MachineType::kNextComputer,
+      .colour = machine.kind == MachineType::kNextStation,
       .dimension_slots = TakesADimension(machine.kind) ? std::span<const std::int64_t>{kDimensionSlots} : std::span<const std::int64_t>{},
       .dimension_memory = kDimensionMemory,
       .clocks = ClocksFor(machine.turbo),

@@ -8,16 +8,24 @@
 
 #include "interface/f12/menu_settings.hpp"
 
+#include "core/cooling/fan_policy.hpp"
 #include "core/memory/span_at.hpp"
+#include "core/network/time_zone.hpp"
 #include "core/next/next_choices.hpp"
 #include "core/next/next_images.hpp"
+#include "core/settings/config_text.hpp"
+#include "interface/admin-machine/machine_catalogue.hpp"
+#include "interface/admin-machine/machine_settings.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
+#include <string_view>
 
 namespace prvsly::f12 {
 
@@ -86,6 +94,35 @@ std::size_t SizesOf(std::size_t machine) {
  */
 std::size_t ShownMemory(const machine::NextSettings &settings) { return settings.memory.value_or(SizesOf(settings.machine) - 1); }
 
+/// The NeXTdimension memory slider's 32 MB step, its default where Previous's
+/// banks have a layout the four choices do not name: `2`.
+constexpr std::size_t kDimensionMemoryDefault = 2;
+
+/**
+ * @brief The NeXTdimension memory shown for settings.
+ * @param settings The settings as read from Previous.
+ * @return Their layout's place, or `kDimensionMemoryDefault` for another one.
+ */
+std::size_t ShownDimensionMemory(const machine::NextSettings &settings) {
+  return settings.dimension_memory.value_or(kDimensionMemoryDefault);
+}
+
+/**
+ * @brief Shows a machine as the Machine panel chooses it: the machine, its
+ *        board on the shelf, and its model among those the board comes in.
+ * @param machine The machine's place in `next::kMachines`, any; one out of
+ *        range is the first.
+ * @param values Where the values go.
+ */
+void ShowMachine(std::size_t machine, MenuValues &values) {
+  const std::size_t known = machine < next::kMachines.size() ? machine : 0;
+  const next::Machine &shown = At(std::span{next::kMachines}, known);
+  values.SetChoice(Setting::Machine, static_cast<int>(known));
+  values.SetChoice(Setting::Model, static_cast<int>(next::ModelPlaceOf(shown.model)));
+  values.SetRows(Setting::Variant, static_cast<int>(next::VariantsOf(shown.model)));
+  values.SetChoice(Setting::Variant, static_cast<int>(next::VariantOf(shown)));
+}
+
 /// Percent in a whole: `100`, `scale`'s `1.0`.
 constexpr double kPercent = 100.0;
 /// The picture size slider's last step: `4`, for 100 %.
@@ -93,10 +130,79 @@ constexpr int kLastPictureSize = static_cast<int>((PRVSLY_SCALE_MAX * kPercent) 
 /// The volume slider's last step: `10`, for 100 %.
 constexpr int kLastVolume = PRVSLY_SETTING_VOLUME_MAX / kVolumeStep;
 /// The resolutions, in the radio buttons' order.
-constexpr std::array<const char *, 3> kResolutionValues{PRVSLY_RESOLUTION_AUTO, PRVSLY_RESOLUTION_1080,
-                                                       PRVSLY_RESOLUTION_720};
-/// The outputs, in the radio buttons' order, which is `prvsly_audio_out`'s.
-constexpr std::array<const char *, 3> kOutputValues{PRVSLY_AUDIO_OUT_AUTO, PRVSLY_AUDIO_OUT_HDMI, PRVSLY_AUDIO_OUT_ANALOG};
+constexpr std::array<const char *, 4> kResolutionValues{PRVSLY_RESOLUTION_AUTO, PRVSLY_RESOLUTION_1080,
+                                                       PRVSLY_RESOLUTION_720, PRVSLY_RESOLUTION_768};
+/// The outputs, in the radio buttons' order, the mockup's: automatic, a USB
+/// sound device, HDMI and the headphone jack.
+constexpr std::array<const char *, 4> kOutputValues{PRVSLY_AUDIO_OUT_AUTO, PRVSLY_AUDIO_OUT_USB, PRVSLY_AUDIO_OUT_HDMI,
+                                                    PRVSLY_AUDIO_OUT_ANALOG};
+/// The connections, in the radio buttons' order, off first, which is also
+/// what an unknown value is.
+constexpr std::array<const char *, 3> kConnectionValues{PRVSLY_NETWORK_OFF, PRVSLY_NETWORK_ETHERNET, PRVSLY_NETWORK_WIFI};
+/// The fan's modes, in the radio buttons' order, the mockup's: Interval,
+/// which is also what an unknown value is, and Continuous.
+constexpr std::array<const char *, 2> kFanValues{PRVSLY_FAN_INTERVAL, PRVSLY_FAN_CONTINUOUS};
+/// The switch-on temperature slider's last step: `8`, for
+/// `PRVSLY_FAN_ON_TEMP_MAX`.
+constexpr int kLastFanOnTemp = (PRVSLY_FAN_ON_TEMP_MAX - PRVSLY_FAN_ON_TEMP_MIN) / PRVSLY_FAN_ON_TEMP_STEP;
+/// The time zone's last step: `26`, for UTC+14.
+constexpr int kLastTimeZone = kTimeZoneHoursMax - kTimeZoneHoursMin;
+/// What the Network panel's list says beside a network, in the mockup's
+/// words (`docs/f12-mockup/desk.html`): a row for the secure networks and
+/// one for the open, each strong, good and weak.
+constexpr std::array<std::array<std::string_view, 3>, 2> kNetworkNotes{{
+    {"secure, strong", "secure, good", "secure, weak"},
+    {"open, strong", "open, good", "open, weak"},
+}};
+/// The row of `kNetworkNotes` for a network with a password: `0`.
+constexpr std::size_t kSecureNotes = 0;
+/// The row for an open one: `1`.
+constexpr std::size_t kOpenNotes = 1;
+/// The column for a network heard at `kStrongSignal` or louder: `0`.
+constexpr std::size_t kStrongNote = 0;
+/// The column for one heard down to `kGoodSignal`: `1`.
+constexpr std::size_t kGoodNote = 1;
+/// The column for one heard more weakly: `2`.
+constexpr std::size_t kWeakNote = 2;
+/// The fault of a secure network the scan found, chosen without a password.
+constexpr std::string_view kNeedsPassword = "the network needs its password";
+
+/**
+ * @brief Sets an entry of the Network panel to a text, or empties it where
+ *        the text is longer than the entry holds (`Control::length_max`), so
+ *        it never shows more than could be typed into it.
+ * @param values The values.
+ * @param setting The entry's value, one of the Network panel's entries.
+ * @param text The text.
+ */
+void ShowText(MenuValues &values, Setting setting, std::string_view text) {
+  const Control *entry = ControlOf(PanelId::Network, setting);
+  const std::size_t room = entry != nullptr ? std::min(entry->length_max, kTextMax) : kTextMax;
+  if (text.size() > room || !values.SetText(setting, text)) {
+    static_cast<void>(values.SetText(setting, {}));
+  }
+}
+
+/**
+ * @brief The board of a machine type as `previous.cfg` holds it.
+ * @param kind The machine type, as the admin reads it (`admin::Describe()`).
+ * @return The NeXT Computer's for `admin::MachineType::kNextComputer`, the
+ *         NeXTcube's for `admin::MachineType::kNextCube`, the NeXTstation's for
+ *         `admin::MachineType::kNextStation`; none for `admin::MachineType::kUnknown`.
+ */
+std::optional<next::Model> ModelOfKind(admin::MachineType kind) {
+  switch (kind) {
+    case admin::MachineType::kNextComputer:
+      return next::Model::Cube030;
+    case admin::MachineType::kNextCube:
+      return next::Model::Cube040;
+    case admin::MachineType::kNextStation:
+      return next::Model::Station;
+    case admin::MachineType::kUnknown:
+      return std::nullopt;
+  }
+  return std::nullopt;
+}
 
 /**
  * @brief The drive the Disks panel's list chooses.
@@ -159,9 +265,36 @@ int ResolutionChoice(const char *value) {
 
 const char *ResolutionValue(int choice) { return ValueOf(kResolutionValues, choice); }
 
-int OutputChoice(const char *value) { return static_cast<int>(prvsly_audio_out(value)); }
+int OutputChoice(const char *value) {
+  // The button whose value names the same output, which every unknown value
+  // shares with automatic, and `headphones` with `analog`.
+  const enum prvsly_audio_out output = prvsly_audio_out(value);
+  for (std::size_t button = 0; button < kOutputValues.size(); ++button) {
+    if (prvsly_audio_out(At(std::span{kOutputValues}, button)) == output) {
+      return static_cast<int>(button);
+    }
+  }
+  return 0;
+}
 
 const char *OutputValue(int choice) { return ValueOf(kOutputValues, choice); }
+
+TextLine SoundPlayingText(enum prvsly_sound_plays playing, std::string_view name) {
+  TextLine text;
+  switch (playing) {
+    case PRVSLY_PLAYS_USB:
+      text << name << kUsbPlays;
+      break;
+    case PRVSLY_PLAYS_HDMI:
+    case PRVSLY_PLAYS_HEADPHONE_JACK:
+      text << name;
+      break;
+    case PRVSLY_PLAYS_NOTHING:
+      text << kNothingPlays;
+      break;
+  }
+  return text;
+}
 
 int VolumeChoice(int percent) {
   const int volume = std::clamp(percent, 0, PRVSLY_SETTING_VOLUME_MAX);
@@ -170,29 +303,43 @@ int VolumeChoice(int percent) {
 
 int VolumePercent(int choice) { return std::clamp(choice, 0, kLastVolume) * kVolumeStep; }
 
-void ShowBootSettings(const boot::BootSettings &settings, MenuValues &values) {
-  values.SetChoice(Setting::BootScreen, static_cast<int>(settings.kind));
-  // The slider's steps run from the shortest time up, half a second apart.
-  const double time = prvsly_boot_screen_time(settings.time);
-  values.SetChoice(Setting::BootScreenTime,
-                   static_cast<int>(std::lround((time - PRVSLY_BOOT_SCREEN_TIME_MIN) / PRVSLY_BOOT_SCREEN_TIME_STEP)));
+
+int BootScreenSecondsChoice(int seconds) { return prvsly_boot_screen_seconds(seconds) - PRVSLY_BOOT_SCREEN_SECONDS_MIN; }
+
+int BootScreenSecondsValue(int choice) {
+  return PRVSLY_BOOT_SCREEN_SECONDS_MIN + std::clamp(choice, 0, PRVSLY_BOOT_SCREEN_SECONDS_MAX - PRVSLY_BOOT_SCREEN_SECONDS_MIN);
 }
 
-boot::BootSettings ChosenBootSettings(const MenuValues &values) {
-  const int kind = std::clamp(values.Choice(Setting::BootScreen), static_cast<int>(PRVSLY_BOOT_NONE),
-                              static_cast<int>(PRVSLY_BOOT_ANIMATED));
-  return {.kind = static_cast<enum prvsly_boot_screen>(kind),
-          .time =
-              prvsly_boot_screen_time(PRVSLY_BOOT_SCREEN_TIME_MIN +
-                                      (static_cast<double>(values.Choice(Setting::BootScreenTime)) * PRVSLY_BOOT_SCREEN_TIME_STEP))};
+int FanChoice(const char *value) {
+  // The button whose value reads as the same mode, which every unknown value
+  // shares with Interval.
+  const FanMode mode = FanModeFromSetting(value);
+  for (std::size_t button = 0; button < kFanValues.size(); ++button) {
+    if (FanModeFromSetting(At(std::span{kFanValues}, button)) == mode) {
+      return static_cast<int>(button);
+    }
+  }
+  return 0;
 }
+
+const char *FanValue(int choice) { return ValueOf(kFanValues, choice); }
+
+int FanOnTempChoice(int celsius) {
+  const int above_min = FanOnTempFromSetting(celsius) - PRVSLY_FAN_ON_TEMP_MIN;
+  return std::clamp((above_min + (PRVSLY_FAN_ON_TEMP_STEP / 2)) / PRVSLY_FAN_ON_TEMP_STEP, 0, kLastFanOnTemp);
+}
+
+int FanOnTempValue(int choice) { return PRVSLY_FAN_ON_TEMP_MIN + (std::clamp(choice, 0, kLastFanOnTemp) * PRVSLY_FAN_ON_TEMP_STEP); }
 
 void ShowNextSettings(const machine::NextSettings &settings, MenuValues &values) {
   for (const ChoiceField &choice : kChoices) {
     values.SetChoice(choice.setting, static_cast<int>(settings.*choice.field));
   }
+  ShowMachine(settings.machine, values);
   values.SetRows(Setting::Memory, static_cast<int>(SizesOf(settings.machine)));
   values.SetChoice(Setting::Memory, static_cast<int>(ShownMemory(settings)));
+  values.SetOn(Setting::Dimension, settings.dimension && At(std::span{next::kMachines}, settings.machine).model != next::Model::Station);
+  values.SetChoice(Setting::DimensionMemory, static_cast<int>(ShownDimensionMemory(settings)));
   for (const SwitchField &on : kSwitches) {
     values.SetOn(on.setting, settings.*on.field);
   }
@@ -211,6 +358,12 @@ machine::NextSettings ChosenNextSettings(const MenuValues &values, const machine
   if (shown.memory || chosen.machine != shown.machine || memory != ShownMemory(shown)) {
     chosen.memory = memory;
   }
+  chosen.dimension = values.On(Setting::Dimension) && ChosenMachine(values).model != next::Model::Station;
+  const auto dimension_memory = static_cast<std::size_t>(values.Choice(Setting::DimensionMemory));
+  if (shown.dimension_memory || (chosen.dimension && (chosen.dimension != shown.dimension || chosen.machine != shown.machine)) ||
+      dimension_memory != ShownDimensionMemory(shown)) {
+    chosen.dimension_memory = dimension_memory;
+  }
   for (const SwitchField &on : kSwitches) {
     chosen.*on.field = values.On(on.setting);
   }
@@ -220,11 +373,48 @@ machine::NextSettings ChosenNextSettings(const MenuValues &values, const machine
   return chosen;
 }
 
+machine::AfterSettings AfterSettingsOf(Action closing) {
+  switch (closing) {
+    case Action::RestartNext:
+      return machine::AfterSettings::RestartNext;
+    case Action::RestartPreviously:
+      return machine::AfterSettings::RestartPi;
+    case Action::PowerOff:
+      return machine::AfterSettings::PowerOffPi;
+    default:
+      return machine::AfterSettings::Nothing;
+  }
+}
+
+machine::NextSettings FileMachine(const machine::NextSettings &running, std::string_view file) {
+  const ConfigRead read = ParseConfig(file);
+  if (!read.settings || !HoldsSection(*read.settings, kSystemSection)) {
+    return running;
+  }
+  const admin::MachineDescription described = admin::Describe(*read.settings);
+  const std::optional<next::Model> model = ModelOfKind(described.kind);
+  const std::optional<std::size_t> machine =
+      model ? next::MachineOf(*model, described.turbo, described.colour) : std::nullopt;
+  if (!machine) {
+    return running;
+  }
+  next::Banks banks{};
+  std::ranges::transform(described.banks, banks.begin(), [](std::int64_t megabytes) { return static_cast<int>(megabytes); });
+  machine::NextSettings shown = running;
+  shown.machine = *machine;
+  shown.memory = next::MemorySizeOf(At(std::span{next::kMachines}, *machine), banks);
+  return shown;
+}
+
 void FollowChange(Setting changed, MenuValues &values) {
-  if (changed != Setting::Machine) {
+  if (!ChoosesMachine(changed)) {
     return;
   }
-  const std::size_t sizes = SizesOf(static_cast<std::size_t>(values.Choice(Setting::Machine)));
+  const auto place = std::min(static_cast<std::size_t>(values.Choice(Setting::Model)), next::kModels.size() - 1);
+  const std::size_t machine =
+      next::MachineFor(At(std::span{next::kModels}, place), static_cast<std::size_t>(values.Choice(Setting::Variant)));
+  ShowMachine(machine, values);
+  const std::size_t sizes = SizesOf(machine);
   values.SetRows(Setting::Memory, static_cast<int>(sizes));
   values.SetChoice(Setting::Memory, static_cast<int>(sizes - 1));
 }
@@ -272,7 +462,7 @@ bool InsertDisk(MenuValues &values, machine::Drives &drives, std::string_view im
     if (drive.device == next::ScsiDevice::None) {
       drive.device = next::ScsiDeviceFor(*kind);
     }
-    const bool first_hard_disk = row == 0 && drive.device == next::ScsiDevice::HardDisk;
+    const bool first_hard_disk = static_cast<std::size_t>(row) == next::kStartTarget && drive.device == next::ScsiDevice::HardDisk;
     const auto rom_monitor = static_cast<int>(next::StartDeviceOf(next::BootDevice::RomMonitor));
     if (first_hard_disk && values.Choice(Setting::StartFrom) == rom_monitor) {
       values.SetChoice(Setting::StartFrom, static_cast<int>(next::StartDeviceOf(next::BootDevice::ScsiDisk)));
@@ -283,5 +473,102 @@ bool InsertDisk(MenuValues &values, machine::Drives &drives, std::string_view im
   ShowDrive(drive, values);
   return true;
 }
+
+int ConnectionChoice(const char *value) {
+  const std::string_view given{value};
+  const auto found = std::ranges::find_if(kConnectionValues, [given](const char *each) { return given == each; });
+  return found == kConnectionValues.end() ? 0 : static_cast<int>(found - kConnectionValues.begin());
+}
+
+const char *ConnectionValue(int choice) { return ValueOf(kConnectionValues, choice); }
+
+int TimeZoneChoice(int minutes_east) {
+  // Minutes in an int are fewer hours than an int holds, rounded or not.
+  const auto hours = static_cast<int>(std::lround(static_cast<double>(minutes_east) / static_cast<double>(kMinutesPerHour)));
+  return std::clamp(hours - kTimeZoneHoursMin, 0, kLastTimeZone);
+}
+
+int TimeZoneMinutes(int choice) {
+  return (kTimeZoneHoursMin + std::clamp(choice, 0, kLastTimeZone)) * static_cast<int>(kMinutesPerHour);
+}
+
+void ShowNetworkSettings(const NetworkSettings &settings, MenuValues &values) {
+  values.SetChoice(Setting::Connection, ConnectionChoice(settings.connection));
+  values.SetChoice(Setting::TimeZone, TimeZoneChoice(settings.time_zone));
+  ShowText(values, Setting::WifiName, settings.wifi.name);
+  ShowText(values, Setting::WifiPassword, settings.wifi.password);
+  ShowText(values, Setting::WifiCountry, settings.wifi.country);
+}
+
+void ShowAdministrationSettings(const AdministrationSettings &settings, MenuValues &values) {
+  values.SetOn(Setting::WebUi, settings.web_ui && !settings.admin_held_off);
+  values.SetOn(Setting::AdminAddress, settings.admin_address);
+  values.SetOn(Setting::Utcp, settings.utcp);
+}
+
+WifiConfig ChosenWifiConfig(const MenuValues &values) {
+  return {.name = values.Text(Setting::WifiName),
+          .password = values.Text(Setting::WifiPassword),
+          .country = values.Text(Setting::WifiCountry)};
+}
+
+void OrderNetworks(std::span<prvsly_wifi_network> networks) {
+  std::ranges::stable_sort(networks, std::ranges::greater{}, &prvsly_wifi_network::signal);
+}
+
+std::string_view NetworkName(const prvsly_wifi_network &network) {
+  const std::span<const char> ssid{network.ssid};
+  return {ssid.data(), std::min<std::size_t>(network.ssid_length, ssid.size() - 1)};
+}
+
+std::string_view NetworkNote(const prvsly_wifi_network &network) {
+  std::size_t strength = kStrongNote;
+  if (network.signal < kGoodSignal) {
+    strength = kWeakNote;
+  } else if (network.signal < kStrongSignal) {
+    strength = kGoodNote;
+  }
+  return At(std::span{At(std::span{kNetworkNotes}, network.secure != 0 ? kSecureNotes : kOpenNotes)}, strength);
+}
+
+void ShowNetworks(std::span<const prvsly_wifi_network> networks, MenuValues &values) {
+  const std::string_view name = values.Text(Setting::WifiName);
+  const auto named = std::ranges::find_if(networks, [name](const prvsly_wifi_network &each) { return NetworkName(each) == name; });
+  values.SetRows(Setting::WifiNetwork, static_cast<int>(networks.size()));
+  values.SetChoice(Setting::WifiNetwork, named == networks.end() ? 0 : static_cast<int>(named - networks.begin()));
+}
+
+void FollowNetworkChange(Setting changed, MenuValues &values, std::span<const prvsly_wifi_network> networks,
+                         const WifiConfig &saved) {
+  const auto row = static_cast<std::size_t>(values.Choice(Setting::WifiNetwork));
+  if (changed != Setting::WifiNetwork || row >= networks.size()) {
+    return;
+  }
+  const prvsly_wifi_network &network = At(networks, row);
+  const std::string_view name = NetworkName(network);
+  ShowText(values, Setting::WifiName, name);
+  ShowText(values, Setting::WifiPassword, network.secure != 0 && name == saved.name ? saved.password : std::string_view{});
+  values.SetChoice(Setting::Connection, ConnectionChoice(PRVSLY_NETWORK_WIFI));
+}
+
+std::string_view WifiFault(const MenuValues &values, std::span<const prvsly_wifi_network> networks) {
+  const WifiConfig config = ChosenWifiConfig(values);
+  if (const std::string_view fault = WifiConfigFault(config); !fault.empty()) {
+    return fault;
+  }
+  const bool secure_found = std::ranges::any_of(
+      networks, [&config](const prvsly_wifi_network &each) { return each.secure != 0 && NetworkName(each) == config.name; });
+  return secure_found && config.password.empty() ? kNeedsPassword : std::string_view{};
+}
+
+const char *ConnectionToWrite(const MenuValues &values, std::span<const prvsly_wifi_network> networks) {
+  const char *value = ConnectionValue(values.Choice(Setting::Connection));
+  if (std::string_view{value} == PRVSLY_NETWORK_WIFI && !WifiFault(values, networks).empty()) {
+    return nullptr;
+  }
+  return value;
+}
+
+bool AdminStartsToReset(bool shown_on, const MenuValues &values) { return !shown_on && values.On(Setting::WebUi); }
 
 }  // namespace prvsly::f12

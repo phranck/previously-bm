@@ -106,7 +106,7 @@ inline constexpr std::size_t kFloppyDrivesInFile = 4;
 
 /** @brief What a machine is, in facts a person is told rather than keys. */
 struct MachineDescription {
-  std::int64_t kind = kNextCube;              ///< `nMachineType`, `kNextCube` where none is written; any number a file holds.
+  MachineType kind = MachineType::kNextCube;  ///< `nMachineType` converted by `MachineTypeFrom()`; `MachineType::kNextCube` where none is written and `MachineType::kUnknown` for any other number.
   std::string_view model{};                   ///< `ModelName()` of the type; empty by default.
   std::string_view enclosure{};               ///< `EnclosureOf()` the type; empty by default.
   bool turbo = false;                         ///< Whether the turbo board is seated; `false` by default.
@@ -128,7 +128,7 @@ struct MachineDescription {
  * Read the same from `SettingsOf()` and from a file, so the machine on the
  * shelf and the running one are described by one piece of arithmetic. A key
  * that is missing or no number reads as `configparser` and the Python admin
- * read it: the type as `kNextCube`, the clock as `kPlainMhz`, the processor
+ * read it: the type as `MachineType::kNextCube`, the clock as `kPlainMhz`, the processor
  * level as `1`, a bank as `0`, a flag as false. A NeXTdimension is seated
  * where any `bEnabled` key of `kDimensionSection` is true.
  *

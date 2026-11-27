@@ -34,15 +34,15 @@ namespace prvsly::admin {
  * @return `"NeXT Computer"`, `"NeXTcube"` or `"NeXTstation"`, as Previous's
  *         System dialog labels the three; `"?"` for any other type.
  */
-[[nodiscard]] std::string_view ModelName(std::int64_t kind);
+[[nodiscard]] std::string_view ModelName(MachineType kind);
 
 /**
  * @brief Which case a machine type comes in, as the boot ROM draws it.
  * @param kind Any machine type.
- * @return `"station"` for `kNextStation`; `"cube"` for the other two and for
+ * @return `"station"` for `MachineType::kNextStation`; `"cube"` for the other two and for
  *         a type nobody knows, the case NeXT built first.
  */
-[[nodiscard]] std::string_view EnclosureOf(std::int64_t kind);
+[[nodiscard]] std::string_view EnclosureOf(MachineType kind);
 
 /**
  * @brief Which sizes each memory bank takes.
@@ -57,7 +57,7 @@ namespace prvsly::admin {
  * @return For each bank in order, its sizes in megabytes, smallest first;
  *         views of constants.
  */
-[[nodiscard]] std::array<std::span<const std::int64_t>, kBanks> BankSizes(std::int64_t kind, bool turbo, bool colour);
+[[nodiscard]] std::array<std::span<const std::int64_t>, kBanks> BankSizes(MachineType kind, bool turbo, bool colour);
 
 /** @brief One total of memory a machine is offered, and how its banks hold it. */
 struct MemoryTotal {
@@ -97,7 +97,7 @@ struct MemoryTotals {
  * @param colour Whether the color board is, as `Settle()` leaves it.
  * @return The totals, smallest first, each with its banks.
  */
-[[nodiscard]] MemoryTotals MemoryTotalsOf(std::int64_t kind, bool turbo, bool colour);
+[[nodiscard]] MemoryTotals MemoryTotalsOf(MachineType kind, bool turbo, bool colour);
 
 /**
  * @brief The four banks a total of memory is made of.
@@ -108,7 +108,7 @@ struct MemoryTotals {
  * @return The banks of the largest total offered that is no bigger than
  *         @p total, and of the smallest where none is or none was named.
  */
-[[nodiscard]] Banks BanksFor(std::optional<std::int64_t> total, std::int64_t kind, bool turbo, bool colour);
+[[nodiscard]] Banks BanksFor(std::optional<std::int64_t> total, MachineType kind, bool turbo, bool colour);
 
 /**
  * @brief Which clocks a machine can run at.
@@ -131,40 +131,40 @@ struct MemoryTotals {
  * @return `kDspMemoryPlain` for the 1988 machine, `kDspMemoryExpanded` for
  *         any other type.
  */
-[[nodiscard]] std::int64_t DefaultDspMemory(std::int64_t kind);
+[[nodiscard]] std::int64_t DefaultDspMemory(MachineType kind);
 
 /**
  * @brief Whether a machine has a floppy drive at all: every type but the
  *        1988 machine, which NeXT sold with the optical drive alone.
  * @param kind The machine type.
- * @return `false` for `kNextComputer`, `true` otherwise.
+ * @return `false` for `MachineType::kNextComputer`, `true` otherwise.
  */
-[[nodiscard]] bool TakesAFloppy(std::int64_t kind);
+[[nodiscard]] bool TakesAFloppy(MachineType kind);
 
 /**
  * @brief Whether a machine has a magneto-optical drive at all: the cubes
  *        without a turbo board.
  * @param kind The machine type.
  * @param turbo Whether a turbo board is seated, as `Settle()` leaves it.
- * @return `true` for any type but `kNextStation` without a turbo board.
+ * @return `true` for any type but `MachineType::kNextStation` without a turbo board.
  */
-[[nodiscard]] bool TakesAnOpticalDrive(std::int64_t kind, bool turbo);
+[[nodiscard]] bool TakesAnOpticalDrive(MachineType kind, bool turbo);
 
 /**
  * @brief Whether a machine has the twisted pair socket: every type but the
  *        1988 machine, which Previous switches off at every start.
  * @param kind The machine type.
- * @return `false` for `kNextComputer`, `true` otherwise.
+ * @return `false` for `MachineType::kNextComputer`, `true` otherwise.
  */
-[[nodiscard]] bool TakesTwistedPair(std::int64_t kind);
+[[nodiscard]] bool TakesTwistedPair(MachineType kind);
 
 /**
  * @brief Whether a machine can hold a NeXTdimension: every type with a
  *        NeXTbus, so every one but the station.
  * @param kind The machine type.
- * @return `false` for `kNextStation`, `true` otherwise.
+ * @return `false` for `MachineType::kNextStation`, `true` otherwise.
  */
-[[nodiscard]] bool TakesADimension(std::int64_t kind);
+[[nodiscard]] bool TakesADimension(MachineType kind);
 
 /**
  * @brief Which slot a NeXTdimension board answers from, as `ND_SLOT` in

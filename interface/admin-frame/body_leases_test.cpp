@@ -5,6 +5,7 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/testing/allocation_failure.hpp"
 #include "core/testing/check.hpp"
 #include "interface/admin-frame/body_leases.hpp"
 #include "interface/admin-frame/connection.hpp"
@@ -14,7 +15,9 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -72,7 +75,11 @@ public:
       answer.Refuse(prvsly::http::kStatusUnavailable, prvsly::admin::kReasonBodiesBusy);
       return;
     }
-    lease->Held().Assign(std::string(kLongBytes, 'x'));
+    if (!lease->Held().Assign(std::string(kLongBytes, 'x'))) {
+      lease->Release();
+      answer.Refuse(prvsly::http::kStatusUnavailable, prvsly::admin::kReasonBodiesBusy);
+      return;
+    }
     answer.SetSource(*lease, "application/octet-stream");
   }
 };
@@ -98,6 +105,25 @@ struct LentRig {
   }
 };
 
+/** @brief A body that counts its lifecycle hook calls. */
+class CountingBody final : public prvsly::admin::BodySource {
+public:
+  mutable std::size_t releases = 0;  ///< Release() calls observed by the test.
+
+  /** @brief No bytes. @return `0`. */
+  [[nodiscard]] std::size_t Size() const override { return 0; }
+
+  /** @brief No bytes. @param offset Unused. @param out Unused. @return `0`. */
+  [[nodiscard]] std::size_t Read(std::size_t offset, std::span<char> out) const override {
+    static_cast<void>(offset);
+    static_cast<void>(out);
+    return 0;
+  }
+
+  /** @brief Counts the release. */
+  void Release() const override { ++releases; }
+};
+
 void TestALentBodyIsLentToNoOther() {
   TestLeases leases;
   TestLeases::Lease *first = leases.Take();
@@ -106,6 +132,18 @@ void TestALentBodyIsLentToNoOther() {
   Check(leases.Take() == nullptr, kName, "and with every body lent there is none to lend");
   first->Release();
   Check(leases.LentCount() == 1 && leases.Take() == first, kName, "a body given back is lent again, and only that one");
+}
+
+void TestTheLeaseInvokesTheHeldBodysRelease() {
+  BodyLeases<CountingBody, 1> leases;
+  auto *lease = leases.Take();
+  lease->Release();
+  Check(lease->Held().releases == 1 && !lease->Lent(), kName, "release invokes the held body and frees its slot");
+  lease->Release();
+  Check(lease->Held().releases == 1, kName, "a repeated release does not repeat the body's lifecycle transition");
+  Check(leases.Take() == lease, kName, "the slot can be reused immediately");
+  lease->Release();
+  Check(lease->Held().releases == 2, kName, "and its next lifecycle invokes the hook again");
 }
 
 void TestTheConnectionGivesTheBodyBackOnceItIsSent() {
@@ -129,11 +167,24 @@ void TestTheConnectionGivesTheBodyBackWhenItEnds() {
   Check(served.reply.status == 200 && served.source_body.size() == kLongBytes && rig.routes.leases.LentCount() == 1, kName, "which the next request is lent");
 }
 
+void TestABodyWithoutMemoryIsEmpty() {
+  constexpr std::array<std::uint8_t, 1> bytes{7};
+  prvsly::test::SetAllocationFailure(true);
+  HeldBytesBody body;
+  Check(body.Room(1024).empty() && body.Size() == 0, kName, "a body whose buffer cannot be allocated is empty");
+  Check(!body.Assign(bytes) && !body.Assign("text") && body.Size() == 0, kName, "and both assignments report the failure without holding partial content");
+  prvsly::test::SetAllocationFailure(false);
+  Check(body.Assign(bytes) && body.Size() == bytes.size(), kName, "an assignment works once memory is available again");
+  Check(body.Assign(std::span<const std::uint8_t>{}) && body.Size() == 0, kName, "and assigning no bytes succeeds without an allocation");
+}
+
 }  // namespace
 
 int main() {
   TestALentBodyIsLentToNoOther();
+  TestTheLeaseInvokesTheHeldBodysRelease();
   TestTheConnectionGivesTheBodyBackOnceItIsSent();
   TestTheConnectionGivesTheBodyBackWhenItEnds();
+  TestABodyWithoutMemoryIsEmpty();
   return prvsly::test::Finish();
 }

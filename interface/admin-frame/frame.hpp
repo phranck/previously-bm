@@ -5,7 +5,9 @@
  * The decisions come in one order. A request addressed to a name that is none
  * of this machine's is refused with `421`; a POST that does not say it comes
  * from this machine's own page is refused with `403`; a body larger than
- * `kBodyBytesMax` is refused with `413` and the connection ends; a POST for a
+ * `kBodyBytesMax` is refused with `413` unless the route takes it as it arrives
+ * (`Routes::TakesBody()`), and the connection ends after the answer to such a
+ * body either way; a POST for a
  * route about the password goes to it; any other POST needs a signed-in
  * session, or it is refused with `403`; and a route nobody has is `404`. The
  * routes themselves are `GET /api/health` here, the four of `AccessRoutes`, and
@@ -55,17 +57,17 @@ public:
    * @param attempts The wrong answers by source; it outlives the frame.
    * @param routes The sets of routes asked after the frame's own, in order; neither the span nor the sets
    *        are copied, so they outlive the frame. None by default.
-   * @param starts The start counter's file, which `Power()` clears before a restart or a power-off; `nullptr`, the default, for a machine without one. It outlives the frame.
    * @param start_check Asked before a route's restart or power-off goes ahead; `false` refuses it with `409` and `kReasonKernelNotStartable`. `nullptr`, the default, for a machine that asks nothing. It outlives the frame.
+   * @param proof The spans of this run, told of every request before it is answered (`StartProof::Arrives()`); `nullptr`, the default, for a machine that counts no starts. It outlives the frame.
    */
-  Frame(Platform &platform, Password *password, Sessions &sessions, Attempts &attempts, std::span<Routes *const> routes = {}, StartsFile *starts = nullptr,
-        StartCheck *start_check = nullptr)
-      : m_pPlatform(&platform), m_Access(platform, password, sessions, attempts), m_Routes(routes), m_pStarts(starts), m_pStartCheck(start_check) {}
+  Frame(Platform &platform, Password *password, Sessions &sessions, Attempts &attempts, std::span<Routes *const> routes = {}, StartCheck *start_check = nullptr,
+        StartProof *proof = nullptr)
+      : m_pPlatform(&platform), m_Access(platform, password, sessions, attempts), m_Routes(routes), m_pStartCheck(start_check), m_pProof(proof) {}
 
   /**
-   * @brief Answers a request.
-   * @param request The request, its body read if it was no larger than `kBodyBytesMax`.
-   * @param answer Where the answer goes; empty when called.
+   * @brief Answers a request; the first one is counted like a start before anything else is done with it (`StartProof`).
+   * @param request The request, its body read unless it follows unread (`BodyFollows()`).
+   * @param answer Where the answer goes; empty when called. A route that takes a body that follows leaves the answer to a sink (`Answer::TakeBody()`).
    */
   void Handle(const Request &request, Answer &answer);
 
@@ -76,6 +78,19 @@ public:
   [[nodiscard]] std::uint64_t Handled() const { return m_nHandled; }
 
   /**
+   * @brief Whether the frame has a route, its own or one of a set it was given (`IsRegistered()`), so a request for it is never answered as a route nobody has.
+   *
+   * The discovery documents list only the operations this answers `true`
+   * for (`CatalogRoutes`), so a build that leaves a set out, as a release
+   * leaves out the test loop's, leaves its operations out of them as well.
+   *
+   * @param method The method.
+   * @param path The path without its query.
+   * @return `true` for `GET /api/health`, `GET` and `POST /api/session`, `POST /api/session/end`, `POST /api/password`, and every route a set has with that method; `false` for any other.
+   */
+  [[nodiscard]] bool Serves(http::Method method, std::string_view path) const;
+
+  /**
    * @brief The claim code the machine shows on its screen while it has no password (`AccessRoutes::ClaimCodeShown()`).
    * @return The code; `std::nullopt` once the machine has a password, the code is spent, or none could be drawn. The view stays valid until the next request.
    */
@@ -84,9 +99,9 @@ public:
   /**
    * @brief Restarts the machine or switches it off, once the answer that asked for it (`Answer::RequestPower()`) is out; the server calls it.
    *
-   * A restart the admin asks for ends the boot cleanly, so the start counter
-   * is cleared first (`ResetAdminStarts()`): restarts in a row, as a test
-   * loop makes them, never count as starts the admin did not survive.
+   * The emulator resets the admin's start count where every restart of the Pi
+   * ends (`Power()` in `emulator/previous/machine/requests.cpp`), so restarts
+   * in a row never count as starts the admin did not survive.
    *
    * @param action What the answer asked for, which the platform does (`Platform::Power()`).
    */
@@ -100,18 +115,11 @@ public:
 
 private:
   /**
-   * @brief Answers a GET.
-   * @param request The request.
-   * @param answer Where the answer goes.
+   * @brief Answers a request for a route that is none of the frame's own: the set's answer, or a refusal.
+   * @param request The request, a POST among them from this machine's own page.
+   * @param answer Where the answer goes: the first set's that has the route; otherwise `404`, but `403` for a POST from a browser without a session.
    */
-  void Get(const Request &request, Answer &answer);
-
-  /**
-   * @brief Answers a POST that came from this machine's own page.
-   * @param request The request.
-   * @param answer Where the answer goes.
-   */
-  void Post(const Request &request, Answer &answer);
+  void ServeOthers(const Request &request, Answer &answer);
 
   /**
    * @brief Answers `GET /api/health`: the version and whether the configuration can be read.
@@ -127,12 +135,20 @@ private:
    */
   [[nodiscard]] bool ServeRoutes(const Request &request, Answer &answer);
 
+  /**
+   * @brief Whether the set that has a route takes a body that follows its head unread (`Routes::TakesBody()`).
+   * @param method The method.
+   * @param path The path without its query.
+   * @return The answer of the first set that has the route, as `ServeRoutes()` finds it; `false` if no set has it, which holds for the frame's own routes.
+   */
+  [[nodiscard]] bool RouteTakesBody(http::Method method, std::string_view path) const;
+
   Platform *m_pPlatform;    ///< The machine; never null.
   AccessRoutes m_Access;    ///< The routes about the password and the session.
   std::span<Routes *const> m_Routes;  ///< The sets of routes asked after the frame's own; none by default.
   std::uint64_t m_nHandled = 0;  ///< The requests answered so far; `0` at the start.
-  StartsFile *m_pStarts;         ///< The start counter's file, from the constructor; `nullptr` for none.
   StartCheck *m_pStartCheck;     ///< What is asked before a restart, from the constructor; `nullptr` for nothing.
+  StartProof *m_pProof;          ///< The spans of this run, from the constructor; `nullptr` for none.
 };
 
 }  // namespace prvsly::admin

@@ -4,7 +4,7 @@
  	NEXTVideo = malloc_aligned(vram_size);
  	NEXTIo    = malloc_aligned(NEXT_IO_ALLOC);
  	NEXTRom   = malloc_aligned(NEXT_EPROM_ALLOC);
-+	prvsly_next_ram_allocated(NEXTRam != NULL ? (uint32_t)ram_size : 0);
++	host_ram_allocated(NEXTRam != NULL ? (uint32_t)ram_size : 0);
  	
  	/* Check if memory allocation was successful */
  	if (!(NEXTRom && NEXTVideo && NEXTRam && NEXTIo)) {
@@ -12,7 +12,7 @@
  	free(NEXTIo);
  	
  	NEXTRom = NEXTVideo = NEXTRam = NEXTIo = NULL;
-+	prvsly_next_ram_allocated(0);
++	host_ram_allocated(0);
  }
  
  

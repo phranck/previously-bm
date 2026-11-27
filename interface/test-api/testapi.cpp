@@ -12,6 +12,7 @@
 #include <stdlib.h>
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -20,6 +21,7 @@
 
 #include "core/screenshot/screen_capture.hpp"
 #include "core/concurrency/spsc_queue.hpp"
+#include "core/input/mouse_sums.hpp"
 #include "interface/admin-http/query.hpp"
 #include "interface/admin-http/query_number.hpp"
 #include "interface/test-api/test_card.hpp"
@@ -39,9 +41,9 @@ constexpr int kHttpBadRequest = 400;
 /// shown part whose side is outside `1` to `PRVSLY_PPM_SIDE_MAX`.
 constexpr int kHttpInternalError = 500;
 /// HTTP's Service Unavailable: `503`, the answer to a screenshot before the
-/// frame buffer is there or without a frame in time, to a key request the
-/// queue has no room for, and to a mouse request that would leave too much
-/// movement waiting.
+/// frame buffer is there, without a frame in time or without buffer memory,
+/// to a key request the queue has no room for, and to a mouse request that
+/// would leave too much movement waiting.
 constexpr int kHttpUnavailable = 503;
 
 /// The key queue's places: `64`. It holds `63` key changes, and a key
@@ -54,8 +56,8 @@ constexpr long kKeyReleased = 0;
 /// go.
 constexpr long kKeyPressed = 1;
 /// `pressed=2`: the key is pressed and let go, both queued together, so the
-/// emulator takes both in the same look and the key is never left down
-/// while a second request would be on its way.
+/// release already waits when the emulator takes the press, and the key is
+/// never left down while a second request would be on its way.
 constexpr long kKeyTapped = 2;
 
 /// The card request's `show=0`: the NeXT's picture is shown again.
@@ -81,18 +83,29 @@ constexpr long kRequestIdMax = 2147483647;
 /// The key of a request's id in its query: `"id"`.
 constexpr std::string_view kRequestIdKey = "id";
 
+/** @brief The change between the test card and the NeXT's picture that waits for the next frame. */
+enum class CardChange : std::uint8_t {
+  None,  ///< Nothing waits: the start, and what each `TestApiCardChange()` leaves.
+  Show,  ///< The test card is to be shown in place of the NeXT's picture.
+  Hide,  ///< The NeXT's picture is to be shown again.
+};
+
 /**
  * @brief Everything the endpoints keep between calls.
  *
- * Who touches it: the admin is a Circle scheduler task, and scheduler
- * tasks run only inside the emulator core's yields (`HostAv::Present()`,
- * and its waits; `boards/raspberry-pi/admin/admin_task.hpp`). So the admin's
- * test routes and the emulator never run at the same time. The key queue and the held keys are
- * the types the USB keyboards use (`core/concurrency/`, `core/input/`),
- * whose atomics this doesn't need. The USB keyboards' and mouse's state is
- * different: their interrupts run on core 0, which is why the kernel keeps
- * it apart and nothing here writes it. A screenshot is the display's
- * capture's (`TheScreenCapture()`), which keeps its own state.
+ * The admin's test routes write it, and the emulator reads it as it looks at
+ * the keyboards, the mouse and the picture
+ * (`boards/raspberry-pi/kernel/host_entry.cpp`, `host_av.cpp`). Every part
+ * the two share is atomic, so none relies on the admin taking turns with the
+ * emulator (SEI CERT CON02-C). The keys go through a queue with one producer
+ * and one consumer (`core/concurrency/spsc_queue.hpp`) and are held in
+ * atomics (`core/input/held_keys.hpp`), the mouse adds up in
+ * `input::MouseSums`, and the test card's pixels are drawn before its change
+ * is stored with release. The ids of the last requests are the admin's
+ * alone. The USB keyboards' and mouse's state is different: their interrupts
+ * run on core 0, which is why the kernel keeps it apart and nothing here
+ * writes it. A screenshot is the display's capture's (`TheScreenCapture()`),
+ * which keeps its own state.
  */
 struct State {
   // Keys from the admin's test route, queued until the emulator reads them, and which
@@ -101,21 +114,20 @@ struct State {
   input::SpscQueue<input::KeyChange, kKeyQueuePlaces> keys;
   input::HeldKeys held;   ///< The keys held; none at the start.
 
-  /// Rightwards since the emulator last read it, from `-65536` to `65536`;
-  /// `0` at the start.
-  int mouse_dx = 0;
-  /// Downwards since then, likewise; `0` at the start.
-  int mouse_dy = 0;
-  /// The buttons the last request held, from `0` to `7`; `0` at the start.
-  unsigned mouse_buttons = 0;
+  /// The movement the mouse requests asked for since the emulator last took
+  /// it, each way from `-65536` to `65536`, and the buttons the last request
+  /// held, from `0` to `7`; none at the start.
+  input::MouseSums mouse;
 
-  /// The test card's pixels, `kTestCardWidth` by `kTestCardHeight`, drawn at
-  /// the first `show=1`; none at the start.
+  /// The test card's pixels, `kTestCardWidth` by `kTestCardHeight`; none at
+  /// the start. The first `show=1` draws them before it stores its change,
+  /// and nothing writes them again, so the emulator reads them while it shows
+  /// the card.
   std::vector<std::uint16_t> card;
-  /// The change the next frame makes: `true` to show the card in place of
-  /// the NeXT's picture, `false` to show the NeXT's again; none at the start
-  /// and once `TestApiCardChange()` took it.
-  std::optional<bool> card_change;
+  /// The change the next frame makes, stored with release by the admin and
+  /// taken by the emulator (`TestApiCardChange()`); `CardChange::None` at the
+  /// start.
+  std::atomic<CardChange> card_change{CardChange::None};
 
   /// The id of the last key request carried out, from `0` to
   /// `kRequestIdMax`, or `kNoRequestId` for one without an id and at the
@@ -182,13 +194,7 @@ bool TestApiKeyDown(int usage) { return usage >= 0 && TheState().held.Down(stati
 
 unsigned TestApiKeyModifiers() { return TheState().held.Modifiers(); }
 
-input::MouseMotion TestApiMouseTake() {
-  State &state = TheState();
-  const input::MouseMotion motion{.dx = state.mouse_dx, .dy = state.mouse_dy, .buttons = state.mouse_buttons};
-  state.mouse_dx = 0;
-  state.mouse_dy = 0;
-  return motion;
-}
+input::MouseMotion TestApiMouseTake() { return TheState().mouse.Take(); }
 
 TestApiScreenshot TestApiTakeScreen(CaptureWait wait) {
   const Capture capture = TheScreenCapture().Take(wait);
@@ -199,6 +205,8 @@ TestApiScreenshot TestApiTakeScreen(CaptureWait wait) {
       return {.reply = {.status = kHttpUnavailable, .text = "no picture yet\n"}, .ppm = {}};
     case CaptureResult::kNoSize:
       return {.reply = {.status = kHttpInternalError, .text = "no picture of a size to send\n"}, .ppm = {}};
+    case CaptureResult::kNoMemory:
+      return {.reply = {.status = kHttpUnavailable, .text = "no memory for a screenshot\n"}, .ppm = {}};
     case CaptureResult::kNoFrame:
       break;
   }
@@ -244,14 +252,15 @@ TestApiReply TestApiMouse(std::string_view query) {
   if (id != kNoRequestId && id == state.last_mouse_id) {
     return {};
   }
-  const long pending_dx = state.mouse_dx + *dx;
-  const long pending_dy = state.mouse_dy + *dy;
+  // The admin is the route's one adder, and a take only brings the sums back to `0`, so they never pass
+  // `kMousePendingMax` either way.
+  const input::MouseMotion waiting = state.mouse.Waiting();
+  const long pending_dx = waiting.dx + *dx;
+  const long pending_dy = waiting.dy + *dy;
   if (labs(pending_dx) > kMousePendingMax || labs(pending_dy) > kMousePendingMax) {
     return {.status = kHttpUnavailable, .text = "the emulator is not reading the mouse\n"};
   }
-  state.mouse_dx = static_cast<int>(pending_dx);
-  state.mouse_dy = static_cast<int>(pending_dy);
-  state.mouse_buttons = static_cast<unsigned>(*buttons);
+  state.mouse.Add({.dx = static_cast<int>(*dx), .dy = static_cast<int>(*dy), .buttons = static_cast<unsigned>(*buttons)});
   state.last_mouse_id = id;
   return {};
 }
@@ -266,19 +275,19 @@ TestApiReply TestApiCard(std::string_view query) {
     state.card.resize(static_cast<std::size_t>(kTestCardWidth) * kTestCardHeight);
     DrawTestCard(state.card);
   }
-  state.card_change = *show == kCardShown;
+  state.card_change.store(*show == kCardShown ? CardChange::Show : CardChange::Hide, std::memory_order_release);
   return {};
 }
 
 std::optional<prvsly_replacement> TestApiCardChange() {
   State &state = TheState();
-  if (!state.card_change) {
-    return std::nullopt;
-  }
-  const bool shown = *state.card_change;
-  state.card_change.reset();
-  if (!shown) {
-    return prvsly_replacement{};
+  switch (state.card_change.exchange(CardChange::None, std::memory_order_acq_rel)) {
+    case CardChange::None:
+      return std::nullopt;
+    case CardChange::Hide:
+      return prvsly_replacement{};
+    case CardChange::Show:
+      break;
   }
   return prvsly_replacement{.pixels = state.card.data(), .width = kTestCardWidth, .height = kTestCardHeight, .border = 0};
 }

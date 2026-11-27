@@ -41,7 +41,7 @@ struct Face {
 
 /**
  * @brief A style's face, set up on its first use.
- * @param style The style; its family and weight choose the face.
+ * @param style The style; its weight chooses the face.
  * @return What stb_truetype knows of it, or `nullptr` where it refused the
  *         file, which leaves every text in that face undrawn.
  */
@@ -49,14 +49,11 @@ const stbtt_fontinfo *FaceOf(const TextStyle &style) {
   // Core 1 alone draws the menu, so these are set up without a lock.
   static Face regular;
   static Face bold;
-  static Face mono;
-  const bool is_mono = style.family == Family::Mono;
-  const bool is_bold = !is_mono && style.weight == Weight::Bold;
-  Face &face = is_mono ? mono : (is_bold ? bold : regular);
+  const bool is_bold = style.weight == Weight::Bold;
+  Face &face = is_bold ? bold : regular;
   if (!face.tried) {
     face.tried = true;
-    const std::uint8_t *bytes =
-        is_mono ? kit::kInconsolataRegular.data() : (is_bold ? kit::kHerosBold.data() : kit::kHerosRegular.data());
+    const std::uint8_t *bytes = is_bold ? kit::kHerosBold.data() : kit::kHerosRegular.data();
     face.ready = stbtt_InitFont(&face.info, bytes, stbtt_GetFontOffsetForIndex(bytes, 0)) != 0;
   }
   return face.ready ? &face.info : nullptr;
@@ -174,6 +171,37 @@ std::size_t FittingBytes(std::string_view text, const TextStyle &style, float ro
     rest = text.substr(fitting);
   }
   return fitting;
+}
+
+std::string_view NextLine(std::string_view &rest, const TextStyle &style, float room) {
+  // The most words that fit, or the first word alone where none does.
+  std::size_t end = rest.find(kWordSpace);
+  std::size_t fits = end == std::string_view::npos ? rest.size() : end;
+  while (end != std::string_view::npos) {
+    const std::size_t next = rest.find(kWordSpace, end + 1);
+    const std::size_t candidate = next == std::string_view::npos ? rest.size() : next;
+    if (TextWidth(rest.substr(0, candidate), style) > room) {
+      break;
+    }
+    fits = candidate;
+    end = next;
+  }
+  const std::string_view line = rest.substr(0, fits);
+  rest = fits < rest.size() ? rest.substr(fits + 1) : std::string_view{};
+  return line;
+}
+
+std::size_t WrapParagraph(std::string_view text, const TextStyle &style, float room, std::span<std::string_view> lines) {
+  std::size_t count = 0;
+  std::string_view rest = text;
+  while (!rest.empty()) {
+    const std::string_view line = NextLine(rest, style, room);
+    if (count < lines.size()) {
+      At(lines, count) = line;
+    }
+    ++count;
+  }
+  return count;
 }
 
 int BaselineRow(const TextLine &line, const TextStyle &style) {

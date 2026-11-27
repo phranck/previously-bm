@@ -12,6 +12,7 @@
 #include "interface/admin-http/response_head.hpp"
 #include "interface/admin-json/json_reader.hpp"
 
+#include <algorithm>
 #include <span>
 
 namespace prvsly::admin {
@@ -49,17 +50,16 @@ RouteAccess EmulatorRoutes::AccessOf(http::Method method, std::string_view path)
 }
 
 void EmulatorRoutes::WriteStatus(json::Writer &body) const {
-  const bool running = m_pEmulator->Running();
+  const EmulatorRun run = m_pEmulator->Run();
   body.Key(kKeyRunning);
-  body.Bool(running);
+  body.Bool(run.running);
   body.Key(kKeyHeld);
   body.Bool(m_Kiosk.Held());
   body.Key(kKeyConsoleActive);
-  body.Bool(m_pEmulator->Ready());
+  body.Bool(run.ready);
   body.Key(kKeyUptime);
-  const std::optional<std::uint32_t> uptime = running ? m_pEmulator->UptimeSeconds() : std::nullopt;
-  if (uptime) {
-    body.Integer(*uptime);
+  if (run.uptime) {
+    body.Integer(*run.uptime);
   } else {
     body.Null();
   }
@@ -146,8 +146,12 @@ void EmulatorRoutes::ShowScreen(Answer &answer) {
     return;
   }
   // The picture is valid only until the next is taken, and the writing pauses, in which a stop's job may take one of its own (`Kiosk`), so it is written from a copy.
-  m_ScreenCopy.assign(taken->rgb.begin(), taken->rgb.end());
-  const png::RgbImage picture{.width = taken->width, .height = taken->height, .rgb = m_ScreenCopy};
+  if (m_ScreenCopy.Span().size() < taken->rgb.size() && !m_ScreenCopy.Allocate(taken->rgb.size())) {
+    answer.Refuse(http::kStatusUnavailable, kReasonScreenUnreadable);
+    return;
+  }
+  std::ranges::copy(taken->rgb, m_ScreenCopy.Span().begin());
+  const png::RgbImage picture{.width = taken->width, .height = taken->height, .rgb = m_ScreenCopy.Span()};
   const std::size_t room = png::PngBytesMax(picture.width, picture.height);
   if (room == 0) {
     answer.Refuse(http::kStatusUnavailable, kReasonScreenUnreadable);
@@ -160,6 +164,11 @@ void EmulatorRoutes::ShowScreen(Answer &answer) {
   }
   HeldBytesBody &body = lease->Held();
   const std::span<std::uint8_t> out = body.Room(room);
+  if (out.empty()) {
+    lease->Release();
+    answer.Refuse(http::kStatusUnavailable, kReasonScreenUnreadable);
+    return;
+  }
   const std::size_t written = png::WritePng(picture, out, m_Pause);
   if (written == 0) {
     lease->Release();  // no answer holds it, so the next request may take it

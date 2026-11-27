@@ -216,7 +216,7 @@ private:
   }
 
   // The one responder, for ResponderName(); written and read only by
-  // Circle's tasks, which run on core 1 and take turns.
+  // Circle's tasks on core 0, or by a snapshot call that core 0 runs.
   /// The responder, while there is one; `nullptr` before and after.
   static ResponderTask *s_pThis;
 

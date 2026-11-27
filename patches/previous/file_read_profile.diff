@@ -1,0 +1,44 @@
+diff --git a/src/file.c b/src/file.c
+--- a/src/file.c
++++ b/src/file.c
+@@ -792,18 +792,25 @@
+ bool File_Read(uint8_t *data, uint32_t size, off_t offset, FILE *fp)
+ {
+-	if (!fp || !data)
+-	{
+-		return false;
+-	}
+-	if (fseeko(fp, offset, SEEK_SET))
+-	{
+-		fprintf(stderr, "File seek failed:\n  %s\n", strerror(errno));
+-		return false;
+-	}
+-	if (fread(data, size, 1, fp) != 1)
+-	{
+-		fprintf(stderr, "Error occured while reading file.\n");
+-		return false;
+-	}
+-	return true;
++	host_file_read_begin(size);
++	bool read = false;
++
++	if (!fp || !data)
++	{
++		goto done;
++	}
++	if (fseeko(fp, offset, SEEK_SET))
++	{
++		fprintf(stderr, "File seek failed:\n  %s\n", strerror(errno));
++		goto done;
++	}
++	if (fread(data, size, 1, fp) != 1)
++	{
++		fprintf(stderr, "Error occured while reading file.\n");
++		goto done;
++	}
++	read = true;
++
++done:
++	host_file_read_end();
++	return read;
+ }

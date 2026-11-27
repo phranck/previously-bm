@@ -21,7 +21,7 @@ namespace prvsly::admin {
 
 namespace {
 
-/// The machine type: `kNextComputer`, `kNextCube` or `kNextStation`.
+/// The machine type: `MachineType::kNextComputer`, `MachineType::kNextCube` or `MachineType::kNextStation`.
 constexpr std::string_view kMachineTypeKey = "nMachineType";
 /// The processor's level: `kCpuLevel68030` or `kCpuLevel68040`.
 constexpr std::string_view kCpuLevelKey = "nCpuLevel";
@@ -182,8 +182,8 @@ std::int64_t AddedWithin(std::int64_t sum, std::int64_t more) {
  * @param written `true` for `WrittenFor()`, `false` for `SettingsOf()`.
  */
 void AddMachine(Settings &settings, const Machine &machine, bool written) {
-  const bool first_machine = machine.kind == kNextComputer;
-  AddSetting(settings, kSystemSection, kMachineTypeKey, Number(machine.kind));
+  const bool first_machine = machine.kind == MachineType::kNextComputer;
+  AddSetting(settings, kSystemSection, kMachineTypeKey, Number(MachineTypeNumber(machine.kind)));
   AddSetting(settings, kSystemSection, kCpuLevelKey, std::string(first_machine ? kCpuLevel68030 : kCpuLevel68040));
   AddSetting(settings, kSystemSection, kCpuFreqKey, Number(machine.mhz));
   AddSetting(settings, kSystemSection, kFpuKey, std::string(first_machine ? kFpu68882 : kFpuOnChip));
@@ -191,7 +191,7 @@ void AddMachine(Settings &settings, const Machine &machine, bool written) {
   AddSetting(settings, kSystemSection, kColorKey, Flag(machine.colour));
   AddSetting(settings, kSystemSection, kRtcKey, Flag(machine.turbo));
   AddSetting(settings, kSystemSection, kScsiKey, Flag(!first_machine));
-  AddSetting(settings, kSystemSection, kNbicKey, Flag(machine.kind != kNextStation));
+  AddSetting(settings, kSystemSection, kNbicKey, Flag(machine.kind != MachineType::kNextStation));
   AddSetting(settings, kSystemSection, kDspTypeKey, std::string(kDspTypes.at(static_cast<std::size_t>(machine.dsp.value_or(Dsp::kPlain)))));
   AddSetting(settings, kSystemSection, kDspExpansionKey, Flag(machine.dsp_memory == kDspMemoryExpanded));
   if (written) {
@@ -268,7 +268,7 @@ Settings WrittenFor(const SettledMachine &machine) {
 
 MachineDescription Describe(const Settings &settings) {
   MachineDescription description;
-  description.kind = IntegerOf(settings, kSystemSection, kMachineTypeKey, kNextCube);
+  description.kind = MachineTypeFrom(IntegerOf(settings, kSystemSection, kMachineTypeKey, MachineTypeNumber(MachineType::kNextCube)));
   description.model = ModelName(description.kind);
   description.enclosure = EnclosureOf(description.kind);
   description.turbo = FlagOf(settings, kSystemSection, kTurboKey);

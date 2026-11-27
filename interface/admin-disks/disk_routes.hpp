@@ -4,12 +4,21 @@
  *
  * | Route                     | Body                    | What it does                                                            |
  * |---------------------------|-------------------------|-------------------------------------------------------------------------|
- * | `GET /api/setup`          |                         | The systems, the room left and the copy under way (`setup_fields.hpp`). |
+ * | `GET /api/setup`          |                         | The systems, the room left, the job under way and what the admin offers (`setup_fields.hpp`). |
+ * | `POST /api/setup`         | `{"do", "system"}`      | The system is fetched and unpacked onto the card, for `do` `fetch` (`system_fetcher.hpp`). |
  * | `POST /api/disk`          | `{"disk"}`              | The machine boots that system's disk.                                   |
  * | `POST /api/disc`          | `{"disc"}`              | The disc goes into the first free drive.                                |
  * | `POST /api/disc/eject`    | `{"slot"}`              | The disc comes out of that drive.                                       |
  * | `POST /api/disk/backup`   | `{"system"}`            | A copy of the system's disk is made (`copy_job.hpp`).                   |
  * | `POST /api/disk/restore`  | `{"system", "backup"}`  | The copy is put back over the system's disk.                            |
+ *
+ * `POST /api/setup` is there only where the set is given a `SystemFetcher`,
+ * and it takes the one job `kJobFetch`, which the setup's `capabilities`
+ * names (`SetupJobs()`, `Capabilities`). Any other `do` is answered with
+ * `setup.no-such-job`. The copies have routes of their own, and the
+ * emulator's jobs have no place on a board whose emulator is its kernel.
+ * One job runs at a time, a copy or a fetch, and a second is answered with
+ * `setup.one-at-a-time`.
  *
  * Every route needs a session: the frame sees to it, and to the host, the
  * origin and the body's size, before the set is asked. A body holds the keys
@@ -37,9 +46,14 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_DISKS_DISK_ROUTES_HPP_
 #define PRVSLY_INTERFACE_ADMIN_DISKS_DISK_ROUTES_HPP_
 
+#include "core/next/next_images.hpp"
 #include "interface/admin-disks/card_layout.hpp"
 #include "interface/admin-disks/copy_job.hpp"
 #include "interface/admin-disks/disk_store.hpp"
+#include "interface/admin-disks/job_record.hpp"
+#include "interface/admin-disks/known_systems.hpp"
+#include "interface/admin-disks/system_fetcher.hpp"
+#include "interface/admin-frame/capabilities.hpp"
 #include "interface/admin-frame/folder_part.hpp"
 #include "interface/admin-frame/installed_systems.hpp"
 #include "interface/admin-frame/json_bodies.hpp"
@@ -49,6 +63,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace prvsly::admin {
@@ -61,8 +76,11 @@ public:
    * @param store The card and the NeXT's drives; it outlives the set.
    * @param platform The machine whose version the emulator has; it outlives the set.
    * @param status The machine's whole status, which the disk and disc routes' answers carry (`MachineRoutes`); it outlives the set.
+   * @param capabilities What the admin's routes offer, which the setup's answers carry; it outlives the set, and is read only at a request, so it may be made after the set.
+   * @param fetcher The fetch of a system, which `POST /api/setup` starts; it outlives the set. `nullptr` by default, and then the set has no `POST /api/setup`.
    */
-  DiskRoutes(DiskStore &store, const Platform &platform, const StatusPart &status) : m_pStore(&store), m_pPlatform(&platform), m_pStatus(&status), m_Job(store) {}
+  DiskRoutes(DiskStore &store, const Platform &platform, const StatusPart &status, const Capabilities &capabilities, SystemFetcher *fetcher = nullptr)
+      : m_pStore(&store), m_pPlatform(&platform), m_pStatus(&status), m_pCapabilities(&capabilities), m_pFetcher(fetcher), m_Job(store) {}
 
   /**
    * @brief Which routes the set has.
@@ -80,10 +98,16 @@ public:
   void Handle(const Request &request, Answer &answer) override;
 
   /**
-   * @brief Moves a copy under way on (`CopyJob::Tick()`).
+   * @brief Moves the job under way on: a copy (`CopyJob::Tick()`) or a fetch (`SystemFetcher::Tick()`).
    * @param now The time in seconds on the server's clock.
    */
-  void Tick(double now) override { m_Job.Tick(now); }
+  void Tick(double now) override;
+
+  /**
+   * @brief The jobs `POST /api/setup` takes.
+   * @return `kJobFetch` where the set has a `SystemFetcher`; none otherwise.
+   */
+  [[nodiscard]] std::span<const std::string_view> SetupJobs() const override;
 
   /**
    * @brief Writes the folders about the card into the tree's root: Apps, Disks, Discs and Documents (`WriteFileFolders()`).
@@ -92,10 +116,16 @@ public:
   void WriteFolders(json::Writer &entries) override;
 
   /**
-   * @brief Whether any system of `kKnownSystems` has its disk on the card, as `GET /api/setup` answers `here` for each (`DiskOf()`).
+   * @brief Whether any system of `kKnownSystems` has its disk on the card, as `GET /api/setup` answers `here` for each (`DiskOf()`), from one listing of the disks folder (`AnySystemOnCard()`).
    * @return `true` at the first system whose disk is there; `false` if none is.
    */
   [[nodiscard]] bool AnySystemHere() override;
+
+  /**
+   * @brief The system the machine boots, whatever its disk is named: the one of `kKnownSystems` whose release the version file of the first drive's disk names (`BootingImage()`, `SystemOnBootDisk()`), or else the one whose disk by name (`DiskOf()`) that image is.
+   * @return Its identifier, from `kKnownSystems`; none if no drive holds a disk, or the disk is no known system's by either.
+   */
+  [[nodiscard]] std::optional<std::string_view> BootedSystem() override;
 
 private:
   /** @brief What an outcome says: its reason and the values it names. */
@@ -183,6 +213,39 @@ private:
   };
 
   /**
+   * @brief The system whose release the version file of the disk the machine boots names (`SystemOnDisk()`), read once for each image.
+   *
+   * Each read of the image opens it and seeks in it on the card, which for a
+   * file deep in a large image walks its chain of clusters, so the answer is
+   * kept for the image it was read from and read again only for another one.
+   * While a copy runs (`CopyState::kRunning`) the disk may be written, so it
+   * is read every time and nothing is kept.
+   *
+   * @param booting The image of the first drive that holds a disk (`BootingImage()`); not empty.
+   * @return The system; `nullptr` if the disk names no known system's release.
+   */
+  [[nodiscard]] const KnownSystem *SystemOnBootDisk(std::string_view booting);
+
+  /**
+   * @brief The record `GET /api/setup` answers as `progress`.
+   * @return The record of the job under way or of the last one, the copy's or the fetch's, whichever started later (`JobStarts`); `nullptr` before the first.
+   */
+  [[nodiscard]] const JobRecord *LastRecord() const;
+
+  /**
+   * @brief Whether a job runs, a copy or a fetch.
+   * @return `true` while either does.
+   */
+  [[nodiscard]] bool Busy() const;
+
+  /**
+   * @brief Answers `POST /api/setup`.
+   * @param request The request.
+   * @param answer Where the answer goes.
+   */
+  void AskSetup(const Request &request, Answer &answer);
+
+  /**
    * @brief Answers `GET /api/setup`.
    * @param answer Where the answer goes.
    */
@@ -226,28 +289,17 @@ private:
    */
   void Respond(bool ok, const Told &told, Tail tail, Answer &answer);
 
-  /**
-   * @brief Takes a kept body for a large answer, held until its connection gives it back.
-   * @param answer Where a refusal goes if every body is held: `503` with `kReasonBodiesBusy`.
-   * @return The body, to begin; `nullptr` after the refusal.
-   */
-  [[nodiscard]] JsonBody *TakeBody(Answer &answer);
-
-  /**
-   * @brief Hands a body that is written to the answer.
-   * @param body The body.
-   * @param status The answer's status.
-   * @param reason The reason for the log; empty for an answer that went through.
-   * @param answer Where the answer goes: the body, or `500` if it did not fit.
-   */
-  static void Send(JsonBody &body, int status, std::string_view reason, Answer &answer);
-
   DiskStore *m_pStore;          ///< The card and the drives; never null.
   const Platform *m_pPlatform;  ///< The machine; never null.
   const StatusPart *m_pStatus;  ///< The machine's whole status; never null.
+  const Capabilities *m_pCapabilities;  ///< What the admin's routes offer; never null.
+  SystemFetcher *m_pFetcher;    ///< The fetch of a system; `nullptr` for a set without `POST /api/setup`.
   CopyJob m_Job;                ///< The copy under way, or the last one.
-  JsonBodies m_Bodies;          ///< The bodies the answers are written into.
+  JobStarts m_Starts;           ///< The clock every job's start is told by.
+  JsonBodies m_Bodies{};        ///< The bodies the answers are written into; none lent at the start.
   Listings m_Listings;          ///< Where an answer lists the card's folders.
+  next::ImagePath m_ReadImage{};  ///< The image `m_pReadSystem` was read from; empty by default, and while nothing is kept.
+  const KnownSystem *m_pReadSystem = nullptr;  ///< The system the version file of `m_ReadImage` names; `nullptr` by default, and for a disk that names none.
 };
 
 }  // namespace prvsly::admin

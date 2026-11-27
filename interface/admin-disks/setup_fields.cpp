@@ -32,11 +32,12 @@ constexpr std::string_view kKeyNewest = "newest";          ///< The newest there
 constexpr std::string_view kKeyNewer = "newer";            ///< Whether that is newer, which on the device is never.
 constexpr std::string_view kKeyNeeds = "needs";            ///< What has to be free for a system.
 constexpr std::string_view kKeyRoom = "room";              ///< What is free, or `null`.
-constexpr std::string_view kKeyProgress = "progress";      ///< The copy's record, or `null`.
+constexpr std::string_view kKeyProgress = "progress";      ///< The job's record, or `null`.
 
 }  // namespace
 
-void WriteSetupFields(json::Writer &out, DiskStore &store, const Slots &slots, const CopyJob &job, std::string_view version, next::CardFolder &scratch) {
+void WriteSetupFields(json::Writer &out, DiskStore &store, const Slots &slots, const JobRecord *job, std::string_view version, next::CardFolder &scratch,
+                      const Capabilities &capabilities) {
   const std::string_view booting = BootingImage(slots);
   out.Key(kKeySystems);
   out.BeginArray();
@@ -80,11 +81,12 @@ void WriteSetupFields(json::Writer &out, DiskStore &store, const Slots &slots, c
     out.Null();
   }
   out.Key(kKeyProgress);
-  if (job.State() == CopyState::kNone) {
+  if (job == nullptr) {
     out.Null();
   } else {
-    job.WriteRecord(out);
+    WriteJobRecord(out, *job);
   }
+  capabilities.WriteMember(out);
 }
 
 }  // namespace prvsly::admin

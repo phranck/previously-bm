@@ -6,19 +6,21 @@ desktop (`boards/desktop/admin/admin_server_test`, which starts one and runs
 this) and against the admin on a Raspberry Pi. They are the cases of the
 password and session routes, of the connection handling and of the routes
 about the disks in `admin/tests/test_server.py`, as a client sees them, and
-the configuration routes' reads and refusals, which change nothing on the
-machine. The cases about the disks name nothing the card holds, so they
-change nothing on a Pi either.
+the configuration routes' and the software catalog's reads and refusals,
+which change nothing on the machine. The cases about the disks name nothing
+the card holds, so they change nothing on a Pi either.
 
 The machine behind the address has no password yet: the cases claim it first,
 with the claim code the machine shows on its screen, which `--claim-code` hands
 them, and the last one locks the source out for five minutes. With `--slow` the cases
-about the idle and the header deadlines run too; they take about fifteen seconds.
+about the idle and the header deadlines run too; at the admin's deadlines they take
+about fifteen seconds. An admin given shorter ones, as `admin_server_test` gives
+its own, names them with `--idle-seconds` and `--header-seconds`.
 With `--operate` the emulated NeXT is stopped, started and restarted, which on a
 Pi shuts NeXTSTEP down and brings it back; every other case leaves it as it is,
 and a picture of its screen that a case takes is deleted again.
 
-    python3 tests/admin/client_test.py --base http://127.0.0.1:8810 --claim-code CODE [--slow] [--operate] [--requests COUNT [--interface]]
+    python3 tests/admin/client_test.py --base http://127.0.0.1:8810 --claim-code CODE [--slow [--idle-seconds S] [--header-seconds S]] [--operate] [--requests COUNT [--interface]]
 
 With `--requests` the cases are followed by COUNT requests one after another, the
 way a browser loading the page and asking the admin would send them, half of them
@@ -49,10 +51,17 @@ LARGEST_BODY = 64 * 1024
 UNREAD_BODY = 8 * 1024 * 1024
 LONGEST_REQUEST_LINE = 2048
 WRONG_ATTEMPTS = 10
+# The admin's idle and head deadlines, `kIdleSeconds` and `kHeaderSeconds` in `interface/admin-frame/connection.hpp`, in
+# seconds: `5` and `10`. They are what `--idle-seconds` and `--header-seconds` name by default.
 IDLE_SECONDS = 5.0
 HEADER_SECONDS = 10.0
+# How much later than its deadline a connection may close, in seconds: `2`, or the deadline itself where that is shorter.
 DEADLINE_SLACK_SECONDS = 2.0
-CONNECTIONS_PER_SOURCE = 4
+# How much sooner than its deadline the client may see a connection close, in seconds: `1`, or half the deadline where
+# that is shorter. The idle deadline runs from when the admin handed the answer to its socket, before the client read it.
+DEADLINE_EARLY_SECONDS = 1.0
+# The slots one source holds, `kConnectionsPerSource` in `interface/admin-frame/connection_table.hpp`, which this client sees only from outside.
+CONNECTIONS_PER_SOURCE = 6
 SETTLE_SECONDS = 0.3
 SESSION_MAX_AGE = 30 * 24 * 60 * 60
 PASSWORD_SMALLEST = 8
@@ -67,6 +76,11 @@ KEPT_CONNECTION_REQUESTS = 50
 FAILURES_DESCRIBED = 5
 # The routes that start, stop and restart the emulated NeXT.
 KIOSK_ROUTES = ("/api/kiosk/start", "/api/kiosk/stop", "/api/kiosk/restart")
+# How long the answer to a stop or a restart of the NeXT may take, in seconds: `330`. The admin answers either once
+# NeXTSTEP has shut down, which on a Pi takes up to `kBootedAfterSeconds`, `180`, of waiting for a NeXT that may still
+# be starting, and up to `kShutdownSeconds`, `120`, for the shutdown (`interface/admin-emulator/kiosk.hpp`), with `30`
+# to spare. Every other answer gets SOCKET_SECONDS.
+KIOSK_JOB_SECONDS = 180 + 120 + 30
 # What a stop that worked says happened.
 STOPPED_REASONS = ("guest.shut-itself-down", "emulator.was-not-running", "emulator.ended-because-blank")
 # How every PNG begins, and the IEND chunk every whole one ends with.
@@ -79,6 +93,8 @@ STREAM_PATH = "/api/activity/stream"
 BOARDS = ("pi4", "pi5", "cm4", "cm5")
 # The causes the firmware reports for throttling, in the order of its bits.
 THROTTLING_CAUSES = ("under-voltage", "frequency-capped", "throttled", "temperature-limit")
+# The sound outputs the status names: a USB sound device, HDMI, the headphone jack, and none while nothing plays.
+SOUND_OUTPUTS = ("usb", "hdmi", "jack", "none")
 # How long a case waits for the next event of a stream: the longest gap between two events is half a second.
 EVENT_SECONDS = 5.0
 # The routes about the disks that change the machine, each of which reads a body of its own keys.
@@ -91,15 +107,40 @@ DEFAULT_SYSTEM = "nextstep-3.3"
 SYSTEM_ROOM_BYTES = 2512774400
 # The NeXT's SCSI drives, numbered from 0, the first holding the disk the machine boots.
 SLOTS = 7
-# The members of the status the admin's page reads (`admin/interface/app/status.js`), each under the page's name.
-PAGE_STATUS_FIELDS = ("running", "held", "console_active", "uptime_seconds", "boot", "file", "ready")
+# The members of the status the admin's page reads (`admin/interface/app/status.js` and `capabilities.js`), each under the page's name.
+PAGE_STATUS_FIELDS = ("running", "held", "console_active", "uptime_seconds", "boot", "file", "ready", "capabilities")
 # What an outcome of the disk and disc routes adds of the machine's status, and what one of the copies adds of the setup.
 STATUS_FIELDS = ("model", "commit", "test_build") + PAGE_STATUS_FIELDS
 # A name the status no longer answers: the board's uptime, which `boot` took the place of for telling a restart.
 RETIRED_STATUS_FIELDS = ("uptime_secs",)
-SETUP_FIELDS = ("systems", "default", "emulator", "needs", "room", "progress")
+SETUP_FIELDS = ("systems", "default", "emulator", "needs", "room", "progress", "capabilities")
+# What the page may offer, by the member of `capabilities` the status and the setup answer, with the method and the route each
+# stands on (`interface/admin-frame/capabilities.hpp`): a capability is on exactly where the admin has its route, `terminal` as a
+# boolean and `setup` as the list of jobs the route takes, empty without it.
+CAPABILITY_ROUTES = (("terminal", "GET", "/api/terminal"), ("setup", "POST", "/api/setup"))
+# What a case sends `POST /api/setup`, so an admin that has the route changes nothing: a job no helper knows.
+NO_SUCH_JOB = {"do": "no-such-job"}
 # The applications the tree of files holds under /Apps.
 APPLICATIONS = 7
+# The software catalog's routes: the listing and the save, the changes that read a body, and the cover.
+SOFTWARE_PATH = "/api/software"
+SOFTWARE_POSTS = (SOFTWARE_PATH, "/api/software/remove", "/api/software/restore")
+SOFTWARE_COVER_PATH = "/api/software/cover"
+# The lookup of an archive.org address and the download of an entry's CD image into the Discs folder.
+SOFTWARE_LOOKUP_PATH = "/api/software/lookup"
+SOFTWARE_DOWNLOAD_PATH = "/api/software/download"
+# What the lookup is sent, which is no address, so it fetches nothing.
+NOT_AN_ADDRESS = "not an address"
+# The members of every answer that carries the catalog, in the order the admin writes them.
+SOFTWARE_LISTING = ["booted", "groups", "systems", "entries", "removed", "download", "room"]
+# Where the tree says a downloaded image stands.
+DISCS_FOLDER = "/Discs/"
+# The groups of the catalog, in the order it lists them (`kSoftwareGroups` in `interface/admin-software/software_catalog.hpp`).
+SOFTWARE_GROUPS = ("developer", "tools", "applications", "games")
+# The entry the catalog ships, which is listed or, where somebody removed it, among the removed.
+SHIPPED_SOFTWARE = "nextstep-3.3-developer"
+# An identifier the catalog has no entry for, so the cases about the catalog change nothing on a Pi.
+NO_SUCH_SOFTWARE = "no-such-software"
 
 
 class Failure(Exception):
@@ -145,12 +186,14 @@ class Answer:
 
 
 class Wire:
-    """One connection to the admin, with the bytes it has read and not used yet."""
+    """One connection to the admin, with the bytes it has read and not used yet, which waits SECONDS for each read,
+    SOCKET_SECONDS where it is given none."""
 
-    def __init__(self, base):
+    def __init__(self, base, seconds=None):
         parsed = urllib.parse.urlparse(base)
         self.netloc = parsed.netloc
-        self.socket = socket.create_connection((parsed.hostname, parsed.port), timeout=SOCKET_SECONDS)
+        self.seconds = seconds or SOCKET_SECONDS
+        self.socket = socket.create_connection((parsed.hostname, parsed.port), timeout=self.seconds)
         self.pending = b""
 
     def close(self):
@@ -161,9 +204,10 @@ class Wire:
         """Sends bytes as they are."""
         self.socket.sendall(data)
 
-    def fill(self, timeout=SOCKET_SECONDS):
-        """Reads more bytes; returns False at the end of the connection."""
-        self.socket.settimeout(timeout)
+    def fill(self, timeout=None):
+        """Reads more bytes, waiting TIMEOUT for them, the connection's own wait where it is None; returns False at the
+        end of the connection."""
+        self.socket.settimeout(timeout or self.seconds)
         try:
             chunk = self.socket.recv(65536)
         except ConnectionResetError:
@@ -207,19 +251,22 @@ def build(method, path, host, fields=(), body=None, version="HTTP/1.1"):
 
 
 class Machine:
-    """What the cases share: where the admin is, the claim code it shows, and the password the cases chose for it."""
+    """What the cases share: where the admin is, the claim code it shows, its idle and head deadlines, and the password the cases chose for it."""
 
-    def __init__(self, base, claim_code=""):
+    def __init__(self, base, claim_code="", idle_seconds=IDLE_SECONDS, header_seconds=HEADER_SECONDS):
         self.base = base
         self.claim_code = claim_code
+        self.idle_seconds = idle_seconds
+        self.header_seconds = header_seconds
         self.netloc = urllib.parse.urlparse(base).netloc
         self.session = None
 
-    def call(self, method, path, *, wire=None, host=None, origin=True, session=None, body=None, fields=()):
+    def call(self, method, path, *, wire=None, host=None, origin=True, session=None, body=None, fields=(), seconds=None):
         """One request and its answer. A POST says it comes from the page it is addressed to unless `origin` says otherwise.
 
         `origin` is True for the admin's own page, False for none, or the text to send.
         `body` is a dict, sent as JSON, or bytes, sent as they are.
+        `seconds` is how long a connection of the call's own waits for each read, SOCKET_SECONDS where it is None.
         """
         host = host or self.netloc
         sent = list(fields)
@@ -231,7 +278,7 @@ class Machine:
             sent.append(("Content-Type", "application/json"))
             body = json.dumps(body).encode("utf-8")
         own = wire is None
-        wire = wire or Wire(self.base)
+        wire = wire or Wire(self.base, seconds)
         try:
             wire.send(build(method, path, host, sent, body))
             return wire.read_answer()
@@ -306,6 +353,11 @@ def boolean(value):
     return isinstance(value, bool)
 
 
+def texts(value):
+    """Whether a JSON value is a list of texts, empty included."""
+    return isinstance(value, list) and all(text(item) for item in value)
+
+
 def null_or(check, value):
     """Whether a JSON value is null or passes the check."""
     return value is None or check(value)
@@ -362,8 +414,11 @@ def case_the_pi_says_how_the_board_is_doing(machine):
     pi = answer.json()
     expect_members(pi, (("version", text), ("model", lambda v: null_or(text, v)), ("board", lambda v: v is None or v in BOARDS), ("uptime_seconds", whole),
                         ("temperature_c", lambda v: null_or(number, v)), ("temperature_limit_c", whole), ("throttling", lambda v: True),
-                        ("emulator", lambda v: True), ("crashes", lambda v: v is None), ("sound", lambda v: v is None), ("disk", lambda v: True),
+                        ("supply_v", lambda v: null_or(number, v)), ("emulator", lambda v: True), ("crashes", lambda v: v is None), ("sound", lambda v: True), ("disk", lambda v: True),
                         ("memory", lambda v: True)), "the board")
+    if pi["sound"] is not None:
+        expect_members(pi["sound"], (("output", lambda v: v in SOUND_OUTPUTS), ("name", text)), "sound")
+        expect((pi["sound"]["output"] == "none") == (pi["sound"]["name"] == ""), "sound %r: none has no name, and an output that plays has one" % pi["sound"])
     if pi["throttling"] is not None:
         expect_members(pi["throttling"], (("raw", whole), ("now", causes), ("since_boot", causes)), "throttling")
     if pi["emulator"] is not None:
@@ -541,6 +596,85 @@ def case_the_configuration_routes_answer_and_change_nothing(machine):
     expect(unknown.json()["asked"] == "no-such-machine", "asked %r" % unknown.json().get("asked"))
 
 
+# -- the software catalog -------------------------------------------------------
+#
+# Reads and refusals only: every change names an entry the catalog does not have or is no entry, so on a Pi the cases
+# leave the catalog's file and its covers as they found them.
+
+
+def case_the_software_catalog_needs_a_session(machine):
+    for path in (SOFTWARE_PATH, SOFTWARE_COVER_PATH + "?entry=" + SHIPPED_SOFTWARE):
+        refused(machine.call("GET", path), 403, "password.required")
+    for path in SOFTWARE_POSTS + (SOFTWARE_LOOKUP_PATH, SOFTWARE_DOWNLOAD_PATH):
+        refused(machine.call("POST", path, body={}), 403, "password.required")
+
+
+def case_the_software_catalog_is_listed(machine):
+    answer = machine.call("GET", SOFTWARE_PATH, session=machine.session)
+    expect(answer.status == 200 and answer.field("content-type") == "application/json; charset=utf-8", "status %d, type %r" % (answer.status, answer.field("content-type")))
+    expect(answer.field("cache-control") == "no-store", "cache control %r" % answer.field("cache-control"))
+    catalog = answer.json()
+    expect(list(catalog) == SOFTWARE_LISTING, "the catalog has the members %s" % list(catalog))
+    expect(null_or(lambda download: isinstance(download, dict), catalog["download"]), "download %r" % (catalog["download"],))
+    expect(null_or(whole, catalog["room"]), "room %r" % (catalog["room"],))
+    expect(null_or(text, catalog["booted"]), "booted %r" % (catalog["booted"],))
+    expect([group["identifier"] for group in catalog["groups"]] == list(SOFTWARE_GROUPS), "groups %r" % catalog["groups"])
+    expect(len(catalog["systems"]) == SYSTEMS, "systems %r" % catalog["systems"])
+    entries = catalog["entries"] + catalog["removed"]
+    expect(any(entry["identifier"] == SHIPPED_SOFTWARE for entry in entries), "the shipped entry is neither listed nor removed")
+    for entry in catalog["entries"]:
+        expect(entry["origin"] in ("shipped", "added") and entry["group"] in SOFTWARE_GROUPS and boolean(entry["downloaded"]), "entry %r" % entry)
+        expect(entry["picture"] is None or entry["picture"].startswith(SOFTWARE_COVER_PATH + "?entry=" + entry["identifier"] + "&v="), "picture %r" % entry["picture"])
+
+
+def case_a_change_to_the_software_catalog_that_cannot_be_is_refused(machine):
+    for path in SOFTWARE_POSTS:
+        refused(machine.call("POST", path, session=machine.session, body=b"not json"), 400, "request.unreadable")
+    unread = machine.call("POST", SOFTWARE_PATH, session=machine.session, body={"entry": {"name": "No such software"}})
+    readable = unread.json().get("reason") != "software.not-readable"
+    if readable:
+        refused(unread, 409, "software.not-an-entry")
+    for path, reason in (("/api/software/remove", "software.no-such"), ("/api/software/restore", "software.not-shipped")):
+        answer = machine.call("POST", path, session=machine.session, body={"entry": NO_SUCH_SOFTWARE})
+        refused(answer, 409, reason if readable else "software.not-readable")
+        if readable:
+            expect(answer.json()["asked"] == NO_SUCH_SOFTWARE, "asked %r" % answer.json().get("asked"))
+        expect(all(member in answer.json() for member in SOFTWARE_LISTING), "the catalog does not ride along: %s" % answer.body)
+
+
+def case_a_lookup_of_no_address_fetches_nothing(machine):
+    refused(machine.call("POST", SOFTWARE_LOOKUP_PATH, session=machine.session, body=b"not json"), 400, "request.unreadable")
+    refused(machine.call("POST", SOFTWARE_LOOKUP_PATH, session=machine.session, body={"address": NOT_AN_ADDRESS}), 409, "lookup.not-an-address")
+
+
+def case_a_download_of_no_entry_is_refused(machine):
+    refused(machine.call("POST", SOFTWARE_DOWNLOAD_PATH, session=machine.session, body=b"not json"), 400, "request.unreadable")
+    answer = machine.call("POST", SOFTWARE_DOWNLOAD_PATH, session=machine.session, body={"entry": NO_SUCH_SOFTWARE})
+    refused(answer, 409, "download.no-such-entry")
+    expect(all(member in answer.json() for member in SOFTWARE_LISTING), "the catalog does not ride along: %s" % answer.body)
+
+
+def case_a_cover_of_no_entry_is_not_found(machine):
+    for query in ("", "?entry=" + NO_SUCH_SOFTWARE, "?entry=..%2Fpreviously.password"):
+        refused(machine.call("GET", SOFTWARE_COVER_PATH + query, session=machine.session), 404, "request.not-found")
+
+
+def case_the_software_folder_follows_the_machines(machine):
+    tree = machine.call("GET", "/api/files", session=machine.session).json()
+    names = [entry["name"] for entry in tree["entries"]]
+    if "Software" not in names:
+        return
+    expect(names.index("Software") == names.index("Machines") + 1, "Software does not follow Machines: %s" % names)
+    software = tree["entries"][names.index("Software")]
+    expect((software["path"], software["kind"]) == ("/Software", "folder") and software["entries"], "the Software folder is %r" % software)
+    for group in software["entries"]:
+        expect(group["kind"] == "folder" and group["path"] == "/Software/" + group["name"], "group %r" % group)
+        for entry in group["entries"]:
+            expect(entry["kind"] == "software" and entry["path"] == group["path"] + "/" + entry["id"] and entry["icon"] in ("cdrom", "defaultIcon"), "entry %r" % entry)
+            expect(entry["package"]["identifier"] == entry["id"] and entry["bytes"] == entry["package"]["size"], "package %r" % entry["package"])
+            expect(null_or(lambda disc: disc.startswith(DISCS_FOLDER), entry["disc"]), "disc %r" % (entry["disc"],))
+
+
 # -- signing in and out ---------------------------------------------------------
 
 
@@ -613,6 +747,21 @@ def case_the_status_answers_every_field_the_page_reads(machine):
     expect(ready["configuration"] == (status["configuration"] is not None), "configuration %r while the status has %r" % (ready["configuration"], status["configuration"]))
 
 
+def case_the_capabilities_are_the_routes_the_admin_has(machine):
+    """The page offers the Terminal and each of the Installer's requests by what these say, so each says whether its route answers."""
+    status = machine.call("GET", "/api/status", session=machine.session).json()
+    setup = machine.call("GET", "/api/setup", session=machine.session).json()
+    expect_members(status["capabilities"], (("terminal", boolean), ("setup", texts)),
+                   "the status's capabilities")
+    expect(setup["capabilities"] == status["capabilities"], "the setup says %r where the status says %r" % (setup["capabilities"], status["capabilities"]))
+    for name, method, path in CAPABILITY_ROUTES:
+        answer = machine.call(method, path, session=machine.session, body=NO_SUCH_JOB if method == "POST" else None)
+        has = answer.status != 404
+        expect(bool(status["capabilities"][name]) is has, "%s is %r while %s %s answers %d" % (name, status["capabilities"][name], method, path, answer.status))
+        if method == "POST" and has:
+            refused(answer, 409, "setup.no-such-job")
+
+
 def case_a_picture_of_the_screen_is_a_png_that_is_kept(machine):
     running = machine.call("GET", "/api/status", session=machine.session).json()["running"]
     answer = machine.call("GET", "/api/screen", session=machine.session)
@@ -652,7 +801,7 @@ def case_starting_a_next_that_runs_says_so(machine):
 
 
 def case_stopping_starting_and_restarting_the_next(machine):
-    stopped = machine.call("POST", "/api/kiosk/stop", session=machine.session)
+    stopped = machine.call("POST", "/api/kiosk/stop", session=machine.session, seconds=KIOSK_JOB_SECONDS)
     expect(stopped.status == 200, "the stop is %d (%s)" % (stopped.status, stopped.body))
     told = stopped.json()
     expect(told["ok"] is True and told["reason"] in STOPPED_REASONS, "the stop answered %s" % told)
@@ -660,7 +809,7 @@ def case_stopping_starting_and_restarting_the_next(machine):
     refused(machine.call("GET", "/api/screen", session=machine.session), 503, "screen.not-running")
     started = machine.call("POST", "/api/kiosk/start", session=machine.session).json()
     expect(started["ok"] is True and started["reason"] == "emulator.on-its-way-back" and started["held"] is False, "the start answered %s" % started)
-    restarted = machine.call("POST", "/api/kiosk/restart", session=machine.session)
+    restarted = machine.call("POST", "/api/kiosk/restart", session=machine.session, seconds=KIOSK_JOB_SECONDS)
     expect(restarted.status == 200 and restarted.json()["reason"] == "emulator.on-its-way-back", "the restart is %d (%s)" % (restarted.status, restarted.body))
 
 
@@ -735,8 +884,10 @@ def case_an_answer_to_a_body_that_was_not_read_still_arrives(machine):
     try:
         refused(wire.read_answer(), 413, "request.too-large")
     finally:
-        wire.close()
+        # The sender ends once its body is out or the admin has closed. A socket closed under a send that waits on it
+        # does not wake that send on macOS, which then waits out SOCKET_SECONDS, so the socket is closed after it.
         sender.join()
+        wire.close()
 
 
 def case_a_connection_that_is_asked_to_close_closes(machine):
@@ -817,7 +968,7 @@ def case_the_setup_says_what_the_card_holds(machine):
         expect(isinstance(system["here"], bool) and isinstance(system["booting"], bool) and isinstance(system["size"], int), "system %r" % system)
     expect(setup["room"] is None or isinstance(setup["room"], int), "room %r" % setup["room"])
     expect(setup["emulator"]["here"] is True and setup["emulator"]["newer"] is False, "emulator %r" % setup["emulator"])
-    expect(setup["progress"] is None or setup["progress"]["do"] in ("back-up", "restore"), "progress %r" % setup["progress"])
+    expect(setup["progress"] is None or setup["progress"]["do"] in ("back-up", "restore", "fetch"), "progress %r" % setup["progress"])
 
 
 def case_a_disk_route_reads_its_own_keys_only(machine):
@@ -854,13 +1005,21 @@ def case_a_copy_of_a_system_there_is_none_of_is_refused(machine):
 # -- deadlines (--slow) -----------------------------------------------------
 
 
+def expect_closed_at(wire, deadline, what):
+    """Fails unless the admin closes WIRE about DEADLINE seconds from now: no sooner than DEADLINE_EARLY_SECONDS before
+    it and no later than DEADLINE_SLACK_SECONDS after it, each at most half the deadline or the deadline itself, so a
+    short deadline is not taken for another. WHAT names the connection in the failure."""
+    started = time.monotonic()
+    expect(wire.ended(deadline + min(DEADLINE_SLACK_SECONDS, deadline)), "%s stays open past its deadline of %.1f s" % (what, deadline))
+    took = time.monotonic() - started
+    expect(took >= deadline - min(DEADLINE_EARLY_SECONDS, deadline / 2), "%s closed after %.1f s, before its deadline of %.1f s" % (what, took, deadline))
+
+
 def case_an_idle_connection_is_closed_after_its_deadline(machine):
     wire = Wire(machine.base)
     try:
         expect(machine.call("GET", "/api/health", wire=wire).status == 200, "not answered")
-        started = time.monotonic()
-        expect(wire.ended(IDLE_SECONDS + DEADLINE_SLACK_SECONDS), "an idle connection stays open")
-        expect(time.monotonic() - started >= IDLE_SECONDS - 1, "closed after %.1f s" % (time.monotonic() - started))
+        expect_closed_at(wire, machine.idle_seconds, "an idle connection")
     finally:
         wire.close()
 
@@ -869,9 +1028,7 @@ def case_a_head_that_never_ends_is_closed_after_its_deadline(machine):
     wire = Wire(machine.base)
     try:
         wire.send(b"GET /api/health HTTP/1.1\r\nHost: " + machine.netloc.encode("ascii") + CRLF)
-        started = time.monotonic()
-        expect(wire.ended(HEADER_SECONDS + DEADLINE_SLACK_SECONDS), "an unfinished head keeps the connection open")
-        expect(time.monotonic() - started >= HEADER_SECONDS - 1, "closed after %.1f s" % (time.monotonic() - started))
+        expect_closed_at(wire, machine.header_seconds, "a connection with an unfinished head")
     finally:
         wire.close()
 
@@ -956,11 +1113,13 @@ def main():
     parser.add_argument("--base", required=True, help="the admin's address, such as http://127.0.0.1:8810")
     parser.add_argument("--claim-code", required=True, help="the claim code the admin shows on its screen, such as admin_server_test hands on")
     parser.add_argument("--slow", action="store_true", help="also run the cases about the idle and header deadlines")
+    parser.add_argument("--idle-seconds", type=float, default=IDLE_SECONDS, metavar="S", help="the admin's idle deadline, %(default)s s by default")
+    parser.add_argument("--header-seconds", type=float, default=HEADER_SECONDS, metavar="S", help="the admin's head deadline, %(default)s s by default")
     parser.add_argument("--operate", action="store_true", help="also stop, start and restart the emulated NeXT")
     parser.add_argument("--requests", type=int, default=0, metavar="COUNT", help="then send COUNT requests one after another")
     parser.add_argument("--interface", action="store_true", help="the admin serves its interface: `/` must be answered with the page")
     arguments = parser.parse_args()
-    machine = Machine(arguments.base, arguments.claim_code)
+    machine = Machine(arguments.base, arguments.claim_code, arguments.idle_seconds, arguments.header_seconds)
     failures = 0
     for case in CASES:
         if (case in SLOW_CASES and not arguments.slow) or (case in OPERATING_CASES and not arguments.operate):

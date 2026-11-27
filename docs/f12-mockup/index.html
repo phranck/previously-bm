@@ -22,15 +22,15 @@
 </head>
 <body>
 <h1>The F12 menu</h1>
-<p class="lead">The view F12 opens in the middle of the screen, always 800 by 600 and twice that on a screen with room for it, shown here at one and a half times its size. Its menu and panels stay where they are. It is built from the admin's own kit, so the menu, the panels and the questions look as they do in the admin. Every entry of today's menu has its place in one of the panels.</p>
+<p class="lead">The view F12 opens in the middle of the screen, always 800 by 600 and twice that on a screen with room for it, shown here at one and a half times its size. Its menu and panels stay where they are. It is built from the admin's own kit, so the menu, the panels and the questions look as they do in the admin.</p>
 <div class="layout">
   <iframe src="desk.html?scale=1.5" title="The F12 menu"></iframe>
   <div class="side">
     <h2>Panels</h2>
     <div>
       <button data-open="f12-info">Info</button><button data-open="f12-disks">Disks</button><button data-open="f12-machine">Machine</button><button data-open="f12-startup">Startup</button><br>
-      <button data-open="f12-display">Display</button><button data-open="f12-sound">Sound</button><button data-open="f12-network">Network</button><br>
-      <button data-open="restart-next">Restart NeXT</button>
+      <button data-open="f12-display">Display</button><button data-open="f12-sound">Sound</button><button data-open="f12-network">Network</button><button data-open="f12-administration">Administration</button><button data-open="f12-cooling">Cooling</button><br>
+      <button data-open="restart-next">Restart NeXT</button><button data-open="restart-previously">Restart Previously</button><button data-open="power-off">Power Off</button>
     </div>
     <h2 style="margin-top: 14px">Keyboard</h2>
     <ul>
@@ -38,13 +38,15 @@
       <li><kbd>Tab</kbd> walks a panel's controls, <kbd>Space</kbd> sets a switch or radio button, the arrow keys move a slider or a list.</li>
       <li><kbd>Esc</kbd> closes the panel or the question, and from the menu leaves the view, as <kbd>F12</kbd> does.</li>
     </ul>
-    <h2>Where today's entries went</h2>
+    <h2>What each panel holds</h2>
     <ul>
       <li><b>Disks</b>: the seven SCSI drives, two optical drives and the floppy in one list; kind, write protection, Insert Disk..., New Blank Disk..., Eject.</li>
       <li><b>Machine</b>: the machine, ROM, memory, Command and Alternate, mouse speed, the NeXT's Ethernet, variable speed.</li>
-      <li><b>Startup</b>: what the NeXT starts from and every power-on test (today under Machine, Boot).</li>
-      <li><b>Display</b>: picture size, resolution, and the boot screen, which <a href="boot.html">boot.html</a> shows running. <b>Sound</b>: volume, output, both test tones.</li>
-      <li><b>Network</b>: the address, Ethernet or Wi-Fi, the Wi-Fi networks in reach with name, password and country, the web UI with its PIN, the time zone.</li>
+      <li><b>Startup</b>: what the NeXT starts from, every power-on test, and the boot screen with how long it stands, which <a href="boot.html">boot.html</a> shows running.</li>
+      <li><b>Display</b>: picture size and resolution. <b>Sound</b>: volume, output, both test tones.</li>
+      <li><b>Network</b>: the address, Ethernet or Wi-Fi, the Wi-Fi networks in reach with name, password and country, the time zone.</li>
+      <li><b>Administration</b>: the web UI, its address at start, UTCP, and a new admin password. <b>Set Password...</b> asks first.</li>
+      <li><b>Cooling</b>: whether the fan runs at intervals or all the time, and the temperature it speeds up at. Only on a board with a fan connector, the Pi 5.</li>
       <li><b>Info</b>: version, machine, ROM, speed, display, network, board. <b>Restart NeXT</b> asks first. <b>Restart Previously</b> and <b>Power Off</b> have NeXTSTEP ask whether to shut down, and Previously follows once it has.</li>
     </ul>
   </div>

@@ -8,8 +8,8 @@ kit_pictures.py reads each SVG file it names through this.
 
 draws the drawing at its own size, or SCALE pixels to each of its own, a
 whole number from 1 up, as WebKit draws it at that size. It reads the part
-of SVG the kit's drawings are written in, which design/boards.py and
-design/wordmark.py write:
+of SVG the kit's drawings are written in, which design/boards.py,
+design/wordmark.py and design/signs.py write:
 
 - an svg element whose viewBox is 0 0 WIDTH HEIGHT, as wide and as tall as
   its width and height say in whole pixels, and which names its
@@ -17,22 +17,27 @@ design/wordmark.py write:
 - g elements with a fill, a transform of translate() and scale(), a
   shape-rendering, and an id, which names the group and changes nothing;
 - rect elements with x, y, width, height and a fill;
-- path elements of M, L, H, V, C and Z in absolute coordinates, filled, or
-  stroked 1 pixel wide in lines across and down through pixels' middles,
-  where edges are crisp and no group scales them.
+- path elements of M, L, H, V, C and Z in absolute coordinates, with a
+  transform of their own as a group's, filled, or stroked 1 pixel wide
+  where edges are crisp and no group scales them: in lines across and down
+  through pixels' middles, or, drawn at its own size, closed with slanted
+  lines among them.
 
 Shapes are painted in the file's order, each over what is under it. Under
 shape-rendering crispEdges a pixel takes a shape's color where the pixel's
-middle lies inside it; under geometricPrecision the color mixes into the
-pixel by the share of the pixel the shape covers, and the shape has to lie
-inside the drawing. A fill paints the inside of a path's lines by the
-nonzero rule. A stroke paints the pixels its lines run through, and a
-line's end on a pixel's edge counts to the pixel right of the edge or above
-it, which is where WebKit paints one pixel more than the stroke's outline
-holds. Drawn larger, no edge of a stroke's outline falls on a pixel's
-middle any more, and it paints the pixels its outline holds: one unit wide,
-ending where its line ends and joined square at its corners. Anything else
-is refused with
+middle lies inside it or on its edge, as WebKit paints the middles a
+slanted edge runs through; under geometricPrecision the color mixes into
+the pixel by the share of the pixel the shape covers, and the shape has to
+lie inside the drawing. A fill paints the inside of a path's lines by the
+nonzero rule. A stroke of lines across and down paints the pixels its lines
+run through, and a line's end on a pixel's edge counts to the pixel right
+of the edge or above it, which is where WebKit paints one pixel more than
+the stroke's outline holds. Drawn larger, no edge of a stroke's outline
+falls on a pixel's middle any more, and it paints the pixels its outline
+holds: one unit wide, ending where its line ends and joined square at its
+corners. A closed stroke with slanted lines paints the pixels its outline
+holds, a pixel wide and mitered at its corners, as SVG joins a stroke
+where a drawing names no stroke-linejoin. Anything else is refused with
 DrawingError, so a drawing never reaches the menu drawn otherwise than the
 admin shows it.
 
@@ -55,7 +60,7 @@ ATTRIBUTES = {
     "svg": {"width", "height", "viewBox", "shape-rendering"},
     "g": {"fill", "transform", "shape-rendering", "id"},
     "rect": {"x", "y", "width", "height", "fill"},
-    "path": {"d", "fill", "stroke"},
+    "path": {"d", "fill", "stroke", "transform"},
 }
 # The svg element's whole-pixel width and height.
 WHOLE_PIXELS = re.compile(r"[0-9]+\Z")
@@ -96,6 +101,10 @@ SMOOTH_SUBROWS = 256
 # A transform that moves nothing: (scale across, scale down, move across,
 # move down).
 IDENTITY = (1.0, 1.0, 0.0, 0.0)
+# How far a corner's miter may reach, as a share of half the stroke's width,
+# before SVG cuts it off: 4, stroke-miterlimit's value where a drawing names
+# none. A sharper corner is refused rather than cut.
+MITER_LIMIT = 4.0
 # One byte's largest value, a channel's or an opacity's.
 BYTE_MAX = 255
 # Where each channel starts in 0xAARRGGBB.
@@ -256,6 +265,57 @@ def through_middles(position):
     return position - math.floor(position) == HALF_PIXEL
 
 
+def slanted(subpaths):
+    """Whether any line of SUBPATHS runs neither across nor down."""
+    return any(all(heading(start, end)) for points, _ in subpaths for start, end in zip(points, points[1:]))
+
+
+def square_to(start, end):
+    """The unit vector square to the line from START to END, a quarter turn
+    from where it heads."""
+    across, down = end[0] - start[0], end[1] - start[1]
+    length = math.hypot(across, down)
+    return (-down / length, across / length)
+
+
+def mitered(corners, offset):
+    """The corners of the closed line through CORNERS moved OFFSET pixels to
+    one side, each where its two lines meet once moved, which is where a
+    mitered stroke's outline turns. Raises DrawingError for a line turning
+    straight back and a corner whose miter reaches past MITER_LIMIT."""
+    moved = []
+    for index, corner in enumerate(corners):
+        before = square_to(corners[index - 1], corner)
+        after = square_to(corner, corners[(index + 1) % len(corners)])
+        middle = (before[0] + after[0], before[1] + after[1])
+        # Half the middle's length is the cosine of half the turn, which the
+        # miter's reach divides the offset by.
+        half_turn_cosine = math.hypot(*middle) / 2
+        if half_turn_cosine == 0 or 1 / half_turn_cosine > MITER_LIMIT:
+            raise DrawingError("a stroke turning too sharply at %r to be mitered" % (corner,))
+        reach = offset / half_turn_cosine / (2 * half_turn_cosine)
+        moved.append((corner[0] + middle[0] * reach, corner[1] + middle[1] * reach))
+    return moved
+
+
+def mitered_outlines(subpaths):
+    """The outline of a crisp 1 pixel stroke along the closed SUBPATHS,
+    mitered at its corners: for each, its corners moved half a pixel to
+    either side, the inner ones wound against the outer, so the ring between
+    them fills by the nonzero rule. Raises DrawingError for a subpath Z
+    doesn't close, and as mitered() does."""
+    outlines = []
+    for points, closed in subpaths:
+        if not closed:
+            raise DrawingError("a slanted stroke Z doesn't close, where only closed ones are read")
+        corners = [point for index, point in enumerate(points) if index == 0 or point != points[index - 1]]
+        if len(corners) > 1 and corners[-1] == corners[0]:
+            corners.pop()
+        outlines.append(mitered(corners, HALF_PIXEL))
+        outlines.append(list(reversed(mitered(corners, -HALF_PIXEL))))
+    return outlines
+
+
 def stroke_lines(subpaths):
     """The lines of a crisp 1 pixel stroke along SUBPATHS, in the drawing's
     own pixels, each as (its start, its end, whether another line joins it
@@ -359,13 +419,14 @@ def spans(edges, down):
 
 def crisp_cover(outlines, width, height):
     """The pixels of a WIDTH by HEIGHT drawing whose middles lie inside
-    OUTLINES by the nonzero rule, each as (its place, row after row, 1.0)."""
+    OUTLINES by the nonzero rule, or on an edge across them, each as (its
+    place, row after row, 1.0)."""
     covered = []
     for row, edges in edges_by_row(outlines, height):
         for entered, leaving in spans(edges, row + HALF_PIXEL):
             # The columns whose middles lie from where the span enters to
-            # before where it leaves.
-            for column in range(max(0, math.ceil(entered - HALF_PIXEL)), min(width, math.ceil(leaving - HALF_PIXEL))):
+            # where it leaves, both ends included.
+            for column in range(max(0, math.ceil(entered - HALF_PIXEL)), min(width, math.floor(leaving - HALF_PIXEL) + 1)):
                 covered.append((row * width + column, 1.0))
     return covered
 
@@ -465,18 +526,23 @@ def paint_element(element, style, canvas):
         return
     if name != "path":
         raise DrawingError("an svg element inside the drawing")
-    subpaths = subpaths_of(element.get("d", ""), style.transform)
+    transform = compose(style.transform, transform_of(element.get("transform", "")))
+    subpaths = subpaths_of(element.get("d", ""), transform)
     if fill != NO_PAINT:
         canvas.paint(cover([points for points, _ in subpaths], canvas.width, canvas.height), color_of(fill))
     stroke = element.get("stroke", NO_PAINT)
     if stroke != NO_PAINT:
         scale = canvas.scale
-        if smooth or style.transform[:2] != (scale, scale):
+        if smooth or transform[:2] != (scale, scale):
             raise DrawingError("a stroke smoothed or scaled, where only crisp ones at their own size are read")
         # Its lines are read in the drawing's own pixels, where they run
         # through pixels' middles.
-        own = subpaths_of(element.get("d", ""), (1.0, 1.0, style.transform[2] / scale, style.transform[3] / scale))
-        if scale == 1:
+        own = subpaths_of(element.get("d", ""), (1.0, 1.0, transform[2] / scale, transform[3] / scale))
+        if slanted(own):
+            if scale != 1:
+                raise DrawingError("a slanted stroke drawn larger, where only ones at their own size are read")
+            covered = crisp_cover(mitered_outlines(own), canvas.width, canvas.height)
+        elif scale == 1:
             covered = stroke_cover(own, canvas.width, canvas.height)
         else:
             covered = crisp_cover(stroke_outlines(own, scale), canvas.width, canvas.height)

@@ -4,8 +4,9 @@
 // Tests the NeXT's display copied to a frame buffer
 // (emulator/previous/screen/screen_copy.hpp): the four greys and the
 // colours as RGB565, the lines of a machine that isn't a Turbo and of one
-// that is, only the lines that changed copied, everything when forced or
-// when the format changes, the overlay's lines when asked, a display that
+// that is, only the lines that changed copied, or only the lines marked as
+// stored into without comparing any, everything when forced, after a reset
+// or when the format changes, the rows something drew over when asked, a display that
 // shows nothing blanked once, and video memory too short or a frame buffer
 // too small left alone.
 //
@@ -33,7 +34,8 @@ constexpr std::size_t kPitch = 1200;                      ///< The test's frame 
 constexpr std::size_t kGreyLine = 288;                    ///< A monochrome line's bytes on a machine that isn't a Turbo.
 constexpr std::size_t kGreyTurboLine = 280;               ///< On a Turbo.
 constexpr std::size_t kColorLine = 2304;                  ///< A colour line's bytes on a machine that isn't a Turbo.
-constexpr std::size_t kVideoBytes = 0x200000;             ///< The video memory the test gives, a colour machine's.
+constexpr std::size_t kDimensionLine = 4608;              ///< A NeXTdimension line's bytes, including its 32 hidden pixels.
+constexpr std::size_t kVideoBytes = 0x400000;             ///< The video memory the test gives, enough for a NeXTdimension.
 constexpr std::uint16_t kWhite = 0xFFFF;                  ///< White, RGB565.
 constexpr std::uint16_t kLightGrey = 0xAD55;              ///< The NeXT's light grey, 0xAA on 8 bits.
 constexpr std::uint16_t kDarkGrey = 0x52AA;               ///< Its dark grey, 0x55.
@@ -43,6 +45,7 @@ constexpr std::size_t kOverlayLines = 28;                 ///< The lines at the 
 constexpr VideoFormat kGrey{.color = false, .turbo = false};
 constexpr VideoFormat kGreyTurbo{.color = false, .turbo = true};
 constexpr VideoFormat kColor{.color = true, .turbo = false};
+constexpr VideoFormat kDimension{.turbo = true, .dimension = true};
 
 /** @brief A frame buffer and video memory for one test. */
 struct Machine {
@@ -66,6 +69,26 @@ struct Machine {
    * @param y Its line.
    */
   void Mark(std::size_t x, std::size_t y) { frame.at((y * kPitch) + x) = kMarker; }
+
+  /** @brief Writes the marker over the first pixel of every line. */
+  void MarkLines() {
+    for (std::size_t y = 0; y < kNextScreenHeight; ++y) {
+      Mark(0, y);
+    }
+  }
+
+  /**
+   * @brief The lines converted since `MarkLines()`: those whose first pixel
+   *        is no longer the marker.
+   * @return How many, from `0` to `kNextScreenHeight`.
+   */
+  [[nodiscard]] std::size_t Converted() const {
+    std::size_t converted = 0;
+    for (std::size_t y = 0; y < kNextScreenHeight; ++y) {
+      converted += Pixel(0, y) != kMarker ? 1 : 0;
+    }
+    return converted;
+  }
 };
 
 void TestGreys() {
@@ -109,6 +132,77 @@ void TestLines() {
   Check(color.Pixel(0, 1) != kBlack && color.Pixel(0, 0) == kBlack, name, "and so for colour");
 }
 
+void TestDimension() {
+  const char *name = "dimension";
+  Machine machine;
+  machine.video.at(0) = 0xFF;
+  machine.video.at(5) = 0xFF;
+  machine.video.at(10) = 0xFF;
+  machine.video.at(3) = 0;
+  for (std::size_t index = 12; index < 16; ++index) {
+    machine.video.at(index) = 0xFF;
+  }
+  machine.video.at(kDimensionLine) = 0xFF;
+  machine.video.at(kDimensionLine + 1) = 0xFF;
+  machine.video.at(kDimensionLine + 2) = 0xFF;
+  Check(machine.copy.Copy(machine.video, kDimension, false), name, "the first dimension copy copies");
+  Check(machine.Pixel(0, 0) == 0x001F && machine.Pixel(1, 0) == 0x07E0 && machine.Pixel(2, 0) == 0xF800 && machine.Pixel(3, 0) == kWhite,
+        name, "blue, green and red come in that order and alpha is ignored");
+  Check(machine.Pixel(0, 1) == kWhite && machine.Pixel(kNextScreenWidth, 0) == kMarker,
+        name, "the second line starts after 4608 bytes and only visible pixels are written");
+  machine.Mark(0, 0);
+  Check(!machine.copy.Copy(machine.video, kDimension, false) && machine.Pixel(0, 0) == kMarker, name, "an unchanged frame is not copied again");
+  Check(machine.copy.Copy({}, kDimension, false) && machine.Pixel(0, 0) == kBlack, name, "a disabled dimension source blanks once");
+  const std::vector<std::uint8_t> short_video(kDimensionLine * (kNextScreenHeight - 1));
+  machine.Mark(0, 0);
+  Check(!machine.copy.Copy(short_video, kDimension, true) && machine.Pixel(0, 0) == kMarker, name, "a short dimension source is refused");
+}
+
+void TestStoredRows() {
+  const char *name = "stored rows";
+  constexpr std::size_t kFirstStored = 10;   // a line the test stores into
+  constexpr std::size_t kSecondStored = 20;  // another one
+  constexpr std::size_t kPending = 7;        // a line marked while every line is converted anyway
+  constexpr std::size_t kStoredLines = 2;    // the lines stored into: kFirstStored and kSecondStored
+  constexpr std::uint8_t kFullBlue = 0xFF;   // a pixel's blue byte at its brightest
+  constexpr std::uint16_t kBlue = 0x001F;    // that pixel, RGB565
+  Machine machine;
+  prvsly::ScreenRowMarks stored;
+  machine.MarkLines();
+  Check(machine.copy.Copy(machine.video, kDimension, false, &stored) && machine.Converted() == kNextScreenHeight, name,
+        "the first copy converts every line, marked or not");
+  machine.MarkLines();
+  Check(!machine.copy.Copy(machine.video, kDimension, false, &stored) && machine.Converted() == 0, name,
+        "an unchanged picture converts no line");
+  machine.video.at(kFirstStored * kDimensionLine) = kFullBlue;
+  machine.video.at(kSecondStored * kDimensionLine) = kFullBlue;
+  Check(!machine.copy.Copy(machine.video, kDimension, false, &stored) && machine.Converted() == 0, name,
+        "a line without a mark is not compared");
+  stored.Set(kFirstStored);
+  stored.Set(kSecondStored);
+  Check(machine.copy.Copy(machine.video, kDimension, false, &stored) && machine.Converted() == kStoredLines &&
+            machine.Pixel(0, kFirstStored) == kBlue && machine.Pixel(0, kSecondStored) == kBlue,
+        name, "the marked lines convert, exactly those");
+  machine.MarkLines();
+  Check(!machine.copy.Copy(machine.video, kDimension, false, &stored) && machine.Converted() == 0, name,
+        "and once, their marks taken");
+  stored.Set(kPending);
+  machine.copy.Invalidate();
+  Check(machine.copy.Copy(machine.video, kDimension, false, &stored) && machine.Converted() == kNextScreenHeight, name,
+        "after a reset every line converts");
+  machine.MarkLines();
+  Check(!machine.copy.Copy(machine.video, kDimension, false, &stored) && machine.Converted() == 0, name,
+        "and takes the marks it found, so the next copy converts none");
+  Check(machine.copy.Copy(machine.video, kDimension, true, &stored) && machine.Converted() == kNextScreenHeight, name,
+        "forced, every line converts");
+  machine.MarkLines();
+  Check(machine.copy.Copy(machine.video, kDimension, false) && machine.Converted() == kNextScreenHeight, name,
+        "and so does the first copy that compares after one with marks");
+  machine.MarkLines();
+  Check(machine.copy.Copy(machine.video, kDimension, false, &stored) && machine.Converted() == kNextScreenHeight, name,
+        "and the first with marks after one that compares");
+}
+
 void TestChanges() {
   const char *name = "changes";
   Machine machine;
@@ -130,14 +224,14 @@ void TestChanges() {
   Check(machine.Pixel(0, 0) == kWhite, name, "and after a reset");
 }
 
-void TestBottom() {
-  const char *name = "bottom";
+void TestRedrawn() {
+  const char *name = "redrawn";
   Machine machine;
   (void)machine.copy.Copy(machine.video, kGrey, false);
   machine.Mark(0, kNextScreenHeight - 1);
   machine.Mark(0, kNextScreenHeight - kOverlayLines);
   machine.Mark(0, kNextScreenHeight - kOverlayLines - 1);
-  machine.copy.RedrawBottom(kOverlayLines);
+  machine.copy.RedrawRows(kNextScreenHeight - kOverlayLines, kOverlayLines);
   Check(machine.copy.Copy(machine.video, kGrey, false), name, "the overlay's lines are copied when asked");
   Check(machine.Pixel(0, kNextScreenHeight - 1) == kWhite &&
             machine.Pixel(0, kNextScreenHeight - kOverlayLines) == kWhite &&
@@ -146,6 +240,17 @@ void TestBottom() {
   machine.Mark(0, kNextScreenHeight - 1);
   (void)machine.copy.Copy(machine.video, kGrey, false);
   Check(machine.Pixel(0, kNextScreenHeight - 1) == kMarker, name, "once");
+  machine.Mark(0, kOverlayLines - 1);
+  machine.Mark(0, kOverlayLines);
+  machine.Mark(0, 0);
+  machine.copy.RedrawRows(1, kOverlayLines - 1);
+  (void)machine.copy.Copy(machine.video, kGrey, false);
+  Check(machine.Pixel(0, kOverlayLines - 1) == kWhite && machine.Pixel(0, kOverlayLines) == kMarker && machine.Pixel(0, 0) == kMarker,
+        name, "rows near the top too, from the first asked for");
+  machine.Mark(0, kNextScreenHeight - 1);
+  machine.copy.RedrawRows(kNextScreenHeight - 1, kOverlayLines);
+  (void)machine.copy.Copy(machine.video, kGrey, false);
+  Check(machine.Pixel(0, kNextScreenHeight - 1) == kWhite, name, "and rows reaching past the foot are cut at it");
 }
 
 void TestBlank() {
@@ -179,8 +284,10 @@ int main() {
   TestGreys();
   TestColors();
   TestLines();
+  TestDimension();
+  TestStoredRows();
   TestChanges();
-  TestBottom();
+  TestRedrawn();
   TestBlank();
   TestTooSmall();
   return prvsly::test::Finish();

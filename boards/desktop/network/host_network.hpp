@@ -111,6 +111,17 @@ int TcpReceive(int connection, std::span<std::byte> buffer);
 int TcpSend(int connection, std::span<const std::byte> data);
 
 /**
+ * @brief Ends a connection's sending, and keeps it for receiving.
+ *
+ * The host sends its FIN after what was sent before. A connection that is
+ * broken meanwhile shows that at the next `TcpReceive()`.
+ *
+ * @param connection The connection; any other number is left alone, and a
+ *        second call does nothing.
+ */
+void TcpShutdown(int connection);
+
+/**
  * @brief Closes a connection or a UDP socket.
  *
  * The socket table closes one when the NeXT closes its socket, when it

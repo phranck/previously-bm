@@ -1,7 +1,8 @@
 /**
  * @file log_device.hpp
- * @brief Where Circle's log and stdio go: the serial port, the serial port
- *        and the log file on the SD card, or nowhere.
+ * @brief Where Circle's log and stdio go: the serial port, the log file on
+ *        the SD card, or nowhere, one of them at a time
+ *        (`log_route.hpp`).
  *
  * Text comes in on any core and from interrupts (`Write()`). For the file it
  * is queued (`log_queue.hpp`) and written out by `Drain()`, which core 1
@@ -25,6 +26,7 @@
 #include "core/log/log_rotation.hpp"
 
 #include "boards/raspberry-pi/circle/clock.hpp"
+#include "boards/raspberry-pi/log/paths.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
 #include "host/log.h"
 
@@ -43,22 +45,13 @@
  *        file; afterwards does nothing. Defined by the kernel
  *        (`boards/raspberry-pi/kernel/pi_kernel.cpp`), which knows when the
  *        start ends; the display's start calls it
- *        (`boards/raspberry-pi/picture/video_output.cpp`).
+ *        (`boards/raspberry-pi/picture/video_output.cpp`), and `main()`
+ *        before the cores halt after a failed start
+ *        (`boards/raspberry-pi/kernel/boot.cpp`).
  */
 void FlushStartupLog();
 
 namespace prvsly {
-
-/// The log file on the SD card: `"/previously.log"`, in the card's root.
-/// The log goes there with `enable_logging=file` (`PRVSLY_LOG_FILE`), and
-/// `tests/pi/testloop.py` reads it as `LOG_PATH`. A file that can't be
-/// opened is reported on the serial port as `"Cannot open "` and this path.
-inline constexpr const char *kLogFilePath = "/previously.log";
-
-/// The log file's older file: `"/previously.log.old"`, beside it. Once the
-/// log file reaches `kLogFileLimitBytes`, what it holds moves here, in place
-/// of what this held, and the log file starts anew (`LogRotation`).
-inline constexpr const char *kOlderLogFilePath = "/previously.log.old";
 
 /// The most the log file holds: `1048576` bytes, 1 MiB, so the card holds at
 /// most twice that of log, with the older file. A start that finds the file
@@ -139,7 +132,7 @@ public:
    *
    * @param destination `PRVSLY_LOG_OFF`, `0`, drops every line;
    *        `PRVSLY_LOG_UART`, `1`, sends them to the serial port;
-   *        `PRVSLY_LOG_FILE`, `2`, to the serial port and the file. Any other
+   *        `PRVSLY_LOG_FILE`, `2`, to the file only. Any other
    *        value, and the one the log already has, changes nothing.
    * @return `true` once the log goes there, also when it already did;
    *         `false` for any other value, and `false`, with the log off, if
@@ -156,8 +149,9 @@ public:
   [[nodiscard]] int GetDestination() const { return m_Destination.load(std::memory_order_acquire); }
 
   /**
-   * @brief Writes text to the serial port, and queues it for the file;
-   *        any core, also from interrupts.
+   * @brief Writes text to the serial port, or queues it for the file, by
+   *        where the log goes (`RouteFor()`); any core, also from
+   *        interrupts.
    *
    * With the log off nothing goes anywhere. Text that doesn't fit the
    * queue is counted, and the file later says how many bytes were lost.
@@ -194,14 +188,14 @@ public:
    *
    * The kernel calls it between the steps of its start, its panic handler
    * calls it before the cores halt, and `FlushStartupLog()` during the
-   * display's start.
+   * display's start and after a failed start.
    */
   void Flush();
 
   /**
    * @brief Writes everything queued and closes the file, before a reboot
-   *        or power off; waits for the file's turn. The serial port goes on
-   *        taking the log.
+   *        or power off; waits for the file's turn. Lines written after it
+   *        go nowhere while the log goes to the file.
    */
   void Close();
 
@@ -254,8 +248,8 @@ private:
   bool WriteDroppedNote(std::size_t dropped);
 
   /**
-   * @brief Turns the log off after the file failed, and closes it; the
-   *        serial port then gets nothing either. Needs the file's turn.
+   * @brief Turns the log off after the file failed, and closes it. Needs
+   *        the file's turn.
    */
   void Fail();
 
@@ -265,8 +259,8 @@ private:
    */
   bool QueuePending();
 
-  /// The serial port; every line goes there with `PRVSLY_LOG_UART` and
-  /// `PRVSLY_LOG_FILE`.
+  /// The serial port; every line goes there with `PRVSLY_LOG_UART`, and
+  /// with `PRVSLY_LOG_FILE` only the note that the file cannot be opened.
   CDevice *m_pSerial;
   /// Where the log goes: `PRVSLY_LOG_OFF`, `PRVSLY_LOG_UART`, the start, or
   /// `PRVSLY_LOG_FILE`.

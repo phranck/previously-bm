@@ -13,8 +13,10 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "emulator/previous/screen/dimension_rows.hpp"
 #include "emulator/previous/screen/next_screen.h"
 #include "emulator/previous/screen/screen_copy.hpp"
+#include "third_party/previous/src/dimension/dimension.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -45,6 +47,10 @@ constexpr std::size_t kColorVideoBytes = 0x200000;
 
 /// The copies to the frame buffer; only the emulator's thread makes them.
 prvsly::ScreenCopy s_Copy;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one display, see above
+/// The slot last copied from, so a monitor change never reuses its pixels.
+int s_LastSlot = -1;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): only the emulator's thread changes it
+/// The video memory of one NeXTdimension: `0x400000` bytes, 4 MiB.
+constexpr std::size_t kDimensionVideoBytes = 0x400000;
 
 }  // namespace
 
@@ -116,10 +122,12 @@ void Screen_StatusbarUpdate() {}
  *         next time. Previous calls it at each cold reset (`reset.c`) and
  *         after a change of the screen's settings (`change.c`). */
 void Screen_Reset() {
+  s_LastSlot = -1;
   s_Copy.Invalidate();
 }
 
 void prvsly_next_screen_attach(uint16_t *pixels, int pitch) {
+  s_LastSlot = -1;
   if (pixels == nullptr || pitch < PRVSLY_NEXT_SCREEN_WIDTH) {
     s_Copy.Attach({}, 0);
     return;
@@ -129,17 +137,35 @@ void prvsly_next_screen_attach(uint16_t *pixels, int pitch) {
 }
 
 int prvsly_next_screen_copy(int force) {
-  const bool color = ConfigureParams.System.bColor;
+  const int slot = ConfigureParams.Screen.nSingleModeSlot;
+  const bool changed_slot = slot != s_LastSlot;
   std::span<const std::uint8_t> video;
-  if (NEXTVideo != nullptr && Video_Enabled()) {
-    video = std::span{NEXTVideo, color ? kColorVideoBytes : kGreyVideoBytes};
+  prvsly::VideoFormat format{};
+  if (slot > 0) {
+    const std::uint32_t *vram = nd_vram_for_slot(slot);
+    if (vram != nullptr && nd_video_enabled(slot)) {
+      // Previous exposes VRAM as words, while the converter reads their BGRA bytes in memory order.
+      video = std::span{reinterpret_cast<const std::uint8_t *>(vram), kDimensionVideoBytes};  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+    }
+    format.dimension = true;
+  } else {
+    const bool color = ConfigureParams.System.bColor;
+    if (NEXTVideo != nullptr && Video_Enabled()) {
+      video = std::span{NEXTVideo, color ? kColorVideoBytes : kGreyVideoBytes};
+    }
+    format.color = color;
+    format.turbo = ConfigureParams.System.bTurbo;
   }
-  const prvsly::VideoFormat format{.color = color, .turbo = ConfigureParams.System.bTurbo};
-  return s_Copy.Copy(video, format, force != 0) ? 1 : 0;
+  // A NeXTdimension's rows are converted where they were stored into; the
+  // NeXT's own display is compared line by line.
+  const bool copied =
+      s_Copy.Copy(video, format, force != 0 || changed_slot, format.dimension ? &prvsly::DimensionRows() : nullptr);
+  s_LastSlot = slot;
+  return copied ? 1 : 0;
 }
 
-void prvsly_next_screen_redraw_bottom(int lines) {
-  s_Copy.RedrawBottom(lines > 0 ? static_cast<std::size_t>(lines) : 0);
+void prvsly_next_screen_redraw_rows(int first, int count) {
+  s_Copy.RedrawRows(first > 0 ? static_cast<std::size_t>(first) : 0, count > 0 ? static_cast<std::size_t>(count) : 0);
 }
 
 }  // extern "C"

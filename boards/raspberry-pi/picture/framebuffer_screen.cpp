@@ -16,8 +16,8 @@
 
 #include <algorithm>
 #include <array>
+#include <new>
 #include <circle/bcmpropertytags.h>
-#include <circle/sched/scheduler.h>
 #include <circle/timer.h>
 
 namespace av {
@@ -82,7 +82,11 @@ kms::Size QueryDisplaySize() {
 
 bool FramebufferScreen::Take(const kms::Size &size, std::span<const unsigned> depths) {
   for (const unsigned depth : depths) {
-    auto framebuffer = std::make_unique<CBcmFrameBuffer>(size.width, size.height, depth, 0, 0, 0, kDoubleBuffered);
+    std::unique_ptr<CBcmFrameBuffer> framebuffer{
+        new (std::nothrow) CBcmFrameBuffer(size.width, size.height, depth, 0, 0, 0, kDoubleBuffered)};
+    if (framebuffer == nullptr) {
+      return false;
+    }
     if (!framebuffer->Initialize()) {
       continue;
     }
@@ -105,7 +109,7 @@ bool FramebufferScreen::Take(const kms::Size &size, std::span<const unsigned> de
 
 bool FramebufferScreen::Initialize(const kms::Size &display) {
   if (!Take(display, kSharpDepths)) {
-    prvsly::LogLine(kLogSource, LogError) << "Cannot allocate a framebuffer";
+    prvsly::LogLine(kLogSource, LogWarning) << "Cannot allocate a framebuffer";
     return false;
   }
   m_Size = {.width = m_FrameBuffer->GetWidth(), .height = m_FrameBuffer->GetHeight()};
@@ -146,9 +150,9 @@ void FramebufferScreen::Clear() {
 
 Placement FramebufferScreen::Place(const ViewRequest &request, const ViewRect &view) {
   m_Placement = PlaceView(m_Size, request, FramebufferAlignment(m_nDepth));
-  m_SharpLine16.Allocate(m_Placement.width);
-  m_SharpLine32.Allocate(m_Placement.width);
-  if (m_Columns.Allocate(m_Placement.width)) {
+  if (!m_SharpLine16.Allocate(m_Placement.width) || !m_SharpLine32.Allocate(m_Placement.width) || !m_Columns.Allocate(m_Placement.width)) {
+    m_Placement = {};
+  } else {
     const std::span<std::uint16_t> columns = m_Columns.Span();
     for (unsigned column = 0; column < m_Placement.width; column++) {
       prvsly::At(columns, column) = static_cast<std::uint16_t>(column * view.width / m_Placement.width);
@@ -205,17 +209,14 @@ void FramebufferScreen::Flip(bool wait_vsync) {
 }
 
 void FramebufferScreen::WaitForVerticalSync() {
-  // Circle's tasks (the network, Wi-Fi, the web UI) only run when core 1
-  // yields. The firmware's wait for vsync is a mailbox call that holds core
-  // 1, which leaves them one turn a frame, far too little for the Wi-Fi
-  // driver. So they run until shortly before the vertical blank is due, and
-  // only the rest of the frame is spent in the mailbox call. The period is
+  // The picture's worker does not enter Circle's scheduler, which core 0 owns.
+  // Only the last part before the vertical blank is spent in the mailbox call.
+  // The period is
   // the shortest seen between two waits: a missed blank only makes one
   // longer, and the firmware's mode doesn't change while running.
   if (m_nVsyncPeriod > kVsyncMarginTicks) {
     const std::uint64_t due = m_nLastVsync + m_nVsyncPeriod - kVsyncMarginTicks;
     while (CTimer::GetClockTicks64() < due) {
-      CScheduler::Get()->Yield();
     }
   }
   m_FrameBuffer->WaitForVerticalSync();

@@ -1,6 +1,6 @@
 /**
  * @file test_routes.hpp
- * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, of the admin password, of a downloaded CD image and of a fetched system's disk, the firmware settings read and replaced, a profile started, stopped and handed over, a hold of the card by the emulator's core, and a restart that keeps the admin's start counter.
+ * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, of the admin password, of a downloaded CD image, of a fetched system's disk and of a copy of a disk, the firmware settings read and replaced, a profile started, stopped and handed over, a hold of the card by the emulator's core, and a restart that keeps the admin's start counter.
  *
  * They let anyone signed in operate NeXTSTEP, so a release never has them
  * (`docs/adr/0007`). Every route needs a session; the
@@ -19,6 +19,7 @@
  * | `POST /api/test/remove-password`      | Removes the admin password (`TestMachine::RemovePassword()`). |
  * | `POST /api/test/remove-disc?name`     | Deletes a downloaded CD image (`TestMachine::RemoveDisc()`). |
  * | `POST /api/test/remove-system?name`   | Deletes the disk a fetch of a system wrote (`TestMachine::RemoveSystem()`). |
+ * | `POST /api/test/remove-backup?name`   | Deletes a copy from the folder of copies (`TestMachine::RemoveBackup()`). |
  * | `GET /api/test/log`                   | The log as plain text (`TestMachine::OpenLog()`).      |
  * | `GET /api/test/claim-code`            | `{"code":"..."}`, the claim code the screen shows (`TestMachine::ClaimCode()`); without a session. |
  * | `GET /api/test/firmware-config`       | The card's `config.txt` as plain text (`TestMachine::OpenFirmwareConfig()`). |
@@ -89,6 +90,19 @@
  * | `404`  | `test.no-system`            | A system whose fetched disk the card does not hold.          |
  * | `409`  | `test.system-in-a-drive`    | A disk in one of the NeXT's drives, which stays.             |
  * | `503`  | `test.system-not-removed`   | A disk the card would not delete.                            |
+ *
+ * A removal of a copy deletes one file of the folder of copies,
+ * `/disks/backups` (`kBackupsPath`), so a check that backed a disk up leaves
+ * the card as it found it. The admin of a release has no route that deletes a
+ * copy. `name` is the file's name, decoded as for a disc. The refusals:
+ *
+ * | Status | Reason                      | When                                                         |
+ * |--------|-----------------------------|--------------------------------------------------------------|
+ * | `400`  | `test.remove-backup-query`  | A body, or a query of another parameter than one `name`.     |
+ * | `400`  | `test.remove-backup-name`   | An empty name, one with `/` or `\`, and one with `..`.       |
+ * | `404`  | `test.no-backup`            | A name the folder holds no file of.                          |
+ * | `409`  | `test.backup-in-a-drive`    | A copy in one of the NeXT's drives, which stays.             |
+ * | `503`  | `test.backup-not-removed`   | A copy the card would not delete.                            |
  *
  * A new `config.txt` is the request's body, at most `kConfigBytesMax` bytes,
  * with the layout a kernel install needs (`CardConfigReady()` in
@@ -210,6 +224,13 @@ private:
    * @param answer Where the answer goes: `{"ok":true}` once the disk is gone, or a refusal of the file's table.
    */
   void RemoveSystem(const Request &request, Answer &answer);
+
+  /**
+   * @brief Answers `POST /api/test/remove-backup?name`.
+   * @param request The request, whose query is one `name` and which has no body.
+   * @param answer Where the answer goes: `{"ok":true}` once the copy is gone, or a refusal of the file's table.
+   */
+  void RemoveBackup(const Request &request, Answer &answer);
 
   /**
    * @brief Answers `GET /api/test/screen`.

@@ -97,7 +97,14 @@ public:
    * @param system The system, as the route looked it up.
    * @return What `admin::RemoveSystemDisk()` gives.
    */
-  [[nodiscard]] admin::SystemRemoval RemoveSystem(const admin::KnownSystem &system) override;
+  [[nodiscard]] admin::DiskFileRemoval RemoveSystem(const admin::KnownSystem &system) override;
+
+  /**
+   * @brief Deletes a copy from the folder of copies, through the disk store the constructor was given.
+   * @param name The copy's file name, as the route checked it.
+   * @return What `admin::RemoveBackupCopy()` gives.
+   */
+  [[nodiscard]] admin::DiskFileRemoval RemoveBackup(std::string_view name) override;
 
   /**
    * @brief The log file as it is now, in a body of its own that no other answer is given while its connection reads it.

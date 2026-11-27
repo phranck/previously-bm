@@ -38,6 +38,7 @@ constexpr std::string_view kPathRemoveWifi = "/api/test/remove-wifi";  ///< `POS
 constexpr std::string_view kPathRemovePassword = "/api/test/remove-password";  ///< `POST`: removes the machine's admin password, so it shows the claim code of its last start at once.
 constexpr std::string_view kPathRemoveDisc = "/api/test/remove-disc";  ///< `POST`: deletes a downloaded CD image.
 constexpr std::string_view kPathRemoveSystem = "/api/test/remove-system";  ///< `POST`: deletes the disk a fetch of a system wrote.
+constexpr std::string_view kPathRemoveBackup = "/api/test/remove-backup";  ///< `POST`: deletes a copy from the folder of copies.
 constexpr std::string_view kPathLog = "/api/test/log";        ///< `GET`: the log.
 constexpr std::string_view kPathClaimCode = "/api/test/claim-code";  ///< `GET`: the claim code the screen shows.
 constexpr std::string_view kPathProfileStart = "/api/test/profile-start";  ///< `POST`: starts a profile.
@@ -63,9 +64,9 @@ constexpr std::string_view kTypeProfile = "application/octet-stream";  ///< The 
 
 /// What stands between two parameters of a query: `&`. The profile's routes take one parameter at most.
 constexpr char kParameterSeparator = '&';
-/// The characters that separate the steps of a path, on the card and in any other system: `/` and `\`. A disc's name holds neither, so it names a file in the Discs folder and nothing outside it.
+/// The characters that separate the steps of a path, on the card and in any other system: `/` and `\`. The name of a disc or a copy holds neither, so it names a file in its folder and nothing outside it.
 constexpr std::string_view kPathSeparators = "/\\";
-/// The step that leads to a folder's parent: `..`. A disc's name holds none.
+/// The step that leads to a folder's parent: `..`. The name of a disc or a copy holds none.
 constexpr std::string_view kParentStep = "..";
 /// The most digits a `period_us` is written with: `6`, as many as `profiler::kPeriodMaxUs` has.
 constexpr std::size_t kPeriodDigitsMax = 6;
@@ -98,6 +99,16 @@ constexpr std::string_view kReasonNoSystem = "test.no-system";
 constexpr std::string_view kReasonSystemInADrive = "test.system-in-a-drive";
 /// The reason of a system's disk the card would not delete: answered `503`.
 constexpr std::string_view kReasonSystemNotRemoved = "test.system-not-removed";
+/// The reason of a removal of a copy with a body, or with a query of another parameter than one `name`: answered `400`.
+constexpr std::string_view kReasonRemoveBackupQuery = "test.remove-backup-query";
+/// The reason of a copy's name that is empty, holds a path separator, or holds `..`: answered `400`.
+constexpr std::string_view kReasonRemoveBackupName = "test.remove-backup-name";
+/// The reason of a removal of a copy the folder of copies does not hold: answered `404`.
+constexpr std::string_view kReasonNoBackup = "test.no-backup";
+/// The reason of a removal of a copy that is in one of the NeXT's drives: answered `409`.
+constexpr std::string_view kReasonBackupInADrive = "test.backup-in-a-drive";
+/// The reason of a copy the card would not delete: answered `503`.
+constexpr std::string_view kReasonBackupNotRemoved = "test.backup-not-removed";
 /// The reason of a request of the profile's routes with a body, which none of them takes: answered `400`.
 constexpr std::string_view kReasonProfileBody = "test.profile-body";
 /// The reason of a query the route does not take, any at all for a stop and a download: answered `400`.
@@ -242,11 +253,11 @@ std::optional<std::string> NameAsked(const Request &request) {
 }
 
 /**
- * @brief Whether a name names a file in the Discs folder and nothing outside it.
+ * @brief Whether a name names a file in one folder, the Discs folder or the folder of copies, and nothing outside it.
  * @param name The name, decoded from the query.
  * @return `true` unless it is empty, holds one of `kPathSeparators`, or holds `kParentStep`.
  */
-bool IsDiscName(std::string_view name) {
+bool IsFileName(std::string_view name) {
   return !name.empty() && name.find_first_of(kPathSeparators) == std::string_view::npos && name.find(kParentStep) == std::string_view::npos;
 }
 
@@ -285,7 +296,7 @@ RouteAccess TestRoutes::AccessOf(http::Method method, std::string_view path) con
     return RouteAccess::kPublic;
   }
   const bool is_get = method == http::Method::kGet && (path == kPathScreen || path == kPathLog || path == kPathProfile || path == kPathFirmwareConfig);
-  const bool is_post = method == http::Method::kPost && (path == kPathKey || path == kPathMouse || path == kPathCard || path == kPathRemoveWifi || path == kPathRemovePassword || path == kPathRemoveDisc || path == kPathRemoveSystem ||
+  const bool is_post = method == http::Method::kPost && (path == kPathKey || path == kPathMouse || path == kPathCard || path == kPathRemoveWifi || path == kPathRemovePassword || path == kPathRemoveDisc || path == kPathRemoveSystem || path == kPathRemoveBackup ||
                                                          path == kPathProfileStart || path == kPathProfileStop || path == kPathFirmwareConfig || path == kPathCardHold ||
                                                          path == kPathRestartKeepingStarts);
   return is_get || is_post ? RouteAccess::kSession : RouteAccess::kNone;
@@ -470,7 +481,7 @@ void TestRoutes::RemoveDisc(const Request &request, Answer &answer) {
     return;
   }
   // The separators are looked for in the decoded name, so `%2F` is one as much as `/`.
-  if (!IsDiscName(*name)) {
+  if (!IsFileName(*name)) {
     answer.Refuse(http::kStatusBadRequest, kReasonRemoveDiscName);
     return;
   }
@@ -499,17 +510,44 @@ void TestRoutes::RemoveSystem(const Request &request, Answer &answer) {
     return;
   }
   switch (m_pMachine->RemoveSystem(*system)) {
-    case SystemRemoval::kRemoved:
+    case DiskFileRemoval::kRemoved:
       answer.Succeed();
       break;
-    case SystemRemoval::kAbsent:
+    case DiskFileRemoval::kAbsent:
       answer.Refuse(http::kStatusNotFound, kReasonNoSystem);
       break;
-    case SystemRemoval::kInADrive:
+    case DiskFileRemoval::kInADrive:
       answer.Refuse(http::kStatusConflict, kReasonSystemInADrive);
       break;
-    case SystemRemoval::kFailed:
+    case DiskFileRemoval::kFailed:
       answer.Refuse(http::kStatusUnavailable, kReasonSystemNotRemoved);
+      break;
+  }
+}
+
+void TestRoutes::RemoveBackup(const Request &request, Answer &answer) {
+  const std::optional<std::string> name = NameAsked(request);
+  if (!name) {
+    answer.Refuse(http::kStatusBadRequest, kReasonRemoveBackupQuery);
+    return;
+  }
+  // As for a disc, the separators are looked for in the decoded name.
+  if (!IsFileName(*name)) {
+    answer.Refuse(http::kStatusBadRequest, kReasonRemoveBackupName);
+    return;
+  }
+  switch (m_pMachine->RemoveBackup(*name)) {
+    case DiskFileRemoval::kRemoved:
+      answer.Succeed();
+      break;
+    case DiskFileRemoval::kAbsent:
+      answer.Refuse(http::kStatusNotFound, kReasonNoBackup);
+      break;
+    case DiskFileRemoval::kInADrive:
+      answer.Refuse(http::kStatusConflict, kReasonBackupInADrive);
+      break;
+    case DiskFileRemoval::kFailed:
+      answer.Refuse(http::kStatusUnavailable, kReasonBackupNotRemoved);
       break;
   }
 }
@@ -567,6 +605,8 @@ void TestRoutes::Handle(const Request &request, Answer &answer) {
     RemoveDisc(request, answer);
   } else if (path == kPathRemoveSystem) {
     RemoveSystem(request, answer);
+  } else if (path == kPathRemoveBackup) {
+    RemoveBackup(request, answer);
   } else if (path == kPathProfileStart) {
     StartProfile(request, answer);
   } else if (path == kPathProfileStop) {

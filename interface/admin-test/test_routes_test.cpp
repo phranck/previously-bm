@@ -45,7 +45,7 @@ using prvsly::admin::ProfileStop;
 using prvsly::admin::ProfileStopped;
 using prvsly::admin::Request;
 using prvsly::admin::RouteAccess;
-using prvsly::admin::SystemRemoval;
+using prvsly::admin::DiskFileRemoval;
 using prvsly::admin::TestMachine;
 using prvsly::admin::TestRoutes;
 using prvsly::http::Method;
@@ -71,7 +71,8 @@ public:
   TestApiReply wifi_reply{};                                    ///< What `RemoveWifi()` gives; `200` by default.
   TestApiReply password_reply{};                                ///< What `RemovePassword()` gives; `200` by default.
   DiscRemoval disc_outcome = DiscRemoval::kRemoved;             ///< What `RemoveDisc()` gives; `kRemoved` by default.
-  SystemRemoval system_outcome = SystemRemoval::kRemoved;       ///< What `RemoveSystem()` gives; `kRemoved` by default.
+  DiskFileRemoval system_outcome = DiskFileRemoval::kRemoved;       ///< What `RemoveSystem()` gives; `kRemoved` by default.
+  DiskFileRemoval backup_outcome = DiskFileRemoval::kRemoved;       ///< What `RemoveBackup()` gives; `kRemoved` by default.
   bool log_readable = true;                                     ///< Whether `OpenLog()` gives the log; `true` by default.
   bool config_readable = true;                                  ///< Whether `OpenFirmwareConfig()` gives the file; `true` by default.
   TestApiReply config_reply{};                                  ///< What `ReplaceFirmwareConfig()` gives; `200` by default.
@@ -143,9 +144,15 @@ public:
   }
 
   /** @brief Removes a fetched system's disk. @param system The system. @return `system_outcome`. */
-  SystemRemoval RemoveSystem(const prvsly::admin::KnownSystem &system) override {
+  DiskFileRemoval RemoveSystem(const prvsly::admin::KnownSystem &system) override {
     asked = "remove-system:" + std::string(system.identifier);
     return system_outcome;
+  }
+
+  /** @brief Removes a copy of a disk. @param name Its file name. @return `backup_outcome`. */
+  DiskFileRemoval RemoveBackup(std::string_view name) override {
+    asked = "remove-backup:" + std::string(name);
+    return backup_outcome;
   }
 
   /**
@@ -564,12 +571,39 @@ void TestRemovingASystem() {
     Check(RefusedUnasked(rig, Method::kPost, path + "?" + std::string(query), {}, 400, "test.remove-system-query"), kName, "another key and a second parameter are refused");
   }
   Check(RefusedUnasked(rig, Method::kPost, path + "?name=nextstep-2.2", "{}", 400, "test.remove-system-query"), kName, "a removal with a body is refused");
-  rig.machine.system_outcome = SystemRemoval::kAbsent;
+  rig.machine.system_outcome = DiskFileRemoval::kAbsent;
   Check(RefusedByMachine(rig, Method::kPost, path + "?name=nextstep-2.2", 404, "test.no-system"), kName, "a system whose disk the card does not hold is not found");
-  rig.machine.system_outcome = SystemRemoval::kInADrive;
+  rig.machine.system_outcome = DiskFileRemoval::kInADrive;
   Check(RefusedByMachine(rig, Method::kPost, path + "?name=nextstep-2.2", 409, "test.system-in-a-drive"), kName, "a disk in a drive is a conflict");
-  rig.machine.system_outcome = SystemRemoval::kFailed;
+  rig.machine.system_outcome = DiskFileRemoval::kFailed;
   Check(RefusedByMachine(rig, Method::kPost, path + "?name=nextstep-2.2", 503, "test.system-not-removed"), kName, "a disk the card would not delete says so");
+}
+
+void TestRemovingABackup() {
+  Rig rig;
+  const std::string path = "/api/test/remove-backup";
+  Check(rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kNone, kName,
+        "removing a copy of a disk is for a session, with POST only");
+  Served removed;
+  Serve(rig.routes, Method::kPost, path + "?name=nextstep-3.3-1.dd", {}, removed);
+  Check(removed.answer.Status() == 200 && removed.Has("{\"ok\":true}") && rig.machine.asked == "remove-backup:nextstep-3.3-1.dd", kName,
+        "a file name goes to the machine as it is, and its removal is answered ok");
+  const std::array<std::string_view, 6> outside{"name=", "name=backups/a.dd", "name=..%2Fnextstep-3.3.dd", "name=a%5Cb.dd", "name=..", "name=a..dd"};
+  for (const std::string_view query : outside) {
+    Check(RefusedUnasked(rig, Method::kPost, path + "?" + std::string(query), {}, 400, "test.remove-backup-name"), kName,
+          "an empty name, one with a path separator, written plain or encoded, and one with .. are refused, and the machine never hears of them");
+  }
+  const std::array<std::string_view, 2> other_queries{"file=a.dd", "name=a.dd&name=b.dd"};
+  for (const std::string_view query : other_queries) {
+    Check(RefusedUnasked(rig, Method::kPost, path + "?" + std::string(query), {}, 400, "test.remove-backup-query"), kName, "another key and a second parameter are refused");
+  }
+  Check(RefusedUnasked(rig, Method::kPost, path + "?name=a.dd", "{}", 400, "test.remove-backup-query"), kName, "a removal with a body is refused");
+  rig.machine.backup_outcome = DiskFileRemoval::kAbsent;
+  Check(RefusedByMachine(rig, Method::kPost, path + "?name=a.dd", 404, "test.no-backup"), kName, "a copy the folder does not hold is not found");
+  rig.machine.backup_outcome = DiskFileRemoval::kInADrive;
+  Check(RefusedByMachine(rig, Method::kPost, path + "?name=a.dd", 409, "test.backup-in-a-drive"), kName, "a copy in a drive is a conflict");
+  rig.machine.backup_outcome = DiskFileRemoval::kFailed;
+  Check(RefusedByMachine(rig, Method::kPost, path + "?name=a.dd", 503, "test.backup-not-removed"), kName, "a copy the card would not delete says so");
 }
 
 void TestReadingTheFirmwareSettings() {
@@ -838,6 +872,7 @@ int main() {
   TestRemovingThePassword();
   TestRemovingADisc();
   TestRemovingASystem();
+  TestRemovingABackup();
   TestReadingTheFirmwareSettings();
   TestReplacingTheFirmwareSettings();
   TestHoldingTheCard();

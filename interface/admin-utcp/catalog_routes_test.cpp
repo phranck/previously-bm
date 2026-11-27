@@ -230,10 +230,16 @@ public:
     return prvsly::admin::DiscRemoval::kAbsent;
   }
 
-  /** @brief Removes no system's disk. @param system The system, which it does not read. @return `SystemRemoval::kAbsent`. */
-  [[nodiscard]] prvsly::admin::SystemRemoval RemoveSystem(const prvsly::admin::KnownSystem &system) override {
+  /** @brief Removes no system's disk. @param system The system, which it does not read. @return `DiskFileRemoval::kAbsent`. */
+  [[nodiscard]] prvsly::admin::DiskFileRemoval RemoveSystem(const prvsly::admin::KnownSystem &system) override {
     static_cast<void>(system);
-    return prvsly::admin::SystemRemoval::kAbsent;
+    return prvsly::admin::DiskFileRemoval::kAbsent;
+  }
+
+  /** @brief Removes no copy. @param name The copy's name, which it does not read. @return `DiskFileRemoval::kAbsent`. */
+  [[nodiscard]] prvsly::admin::DiskFileRemoval RemoveBackup(std::string_view name) override {
+    static_cast<void>(name);
+    return prvsly::admin::DiskFileRemoval::kAbsent;
   }
 
   /** @brief Has no log. @return `BodyOpen::kAbsent`, the default of `OpenedBody`. */

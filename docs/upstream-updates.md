@@ -65,7 +65,7 @@ A scheduled task carries the update itself once a week. It compares the integrat
 3. Run the host tests of `tests/circle/` against the rebased branch, with `CIRCLE_SOURCES` set to a checkout of the fork and `CIRCLE_REVISION` to the branch.
 4. Push the integration branch with `--force-with-lease`.
 5. Merge `smuehlst/circle-stdlib`'s `master` into circle-stdlib's `issue/179-circle-fork` where it is ahead, and point the branch's `libs/circle` gitlink at the new integration.
-6. Point `third_party/circle-stdlib` at the new circle-stdlib commit, run `git submodule sync --recursive` and `git submodule update --init --recursive`, and run the complete gate.
+6. Point `third_party/circle-stdlib` at the new circle-stdlib commit, run `git submodule sync --recursive` and `make submodules`, and run the complete gate.
 
 The pending review branches are rebased onto the new `develop` in the same step.
 

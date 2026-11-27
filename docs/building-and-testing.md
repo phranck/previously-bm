@@ -24,11 +24,23 @@ The Arm GNU Toolchain 15.2.rel1 for `aarch64-none-elf` comes into `~/.cache/prev
 ## Downloading the files
 
 ```bash
-git clone --recursive https://git.layered.work/phranck/previously-bm.git
+git clone https://git.layered.work/phranck/previously-bm.git
 cd previously-bm
+make submodules
 ```
 
-or, in an existing clone, `git submodule sync --recursive` and then `git submodule update --init --recursive`, so each submodule is fetched from the address `.gitmodules` names. Previous itself is in the repository (`third_party/previous`), not a submodule: it is kept in Subversion (see [upstream-updates.md](upstream-updates.md)).
+`make submodules` clones the submodules the build uses, each at the revision the repository pins: `third_party/zlib`, `third_party/doxygen-awesome-css` and `third_party/circle-stdlib`, and inside circle-stdlib the ones `prvsly_stdlib_submodules` in `scripts/build/libraries.mk` names. Four of circle-stdlib's submodules stay uncloned, because nothing here builds or reads them: LVGL (`libs/circle/addon/lvgl/lvgl`), mongoose (`libs/mongoose`), json (`libs/json`) and doctest (`libs/doctest`). Together they are 313 MB of the 470 MB of files under `third_party/circle-stdlib`. Neither `git clone --recursive` nor `git submodule update --init --recursive` is the way to download, because both clone all ten.
+
+In an existing clone, run `git submodule sync --recursive` and then `make submodules`, so each submodule is fetched from the address `.gitmodules` names. Run `make submodules` again whenever a pull changes the revision of a submodule. A clone that already holds the four drops them with `git submodule deinit`, which removes their files and leaves the rest alone:
+
+```bash
+git -C third_party/circle-stdlib submodule deinit --force libs/mongoose libs/json libs/doctest
+git -C third_party/circle-stdlib/libs/circle submodule deinit --force addon/lvgl/lvgl
+```
+
+Their history stays in the repository's `.git/modules` until you delete it there. `scripts/build/submodules_test.py`, which `make check` runs, makes a clone with no submodule in a temporary folder and checks that `make submodules` clones the used ones at their pins and none of the four.
+
+Previous itself is in the repository (`third_party/previous`), not a submodule: it is kept in Subversion (see [upstream-updates.md](upstream-updates.md)).
 
 ## Building
 
@@ -59,6 +71,7 @@ If `ccache` is on `PATH`, single-source compilations use it for the Arm kernels,
 | `make desktop` | The desktop simulator, `build/desktop/previously-sim` (below) |
 | `make test` | The host tests and the desktop simulator's (below) |
 | `make check` | The gates on both Pis and the desktop: the modules' dependencies, the Python's lint, `clang-tidy` and Doxygen, and the host tests' coverage (below) |
+| `make submodules` | The submodules the build uses, cloned at their pins, and no others (above) |
 | `make docs` | The modules' interfaces as HTML in `build/docs/` |
 | `make card` | The SD card's boot partition in `build/card/` (below) |
 | `make card-check` | Checks `build/card/` as a release (below) |

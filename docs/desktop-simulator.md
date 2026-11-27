@@ -32,7 +32,7 @@ cd previously-bm
 git submodule update --init third_party/zlib
 ```
 
-`git clone --recursive` works as well, but it also fetches circle-stdlib, which only the Pi's build uses.
+`make submodules` works as well, but it also clones circle-stdlib and the submodules its build reads, which only the Pi's build uses ([building-and-testing.md](building-and-testing.md#downloading-the-files)).
 
 The tests need a folder with your NeXT ROMs, which Previously does not include. Its subfolders are searched too.
 

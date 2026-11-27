@@ -3,6 +3,7 @@
 
 import { LANGUAGE_NAMES, currentLanguage, setLanguage, t, writeWords } from "../strings.js";
 import { redrawActivity } from "./activity.js";
+import { Capability, offers, whenCapabilitiesChange } from "./capabilities.js";
 import { noticeTheApplications } from "./dock.js";
 import { redrawTheEditor } from "./editor.js";
 import { drawTheInstaller, drawTheTabs, setupState } from "./installer.js";
@@ -42,15 +43,31 @@ function drawLanguages() {
   }));
 }
 
-/** What each module of Preferences is called and which panel it shows.
- *  @type {Record<string, {name: string, panel: string}>} */
+/** What each module of Preferences is called, which panel it shows, and the
+ *  capability of `capabilities.js` it needs, where it needs one. A module
+ *  without `needs` is offered on every backend; one with it only where the
+ *  backend offers that capability, so the Software module is the kernel's
+ *  admin's alone.
+ *  @type {Record<string, {name: string, panel: string, needs?: import("./capabilities.js").CapabilityName}>} */
 const MODULES = {
   localization: { name: "preferences.localization", panel: "languages-page" },
   monitor: { name: "preferences.monitor", panel: "sizes" },
   notifications: { name: "preferences.notifications", panel: "notifications-page" },
   updates: { name: "preferences.updates", panel: "updates-page" },
-  software: { name: "preferences.software", panel: "software-page" },
+  software: { name: "preferences.software", panel: "software-page", needs: Capability.Software },
 };
+
+/**
+ * Whether a module of Preferences is offered on this backend.
+ * @param {string} which - Its name, as the picture in the row carries it.
+ * @returns {boolean} True for a module this build has whose capability, where
+ *   it needs one, the backend offers; false otherwise, and false for a module
+ *   that needs one before the backend has answered.
+ */
+function moduleOffered(which) {
+  const module = MODULES[which];
+  return Boolean(module) && (module.needs === undefined || offers(module.needs));
+}
 
 /** The module that is up before anybody has chosen one. */
 const FIRST_MODULE = "localization";
@@ -69,20 +86,28 @@ const MODULE_KEY = "previously:module";
  * picture, so it is named for its module as well, which is what assistive
  * technology reads for the tab it is. The module is kept in this browser, so
  * the window shows it again after a reload.
+ *
+ * A module the backend does not offer (`moduleOffered`) has no cell in the row,
+ * and asking for it shows `FIRST_MODULE` instead without keeping that, so the
+ * module kept comes back once the backend says it offers it.
  */
 function showModule(which) {
-  const module = MODULES[which];
-  if (!module) return;
+  if (!MODULES[which]) return;
+  const shown = moduleOffered(which) ? which : FIRST_MODULE;
+  const module = MODULES[shown];
 
   for (const cell of document.querySelectorAll("nx-window[name='preferences'] .module")) {
-    const its = MODULES[cell.getAttribute("value") ?? ""];
+    const value = cell.getAttribute("value") ?? "";
+    const its = MODULES[value];
     if (its) cell.setAttribute("aria-label", t(its.name));
-    cell.toggleAttribute("chosen", cell.getAttribute("value") === which);
+    cell.toggleAttribute("chosen", value === shown);
+    cell.toggleAttribute("hidden", !moduleOffered(value));
   }
   for (const [name, one] of Object.entries(MODULES)) {
-    byId(one.panel).hidden = name !== which;
+    byId(one.panel).hidden = name !== shown;
   }
   writeWords(byId("module-name"), t(module.name));
+  if (shown !== which) return;
   writeDown(MODULE_KEY, which);
   /* The catalog is the Pi's and can change from another browser, so it is
      asked for each time its module comes up. */
@@ -181,6 +206,13 @@ function wireUpdateSettings() {
   whenSignedIn(refreshUpdateSettings);
 }
 
+/** Shows the module this browser keeps, or `FIRST_MODULE` where what is kept
+ *  names a module this build no longer has. */
+function showTheKeptModule() {
+  const kept = readPath(MODULE_KEY, FIRST_MODULE);
+  showModule(Object.hasOwn(MODULES, kept) ? kept : FIRST_MODULE);
+}
+
 /** Wires the row of modules, and draws the one that starts up chosen. */
 function wirePreferences() {
   const row = document.querySelector("nx-window[name='preferences'] .modules");
@@ -190,9 +222,10 @@ function wirePreferences() {
     const cell = event.target instanceof Element ? event.target.closest(".module") : null;
     if (cell) showModule(cell.getAttribute("value") ?? "");
   });
-  /* What is kept may name a module this build no longer has. */
-  const kept = readPath(MODULE_KEY, FIRST_MODULE);
-  showModule(Object.hasOwn(MODULES, kept) ? kept : FIRST_MODULE);
+  showTheKeptModule();
+  /* A module that needs a capability is offered only once the backend has
+     said it has it, which comes after the page is wired. */
+  whenCapabilitiesChange(showTheKeptModule);
   drawSizes();
   wireNotificationSettings();
   wireUpdateSettings();

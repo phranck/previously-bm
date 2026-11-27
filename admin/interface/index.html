@@ -427,7 +427,9 @@
     <!-- One group per board that is in, built by the page, because how many
          there are is what the slots above decide. -->
     <div class="boards-memory" id="editor-dimension-memory" subject="graphics"></div>
-    <fieldset class="group" subject="graphics" id="editor-dimension-rom-group">
+    <!-- Away until the backend says it has the bundled ROM, which
+         editor.js asks capabilities.js about. -->
+    <fieldset class="group" subject="graphics" id="editor-dimension-rom-group" hidden>
       <legend data-t="editor.dimension-rom"></legend>
       <div class="readings">
         <nx-row><label data-t="info.file"></label><nx-field id="editor-dimension-rom-file"></nx-field></nx-row>

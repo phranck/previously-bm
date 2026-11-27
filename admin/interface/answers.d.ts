@@ -371,17 +371,26 @@ export interface Readiness {
 
 /**
  * What the backend answering offers the page, from server.CAPABILITIES, which
- * has the Terminal and takes every job, and from `Capabilities` in
+ * has the Terminal, takes every job and has neither the software catalog nor
+ * the bundled NeXTdimension ROM, and from `Capabilities` in
  * interface/admin-frame/ of the kernel's admin, which reads each from the
- * routes it registers: no Terminal, and `fetch` alone where its POST
- * /api/setup is there. The page offers the Terminal and each of the
- * Installer's requests only where these say so
- * (interface/app/capabilities.js).
+ * routes it registers: no Terminal, the catalog, the ROM, and `fetch` alone
+ * where its POST /api/setup is there. The page offers the Terminal, the
+ * catalog, the ROM and each of the Installer's requests only where these say
+ * so (interface/app/capabilities.js).
  */
 export interface Capabilities {
   /** Whether GET /api/terminal opens a shell session, which the Terminal
    *  needs. */
   terminal: boolean;
+  /** Whether GET /api/software answers the software catalog, which the
+   *  Software module of Preferences and the Software folder's Info window
+   *  read. */
+  software: boolean;
+  /** Whether GET /api/dimension-rom answers what the bundled NeXTdimension
+   *  ROM is and whether its file is on the card, which the Config Editor's
+   *  graphics subject shows and restores. */
+  dimension_rom: boolean;
   /** The jobs POST /api/setup takes, each of which the Installer offers a
    *  button for: `install`, `update` and `remove` for the emulator, `fetch`
    *  and `forget` for a system, and the jobs started elsewhere, such as

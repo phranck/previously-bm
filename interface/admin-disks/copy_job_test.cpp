@@ -227,6 +227,34 @@ void TestADiskADriveTakesMeanwhileIsLeftAlone() {
         kName, "and it ends once the answer comes, the copy in the disk's place");
 }
 
+/**
+ * @brief A placement the emulator cannot take yet is asked again at the next step, and one whose file is gone by its answer fails the copy and keeps the disk.
+ */
+void TestAPlacementIsAskedAgainOrFails() {
+  Rig refused;
+  refused.store.Put(kFirstCopy, "the copy");
+  refused.store.requests_wait = true;
+  refused.Start(CopyKind::kRestore, FindSystem("nextstep-3.3"), "nextstep-3.3_1.dd");
+  refused.RunToTheEnd();
+  Check(refused.job.State() == CopyState::kRunning && refused.store.files.at(std::string(kDiskPath)).size() == kDiskBytes, kName,
+        "a copy whose placement the emulator does not take yet runs on and leaves the disk");
+  refused.store.requests_wait = false;
+  refused.RunToTheEnd();
+  Check(refused.job.State() == CopyState::kFinished && refused.store.files.at(std::string(kDiskPath)) == "the copy" && Has(refused.Record(), "\"ok\":true"), kName,
+        "and puts the copy in place once it does");
+
+  Rig vanished;
+  vanished.store.Put(kFirstCopy, "the copy");
+  vanished.store.place_waits = kTicksMax;
+  vanished.Start(CopyKind::kRestore, FindSystem("nextstep-3.3"), "nextstep-3.3_1.dd");
+  vanished.RunToTheEnd();
+  vanished.store.files.erase(std::string(kDiskPath) + ".new");
+  vanished.store.place_waits = 0;
+  vanished.RunToTheEnd();
+  Check(vanished.job.State() == CopyState::kFinished && vanished.store.files.at(std::string(kDiskPath)).size() == kDiskBytes && Has(vanished.Record(), "setup.cannot-copy"), kName,
+        "a placement that cannot move the file fails the copy and leaves the disk");
+}
+
 void TestARecordNeverEndsBeforeItStarts() {
   Rig rig;
   rig.Start(CopyKind::kBackUp, FindSystem("openstep-4.2"), {});
@@ -252,6 +280,7 @@ int main() {
   TestAFailedCopyRemovesWhatItWrote();
   TestACopyThatCannotStartWritesNothing();
   TestADiskADriveTakesMeanwhileIsLeftAlone();
+  TestAPlacementIsAskedAgainOrFails();
   TestARecordNeverEndsBeforeItStarts();
   TestLeftoversAreRemoved();
   return prvsly::test::Finish();

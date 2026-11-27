@@ -459,11 +459,13 @@ void Kernel::Run() {
     // waits for interrupts, not events, so a post wakes the other workers
     // first, and core 0 runs what is left at its next interrupt.
     m_Workers.RunAll();
+    // The Wi-Fi driver counts each turn it gives after which it can go on at once; the count stays the same on Ethernet.
+    const unsigned wifi_busy_before = CBcm4343Device::GetBusyYields();
     // Core 0 is the only owner of Circle's cooperative scheduler and its tasks.
     CScheduler::Get()->Yield();
     // The wait ends when its interrupt is taken, so the handlers' time is core 0's busy time.
-    // It is left out for a short while after a request arrived at the admin or a piece of its answer waited (`PromptRoundsWanted()`), so a frame that crosses several tasks does not wait for a tick at each hand-over.
-    if (!PromptRoundsWanted(ClockNowCount())) {
+    // It is left out after a round in which the Wi-Fi driver gave such a turn, because no interrupt ends that turn and each would wait for the next tick, and for a short while after a request arrived at the admin or a piece of its answer waited (`PromptRoundsWanted()`), so a frame that crosses several tasks does not wait for a tick at each hand-over.
+    if (CBcm4343Device::GetBusyYields() == wifi_busy_before && !PromptRoundsWanted(ClockNowCount())) {
       AwaitInterrupt(m_Meters, kKernelCore);
     }
   }

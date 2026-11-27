@@ -8,7 +8,7 @@ tests/circle.depends :=
 tests/circle.test_depends := core/testing
 tests/circle.tests :=
 
-# The tests build Circle's include/, lib/ and addon/fatfs/ from the pinned
+# The tests build Circle's include/, lib/, addon/fatfs/ and addon/wlan/ from the pinned
 # integration into a copy of their own, with the board's options
 # (scripts/build/circle_options.mk). Stand-ins for Circle's spin lock,
 # logger and cache line length (stubs/circle/) come before Circle's headers,
@@ -59,10 +59,6 @@ CIRCLE_COUNTER_TEST_FLAGS := -Itests/circle/clock_stubs -isystem $(CIRCLE_COPY)/
                              -isystem $(CIRCLE_COPY)/addon/fatfs -DAARCH=64 -DRASPPI=5 -DSTDLIB_SUPPORT=3 \
                              $(CIRCLE_OPTION_DEFINES)
 CIRCLE_CLOCK_TEST_HEADERS := $(wildcard tests/circle/clock_stubs/circle/*.h)
-CIRCLE_CLOCK_LDFLAGS := -Wl,--gc-sections
-ifeq ($(shell uname),Darwin)
-CIRCLE_CLOCK_LDFLAGS := -Wl,-dead_strip
-endif
 # timer.cpp increments volatile counters in its IRQ path, which C++20
 # deprecates. That code is Circle's own.
 CIRCLE_CLOCK_WARNINGS := $(CIRCLE_WARNINGS) -Wno-deprecated-volatile
@@ -94,7 +90,7 @@ $(OUT)/tests/circle/circle-revision: FORCE
 
 $(CIRCLE_COPY)/.copied: $(OUT)/tests/circle/circle-revision tests/circle/module.mk
 	@rm -rf $(CIRCLE_COPY) && mkdir -p $(CIRCLE_COPY)
-	@git -C $(CIRCLE_SOURCES) archive $(CIRCLE_REVISION) include lib addon/fatfs | tar -x -C $(CIRCLE_COPY)
+	@git -C $(CIRCLE_SOURCES) archive $(CIRCLE_REVISION) include lib addon/fatfs addon/wlan | tar -x -C $(CIRCLE_COPY)
 	@touch $@
 
 # The heap test runs Circle's real lib/heapallocator.cpp as Circle builds it
@@ -165,6 +161,33 @@ $(OUT)/tests/circle/cputhrottle_fan_pin_test: tests/circle/cputhrottle_fan_pin_t
                                               $(CIRCLE_THROTTLE_HEADERS) core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_THROTTLE_FLAGS) -o $@ $< $(CIRCLE_THROTTLE_OBJECTS)
+
+# The Wi-Fi driver's test runs Circle's real addon/wlan/p9proc.cpp with the
+# scheduler of the test, which reaches the driver's headers as Circle's
+# applications do (<wlan/...>). p9proc.cpp builds without
+# ARM_ALLOW_MULTI_CORE, which gives its lock() and unlock() AArch64
+# instructions; the test calls neither, so it builds on any host. Its tasks
+# and its error stack need Circle's whole scheduler, and the test calls
+# neither, so the link leaves them out, and their sections with them
+# (PRVSLY_DEAD_STRIP).
+CUSTOM_TESTS += tests/circle/wlan_busy_yields_test
+CIRCLE_WLAN_FLAGS := $(CIRCLE_TEST_FLAGS) -isystem $(CIRCLE_COPY)/addon -UARM_ALLOW_MULTI_CORE
+
+# p9proc.h's Rendez is an empty struct inside extern "C", which is one byte
+# in C++ and none in C; clang's -Wall reports it and Circle's GCC does not.
+# That code is Circle's own.
+CIRCLE_WLAN_WARNINGS := $(CIRCLE_WARNINGS) -Wno-extern-c-compat
+
+$(OUT)/tests/circle/p9proc.o: $(CIRCLE_COPY)/.copied $(CIRCLE_STUB_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_WLAN_FLAGS) $(CIRCLE_WLAN_WARNINGS) \
+		-ffunction-sections -fdata-sections -c -o $@ $(CIRCLE_COPY)/addon/wlan/p9proc.cpp
+
+$(OUT)/tests/circle/wlan_busy_yields_test: tests/circle/wlan_busy_yields_test.cpp $(OUT)/tests/circle/p9proc.o \
+                                           $(CIRCLE_ASSERT_OBJECT) core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_WLAN_FLAGS) -ffunction-sections -fdata-sections $(PRVSLY_DEAD_STRIP) \
+		-o $@ $< $(OUT)/tests/circle/p9proc.o $(CIRCLE_ASSERT_OBJECT)
 
 # The memory size test runs Circle's real lib/memory64.cpp and its memory.h,
 # built for the Raspberry Pi 5 with the boards' options, against the
@@ -357,7 +380,7 @@ $(OUT)/tests/circle/timer_counter_wrap_test: tests/circle/timer_counter_wrap_tes
 $(OUT)/tests/circle/timer_clock_ticks_test: tests/circle/timer_clock_ticks_test.cpp $(OUT)/tests/circle/timer-pi5.o \
     $(CIRCLE_ASSERT_OBJECT) $(CIRCLE_CLOCK_TEST_HEADERS) tests/circle/exact_clock_ticks.hpp core/testing/check.hpp
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_COUNTER_TEST_FLAGS) $(CIRCLE_CLOCK_LDFLAGS) -o $@ $< \
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_COUNTER_TEST_FLAGS) $(PRVSLY_DEAD_STRIP) -o $@ $< \
 		$(OUT)/tests/circle/timer-pi5.o $(CIRCLE_ASSERT_OBJECT)
 endif
 

@@ -7,8 +7,8 @@ after each start of a series where one is asked for.
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
 order. network, tone, admin-password, menu-keys, card-hold, listed-files,
 machine-roms, restart, address, utcp, arm-boost, terminal, software-download,
-system-fetch, admin-client, kiosk-stop, poweroff and start-guard run only where
-they are named:
+system-fetch, held-restore, admin-client, kiosk-stop, poweroff and start-guard
+run only where they are named:
 network is for a start (--starts), tone plays two tones through the Pi's sound,
 admin-password changes the admin's password for a while, menu-keys changes and
 saves a value of each panel of the F12 menu for a while, card-hold has the
@@ -21,7 +21,8 @@ arm-boost changes config.txt and starts the Pi twice, terminal turns the NeXT's
 Ethernet in previous.cfg and starts the Pi twice, software-download fetches
 a CD image from archive.org, several hundred MB, and deletes it again,
 system-fetch fetches and unpacks a disk system from archive.org, starts the NeXT
-from it, and deletes it again, admin-client removes the admin's password, starts
+from it, and deletes it again, held-restore writes a test disk, backs it up,
+restores it twice and puts its disk into a drive, admin-client removes the admin's password, starts
 the NeXT again and locks this Mac out of the admin for five minutes, kiosk-stop
 shuts NeXTSTEP down and starts the NeXT twice, poweroff switches the Pi off,
 which somebody at the Pi has to switch on again by hand, and start-guard starts
@@ -143,6 +144,17 @@ the Pi up to four times and leaves its admin off for five minutes.
                deleted through the test build's route, also where a step
                failed; it changes nothing where a job runs or the card has
                too little room
+    held-restore
+               a test disk written under the name of the smallest system not
+               on the card, backed up and restored, which have to end ok, and
+               restored again while the emulator's core holds the card and the
+               disk goes into the NeXT's first drive, which has to fail with
+               setup.machine-is-running and log that the copy was not put in
+               place; the disk is then taken out of the drive, previous.cfg
+               written back byte for byte, and the copy and the test disk
+               deleted, also where a step failed, and the disks and copies the
+               File Viewer shows have to be as they were; it changes nothing
+               where a job runs or every system's disk is on the card
     admin-client
                tests/admin/client_test.py with --operate, --requests 1000
                and --interface against the Pi as a new owner: the Pi started
@@ -291,18 +303,18 @@ import client_test  # noqa: E402 - importable only once the line above has put t
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
 ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "menu-keys", "drag", "load", "window", "card-hold",
               "listed-files", "machine-roms", "restart", "address", "utcp", "arm-boost", "terminal",
-              "software-download", "system-fetch", "admin-client", "kiosk-stop", "poweroff", "start-guard",
+              "software-download", "system-fetch", "held-restore", "admin-client", "kiosk-stop", "poweroff", "start-guard",
               "scheduler")
 # The checks that run where none is named: all but network, tone, admin-password, menu-keys, card-hold, listed-files,
-# machine-roms, restart, address, utcp, arm-boost, terminal, software-download, system-fetch, admin-client, kiosk-stop,
-# poweroff and start-guard. tone plays sound on the Pi, admin-password changes the admin's password for a while,
+# machine-roms, restart, address, utcp, arm-boost, terminal, software-download, system-fetch, held-restore,
+# admin-client, kiosk-stop, poweroff and start-guard. tone plays sound on the Pi, admin-password changes the admin's password for a while,
 # menu-keys changes and saves a value of each panel of the F12 menu for a while, card-hold has the emulator's core hold
 # the card for seconds while it pings the Pi, listed-files rewrites the files the admin uploads and puts them back,
 # machine-roms changes the machine in previous.cfg and puts the file back, address changes the settings file and starts
 # the Pi three times, utcp turns the UTCP routes off for a while, arm-boost changes config.txt and starts the Pi twice,
 # terminal turns the NeXT's Ethernet in previous.cfg and starts the Pi twice, software-download fetches a CD image of
 # several hundred MB from archive.org, system-fetch fetches a disk system from there and starts the NeXT from it,
-# admin-client removes the admin's password, starts the NeXT again and locks this Mac out of the admin for five
+# held-restore writes a test disk, copies it and puts it into a drive, admin-client removes the admin's password, starts the NeXT again and locks this Mac out of the admin for five
 # minutes, kiosk-stop starts the NeXT twice, poweroff switches the Pi off until its power is restored by hand, and
 # start-guard starts the Pi up to four times and leaves its admin off for five minutes, so each runs only where
 # somebody asks for it.
@@ -996,6 +1008,42 @@ DISK_WAS_ALREADY_SET = "disk.was-already-set"
 # The least speed an unpacked disk is given time for as it is written to the card, in bytes a second: `524288`,
 # 512 KiB/s. next5's card takes about 0.87 MiB a second, and the deadline only has to end a fetch that hangs.
 UNPACK_BYTES_PER_SECOND_LEAST = 524288
+
+# The copy routes (disk_routes.hpp): a backup of a system's disk into the folder of copies, and a copy put back over
+# that disk, with the copy's file name under BACKUP_MEMBER; and the jobs their records name (kJobBackUp and kJobRestore
+# in interface/admin-disks/copy_job.hpp).
+BACKUP_ROUTE = "/api/disk/backup"
+RESTORE_ROUTE = "/api/disk/restore"
+BACKUP_MEMBER = "backup"
+BACKUP_JOB = "back-up"
+RESTORE_JOB = "restore"
+# The reason a copy fails with where a drive holds its system's disk, at its start or as it takes its place
+# (kReasonMachineIsRunning in disk_reasons.hpp), and the member of a failure that names its reason.
+REASON_MACHINE_IS_RUNNING = "setup.machine-is-running"
+FAILED_REASON_MEMBER = "reason"
+# The line the emulator logs where it keeps a copy from its place, as a drive holds the file (kPlaceHeldLine in
+# emulator/previous/machine/requests.cpp), the file's path after it.
+PLACE_HELD_LINE = "a file is not put in place, because a drive holds "
+# The test build's route that writes a test disk under a system's own name, the system's identifier in its query under
+# MAKE_DISK_NAME_KEY (interface/admin-test/test_routes.hpp). Its disk is kTestDiskBytes of zeros
+# (interface/admin-test/test_disk.hpp), 16 MiB, which a copy takes well over a hundred of the admin's turns to move.
+MAKE_DISK_ROUTE = "/api/test/make-disk"
+MAKE_DISK_NAME_KEY = "name"
+# The test build's route that deletes a copy from the folder of copies, its file name in its query under
+# REMOVE_BACKUP_NAME_KEY, and the reason it refuses a name the folder holds no file of.
+REMOVE_BACKUP_ROUTE = "/api/test/remove-backup"
+REMOVE_BACKUP_NAME_KEY = "name"
+REASON_NO_BACKUP = "test.no-backup"
+# Where the File Viewer's tree shows the systems' disks, and the copies inside them (kDisksTreePath and
+# kBackupsTreePath in interface/admin-disks/files_tree.cpp).
+DISKS_TREE_PATH = "/Disks"
+BACKUPS_TREE_PATH = "/Disks/Backups"
+# How long a copy of the test disk is waited for, in seconds: `120`. It only ends a copy that hangs, as the check's
+# line names the seconds each copy took.
+COPY_WAIT_SECONDS = 120
+# The name of the held-restore check, as the folder that keeps the Pi's state of a failed step names it
+# (saved_evidence()): `held-restore`.
+HELD_RESTORE_STEP = "held-restore"
 
 # The test build's route that has the emulator's core hold the card for a while, the milliseconds in its query under
 # CARD_HOLD_MS_KEY (`POST /api/test/card-hold?ms`, interface/admin-test/test_routes.hpp), and the reason it refuses a
@@ -4652,6 +4700,294 @@ def check_system_fetch(host, who):
     return text
 
 
+def disks_shown(tree):
+    """The entries of the File Viewer's TREE, an answer of FILES_ROUTE, inside DISKS_TREE_PATH at any depth, as a dict:
+    each entry's path with the bytes it takes on the card, None for a folder. The tree shows every known system's disk
+    and every copy in the folder of copies, so two of these show a disk or a copy that came, went or changed its size."""
+    shown = {}
+
+    def walk(node):
+        """Adds NODE, a part of TREE, and everything inside it to SHOWN."""
+        if isinstance(node, dict):
+            path = node.get(PATH_MEMBER)
+            if isinstance(path, str) and path.startswith(DISKS_TREE_PATH + "/"):
+                shown[path] = node.get(BYTES_MEMBER)
+            children = node.values()
+        elif isinstance(node, list):
+            children = node
+        else:
+            return
+        for child in children:
+            walk(child)
+
+    walk(tree)
+    return shown
+
+
+def disks_on(host):
+    """The disks and copies HOST's File Viewer shows (disks_shown())."""
+    return disks_shown(json.loads(testloop.request(host, FILES_ROUTE)))
+
+
+def backups_since(before, after):
+    """The file names of the copies AFTER shows in BACKUPS_TREE_PATH that BEFORE does not, both of disks_shown(), in
+    alphabetical order."""
+    prefix = BACKUPS_TREE_PATH + "/"
+    return sorted(path[len(prefix):] for path in set(after) - set(before)
+                  if path.startswith(prefix) and after[path] is not None)
+
+
+def disks_difference(before, after):
+    """What differs between BEFORE and AFTER, both of disks_shown(), as a clause: the paths that came, went or changed
+    their size; empty where the two are the same."""
+    parts = []
+    for clause, paths in (("came", sorted(set(after) - set(before))), ("went", sorted(set(before) - set(after))),
+                          ("changed", sorted(path for path in set(before) & set(after)
+                                             if before[path] != after[path]))):
+        if paths:
+            parts.append("%s %s" % (clause, ", ".join(paths)))
+    return "; ".join(parts)
+
+
+def copy_outcome(progress, job, identifier):
+    """The record PROGRESS, of an answer of SETUP_ROUTE, once it says the copy JOB (BACKUP_JOB or RESTORE_JOB) of the
+    system IDENTIFIER ended; None while it runs, and where PROGRESS is no such copy."""
+    if (not isinstance(progress, dict) or progress.get(DO_MEMBER) != job
+            or progress.get(SYSTEM_MEMBER) != identifier or job_running(progress)):
+        return None
+    return progress
+
+
+def wait_for_copy(host, who, job, identifier):
+    """Waits for the copy JOB of the system IDENTIFIER on HOST to end, asking SETUP_ROUTE every testloop.POLL_SECONDS
+    for at most COPY_WAIT_SECONDS and keeping WHO's lease meanwhile (lease_kept()), and returns its record
+    (copy_outcome()) and the seconds it took. Raises CheckFailed where it has not ended by then."""
+    started = time.monotonic()
+    with lease_kept(host, who):
+        while True:
+            progress = setup_state(host).get(PROGRESS_MEMBER)
+            outcome = copy_outcome(progress, job, identifier)
+            now = time.monotonic()
+            if outcome is not None:
+                return outcome, now - started
+            if now - started >= COPY_WAIT_SECONDS:
+                raise CheckFailed("the %s of %s did not end within %d s: %s" % (job, identifier, COPY_WAIT_SECONDS,
+                                                                               progress))
+            time.sleep(testloop.POLL_SECONDS)
+
+
+def copy_asked(host, route, body, job):
+    """Asks HOST for the copy JOB through ROUTE (BACKUP_ROUTE or RESTORE_ROUTE) with BODY, a dict, once. Raises
+    CheckFailed where the admin does not answer SETUP_ASKED."""
+    asked = post_json(host, route, body)
+    if asked.get(REASON_MEMBER) != SETUP_ASKED:
+        raise CheckFailed("the %s answered %s rather than %s" % (job, asked.get(REASON_MEMBER), SETUP_ASKED))
+
+
+def copied(host, who, route, body, job, identifier):
+    """Has HOST make the copy JOB of the system IDENTIFIER through ROUTE with BODY (copy_asked()) and waits for it
+    (wait_for_copy()), and returns the seconds it took. Raises CheckFailed where it does not end ok."""
+    copy_asked(host, route, body, job)
+    record, seconds = wait_for_copy(host, who, job, identifier)
+    if record.get(OK_MEMBER) is not True:
+        raise CheckFailed("the %s of %s ended after %.1f s with %s" % (job, identifier, seconds,
+                                                                     record.get(FAILED_MEMBER)))
+    return seconds
+
+
+def card_held(host):
+    """Has HOST's emulator core hold the card for CARD_HOLD_MS (CARD_HOLD_ROUTE), asking again after
+    CARD_HOLD_PENDING_SECONDS while the route refuses with REASON_CARD_HOLD_PENDING, CARD_HOLD_TRIES times in all.
+    Raises CheckFailed where no hold was taken."""
+    path = "%s?%s" % (CARD_HOLD_ROUTE, urllib.parse.urlencode({CARD_HOLD_MS_KEY: CARD_HOLD_MS}))
+    for _ in range(CARD_HOLD_TRIES):
+        try:
+            testloop.request(host, path, b"", "POST")
+            return
+        except testloop.Refused as refused:
+            if refused.reason != REASON_CARD_HOLD_PENDING:
+                raise
+        time.sleep(CARD_HOLD_PENDING_SECONDS)
+    raise CheckFailed("the emulator's core took no hold of the card in %d tries" % CARD_HOLD_TRIES)
+
+
+def held_restore_refused(host, who, identifier, backup):
+    """Restores the copy BACKUP over the test disk of the system IDENTIFIER on HOST and puts that disk into the NeXT's
+    first drive while the copy runs, and returns a clause that names how the restore ended.
+
+    The restore is asked for (copy_asked()), and the emulator's core then holds the card (card_held()), so the copy
+    cannot move on while the disk route is asked to boot the disk (BOOT_DISK_ROUTE), which has to answer DISK_BOOTING.
+    The setup then has to say the restore still runs, so the drive's request reached the emulator before the copy's
+    last step. The restore has to end with REASON_MACHINE_IS_RUNNING, and the Pi's log since its start has to hold one
+    PLACE_HELD_LINE more than before. Raises CheckFailed where one of these does not hold."""
+    lines_before = testloop.log_since_start(host).count(PLACE_HELD_LINE)
+    copy_asked(host, RESTORE_ROUTE, {SYSTEM_MEMBER: identifier, BACKUP_MEMBER: backup}, RESTORE_JOB)
+    card_held(host)
+    booted = post_json(host, BOOT_DISK_ROUTE, {DISK_MEMBER: identifier})
+    if booted.get(REASON_MEMBER) != DISK_BOOTING:
+        raise CheckFailed("the disk route answered %s rather than %s for %s"
+                          % (booted.get(REASON_MEMBER), DISK_BOOTING, identifier))
+    progress = setup_state(host).get(PROGRESS_MEMBER)
+    if not (job_running(progress) and progress.get(DO_MEMBER) == RESTORE_JOB):
+        raise CheckFailed("the disk went into the drive only once the restore had ended: %s" % progress)
+    record, seconds = wait_for_copy(host, who, RESTORE_JOB, identifier)
+    failed = record.get(FAILED_MEMBER)
+    reason = failed.get(FAILED_REASON_MEMBER) if isinstance(failed, dict) else None
+    if record.get(OK_MEMBER) is not False or reason != REASON_MACHINE_IS_RUNNING:
+        raise CheckFailed("the restore of %s with its disk in a drive ended with ok %s and %s rather than %s"
+                          % (identifier, record.get(OK_MEMBER), failed, REASON_MACHINE_IS_RUNNING))
+    lines_after = testloop.log_since_start(host).count(PLACE_HELD_LINE)
+    if lines_after <= lines_before:
+        raise CheckFailed("the restore of %s failed with %s, but the log holds no new line %r"
+                          % (identifier, reason, PLACE_HELD_LINE.strip()))
+    return "a restore with the disk put into a drive during it ended after %.1f s with %s, and the log says the copy " \
+           "was not put in place" % (seconds, reason)
+
+
+def copy_stopped(host, who):
+    """Waits for a job that still runs on HOST to end, asking SETUP_ROUTE every testloop.POLL_SECONDS for at most
+    COPY_WAIT_SECONDS and keeping WHO's lease meanwhile (lease_kept()), and says whether none runs any more. A copy
+    that runs writes its file until it ends, so one removed before that comes back."""
+    deadline = time.monotonic() + COPY_WAIT_SECONDS
+    with lease_kept(host, who):
+        while job_running(setup_state(host).get(PROGRESS_MEMBER)):
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(testloop.POLL_SECONDS)
+    return True
+
+
+def backup_removed(host, name):
+    """Deletes the copy NAME from HOST's folder of copies (REMOVE_BACKUP_ROUTE) and says how that went, as a clause, and
+    whether it went. A refusal with REASON_NO_BACKUP counts as removed, as a removal sent again after its answer was
+    lost finds the copy gone; the comparison of the disks afterwards decides."""
+    query = urllib.parse.urlencode({REMOVE_BACKUP_NAME_KEY: name})
+    try:
+        try:
+            testloop.request(host, "%s?%s" % (REMOVE_BACKUP_ROUTE, query), b"", "POST", repeatable=True)
+        except testloop.Refused as refused:
+            if refused.reason != REASON_NO_BACKUP:
+                raise
+    except testloop.TestLoopError as failure:
+        return "the copy %s could not be removed: %s" % (name, failure), False
+    return "the copy %s was removed" % name, True
+
+
+def held_restore_undone(host, who, identifier, shown, config, commit):
+    """Puts HOST back as the held-restore check found it, for WHO's lease, and says how that went, as a list of
+    clauses, and whether everything is as it was.
+
+    IDENTIFIER is the system whose name the test disk took, SHOWN the disks and copies from before (disks_on()), CONFIG
+    the bytes of EMULATOR_CONFIG_ROUTE from before, and COMMIT the kernel HOST runs. A copy that still runs is waited
+    for first (copy_stopped()), and a request of the admin's that waits for the emulator (requests_taken()), as its
+    tick writes previous.cfg. Where previous.cfg differs from CONFIG, as once the test disk went into a drive, NeXTSTEP
+    is shut down from its Power panel where the Workspace shows (power_off()), previous.cfg written back and the Pi
+    restarted into COMMIT (testloop.restart()), which takes the disk out of the drive, and the NeXT has to show its
+    Workspace. Every copy that came since SHOWN is then deleted (backup_removed()), and the test disk
+    (system_removed()). previous.cfg has to be CONFIG byte for byte, and the disks and copies have to be SHOWN."""
+    clauses = []
+    same = True
+    try:
+        if not copy_stopped(host, who):
+            clauses.append("a copy still runs after %d s" % COPY_WAIT_SECONDS)
+            same = False
+        requests_taken(host, who)
+        if testloop.request(host, EMULATOR_CONFIG_ROUTE) != config:
+            state = testloop.system_state(host)
+            if workspace_shown(state):
+                power_off(host, who)
+                clauses.append("NeXTSTEP was shut down")
+            elif testloop.next_running(state):
+                clauses.append("the NeXT ran without its Workspace and stopped with the Pi's restart")
+            testloop.request(host, EMULATOR_CONFIG_ROUTE, config, "POST", repeatable=True)
+            extend_lease(host, who)
+            testloop.restart(host, commit)
+            wait_for_workspace(host, who)
+            clauses.append("previous.cfg was written back and the Pi restarted to its Workspace")
+    except testloop.TestLoopError as failure:
+        clauses.append("previous.cfg could not be put back: %s" % failure)
+        same = False
+    try:
+        backups = backups_since(shown, disks_on(host))
+    except testloop.TestLoopError as failure:
+        clauses.append("the copies could not be listed: %s" % failure)
+        backups = []
+        same = False
+    for name in backups:
+        clause, removed = backup_removed(host, name)
+        clauses.append(clause)
+        same = same and removed
+    clause, removed = system_removed(host, identifier)
+    clauses.append(clause)
+    same = same and removed
+    try:
+        written_back = testloop.request(host, EMULATOR_CONFIG_ROUTE) == config
+        difference = disks_difference(shown, disks_on(host))
+    except testloop.TestLoopError as failure:
+        clauses.append("previous.cfg and the disks could not be read back: %s" % failure)
+        return clauses, False
+    clauses.append("previous.cfg is as it was byte for byte" if written_back else "previous.cfg still differs")
+    clauses.append("the disks and copies differ: %s" % difference if difference else "the disks and copies are as "
+                   "they were")
+    return clauses, same and written_back and not difference
+
+
+def check_held_restore(host, who):
+    """A restore never puts its copy over a disk that a drive took while the copy ran, and the Pi is as it was
+    afterwards.
+
+    The check waits for the Workspace (wait_for_workspace()), and changes nothing where a job runs or every system's
+    disk is on the card. It keeps previous.cfg (EMULATOR_CONFIG_ROUTE) and the disks and copies the File Viewer shows
+    (disks_on()), and writes a test disk under the name of the smallest system not on the card (MAKE_DISK_ROUTE,
+    system_to_fetch()), so it never copies over one of the owner's disks. A backup of that disk and a restore of the
+    backup over it have to end ok (copied()). A second restore then has the disk put into a drive while it runs, and
+    has to fail (held_restore_refused()). Then the drive, previous.cfg, the copy and the test disk are put back
+    (held_restore_undone()), and the NeXT has to show its Workspace. The line names both copies, both restores and the
+    clean-up.
+
+    Where a step fails, the Pi's state and log are kept as the failure left them (saved_evidence()), the Pi is put back
+    the same way, and the failure is raised as EvidenceKept, naming where they are; run_check() brings the NeXT back to
+    its Workspace. An error of any other kind is raised as it is once the Pi is put back."""
+    wait_for_workspace(host, who)
+    setup = setup_state(host)
+    if job_running(setup.get(PROGRESS_MEMBER)):
+        raise CheckFailed("a job runs already: %s; nothing changed" % setup[PROGRESS_MEMBER])
+    system = system_to_fetch(setup[SYSTEMS_MEMBER])
+    if system is None:
+        raise CheckFailed("every system's disk is on the card, so no test disk can take a system's name; nothing "
+                          "changed")
+    identifier = system[IDENTIFIER_MEMBER]
+    config = testloop.request(host, EMULATOR_CONFIG_ROUTE)
+    commit = testloop.status(host).get("commit")
+    shown = disks_on(host)
+    try:
+        note("%s writes a test disk as %s" % (host, identifier))
+        testloop.request(host, "%s?%s" % (MAKE_DISK_ROUTE, urllib.parse.urlencode({MAKE_DISK_NAME_KEY: identifier})),
+                         b"", "POST")
+        backup_seconds = copied(host, who, BACKUP_ROUTE, {SYSTEM_MEMBER: identifier}, BACKUP_JOB, identifier)
+        backups = backups_since(shown, disks_on(host))
+        if len(backups) != 1:
+            raise CheckFailed("the backup of %s ended ok, but the folder of copies shows %s new" % (identifier, backups))
+        restore_seconds = copied(host, who, RESTORE_ROUTE, {SYSTEM_MEMBER: identifier, BACKUP_MEMBER: backups[0]},
+                                 RESTORE_JOB, identifier)
+        held = held_restore_refused(host, who, identifier, backups[0])
+    except testloop.TestLoopError as failure:
+        evidence = saved_evidence(host, HELD_RESTORE_STEP)
+        restored = held_restore_undone(host, who, identifier, shown, config, commit)[0]
+        raise EvidenceKept("%s; %s; %s" % (failure, evidence, "; ".join(restored))) from failure
+    except Exception:
+        # A fault of the check itself still leaves the Pi without the test disk, its copy and the drive it took.
+        held_restore_undone(host, who, identifier, shown, config, commit)
+        raise
+    clauses, same = held_restore_undone(host, who, identifier, shown, config, commit)
+    wait_for_workspace(host, who)
+    text = "test disk %s backed up as %s in %.1f s and restored in %.1f s; %s; %s; the NeXT shows its Workspace" % (
+        identifier, backups[0], backup_seconds, restore_seconds, held, "; ".join(clauses))
+    if not same:
+        raise CheckFailed("not everything is as it was: %s" % text)
+    return text
+
+
 def wait_for_network_lines(host):
     """Waits until HOST's log since its start (testloop.log_since_start()) holds the line that says the Pi answers to
     its name (NAME_LINE_PATTERN) and the line that says its clock is set from NTP (CLOCK_LINE_MARK), asking every
@@ -4898,7 +5234,8 @@ CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "t
 # where they fail (run_check()).
 SESSION_CHECKS = {"restart": check_restart, "address": check_address, "utcp": check_utcp,
                   "arm-boost": check_arm_boost, "terminal": check_terminal, "software-download": check_software_download,
-                  "system-fetch": check_system_fetch, "admin-client": check_admin_client,
+                  "system-fetch": check_system_fetch, "held-restore": check_held_restore,
+                  "admin-client": check_admin_client,
                   "kiosk-stop": check_kiosk_stop, "poweroff": check_poweroff, "start-guard": check_start_guard}
 
 

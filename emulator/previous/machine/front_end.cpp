@@ -716,6 +716,9 @@ void prvsly_next_idle() {
   if ((prvsly::machine::PowerRequested() || prvsly::machine::DimensionRequested()) && !prvsly::machine::NextRuns()) {
     prvsly::machine::HandleRequests();
   }
+  // A copy's last step changes no drive, so it is taken on every round, and the admin's copy never waits for a
+  // menu to close.
+  prvsly::machine::HandlePlacement();
   prvsly::machine::PublishSettingsIfChanged();
 }
 

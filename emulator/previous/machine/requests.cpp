@@ -4,8 +4,8 @@
  *        to switch it off at once, to press its power key, to set or eject
  *        its drives, to switch its NeXTdimension on or off, and to change
  *        their connections, to start it again with the F12 menu's settings
- *        once it has switched itself off,
- *        and to restart or switch off the Pi.
+ *        once it has switched itself off, to put a file in an image's place
+ *        while no drive holds the image, and to restart or switch off the Pi.
  *
  * The Pi's power button asks on core 0, and the F12 menu and the admin on
  * core 1, where the emulator takes each request up at its next tick. Every
@@ -40,11 +40,14 @@
 #include "host/log.h"
 #include "host/system.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <cstdio>
 #include <optional>
 #include <span>
+#include <string_view>
 
 #include <configuration.h>
 
@@ -162,6 +165,14 @@ struct BlankFloppyRequest {
   int write_protected = 0;
 };
 
+/** @brief One file to put in another's place while no drive holds an image
+ *         (`prvsly_next_request_place()`). */
+struct PlaceRequest {
+  ImagePath from{};     ///< The file, in the settings' form; empty at the start.
+  ImagePath to{};       ///< The path it takes, in the same form; empty at the start.
+  ImagePath guarded{};  ///< The image no drive may hold, in the same form; empty at the start.
+};
+
 /**
  * @brief The requests besides the Pi's power, from the F12 menu, the admin
  *        and the desktop's script.
@@ -210,10 +221,68 @@ struct Requests {
   /// The NeXTdimension change to make (`prvsly::machine::RequestDimension()`);
   /// none waits at the start, and another is refused while one waits.
   prvsly::Mailbox<prvsly::machine::DimensionChange> dimension{};
+  /// The file to put in place (`HandlePlacement()`); none waits at the start,
+  /// and another is refused while one waits or its outcome is not taken
+  /// (`place_outcome`).
+  prvsly::Mailbox<PlaceRequest> place{};
+  /// The outcome of the placement asked last: `PRVSLY_PLACE_NONE` at the
+  /// start and once taken, `PRVSLY_PLACE_WAITS` from the ask until the
+  /// emulator answers, then `PRVSLY_PLACE_DONE`, `PRVSLY_PLACE_HELD` or
+  /// `PRVSLY_PLACE_FAILED`. The asker sets it to waiting before it posts, so
+  /// the emulator's answer always comes after it.
+  std::atomic<int> place_outcome{PRVSLY_PLACE_NONE};
 };
 
 /// The requests besides the Pi's power.
 Requests s_Requests;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one set, see above
+
+/// What the log says before the image a placement finds in a drive.
+constexpr const char *kPlaceHeldLine = "a file is not put in place, because a drive holds ";
+
+/**
+ * @brief Whether one of a set of drives holds an image.
+ * @tparam Disk Previous's drive: `SCSIDISK`, `MODISK` or `FLPDISK`.
+ * @param drives The drives.
+ * @param image The image, in the settings' form.
+ * @return `true` where a disk is in one of them and its image is @p image.
+ */
+template <typename Disk>
+bool AnyHolds(std::span<const Disk> drives, std::string_view image) {
+  return std::ranges::any_of(drives, [image](const Disk &disk) { return disk.bDiskInserted && std::string_view(disk.szImageName) == image; });
+}
+
+/**
+ * @brief Whether a set of Previous's settings has an image in any drive:
+ *        a SCSI target, an optical drive or one of the floppy drives.
+ * @param params The settings.
+ * @param image The image, in the settings' form.
+ * @return `true` where one of them holds it.
+ */
+bool HoldsImage(const CNF_PARAMS &params, std::string_view image) {
+  return AnyHolds(std::span<const SCSIDISK>{params.SCSI.target}, image) || AnyHolds(std::span<const MODISK>{params.MO.drive}, image) ||
+         AnyHolds(std::span<const FLPDISK>{params.Floppy.drive}, image);
+}
+
+/**
+ * @brief Puts a file in place unless a drive holds the guarded image, which
+ *        it checks in the drives the NeXT runs with and in those it starts
+ *        with next (`prvsly::machine::NextStartSettings()`), since a drive
+ *        change can wait for the next start while the running NeXT still
+ *        holds the old image.
+ * @param request The file, its new path and the guarded image.
+ * @return `PRVSLY_PLACE_HELD`, `PRVSLY_PLACE_DONE` or `PRVSLY_PLACE_FAILED`.
+ */
+int Place(const PlaceRequest &request) {
+  const std::string_view guarded{request.guarded.data()};
+  if (HoldsImage(ConfigureParams, guarded) || HoldsImage(prvsly::machine::NextStartSettings(), guarded)) {
+    prvsly::TextLine line;
+    line << kPlaceHeldLine << guarded;
+    prvsly_log(line.CString());
+    return PRVSLY_PLACE_HELD;
+  }
+  static_cast<void>(std::remove(request.to.data()));  // the card renames only onto a free name; a missing file is fine
+  return std::rename(request.from.data(), request.to.data()) == 0 ? PRVSLY_PLACE_DONE : PRVSLY_PLACE_FAILED;
+}
 
 /**
  * @brief Raises a request's flag: any core.
@@ -534,6 +603,7 @@ void HandleRequests() {
   if (const std::optional<DimensionChange> dimension = s_Requests.dimension.Take()) {
     SetDimension(*dimension);
   }
+  HandlePlacement();
   if (TakeRaised(s_Requests.restart)) {
     prvsly_log("the NeXT starts again, as asked");
     // A NeXT that waits to be started is started here as well, and the run then leaves its own start after the wait
@@ -591,6 +661,12 @@ void RequestSettingsStart() { Raise(s_Requests.settings_start); }
 bool RequestDimension(const DimensionChange &change) { return s_Requests.dimension.Post(change); }
 
 bool DimensionRequested() { return s_Requests.dimension.Holds(); }
+
+void HandlePlacement() {
+  if (const std::optional<PlaceRequest> place = s_Requests.place.Take()) {
+    s_Requests.place_outcome.store(Place(*place), std::memory_order_release);
+  }
+}
 
 }  // namespace prvsly::machine
 
@@ -654,6 +730,33 @@ int prvsly_next_request_blank_floppy(unsigned bytes, int write_protected) {
     return 0;
   }
   return s_Requests.blank_floppy.Post({.bytes = bytes, .write_protected = write_protected}) ? 1 : 0;
+}
+
+int prvsly_next_request_place(const char *from, const char *to, const char *guarded) {
+  if (from == nullptr || to == nullptr || guarded == nullptr) {
+    return 0;
+  }
+  int none = PRVSLY_PLACE_NONE;
+  if (!s_Requests.place_outcome.compare_exchange_strong(none, PRVSLY_PLACE_WAITS, std::memory_order_acq_rel)) {
+    return 0;
+  }
+  PlaceRequest request{};
+  prvsly::CopyText(from, request.from);
+  prvsly::CopyText(to, request.to);
+  prvsly::CopyText(guarded, request.guarded);
+  // The outcome was none, so the emulator has taken the last request and the box is free.
+  static_cast<void>(s_Requests.place.Post(request));
+  return 1;
+}
+
+int prvsly_next_take_place_outcome() {
+  // The emulator writes a final outcome once per request and nothing until the next is asked, which only the one
+  // asker does after this, so a plain store takes it.
+  const int outcome = s_Requests.place_outcome.load(std::memory_order_acquire);
+  if (outcome != PRVSLY_PLACE_NONE && outcome != PRVSLY_PLACE_WAITS) {
+    s_Requests.place_outcome.store(PRVSLY_PLACE_NONE, std::memory_order_release);
+  }
+  return outcome;
 }
 
 int prvsly_next_pending_requests() {

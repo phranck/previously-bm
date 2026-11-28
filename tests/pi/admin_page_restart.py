@@ -14,7 +14,9 @@ WAY is how the Pi is restarted, one of WAYS:
 - `f12`: Restart Previously in the F12 menu, which the kernel announces in the
   status member `power`;
 - `workspace`: NeXTSTEP's Power panel, then Restart Previously in the Switched
-  Off message, which takes the Pi away before any status can announce it;
+  Off message, which takes the Pi away before any status can announce it.
+  F12 is pressed once the page has read a status that shows the NeXT switched
+  off, as it has by the time a person has read the message;
 - `page`: the Raspberry Pi window's Restart button, clicked in the page.
 
 The script signs in over the API with the test admin password
@@ -36,7 +38,7 @@ import json
 import sys
 import time
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwright
 import checks
 import testloop
 
@@ -106,6 +108,14 @@ ACTIVITY_READINGS = 3
 #: The status line of a refused request.
 FORBIDDEN = 403
 
+#: The end of the path the page reads the Pi's status from.
+STATUS_PATH = "/api/status"
+
+#: How long the page may take to read a status that shows the NeXT switched
+#: off once Previous shows its Switched Off message, in seconds: three of the
+#: page's status polls, `REFRESH_MS` (5000) in admin/interface/app/pi.js.
+PAGE_READS_SWITCHED_OFF_SECONDS = 15
+
 #: When the script started, for the seconds each line it prints names.
 STARTED = time.monotonic()
 
@@ -120,11 +130,34 @@ def fingerprint(text):
     return hashlib.sha1(text.encode()).hexdigest()
 
 
+def wait_until_the_page_reads_switched_off(page):
+    """Waits until PAGE has read a status that shows the NeXT not running, as
+    it has by the time a person has read the Switched Off message, since the
+    page asks for the status every few seconds and the check answers the
+    message within a fraction of a second.
+
+    Raises SystemExit where no such status arrives within
+    PAGE_READS_SWITCHED_OFF_SECONDS."""
+    deadline = time.monotonic() + PAGE_READS_SWITCHED_OFF_SECONDS
+    while (left := deadline - time.monotonic()) > 0:
+        try:
+            with page.expect_response(lambda answer: answer.url.endswith(STATUS_PATH), timeout=left * 1000) as reading:
+                pass
+        except PlaywrightTimeout:
+            break
+        answer = reading.value
+        if answer.ok and answer.json().get("running") is False:
+            note("the page read the NeXT switched off")
+            return
+    raise SystemExit("the page read no status with the NeXT switched off within %d s"
+                     % PAGE_READS_SWITCHED_OFF_SECONDS)
+
+
 def restart(page, host, who, way, model):
     """Restarts HOST the way WAY names, from PAGE for the page's own button,
     with WHO's lease and the NeXT MODEL the status named."""
     if way == "workspace":
-        checks.restart_from_switched_off(host, who, model)
+        checks.restart_from_switched_off(host, who, model, lambda: wait_until_the_page_reads_switched_off(page))
     elif way == "f12":
         checks.restart_from_menu(host, model)
     else:

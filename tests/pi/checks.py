@@ -3522,10 +3522,11 @@ def restart_from_menu(host, model):
                + [testloop.USAGE_TAB, testloop.USAGE_SPACE])
 
 
-def restart_from_switched_off(host, who, model):
+def restart_from_switched_off(host, who, model, while_shown=lambda: None):
     """Shuts NeXTSTEP down on HOST from its Power panel for WHO's lease (power_off()), as the Workspace menu's Power
     Off does, and answers Restart Previously in the F12 menu opened from the Switched Off message that follows, on a Pi
-    of the model MODEL as /api/status names it.
+    of the model MODEL as /api/status names it. WHILE_SHOWN, a function of no arguments, is called once the message
+    shows and before F12 is pressed, for what a person reads off the message first; by default it does nothing.
 
     The message takes F12 to open the menu on the entry lit when the menu last closed (RunMenu() in
     interface/f12/front/menu_run.hpp), and once the menu closes the message ends and the NeXT starts again
@@ -3539,6 +3540,7 @@ def restart_from_switched_off(host, who, model):
     power_off(host, who)
     wait_on_state_stream(host, who, testloop.next_switched_off, OFF_STATE_WAIT_SECONDS,
                          "the NeXT did not show that it is switched off")
+    while_shown()
     testloop.key(host, testloop.USAGE_F12)
     wait_for_menu(host, True)
     press_keys(host, testloop.keys_to_open(testloop.ENTRY_RESTART_PREVIOUSLY, testloop.fan_connector(model))

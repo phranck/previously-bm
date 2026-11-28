@@ -4,7 +4,8 @@
 // Tests a window of the kit (interface/nextstep/window.hpp) against how
 // `design/kit/window.css` lays it out: the frame line, the ledge inside
 // it, the bar's rows in an active and an inactive window's color stops,
-// both buttons from the admin's pictures, and the title in white,
+// the bar a window is dragged by, both buttons from the admin's pictures,
+// and the title in white,
 // centered, its capitals on the rows WebKit sets them on; and the
 // attention panel and the notification panel, its close button at the
 // bar's right.
@@ -105,6 +106,12 @@ void TestBar(WindowState state, std::span<const kit::ColorStop> stops) {
                                             : "an inactive bar's rows are its color stops");
 }
 
+void TestTitleBarOf() {
+  const Rect bar = prvsly::nextstep::TitleBarOf(kFrame);
+  Check(bar.left == kBarLeft && bar.top == kBarTop && bar.width == kBarWidth && bar.height == kit::kTitleHeight, kName,
+        "the title bar a window is dragged by is the bar drawn, inside the frame line and the ledge");
+}
+
 void TestButtons() {
   const Screen screen{"", WindowState::Active};
   Check(screen.Holds(kit::kWbtnMini, {.column = kBarLeft + kit::kTitleInset, .row = kButtonTop}), kName,
@@ -172,6 +179,7 @@ int main() {
   TestFrame();
   TestBar(WindowState::Active, kit::kTitleActive);
   TestBar(WindowState::Inactive, kit::kTitleInactive);
+  TestTitleBarOf();
   TestButtons();
   TestTitle();
   TestAttentionPanel();

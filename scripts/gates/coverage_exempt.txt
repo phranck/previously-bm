@@ -51,6 +51,7 @@ boards/raspberry-pi/admin/card_password_file.cpp        pi   deploy      the adm
 boards/raspberry-pi/admin/circle_peer.cpp               pi   deploy      the admin's connections on Circle's sockets
 boards/raspberry-pi/admin/hash_workspace.cpp            pi   deploy      the password's hash in the Pi's memory, which a session needs
 boards/raspberry-pi/admin/job_task.cpp                  pi   deploy      the admin's jobs as a Circle task
+boards/raspberry-pi/admin/kept_sessions_file.cpp        pi   restart-sign-in the sessions a restart keeps on the card, through Circle's FatFs, which only tests/pi/checks.py restart-sign-in runs, and which writes no artifact
 boards/raspberry-pi/admin/pi_admin.cpp                  pi   deploy      the admin put together from Circle's parts
 boards/raspberry-pi/admin/pi_board_source.cpp           pi   deploy      the Pi's readings for the admin, from Circle's devices
 boards/raspberry-pi/admin/pi_log_sink.cpp               pi   deploy      the log the admin reads, on the Pi

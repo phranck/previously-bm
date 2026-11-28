@@ -162,8 +162,10 @@ the Pi up to four times and leaves its admin off for five minutes.
                too little room
     held-restore
                a test disk written under the name of the smallest system not
-               on the card, backed up and restored, which have to end ok, and
-               restored again while the emulator's core holds the card and the
+               on the card, backed up and restored, which have to end ok; while
+               the backup has the disk open, a removal of the disk has to be
+               refused with test.system-not-removed and logged as "Not removing
+               ...: it is open"; the disk is then restored again while the emulator's core holds the card and the
                disk goes into the NeXT's first drive, which has to fail with
                setup.machine-is-running and log that the copy was not put in
                place; the disk is then taken out of the drive, previous.cfg
@@ -1093,6 +1095,13 @@ BOOT_DISK_ROUTE = "/api/disk"
 REMOVE_SYSTEM_ROUTE = "/api/test/remove-system"
 REMOVE_SYSTEM_NAME_KEY = "name"
 REASON_NO_SYSTEM = "test.no-system"
+# The reason the same route gives where the card refuses to remove the disk, as a file that is open is never removed
+# (kReasonSystemNotRemoved in interface/admin-test/test_routes.cpp).
+REASON_SYSTEM_NOT_REMOVED = "test.system-not-removed"
+# The start and the end of the line the Pi logs where it leaves a file it was asked to remove, because the file is open
+# (card::Remove() in boards/raspberry-pi/storage/card.cpp), the file's path between them.
+OPEN_FILE_KEPT_START = "Not removing "
+OPEN_FILE_KEPT_END = ": it is open"
 # The members of the setup's requests and answers (setup_fields.cpp, job_record.hpp, disk_routes.cpp): the job asked
 # for and its system, a system's disk on the card, its unpacked size and whether it is booted, the room needed and left, the job's record, what the
 # admin offers and the setup jobs it takes, a record's end and failure, a step's part, and the disk to boot.
@@ -5277,6 +5286,48 @@ def card_held(host):
     raise CheckFailed("the emulator's core took no hold of the card in %d tries" % CARD_HOLD_TRIES)
 
 
+def open_disk_lines(host, identifier):
+    """The lines of HOST's log since its start (testloop.log_since_start()) that say the Pi left the disk of the system
+    IDENTIFIER because it is open: each holds OPEN_FILE_KEPT_START, OPEN_FILE_KEPT_END and the identifier."""
+    return [line for line in testloop.log_since_start(host).splitlines()
+            if OPEN_FILE_KEPT_START in line and OPEN_FILE_KEPT_END in line and identifier in line]
+
+
+def open_disk_kept(host, who, identifier):
+    """Backs up the test disk of the system IDENTIFIER on HOST and asks to remove that disk while the backup has it
+    open, and returns the seconds the backup took and a clause that names how the removal ended.
+
+    The backup is asked for (copy_asked()), which opens the disk at once, and the emulator's core then holds the card
+    (card_held()), so the copy cannot end while REMOVE_SYSTEM_ROUTE is asked to remove the disk. The route has to
+    refuse with REASON_SYSTEM_NOT_REMOVED, and the setup has to say the backup still runs. The backup has to end ok
+    (wait_for_copy()), and the Pi's log since its start has to hold one line more that says the disk was left because
+    it is open (open_disk_lines()). Raises CheckFailed where one of these does not hold."""
+    lines_before = len(open_disk_lines(host, identifier))
+    copy_asked(host, BACKUP_ROUTE, {SYSTEM_MEMBER: identifier}, BACKUP_JOB)
+    card_held(host)
+    query = urllib.parse.urlencode({REMOVE_SYSTEM_NAME_KEY: identifier})
+    try:
+        testloop.request(host, "%s?%s" % (REMOVE_SYSTEM_ROUTE, query), b"", "POST", repeatable=False)
+        raise CheckFailed("the disk of %s was removed while its backup had it open" % identifier)
+    except testloop.Refused as refused:
+        if refused.reason != REASON_SYSTEM_NOT_REMOVED:
+            raise CheckFailed("the removal of %s while its backup had it open answered %d %s rather than %s"
+                              % (identifier, refused.status, refused.reason, REASON_SYSTEM_NOT_REMOVED)) from refused
+    progress = setup_state(host).get(PROGRESS_MEMBER)
+    if not (job_running(progress) and progress.get(DO_MEMBER) == BACKUP_JOB):
+        raise CheckFailed("the removal of %s was asked for only once its backup had ended: %s" % (identifier, progress))
+    record, seconds = wait_for_copy(host, who, BACKUP_JOB, identifier)
+    if record.get(OK_MEMBER) is not True:
+        raise CheckFailed("the backup of %s ended after %.1f s with %s once its disk was not removed"
+                          % (identifier, seconds, record.get(FAILED_MEMBER)))
+    lines = open_disk_lines(host, identifier)
+    if len(lines) <= lines_before:
+        raise CheckFailed("the removal of %s was refused, but the log holds no new line %r...%r"
+                          % (identifier, OPEN_FILE_KEPT_START, OPEN_FILE_KEPT_END))
+    return seconds, "the removal of the disk during its backup was refused with %s, and the log says %r" % (
+        REASON_SYSTEM_NOT_REMOVED, lines[-1].strip())
+
+
 def held_restore_refused(host, who, identifier, backup):
     """Restores the copy BACKUP over the test disk of the system IDENTIFIER on HOST and puts that disk into the NeXT's
     first drive while the copy runs, and returns a clause that names how the restore ended.
@@ -5405,11 +5456,12 @@ def check_held_restore(host, who):
     The check waits for the Workspace (wait_for_workspace()), and changes nothing where a job runs or every system's
     disk is on the card. It keeps previous.cfg (EMULATOR_CONFIG_ROUTE) and the disks and copies the File Viewer shows
     (disks_on()), and writes a test disk under the name of the smallest system not on the card (MAKE_DISK_ROUTE,
-    system_to_fetch()), so it never copies over one of the owner's disks. A backup of that disk and a restore of the
-    backup over it have to end ok (copied()). A second restore then has the disk put into a drive while it runs, and
-    has to fail (held_restore_refused()). Then the drive, previous.cfg, the copy and the test disk are put back
-    (held_restore_undone()), and the NeXT has to show its Workspace. The line names both copies, both restores and the
-    clean-up.
+    system_to_fetch()), so it never copies over one of the owner's disks. A backup of that disk has to end ok while a
+    removal of the disk it holds open is refused and logged (open_disk_kept()), and a restore of the backup over it has
+    to end ok (copied()). A second restore then has the disk put into a drive while it runs, and has to fail
+    (held_restore_refused()). Then the drive, previous.cfg, the copy and the test disk are put back
+    (held_restore_undone()), and the NeXT has to show its Workspace. The line names both copies, the refused removal,
+    both restores and the clean-up.
 
     Where a step fails, the Pi's state and log are kept as the failure left them (saved_evidence()), the Pi is put back
     the same way, and the failure is raised as EvidenceKept, naming where they are; run_check() brings the NeXT back to
@@ -5430,7 +5482,7 @@ def check_held_restore(host, who):
         note("%s writes a test disk as %s" % (host, identifier))
         testloop.request(host, "%s?%s" % (MAKE_DISK_ROUTE, urllib.parse.urlencode({MAKE_DISK_NAME_KEY: identifier})),
                          b"", "POST", timeout=MAKE_DISK_SECONDS, answer_seconds=MAKE_DISK_SECONDS)
-        backup_seconds = copied(host, who, BACKUP_ROUTE, {SYSTEM_MEMBER: identifier}, BACKUP_JOB, identifier)
+        backup_seconds, kept = open_disk_kept(host, who, identifier)
         backups = backups_since(shown, disks_on(host))
         if len(backups) != 1:
             raise CheckFailed("the backup of %s ended ok, but the folder of copies shows %s new" % (identifier, backups))
@@ -5447,8 +5499,8 @@ def check_held_restore(host, who):
         raise
     clauses, same = held_restore_undone(host, who, identifier, shown, config, commit)
     wait_for_workspace(host, who)
-    text = "test disk %s backed up as %s in %.1f s and restored in %.1f s; %s; %s; the NeXT shows its Workspace" % (
-        identifier, backups[0], backup_seconds, restore_seconds, held, "; ".join(clauses))
+    text = "test disk %s backed up as %s in %.1f s and restored in %.1f s; %s; %s; %s; the NeXT shows its Workspace" % (
+        identifier, backups[0], backup_seconds, restore_seconds, kept, held, "; ".join(clauses))
     if not same:
         raise CheckFailed("not everything is as it was: %s" % text)
     return text

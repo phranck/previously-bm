@@ -185,6 +185,8 @@ public:
    *
    * Core 3 calls it once the emulator runs, again and again while it
    * returns `true`, and looks for core 0's card call between two calls.
+   * With nothing to do (`HasWork()`) it returns before it takes the file's
+   * turn, so it only reads, and core 3's next wait for an event lasts.
    *
    * @return `true` if it wrote a piece or synced, so there may be more to
    *         do; `false` if another core had the file, no file is open, or
@@ -198,13 +200,14 @@ public:
    *        (`log_sync::DueWhenIdle()`). Any core.
    *
    * Core 0 asks it each round of its loop and wakes core 3 while it says
-   * so (`prvsly::Kernel::Run()`). It asks the same rule `Drain()` does, so
-   * core 3 is woken only for a piece or a sync it then writes.
+   * so (`prvsly::Kernel::Run()`), and `Drain()` asks it first, so core 3
+   * is woken only for a piece or a sync it then writes. It reads atomics
+   * only and takes neither the file's turn nor the queue's lock.
    *
    * @return `true` if so; `false` if the log does not go to the file, or
    *         nothing is queued and no sync is due.
    */
-  [[nodiscard]] bool HasWork();
+  [[nodiscard]] bool HasWork() const;
 
   /**
    * @brief Writes everything queued to the file and syncs it, unless
@@ -298,10 +301,17 @@ private:
   void Fail();
 
   /**
-   * @brief Whether the queue holds text or a drop to report.
+   * @brief Whether the queue holds text or a drop to report; any core,
+   *        without the queue's lock (`m_bQueued`).
    * @return `true` if so, `false` if it is empty and nothing was lost.
    */
-  bool QueuePending();
+  [[nodiscard]] bool QueuePending() const;
+
+  /**
+   * @brief Writes into `m_bQueued` whether the queue holds text or a drop
+   *        to report. Needs `m_QueueLock`, after each change to the queue.
+   */
+  void NoteQueue();
 
   /**
    * @brief How long ago the file was last synced, or opened; any core.
@@ -319,6 +329,10 @@ private:
   CSpinLock m_QueueLock;
   /// Text for the file, up to `kQueueBytes`; empty at the start.
   LogQueue<kQueueBytes> m_Queue;
+  /// Whether `m_Queue` holds text or a drop to report; `false` at the start.
+  /// Written under `m_QueueLock` after each change to the queue
+  /// (`NoteQueue()`), and read without it (`QueuePending()`).
+  std::atomic<bool> m_bQueued{false};
   /// Set while a core has the members below; clear at the start.
   std::atomic_flag m_FileTurn;
   /// The log file, while open; closed at the start.

@@ -39,7 +39,8 @@ the Pi up to four times and leaves its admin off for five minutes.
                a Pi that halts at one fails the network check before it
     cores      the cores' load from the admin's activity stream, and
                NeXTSTEP's speed and the i860's share over the same time, with
-               NeXTSTEP as it is
+               NeXTSTEP as it is; the core that writes the log file has
+               CARD_CORE_RESTING_LOAD_MAX at most
     menu       the cores' load with the F12 menu open, and after it closed;
                then its Cooling panel, which only a board with a fan
                connector shows, by the model /api/status names: there Fan
@@ -371,6 +372,16 @@ CORE_READING_SECONDS = 5
 STREAM_TIMEOUT_SECONDS = 30
 # The places a load in percent is printed with: `1`, as the stream gives it.
 LOAD_PLACES = 1
+# The header that numbers the Pi's cores, relative to the repository's root, and the name there of the core that
+# writes the log file and runs the card's calls (kCardCore in boards/raspberry-pi/circle/pi_cores.hpp). card_core()
+# reads it, so the cores check looks at the core a kernel built from this tree gives that work.
+CORES_HEADER = os.path.join("boards", "raspberry-pi", "circle", "pi_cores.hpp")
+CARD_CORE_NAME = "kCardCore"
+# The most load in percent the card core (CARD_CORE_NAME) may have in the cores check, with NeXTSTEP at rest: `20`.
+# It wakes for a line of the log, a sync of the file, a card call or a job of the work queue, and waits for the next
+# event between them. A card core that ends each of its waits at once by its own look at the log showed 74.9 % on a
+# Pi 5 (#576).
+CARD_CORE_RESTING_LOAD_MAX = 20.0
 
 # The members of the admin's structured state (testloop.system_state(), WriteState() in
 # interface/admin-utcp/system_routes.cpp) the checks read. The latest reading of the counters NeXTSTEP's speed is
@@ -1488,6 +1499,26 @@ def read_cores(host, seconds=CORE_READING_SECONDS):
     return mean_loads(reader.stop())
 
 
+def card_core(root=testloop.ROOT):
+    """The number of the core that writes the log file and runs the card's calls: CARD_CORE_NAME as CORES_HEADER under
+    ROOT, the repository's root by default, defines it (header_number()). Raises CheckFailed where the header cannot
+    be read or does not define it."""
+    return int(header_number(CORES_HEADER, CARD_CORE_NAME, root))
+
+
+def require_card_core_rests(loads, root=testloop.ROOT):
+    """Raises CheckFailed where LOADS, each core's mean load in percent with NeXTSTEP at rest, gives the card core
+    (card_core() under ROOT) more than CARD_CORE_RESTING_LOAD_MAX, or gives no load for it."""
+    core = card_core(root)
+    if core >= len(loads):
+        raise CheckFailed("the activity stream gave %d cores' load, none for core %d, which writes the log"
+                          % (len(loads), core))
+    if loads[core] > CARD_CORE_RESTING_LOAD_MAX:
+        raise CheckFailed("core %d, which writes the log and runs the card's calls, has %s %% load with NeXTSTEP at "
+                          "rest, more than %s %%" % (core, loads_text([loads[core]]),
+                                                     loads_text([CARD_CORE_RESTING_LOAD_MAX])))
+
+
 # The speed, from the structured state.
 
 def speed_reading(state):
@@ -2319,10 +2350,12 @@ def admin_password_restored(host, original, temporary):
 
 def check_cores(host):
     """The cores' load, and NeXTSTEP's speed and the i860's share between a reading of the structured state before
-    the load is read and one after, with NeXTSTEP as it is."""
+    the load is read and one after, with NeXTSTEP as it is, which the checks leave at rest first (QUIET_CHECKS). The
+    core that writes the log file has to rest meanwhile (require_card_core_rests())."""
     before = testloop.system_state(host)
     loads = read_cores(host)
     after = testloop.system_state(host)
+    require_card_core_rests(loads)
     return "cores %s; %s" % (loads_text(loads), speed_text(shares_between(before, after)))
 
 

@@ -527,6 +527,48 @@ class StreamTest(unittest.TestCase):
         self.assertEqual(checks.loads_text([]), "none")
 
 
+class CardCoreTest(unittest.TestCase):
+    """The core that writes the log file has to rest in the cores check (require_card_core_rests())."""
+
+    # The cores' load a Pi 5 showed at rest with a log that took its queue's lock at each look (#576): core 3 at 74.9 %.
+    SPINNING = [1.1, 29.2, 0.3, 74.9]
+    # The same with a card core that rests between its events.
+    RESTING = [1.1, 29.2, 0.3, 1.5]
+    # The card core a header in a test tree defines, and the definition, as pi_cores.hpp writes it.
+    HEADER_CARD_CORE = 3
+    CARD_CORE_DEFINITION = "inline constexpr std::size_t kCardCore = %d;\n"
+
+    def write_tree(self, root):
+        """Writes the cores' header with HEADER_CARD_CORE under ROOT."""
+        write_header(root, checks.CORES_HEADER, self.CARD_CORE_DEFINITION % self.HEADER_CARD_CORE)
+
+    def test_the_card_core_is_the_one_the_header_defines(self):
+        self.assertLess(checks.card_core(), len(self.SPINNING))
+        with tempfile.TemporaryDirectory() as root:
+            self.write_tree(root)
+            self.assertEqual(checks.card_core(root), self.HEADER_CARD_CORE)
+
+    def test_a_card_core_that_spins_fails(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.write_tree(root)
+            with self.assertRaises(checks.CheckFailed) as raised:
+                checks.require_card_core_rests(self.SPINNING, root)
+            self.assertIn("core 3", str(raised.exception))
+            self.assertIn("74.9 %", str(raised.exception))
+
+    def test_a_resting_card_core_holds(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.write_tree(root)
+            self.assertIsNone(checks.require_card_core_rests(self.RESTING, root))
+
+    def test_loads_without_the_card_core_fail(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.write_tree(root)
+            with self.assertRaises(checks.CheckFailed) as raised:
+                checks.require_card_core_rests(self.RESTING[:self.HEADER_CARD_CORE], root)
+            self.assertIn("none for core 3", str(raised.exception))
+
+
 class SharesTest(unittest.TestCase):
     """NeXTSTEP's speed and the i860's share between two readings of the state, with the figures TestShares in
     emulator/previous/machine/machine_test.cpp gives SharesBetween(), and the readings that do not measure."""

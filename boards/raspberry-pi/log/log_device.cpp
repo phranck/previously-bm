@@ -122,9 +122,16 @@ void LogDevice::WriteFile(std::span<const char> text) {
   }
   const SpinLockHeld held(m_QueueLock);
   static_cast<void>(m_Queue.Push(text));  // What doesn't fit is counted, and reported in the file.
+  NoteQueue();
 }
 
 bool LogDevice::Drain() {
+  // Core 3 calls this before each of its waits, and a look that took the
+  // file's turn or the queue's lock ended that wait at once: 570 000 rounds a
+  // second on a Pi 5 with 3 000 events sent (#576). `HasWork()` only reads.
+  if (!HasWork()) {
+    return false;
+  }
   const Turn turn = Turn::TryTake(m_FileTurn);
   if (!turn.Held() || !m_File.IsOpen()) {
     return false;
@@ -136,7 +143,7 @@ bool LogDevice::Drain() {
   return SyncWhenIdle();
 }
 
-bool LogDevice::HasWork() {
+bool LogDevice::HasWork() const {
   return GetDestination() == PRVSLY_LOG_FILE &&
          (QueuePending() || log_sync::DueWhenIdle(m_bUnsynced.load(std::memory_order_relaxed), SinceSync()));
 }
@@ -203,6 +210,7 @@ void LogDevice::CloseFile() {
   }
   const SpinLockHeld held(m_QueueLock);
   m_Queue.Clear();
+  NoteQueue();
 }
 
 void LogDevice::WritePiece() {
@@ -218,6 +226,7 @@ void LogDevice::WritePiece() {
     if (count < m_Piece.size()) {
       dropped = m_Queue.TakeDropped();
     }
+    NoteQueue();
   }
   bool ok = count == 0 || m_Rotation.Write(std::span<const char>{m_Piece}.first(count));
   if (ok && dropped != 0) {
@@ -260,10 +269,9 @@ void LogDevice::Fail() {
   static_cast<void>(m_File.Close());
 }
 
-bool LogDevice::QueuePending() {
-  const SpinLockHeld held(m_QueueLock);
-  return m_Queue.Pending();
-}
+bool LogDevice::QueuePending() const { return m_bQueued.load(std::memory_order_acquire); }
+
+void LogDevice::NoteQueue() { m_bQueued.store(m_Queue.Pending(), std::memory_order_release); }
 
 #if PRVSLY_TEST_API
 bool log_hold::Request(std::uint32_t ms) {

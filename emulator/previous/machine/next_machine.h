@@ -123,6 +123,28 @@ void prvsly_next_display_mode_changed(void);
 #define PRVSLY_POWER_RESTART 0
 /** `prvsly_next_request_power()`'s switching the Pi off: `1`. */
 #define PRVSLY_POWER_OFF 1
+/** Neither a restart nor a switching off of the Pi under way
+ *  (`prvsly_next_power_under_way()`): `-1`. */
+#define PRVSLY_POWER_NONE (-1)
+
+/**
+ * @brief Whether the Pi is about to restart or switch off; any core may ask.
+ *
+ * The admin's status tells it, so the page says the machine is restarting
+ * before the Pi stops answering (`EmulatorRun::power` in
+ * `interface/admin-emulator/emulator_source.hpp`). A request of
+ * `prvsly_next_request_power()` or `prvsly_next_request_restart_at_once()` is
+ * under way from the moment it is asked. One of `prvsly_next_press_power()`
+ * is under way only once the NeXT is off and the Pi goes down, since the
+ * person at the Pi may still cancel NeXTSTEP's Power panel. A switching off
+ * that lapses, and a Pi that stays on because the NeXT's files could not be
+ * written out, are no longer under way
+ * (`emulator/previous/machine/requests.cpp`).
+ *
+ * @return `PRVSLY_POWER_RESTART` or `PRVSLY_POWER_OFF` while one is under
+ *         way; `PRVSLY_POWER_NONE` otherwise, which is the start.
+ */
+int prvsly_next_power_under_way(void);
 
 /**
  * @brief Asks for the Pi to restart or switch off, once the NeXT's files are

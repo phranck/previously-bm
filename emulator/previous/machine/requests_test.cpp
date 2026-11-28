@@ -446,6 +446,43 @@ void TestEveryPiPowerResetsTheStartsFirst() {
 }
 
 /**
+ * @brief The Pi's restart or switching off is announced from the moment it is
+ *        certain until it no longer is (`prvsly_next_power_under_way()`).
+ *
+ * A request from the F12 menu or the admin is certain as it is asked. The
+ * power key's is certain only once the NeXT is off, since the person at the
+ * Pi may still cancel NeXTSTEP's Power panel. A switching off that lapses and
+ * a Pi that stays on because the NeXT's files could not be written are no
+ * longer under way.
+ */
+void TestPowerUnderWayIsAnnounced() {
+  s_Running = true;
+  s_Panel = false;
+  prvsly_next_request_power(PRVSLY_POWER_OFF);
+  prvsly::test::Check(prvsly_next_power_under_way() == PRVSLY_POWER_OFF, kName, "a switching off is announced as it is asked");
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(prvsly_next_power_under_way() == PRVSLY_POWER_OFF, kName, "and while the NeXT is asked to switch itself off");
+  s_Now += prvsly::next::NextShutdown::kWaitSeconds;
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(prvsly_next_power_under_way() == PRVSLY_POWER_NONE, kName, "a switching off that lapsed is no longer announced");
+  prvsly_next_press_power();
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(prvsly_next_power_under_way() == PRVSLY_POWER_NONE, kName, "the power key is not announced while the person may still cancel");
+  s_Running = false;
+  static_cast<void>(prvsly::machine::FinishShutdown());
+  prvsly::test::Check(prvsly_next_power_under_way() == PRVSLY_POWER_OFF, kName, "the power key's switching off is announced once the NeXT is off");
+  s_SyncSucceeds = false;
+  prvsly_next_request_power(PRVSLY_POWER_RESTART);
+  prvsly::test::Check(prvsly_next_power_under_way() == PRVSLY_POWER_RESTART, kName, "a restart is announced as it is asked");
+  prvsly::machine::HandleRequests();
+  s_SyncSucceeds = true;
+  prvsly::test::Check(prvsly_next_power_under_way() == PRVSLY_POWER_NONE, kName, "a Pi that stays on because its files failed is no longer announced");
+  prvsly_next_request_restart_at_once();
+  prvsly::test::Check(prvsly_next_power_under_way() == PRVSLY_POWER_RESTART, kName, "a restart at once is announced as it is asked");
+  prvsly::machine::HandleRequests();
+}
+
+/**
  * @brief Writes a file with a text in it.
  * @param path The file.
  * @param text What it holds.
@@ -641,6 +678,7 @@ int main() {
   TestDimensionGoesThroughTheSettingsPath();
   TestPowerWaitsForTheFilesToSynchronize();
   TestEveryPiPowerResetsTheStartsFirst();
+  TestPowerUnderWayIsAnnounced();
   TestPlacementWaitsUntilNoDriveHoldsTheImage();
   TestRequestsAcrossThreads();
   return prvsly::test::Finish();

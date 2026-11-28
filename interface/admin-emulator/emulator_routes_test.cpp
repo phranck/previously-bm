@@ -280,6 +280,15 @@ void TestTheStatusCarriesTheEmulator() {
   Check(!TrueIn(rig.Get("/api/status").reply.body, "console_active"), kName, "an emulator that cannot start the NeXT is said so");
 }
 
+void TestTheStatusAnnouncesThePisPower() {
+  EmulatorRig rig;
+  Check(NullIn(rig.Get("/api/status").reply.body, "power"), kName, "the status says no restart or switching off is under way while none is");
+  rig.emulator.SetPowerUnderWay(prvsly::admin::PowerUnderWay::kRestart);
+  Check(TextOf(rig.Get("/api/status").reply.body, "power") == "restart", kName, "and announces a restart of the Pi under way");
+  rig.emulator.SetPowerUnderWay(prvsly::admin::PowerUnderWay::kOff);
+  Check(TextOf(rig.Get("/api/status").reply.body, "power") == "off", kName, "and a switching off");
+}
+
 void TestThePictureOfTheScreenIsAPngThatIsKept() {
   EmulatorRig rig;
   const RigSent shown = rig.Get("/api/screen");
@@ -604,6 +613,7 @@ int main() {
   TestStartingAnswersWithTheStatus();
   TestAnOperationThatFailsIsAConflict();
   TestTheStatusCarriesTheEmulator();
+  TestTheStatusAnnouncesThePisPower();
   TestThePictureOfTheScreenIsAPngThatIsKept();
   TestAPictureThatCannotBeKeptIsStillSent();
   TestAScreenWithoutMemoryIsUnavailable();

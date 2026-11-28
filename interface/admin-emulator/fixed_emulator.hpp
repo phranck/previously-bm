@@ -70,7 +70,8 @@ public:
    *         after a switching on, none while it does not run; its dialog,
    *         as `SetDialog()` set it, `next::Dialog::None` by default; and
    *         what NeXTSTEP shows, as `SetShown()` set it, `next::Screen::Other`
-   *         by default.
+   *         by default; and what the Pi is about to do, as
+   *         `SetPowerUnderWay()` set it, `PowerUnderWay::kNone` by default.
    */
   [[nodiscard]] EmulatorRun Run() const override {
     return {.running = m_bRunning,
@@ -78,7 +79,8 @@ public:
             .starts = m_nStarts,
             .uptime = m_bRunning ? std::optional<std::uint32_t>(m_nUptime) : std::nullopt,
             .dialog = m_Dialog,
-            .screen = m_Shown};
+            .screen = m_Shown,
+            .power = m_Power};
   }
 
   /**
@@ -183,6 +185,9 @@ public:
   /** @brief Sets which of the pictures a test waits for NeXTSTEP shows. @param shown The Workspace, the Power panel, or `next::Screen::Other` for neither. */
   void SetShown(next::Screen shown) { m_Shown = shown; }
 
+  /** @brief Sets what the Pi is about to do. @param power A restart, a switching off, or `PowerUnderWay::kNone` for neither. */
+  void SetPowerUnderWay(PowerUnderWay power) { m_Power = power; }
+
   /** @brief Sets whether the power key reaches the NeXT. @param works `false` for a key that does not. */
   void SetPowerWorks(bool works) { m_bPowerWorks = works; }
 
@@ -274,6 +279,7 @@ private:
   std::uint32_t m_nUptime = kRunningForSeconds;            ///< How long it has been running; `kRunningForSeconds` at the start.
   next::Dialog m_Dialog = next::Dialog::None;              ///< The dialog it waits in; `next::Dialog::None`, none, at the start.
   next::Screen m_Shown = next::Screen::Other;              ///< What NeXTSTEP shows; `next::Screen::Other`, neither the Workspace nor the Power panel, at the start.
+  PowerUnderWay m_Power = PowerUnderWay::kNone;            ///< What the Pi is about to do; `PowerUnderWay::kNone`, neither a restart nor a switching off, at the start.
   std::uint32_t m_nWaits = 0;                              ///< The waits so far; `0` at the start.
   std::optional<std::uint32_t> m_oGoesAfterWaits = 1;      ///< After how many waits it goes once told to; `1` at the start.
   std::optional<std::uint32_t> m_oGoesAtWait{};            ///< At which wait it goes; none at the start.

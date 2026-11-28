@@ -19,7 +19,9 @@
  * While the NeXT runs, the Pi doesn't switch off or restart at once: the
  * NeXT's power key is pressed, the NeXT asks itself and shuts down, and the
  * Pi follows once it has switched itself off (`core/next/next_shutdown.hpp`),
- * so NeXTSTEP's disks are left clean.
+ * so NeXTSTEP's disks are left clean. Meanwhile any core may ask whether a
+ * restart or a switching off of the Pi is under way
+ * (`prvsly_next_power_under_way()`), which the admin's status announces.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -54,10 +56,10 @@
 
 namespace {
 
-/// No restart or switching off asked for: `-1`, the start, and what each
-/// take-up leaves; otherwise `PRVSLY_POWER_RESTART`, `PRVSLY_POWER_OFF`,
-/// `kRestartAtOnce` or `kOffAtPi`.
-constexpr int kNoPower = -1;
+/// No restart or switching off asked for: `PRVSLY_POWER_NONE`, the start,
+/// and what each take-up leaves; otherwise `PRVSLY_POWER_RESTART`,
+/// `PRVSLY_POWER_OFF`, `kRestartAtOnce` or `kOffAtPi`.
+constexpr int kNoPower = PRVSLY_POWER_NONE;
 /// The Pi's restart at once, without asking the NeXT
 /// (`prvsly_next_request_restart_at_once()`): `2`, beside
 /// `PRVSLY_POWER_RESTART` and `PRVSLY_POWER_OFF`. It stays out of
@@ -88,6 +90,12 @@ using ImagePath = std::array<char, kPathBytes>;
 /// `PRVSLY_POWER_RESTART`, `PRVSLY_POWER_OFF`, `kRestartAtOnce` or
 /// `kOffAtPi`; `kNoPower` at the start.
 std::atomic<int> s_Power{kNoPower};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one request, see above
+
+/// The Pi's restart or switching off under way, which any core reads
+/// (`prvsly_next_power_under_way()`): `PRVSLY_POWER_RESTART`,
+/// `PRVSLY_POWER_OFF`, or `PRVSLY_POWER_NONE`, the start. The askers set it
+/// with their request, and the emulator's thread as it takes one back.
+std::atomic<int> s_UnderWay{PRVSLY_POWER_NONE};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one announcement, see above
 
 /// The Pi's request waiting for the NeXT to switch itself off; only the
 /// emulator's thread touches it.
@@ -524,6 +532,10 @@ void SetDimension(const prvsly::machine::DimensionChange &change) {
  * (`interface/admin-frame/start_guard.hpp`). A card that refuses the reset
  * leaves the count as a crash would, and the Pi goes down either way.
  *
+ * From its start the Pi's power is under way (`prvsly_next_power_under_way()`),
+ * also for the power key's request, which only now is certain, and no longer
+ * once the Pi stays on.
+ *
  * The log hears `"the Pi switches off"` or `"the Pi restarts"`, and before it
  * `kStartsKeptLine` when the reset is refused.
  *
@@ -531,7 +543,9 @@ void SetDimension(const prvsly::machine::DimensionChange &change) {
  *        (`prvsly_reboot()`).
  */
 void Power(bool off) {
+  s_UnderWay.store(off ? PRVSLY_POWER_OFF : PRVSLY_POWER_RESTART, std::memory_order_release);
   if (!prvsly::machine::WriteFilesOut()) {
+    s_UnderWay.store(PRVSLY_POWER_NONE, std::memory_order_release);
     prvsly_log("the Pi stays on because the NeXT's files could not be synchronized");
     return;
   }
@@ -651,6 +665,11 @@ void HandleRequests() {
   }
   if (const std::optional<prvsly::next::PiPower> lapsed = s_Shutdown.LapsedAt(prvsly_time())) {
     prvsly_log(LapsedLine(*lapsed));
+    if (*lapsed == prvsly::next::PiPower::Off) {
+      // A request asked since then is under way in its own right, so only the switching off that lapsed is taken back.
+      int off = PRVSLY_POWER_OFF;
+      static_cast<void>(s_UnderWay.compare_exchange_strong(off, PRVSLY_POWER_NONE, std::memory_order_acq_rel));
+    }
   }
   AnswerPowerPanel(prvsly_time());
   const int power = s_Power.exchange(kNoPower, std::memory_order_acq_rel);
@@ -702,16 +721,21 @@ void HandlePlacement() {
 extern "C" {
 
 void prvsly_next_request_power(int power_off) {
-  s_Power.store(power_off != 0 ? PRVSLY_POWER_OFF : PRVSLY_POWER_RESTART, std::memory_order_release);
+  const int power = power_off != 0 ? PRVSLY_POWER_OFF : PRVSLY_POWER_RESTART;
+  s_UnderWay.store(power, std::memory_order_release);
+  s_Power.store(power, std::memory_order_release);
 }
 
 void prvsly_next_press_power() {
   s_Power.store(kOffAtPi, std::memory_order_release);
 }
 
+int prvsly_next_power_under_way() { return s_UnderWay.load(std::memory_order_acquire); }
+
 void prvsly_next_request_panel_answer() { Raise(s_Requests.panel_answer); }
 
 void prvsly_next_request_restart_at_once() {
+  s_UnderWay.store(PRVSLY_POWER_RESTART, std::memory_order_release);
   s_Power.store(kRestartAtOnce, std::memory_order_release);
 }
 

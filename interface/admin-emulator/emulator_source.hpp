@@ -30,6 +30,16 @@
 
 namespace prvsly::admin {
 
+/** @brief What the Pi itself is about to do, as the emulator announces it. */
+enum class PowerUnderWay : std::uint8_t {
+  /// Neither a restart nor a switching off is under way.
+  kNone,
+  /// The Pi restarts once the NeXT is off.
+  kRestart,
+  /// The Pi switches off once the NeXT is off.
+  kOff,
+};
+
 /** @brief The NeXT's run at one moment, as `EmulatorSource::Run()` reads it. */
 struct EmulatorRun {
   /// Whether the NeXT runs: `true` from its start until it switches itself
@@ -53,6 +63,10 @@ struct EmulatorRun {
   /// picture, which it looks at once a second while the NeXT runs;
   /// `next::Screen::Other`, neither, by default.
   next::Screen screen = next::Screen::Other;
+  /// Whether the Pi is about to restart or switch off, from the moment that
+  /// was asked for until the Pi goes down or it is taken back, which the
+  /// status calls `power`; `PowerUnderWay::kNone` by default.
+  PowerUnderWay power = PowerUnderWay::kNone;
 };
 
 /** @brief The emulator under the admin. */

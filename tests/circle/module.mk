@@ -48,7 +48,7 @@ CIRCLE_FATFS_OBJECTS := $(OUT)/tests/circle/ff.o $(OUT)/tests/circle/ffunicode.o
 CIRCLE_EXTRA_WARNINGS :=
 # The warnings Circle's own files build with: Circle's -Wall, each one an error.
 CIRCLE_WARNINGS := -Wall -Werror $(CIRCLE_EXTRA_WARNINGS)
-CUSTOM_TESTS += tests/circle/timer_counter_wrap_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/socket_send_yield_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_receive_window_test tests/circle/tcp_half_close_test tests/circle/cputhrottle_fan_pin_test
+CUSTOM_TESTS += tests/circle/timer_counter_wrap_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/fatfs_open_lock_test tests/circle/socket_send_yield_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_receive_window_test tests/circle/tcp_half_close_test tests/circle/cputhrottle_fan_pin_test
 
 # The host tests the integration carries in Circle's own unittest/, each a
 # run.py that builds Circle's real sources with stand-ins of its own and runs
@@ -93,13 +93,14 @@ $(CIRCLE_DEBUG_OBJECT): tests/circle/stubs/debug.cpp $(CIRCLE_COPY)/.copied $(CI
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -c -o $@ $<
 
-# The copy depends on this file and the Circle revision it is made from.
+# The copy depends on this file, the board's options and the Circle revision
+# it is made from, so a changed option rebuilds every object made from it.
 $(OUT)/tests/circle/circle-revision: FORCE
 	@mkdir -p $(dir $@)
 	@git -C $(CIRCLE_SOURCES) rev-parse $(CIRCLE_REVISION) > $@.new
 	@cmp -s $@.new $@ && rm -f $@.new || mv $@.new $@
 
-$(CIRCLE_COPY)/.copied: $(OUT)/tests/circle/circle-revision tests/circle/module.mk
+$(CIRCLE_COPY)/.copied: $(OUT)/tests/circle/circle-revision tests/circle/module.mk scripts/build/circle_options.mk
 	@rm -rf $(CIRCLE_COPY) && mkdir -p $(CIRCLE_COPY)
 	@git -C $(CIRCLE_SOURCES) archive $(CIRCLE_REVISION) include lib addon/fatfs addon/wlan | tar -x -C $(CIRCLE_COPY)
 	@touch $@
@@ -152,10 +153,28 @@ $(CIRCLE_FATFS_OBJECTS): $(OUT)/tests/circle/%.o: $(CIRCLE_COPY)/.copied $(CIRCL
 	@mkdir -p $(dir $@)
 	$(CC) -O1 -g $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/addon/fatfs/$*.c
 
-$(OUT)/tests/circle/fatfs_cluster_map_test: tests/circle/fatfs_cluster_map_test.cpp $(CIRCLE_FATFS_OBJECTS) \
-                                              core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
+# The FAT16 volume in memory and FatFs's disk layer for it
+# (tests/circle/stubs/fat16_volume.hpp), which the tests of Circle's real
+# FatFs link with its objects. It sits in stubs/, as socket_host.cpp does,
+# because a source in this folder would be one of the module's sources, which
+# every kernel builds (scripts/build/kernel.mk).
+CIRCLE_FAT16_VOLUME_OBJECT := $(OUT)/tests/circle/fat16_volume.o
+
+$(CIRCLE_FAT16_VOLUME_OBJECT): tests/circle/stubs/fat16_volume.cpp tests/circle/stubs/fat16_volume.hpp \
+                               $(CIRCLE_COPY)/.copied $(CIRCLE_STUB_HEADERS)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_FATFS_OBJECTS)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -c -o $@ $<
+
+# The FatFs tests: the cluster map of a big file (FF_USE_FASTSEEK), and the
+# file lock (FF_FS_LOCK and FF_FS_LOCK_SHARED_OPENS), which refuses to remove
+# or rename a file that is open and counts the files open at once.
+CIRCLE_FATFS_TESTS := $(OUT)/tests/circle/fatfs_cluster_map_test $(OUT)/tests/circle/fatfs_open_lock_test
+
+$(CIRCLE_FATFS_TESTS): $(OUT)/tests/circle/%: tests/circle/%.cpp $(CIRCLE_FATFS_OBJECTS) $(CIRCLE_FAT16_VOLUME_OBJECT) \
+                       tests/circle/stubs/fat16_volume.hpp core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_FATFS_OBJECTS) \
+		$(CIRCLE_FAT16_VOLUME_OBJECT)
 
 # The CPU throttle test runs Circle's real lib/cputhrottle.cpp, built for the
 # Raspberry Pi 5, against the stand-ins of tests/circle/throttle_stubs/, which

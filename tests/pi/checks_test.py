@@ -275,6 +275,11 @@ CLOCK_LINE = "Nov 11 08:00:12.00 network: Time set from NTP: 1793721706 s since 
 # A line of the log that says neither, and why a log could not be read in the tests.
 OTHER_LINE = "Nov 11 08:00:01.00 prvsly: the NeXT starts"
 LOG_UNREADABLE = "the Pi did not answer"
+# The lines of a log as the kernel writes them where a request on the hub's control endpoint failed: the xHCI
+# endpoint's transfer error (xhciendpoint.cpp) and the hub device's line for the request it could not make on a port
+# (usbstandardhub.cpp).
+TRANSFER_ERROR_LINE = "Nov 11 08:00:03.00 xhciep: Transfer error 4 on endpoint 1"
+HUB_PORT_LINE = "Nov 11 08:00:03.00 usbdev1: Cannot clear C_PORT_CONNECTION (port 2)"
 
 
 def log_text(*lines):
@@ -2438,6 +2443,44 @@ class SchedulerTest(QuickWaits):
             with self.subTest(state=state), self.assertRaises(checks.CheckFailed) as raised:
                 checks.check_scheduler(PI)
             self.assertIn("gives no %s" % checks.SCHEDULER_CALLS_MEMBER, str(raised.exception))
+
+
+class UsbTest(unittest.TestCase):
+    """The usb check names every USB transfer error and every failed hub port request of the log since the start."""
+
+    def usb(self, log):
+        """The text check_usb() returns where HOST's log since its start is LOG."""
+        with unittest.mock.patch.object(testloop, "log_since_start", return_value=log):
+            return checks.check_usb(PI)
+
+    def test_a_start_without_errors_says_so(self):
+        self.assertEqual(self.usb(log_text(OTHER_LINE, NAME_LINE)),
+                         "no USB transfer error and no failed hub port request since the Pi started")
+
+    def test_a_start_with_errors_counts_and_quotes_each(self):
+        text = self.usb(log_text(OTHER_LINE, TRANSFER_ERROR_LINE, HUB_PORT_LINE, NAME_LINE))
+        self.assertIn("USB transfer errors since the Pi started: 1, failed hub port requests: 1", text)
+        self.assertIn('"%s"' % TRANSFER_ERROR_LINE, text)
+        self.assertIn('"%s"' % HUB_PORT_LINE, text)
+        self.assertNotIn(NAME_LINE, text)
+
+    def test_every_request_the_hub_could_not_make_on_a_port_counts(self):
+        lines = (HUB_PORT_LINE, "Nov 11 08:00:04.00 usbdev1: Cannot get port status (port 1)",
+                 "Nov 11 08:00:05.00 usbdev1: Cannot clear C_PORT_ENABLE (port 3)",
+                 "Nov 11 08:00:06.00 usbdev1: Cannot clear C_PORT_RESET (port 4)")
+        self.assertIn("USB transfer errors since the Pi started: 0, failed hub port requests: %d" % len(lines),
+                      self.usb(log_text(*lines)))
+
+    def test_a_log_that_cannot_be_read_fails(self):
+        with unittest.mock.patch.object(testloop, "log_since_start",
+                                        side_effect=testloop.TestLoopError(LOG_UNREADABLE)), \
+                self.assertRaises(testloop.TestLoopError):
+            checks.check_usb(PI)
+
+    def test_the_check_runs_only_where_it_is_named_and_after_the_network_check(self):
+        self.assertNotIn("usb", checks.chosen_checks([]))
+        self.assertEqual(checks.chosen_checks(["usb", "network"]), ["network", "usb"])
+        self.assertIs(checks.CHECKS["usb"], checks.check_usb)
 
 
 class StateStreamTest(QuickWaits):

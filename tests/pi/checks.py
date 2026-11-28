@@ -5,11 +5,11 @@ after each start of a series where one is asked for.
     checks.py HOST [--kernel FILE] [--starts N] [CHECK...] --who NAME
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
-order. network, tone, admin-password, menu-keys, card-hold, listed-files,
+order. network, usb, tone, admin-password, menu-keys, card-hold, listed-files,
 machine-roms, restart, address, utcp, wifi, arm-boost, terminal, software-download,
 system-fetch, held-restore, admin-client, kiosk-stop, poweroff and start-guard
 run only where they are named:
-network is for a start (--starts), tone plays two tones through the Pi's sound,
+network and usb are for a start (--starts), tone plays two tones through the Pi's sound,
 admin-password changes the admin's password for a while, menu-keys changes and
 saves a value of each panel of the F12 menu for a while, card-hold has the
 emulator's core hold the card for seconds at a time, listed-files rewrites the
@@ -32,6 +32,10 @@ the Pi up to four times and leaves its admin off for five minutes.
     network    the log since the Pi's start holding the line that says the Pi
                answers to its name and the line that says its clock is set
                from NTP; it runs first, as it waits for lines of the start
+    usb        every USB transfer error and every request a USB hub could
+               not make on one of its ports in the log since the Pi's start,
+               counted and quoted; it holds wherever the log can be read, as
+               a Pi that halts at one fails the network check before it
     cores      the cores' load from the admin's activity stream, and
                NeXTSTEP's speed and the i860's share over the same time, with
                NeXTSTEP as it is
@@ -313,12 +317,13 @@ sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pard
 import client_test  # noqa: E402 - importable only once the line above has put tests/admin on the path
 
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
-# the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
-ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "menu-keys", "drag", "load", "window", "card-hold",
+# the start logs, usb follows it, as it reads lines of the start that come before them, and scheduler is the last, as
+# its count holds what every check before it caused, a restart included.
+ALL_CHECKS = ("network", "usb", "cores", "menu", "tone", "admin-password", "menu-keys", "drag", "load", "window", "card-hold",
               "listed-files", "machine-roms", "restart", "address", "utcp", "wifi", "arm-boost", "terminal",
               "software-download", "system-fetch", "held-restore", "admin-client", "kiosk-stop", "poweroff", "start-guard",
               "scheduler")
-# The checks that run where none is named: all but network, tone, admin-password, menu-keys, card-hold, listed-files,
+# The checks that run where none is named: all but network, usb, tone, admin-password, menu-keys, card-hold, listed-files,
 # machine-roms, restart, address, utcp, wifi, arm-boost, terminal, software-download, system-fetch, held-restore,
 # admin-client, kiosk-stop, poweroff and start-guard. tone plays sound on the Pi, admin-password changes the admin's password for a while,
 # menu-keys changes and saves a value of each panel of the F12 menu for a while, card-hold has the emulator's core hold
@@ -872,6 +877,18 @@ CLOCK_LINE_MARK = "Time set from NTP: "
 # What a missing line means, as the network check's failure names it.
 NAME_MISSING = "the Pi does not answer to its name"
 CLOCK_MISSING = "its clock is not set from NTP"
+# The line Circle's xHCI endpoint logs for a transfer that ended with an error (xhciendpoint.cpp), with the completion
+# code and the endpoint: `Transfer error 4 on endpoint 1`.
+USB_TRANSFER_ERROR_PATTERN = re.compile(r"Transfer error \d+ on endpoint \d+")
+# The line a USB hub logs for a request it could not make on one of its ports, after which it goes on
+# (usbstandardhub.cpp): `Cannot get port status (port 1)`, or `Cannot clear C_PORT_CONNECTION (port 2)` with
+# C_PORT_ENABLE or C_PORT_RESET in its place.
+HUB_PORT_FAILURE_PATTERN = re.compile(r"Cannot (?:get port status|clear C_PORT_[A-Z]+) \(port \d+\)")
+# What the usb check says of a start without either line.
+USB_CLEAN_TEXT = "no USB transfer error and no failed hub port request since the Pi started"
+# What it says of a start with them: the count of each, then each line in quotes, joined by USB_LINES_SEPARATOR.
+USB_ERRORS_FORMAT = "USB transfer errors since the Pi started: %d, failed hub port requests: %d, and the Pi runs on: %s"
+USB_LINES_SEPARATOR = "; "
 # What each line ends with that Circle's scheduler logs for a call from a core other than 0: `, tasks run on core 0
 # only`. The line begins with the call, such as `Yield`, `usSleep` or `Wait for a set event`, followed by the core and
 # the return address; the scheduler logs the first call from each return address.
@@ -5466,6 +5483,21 @@ def check_network(host):
     return "answers to its name and its clock is set from NTP"
 
 
+def check_usb(host):
+    """Names every USB transfer error (USB_TRANSFER_ERROR_PATTERN) and every request a USB hub could not make on one of
+    its ports (HUB_PORT_FAILURE_PATTERN) in HOST's log since its start (testloop.log_since_start()): USB_CLEAN_TEXT
+    where there is none, else the count of each and each line in quotes (USB_ERRORS_FORMAT). It holds wherever the log
+    can be read, because a Pi that answers after such a line has survived it; a Pi that halts at one fails the network
+    check before it, as its network never comes up. Raises testloop.TestLoopError where the log cannot be read."""
+    lines = testloop.log_since_start(host).splitlines()
+    transfer_errors = [line.strip() for line in lines if USB_TRANSFER_ERROR_PATTERN.search(line)]
+    port_failures = [line.strip() for line in lines if HUB_PORT_FAILURE_PATTERN.search(line)]
+    if not transfer_errors and not port_failures:
+        return USB_CLEAN_TEXT
+    quoted = USB_LINES_SEPARATOR.join('"%s"' % line for line in transfer_errors + port_failures)
+    return USB_ERRORS_FORMAT % (len(transfer_errors), len(port_failures), quoted)
+
+
 def saved_evidence(host, name):
     """Keeps what HOST shows of a start that is given up, before anything is started again: its structured state
     (testloop.system_state(), STATE_FILE_FORMAT) and its log since its start (testloop.log_since_start(),
@@ -5674,7 +5706,7 @@ def run_check(host, who, name):
 
 
 # The checks that need only the Pi, by their name on the command line.
-CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "tone": check_tone,
+CHECKS = {"network": check_network, "usb": check_usb, "cores": check_cores, "menu": check_menu, "tone": check_tone,
           "admin-password": check_admin_password, "menu-keys": check_menu_keys, "drag": check_drag,
           "load": check_load, "window": check_window, "card-hold": check_card_hold,
           "listed-files": check_listed_files, "machine-roms": check_machine_roms, "scheduler": check_scheduler}

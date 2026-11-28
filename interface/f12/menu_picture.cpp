@@ -12,6 +12,7 @@
 #include "core/text/text_line.hpp"
 #include "core/text/utf8.hpp"
 #include "interface/f12/menu_layout.hpp"
+#include "interface/f12/panel_place.hpp"
 #include "interface/nextstep/browser.hpp"
 #include "interface/nextstep/button.hpp"
 #include "interface/nextstep/edges.hpp"
@@ -861,11 +862,15 @@ void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const Men
   const Scene scene{.panel = panel.value_or(PanelId::Info), .input = &input, .values = &values, .texts = &texts};
   if (panel) {
     const PanelLayout &layout = ShownLayoutOf(*panel, values);
-    nextstep::DrawWindow(canvas, Snapped(layout.frame), layout.title,
+    const Rect frame = PanelFrame(layout, values.PanelPlace(*panel), {.width = canvas.Width(), .height = canvas.Height()});
+    nextstep::DrawWindow(canvas, frame, layout.title,
                          input.Where() == Place::Panel && texts.writing.empty() ? nextstep::WindowState::Active
                                                                                 : nextstep::WindowState::Inactive);
+    // The parts' boxes are measured where the layout puts the panel, so they
+    // move with it.
+    Canvas moved = canvas.Shifted(PanelShift(layout, frame));
     for (const Part &part : layout.parts) {
-      DrawPart(canvas, scene, part);
+      DrawPart(moved, scene, part);
     }
   }
   nextstep::Canvas attention = AttentionCanvas(canvas);

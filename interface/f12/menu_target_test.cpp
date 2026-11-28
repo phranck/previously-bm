@@ -7,7 +7,8 @@
 // option, a thing on a shelf, a slider's step, a list's row, a button,
 // nothing on a label, a control not there now or a model the board doesn't
 // come in, and while a question is asked only its two buttons, where the
-// picture draws them.
+// picture draws them; the open panel's title bar, and a moved panel's parts
+// where it stands now.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -18,16 +19,19 @@
 
 #include "interface/f12/menu_layout.hpp"
 #include "interface/f12/menu_picture.hpp"
+#include "interface/f12/panel_place.hpp"
 #include "interface/f12/test_layout.hpp"
 
 #include "core/testing/check.hpp"
 #include "interface/nextstep/browser.hpp"
 #include "interface/nextstep/scroller.hpp"
+#include "interface/nextstep/window.hpp"
 
 #include "prvsly_kit_tokens.hpp"
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 
 namespace {
 
@@ -296,24 +300,87 @@ void TestDrag() {
   const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine);
   const f12::Box memory = BoxOf(machine, f12::PartKind::Slider, f12::Setting::Memory, -1);
   const int middle_row = static_cast<int>(Middle(memory).row);
-  Check(f12::DragTargetAt(input, values, {.column = 0, .row = middle_row}).kind == f12::Target::Kind::None, kName,
+  Check(f12::DragTargetAt(input, values, kMockup, {.column = 0, .row = middle_row}).kind == f12::Target::Kind::None, kName,
         "no drag, no target");
   input.Click(f12::TargetAt(input, values, kMockup, {.column = static_cast<int>(memory.left + memory.width) - 1, .row = middle_row}));
   const f12::Control *control = f12::ControlOf(f12::PanelId::Machine, f12::Setting::Memory);
-  const f12::Target far_right = f12::DragTargetAt(input, values, {.column = f12::kPictureWidth - 1, .row = 0});
+  const f12::Target far_right = f12::DragTargetAt(input, values, kMockup, {.column = f12::kPictureWidth - 1, .row = 0});
   Check(input.Dragging() == control && far_right.kind == f12::Target::Kind::Control && far_right.control == control &&
             far_right.option == kLastMemory,
         kName, "a pointer past the slider's right end, above it, is on its last step");
-  const f12::Target far_left = f12::DragTargetAt(input, values, {.column = 0, .row = f12::kPictureHeight - 1});
+  const f12::Target far_left = f12::DragTargetAt(input, values, kMockup, {.column = 0, .row = f12::kPictureHeight - 1});
   Check(far_left.control == control && far_left.option == 0, kName, "one past its left end, below it, on its first");
-  const f12::Target inside = f12::DragTargetAt(input, values, {.column = static_cast<int>(memory.left + memory.width) - 1, .row = middle_row});
+  const f12::Target inside = f12::DragTargetAt(input, values, kMockup, {.column = static_cast<int>(memory.left + memory.width) - 1, .row = middle_row});
   Check(inside.option == kLastMemory, kName, "one over it on the step it stands on, as a click is");
   values.SetRows(f12::Setting::Memory, 3);
-  Check(f12::DragTargetAt(input, values, {.column = f12::kPictureWidth - 1, .row = 0}).option == 2, kName,
+  Check(f12::DragTargetAt(input, values, kMockup, {.column = f12::kPictureWidth - 1, .row = 0}).option == 2, kName,
         "a slider that offers three steps ends on its third");
   input.Release();
-  Check(f12::DragTargetAt(input, values, {.column = f12::kPictureWidth - 1, .row = 0}).kind == f12::Target::Kind::None, kName,
+  Check(f12::DragTargetAt(input, values, kMockup, {.column = f12::kPictureWidth - 1, .row = 0}).kind == f12::Target::Kind::None, kName,
         "once let go, no target");
+}
+
+/**
+ * @brief A pixel moved by as much as a panel stands from its layout's place.
+ * @param pixel The pixel where the layout puts it.
+ * @param shift The panel's shift (`f12::PanelShift()`).
+ * @return It moved.
+ */
+prvsly::nextstep::Point Shifted(prvsly::nextstep::Point pixel, prvsly::nextstep::Point shift) {
+  return {.column = pixel.column + shift.column, .row = pixel.row + shift.row};
+}
+
+void TestMovedPanel() {
+  namespace nextstep = prvsly::nextstep;
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  Open(input, values, kNetwork);
+  const f12::PanelLayout &network = f12::LayoutOf(f12::PanelId::Network);
+  const nextstep::Rect laid_out = f12::PanelFrame(network, std::nullopt, kLargest);
+  Check(f12::TargetAt(input, values, kLargest, Middle(nextstep::TitleBarOf(laid_out))).kind == f12::Target::Kind::TitleBar, kName,
+        "a press on the open panel's title bar lands on it");
+
+  values.SetPanelPlace(f12::PanelId::Network, nextstep::Point{.column = laid_out.left + 100, .row = laid_out.top + 100});
+  const nextstep::Rect moved = f12::PanelFrame(network, values.PanelPlace(f12::PanelId::Network), kLargest);
+  const nextstep::Point shift = f12::PanelShift(network, moved);
+  const auto scan = std::ranges::find_if(network.parts, [](const f12::Part &part) { return part.action == f12::Action::ScanWifi; });
+  Check(shift.column == 100 && shift.row == 100 &&
+            f12::TargetAt(input, values, kLargest, Shifted(Middle(scan->box), shift)).control ==
+                f12::ButtonOf(f12::PanelId::Network, f12::Action::ScanWifi) &&
+            f12::TargetAt(input, values, kLargest, Middle(nextstep::TitleBarOf(moved))).kind == f12::Target::Kind::TitleBar,
+        kName, "a moved panel's button and title bar take a press where the panel stands now");
+
+  values.SetPanelPlace(f12::PanelId::Network, nextstep::Point{.column = 0, .row = laid_out.top});
+  const nextstep::Rect over = f12::PanelFrame(network, values.PanelPlace(f12::PanelId::Network), kLargest);
+  const nextstep::Point entry = EntryMiddle(values, kMachine);
+  Check(f12::Contains(over, entry) && f12::TargetAt(input, values, kLargest, entry).kind != f12::Target::Kind::Entry, kName,
+        "a panel moved over the menu takes the press, not the entry under it");
+
+  values.SetPanelPlace(f12::PanelId::Network, nextstep::Point{.column = laid_out.left + 400, .row = laid_out.top});
+  Check(f12::TargetAt(input, values, kMockup, Middle(scan->box)).control == f12::ButtonOf(f12::PanelId::Network, f12::Action::ScanWifi), kName,
+        "a place that does not fit the picture leaves the panel's parts where the layout puts them");
+}
+
+void TestMovedDrag() {
+  namespace nextstep = prvsly::nextstep;
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  Open(input, values, kMachine);
+  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine);
+  const nextstep::Rect laid_out = f12::PanelFrame(machine, std::nullopt, kLargest);
+  values.SetPanelPlace(f12::PanelId::Machine, nextstep::Point{.column = laid_out.left + 200, .row = laid_out.top});
+  const nextstep::Point shift{.column = 200, .row = 0};
+  const f12::Box memory = BoxOf(machine, f12::PartKind::Slider, f12::Setting::Memory, -1);
+  const nextstep::Point right_end{.column = static_cast<int>(memory.left + memory.width) - 1, .row = static_cast<int>(Middle(memory).row)};
+  input.Click(f12::TargetAt(input, values, kLargest, Shifted(right_end, shift)));
+  const f12::Control *control = f12::ControlOf(f12::PanelId::Machine, f12::Setting::Memory);
+  const nextstep::Point left_end{.column = static_cast<int>(memory.left), .row = right_end.row};
+  Check(input.Dragging() == control && f12::DragTargetAt(input, values, kLargest, Shifted(right_end, shift)).option == kLastMemory &&
+            f12::DragTargetAt(input, values, kLargest, Shifted(left_end, shift)).option == 0 &&
+            f12::DragTargetAt(input, values, kLargest, right_end).option == 0,
+        kName, "a moved panel's slider follows the pointer where the slider stands now");
 }
 
 void TestChooser() {
@@ -401,6 +468,8 @@ int main() {
   TestQuestion();
   TestLargerPicture();
   TestDrag();
+  TestMovedPanel();
+  TestMovedDrag();
   TestChooser();
   TestNewBlankDisk();
   return prvsly::test::Finish();

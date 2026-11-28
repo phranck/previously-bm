@@ -95,8 +95,9 @@ $(OUT)/third_party/%.o: third_party/%.c
 # The standalone core's implementation includes this decoder directly.
 $(OUT)/emulator/dimension/i860_test: third_party/mame-i860/i860dec.hxx
 
-# The tests of the test loops, the gates and the build, each a Python
-# script run from the tree's root.
+# The tests of the test loops, the gates and the build, and the host tests of
+# Circle's own unittest/ that the integration carries (CIRCLE_UNITTESTS in
+# tests/circle/module.mk), each a Python script run from the tree's root.
 PYTHON_TESTS := tests/pi/testloop_test.py tests/pi/pilock_test.py tests/pi/dialogwatch_test.py tests/pi/events_test.py \
 	tests/pi/reboot_response_test.py tests/pi/screens_test.py tests/pi/checks_test.py tests/pi/profiler_recording_test.py \
 	tests/pi/profiler_symbols_test.py tests/pi/profiler_stacks_test.py tests/pi/perfetto_trace_test.py \
@@ -110,7 +111,8 @@ PYTHON_TESTS := tests/pi/testloop_test.py tests/pi/pilock_test.py tests/pi/dialo
 	scripts/build/screen_parts_test.py scripts/build/kit_edges_test.py scripts/build/kit_pictures_test.py \
 	scripts/build/boot_photos_test.py scripts/build/svg_pictures_test.py scripts/build/kit_faces_test.py \
 	scripts/build/admin_files_test.py scripts/build/dimension_rom_test.py scripts/build/version_test.py \
-	scripts/build/release_inputs_test.py scripts/build/check_card_test.py scripts/build/sync_interface_test.py
+	scripts/build/release_inputs_test.py scripts/build/check_card_test.py scripts/build/sync_interface_test.py \
+	$(CIRCLE_UNITTESTS)
 
 # One target a test, which runs it, so make runs as many at once as it has
 # jobs, each program as soon as it is built. run/PROGRAM runs a program,

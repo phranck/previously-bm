@@ -50,6 +50,17 @@ CIRCLE_EXTRA_WARNINGS :=
 CIRCLE_WARNINGS := -Wall -Werror $(CIRCLE_EXTRA_WARNINGS)
 CUSTOM_TESTS += tests/circle/timer_counter_wrap_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/socket_send_yield_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_receive_window_test tests/circle/tcp_half_close_test tests/circle/cputhrottle_fan_pin_test
 
+# The host tests the integration carries in Circle's own unittest/, each a
+# run.py that builds Circle's real sources with stand-ins of its own and runs
+# them under AddressSanitizer and UndefinedBehaviorSanitizer. The host tests
+# run each as one of their Python tests (PYTHON_TESTS in
+# scripts/build/host_tests.mk). A run against the code before a change is
+# `run.py --source <tree>`, with that commit's include/ and lib/ in <tree>,
+# because tests/circle/red_run.py builds only the tests of this folder. The
+# hub test checks that a failed request on one hub port is logged and survived
+# (lib/usb/usbstandardhub.cpp, #687).
+CIRCLE_UNITTESTS := $(CIRCLE_SOURCES)/unittest/usb-hub-port-errors/run.py
+
 # The counter tests use Circle's real timer.h, not the monotonic timer stub
 # used by the TCP tests. The other stand-ins provide only what timer.cpp needs
 # on the host. They build Circle's timer as a 64-bit build for the Raspberry

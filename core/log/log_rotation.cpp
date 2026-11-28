@@ -7,6 +7,8 @@
 
 #include "core/log/log_rotation.hpp"
 
+#include <algorithm>
+
 namespace prvsly {
 
 bool LogRotation::Open() {
@@ -15,11 +17,12 @@ bool LogRotation::Open() {
     return false;
   }
   m_Size = *size;
-  return m_Size < m_Limit || Rotate();
+  m_RotateAt = m_Limit;
+  return m_Size < m_Limit || Rotate(0);
 }
 
 bool LogRotation::Write(std::span<const char> text) {
-  if (m_Size != 0 && m_Size + text.size() > m_Limit && !Rotate()) {
+  if (m_Size != 0 && std::uint64_t{m_Size} + text.size() > m_RotateAt && !Rotate(text.size())) {
     return false;
   }
   if (!m_pFiles->Append(text)) {
@@ -29,10 +32,25 @@ bool LogRotation::Write(std::span<const char> text) {
   return true;
 }
 
-bool LogRotation::Rotate() {
-  // An older file that cannot be kept costs what the log file held, as a log file started anew always did; the log goes on either way.
-  static_cast<void>(m_pFiles->KeepAsOlder());
+bool LogRotation::Rotate(std::size_t incoming) {
+  if (m_pFiles->KeepAsOlder()) {
+    return StartAnew();
+  }
+  // The card refuses while the log file or the older file is open elsewhere, such as for a download, so the log file
+  // grows on and the card is asked again once it has grown by a step.
+  const std::uint64_t most = std::uint64_t{m_Limit} * kMostLimitsWhileRefused;
+  const std::optional<std::uint32_t> size = m_pFiles->OpenToAppend();
+  if (!size || std::uint64_t{*size} + incoming > most) {
+    return StartAnew();
+  }
+  m_Size = *size;
+  m_RotateAt = static_cast<std::uint32_t>(std::min<std::uint64_t>(std::uint64_t{m_Size} + (m_Limit / kRetriesPerLimit), most));
+  return true;
+}
+
+bool LogRotation::StartAnew() {
   m_Size = 0;
+  m_RotateAt = m_Limit;
   return m_pFiles->StartAnew();
 }
 

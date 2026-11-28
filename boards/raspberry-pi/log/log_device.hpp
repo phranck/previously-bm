@@ -56,7 +56,9 @@ namespace prvsly {
 /// The most the log file holds: `1048576` bytes, 1 MiB, so the card holds at
 /// most twice that of log, with the older file. A start that finds the file
 /// at the limit or past it, and a write that would take it past, keep it as
-/// the older file first.
+/// the older file first. While a download holds either file, the card refuses
+/// that, and the log file grows on to twice the limit at most
+/// (`LogRotation`), so the card then holds 4 MiB of log at most.
 inline constexpr std::uint32_t kLogFileLimitBytes = 1024 * 1024;
 
 /** @brief The log file and its older file on the card, as `LogRotation` asks them. */

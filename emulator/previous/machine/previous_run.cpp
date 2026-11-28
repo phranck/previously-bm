@@ -5,10 +5,11 @@
  *
  * Previous's `main.c` runs the CPU on a thread of its own and the SDL front
  * end on the main one. Here the CPU runs on the one thread there is, and
- * every 5 ms of the NeXT's time its core calls `Main_EventHandler()`, which
- * gives the front end its turn (`GuiEvent_EventHandler()`,
- * `front_end.cpp`) and keeps the NeXT to real time (`timing.c`'s
- * `Timing_Sync()` sleeps while the NeXT is ahead).
+ * every 1 ms of the NeXT's time its core calls `Main_EventHandler()`, which
+ * keeps the NeXT to real time (`timing.c`'s `Timing_Sync()` sleeps while the
+ * NeXT is ahead). Every fifth call, every 5 ms, gives the front end its turn
+ * (`GuiEvent_EventHandler()`, `front_end.cpp`), and the four between show a
+ * frame where one is due (`prvsly::machine::FrameTurn()`).
  *
  * The NeXT can switch itself off (NeXTSTEP's Power Off, or the power key in
  * its ROM monitor), and its CPU can halt (a ROM that isn't the machine's):
@@ -99,7 +100,15 @@ constexpr unsigned kSpeedEvents = 400;
 /// time, 200 a second. Each tick polls the input, the network and the
 /// display, and syncs the NeXT to real time.
 constexpr std::uint64_t kTickMicroseconds = 1000000 / 200;
-/// The time to the first tick after the CPU starts: `1000` microseconds.
+/// The turns of `Main_EventHandler()` in one tick: `5`. The last of them is
+/// the tick, and each of the four before it shows a frame where one is due
+/// (`prvsly::machine::FrameTurn()`). Every turn syncs the NeXT to real time.
+constexpr unsigned kTurnsPerTick = 5;
+/// The time from one turn to the next: `1000` microseconds of the NeXT's
+/// time, `kTickMicroseconds` shared by `kTurnsPerTick`.
+constexpr std::uint64_t kTurnMicroseconds = kTickMicroseconds / kTurnsPerTick;
+static_assert(kTickMicroseconds % kTurnsPerTick == 0, "a tick is a whole number of turns");
+/// The time to the first turn after the CPU starts: `1000` microseconds.
 constexpr std::uint64_t kFirstTickMicroseconds = 1000;
 /// What Previous's paths take its program to be: `"/previous"`, so its data
 /// folder is `/` (`BIN2DATADIR` in
@@ -152,6 +161,10 @@ struct Run {
   /// The ticks since the speed was last measured, from `0` to
   /// `kSpeedEvents`; `0` at the start.
   unsigned events = 0;
+  /// The turns since the last tick, from `0` to `kTurnsPerTick`; `0` at the
+  /// start. `Main_EventHandler()` ticks on the turn that reaches
+  /// `kTurnsPerTick`.
+  unsigned turns = 0;
 };
 
 /// The run.
@@ -444,23 +457,31 @@ void Main_RequestQuit(bool /*confirm*/) {
   M68000_Stop();
 }
 
-/** @brief The CPU core's tick, every 5 ms of the NeXT's time
- *         (`EVENT_MAIN_EVENT`, `kTickMicroseconds`): the speed every
+/** @brief The CPU core's turn, every 1 ms of the NeXT's time
+ *         (`EVENT_MAIN_EVENT`, `kTurnMicroseconds`). Four turns of five show
+ *         a frame where one is due (`prvsly::machine::FrameTurn()`); the fifth is the
+ *         tick, every 5 ms (`kTickMicroseconds`): the speed every
  *         `kSpeedEvents` ticks, a snapshot the NeXTdimension's i860 took of
- *         a trap to the log (`i860_cpu_device::LogActiveSnapshot()`), the
- *         front end's turn, and the sync to real time. */
+ *         a trap to the log (`i860_cpu_device::LogActiveSnapshot()`), and the
+ *         front end's turn. Every turn syncs the NeXT to real time, so it
+ *         runs at most 1 ms ahead. */
 void Main_EventHandler() {
-  if (++s_Run.events >= kSpeedEvents) {
-    std::uint64_t real_time = 0;
-    std::uint64_t host_time = 0;
-    Timing_GetTimes(&real_time, &host_time);
-    MeasureSpeed(real_time);
-    s_Run.events = 0;
+  if (++s_Run.turns < kTurnsPerTick) {
+    prvsly::machine::FrameTurn();
+  } else {
+    s_Run.turns = 0;
+    if (++s_Run.events >= kSpeedEvents) {
+      std::uint64_t real_time = 0;
+      std::uint64_t host_time = 0;
+      Timing_GetTimes(&real_time, &host_time);
+      MeasureSpeed(real_time);
+      s_Run.events = 0;
+    }
+    i860_cpu_device::LogActiveSnapshot();
+    GuiEvent_EventHandler();
   }
-  i860_cpu_device::LogActiveSnapshot();
-  GuiEvent_EventHandler();
   Timing_Sync();
-  CycInt_AddTimeEvent(kTickMicroseconds, 0, EVENT_MAIN_EVENT);
+  CycInt_AddTimeEvent(kTurnMicroseconds, 0, EVENT_MAIN_EVENT);
 }
 
 }  // extern "C"

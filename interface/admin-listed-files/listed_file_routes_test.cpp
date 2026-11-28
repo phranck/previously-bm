@@ -66,7 +66,7 @@ constexpr double kStart = 100.0;      // when the connection of the cut-off uplo
 constexpr double kJustAfter = 0.5;    // seconds past a deadline
 constexpr std::string_view kHeadEnd = "\r\n\r\n";
 
-/// The routes that name no entry: the password file and the kernels by name and by path, the `/api/fs/` download and upload with the password file, and paths that only look like an entry's.
+/// The routes that name no entry: the password file, the start counter, the sessions a restart keeps, and the kernels by name and by path, the `/api/fs/` download and upload with the password file, and paths that only look like an entry's.
 constexpr std::string_view kOffTheList[] = {
     "/api/file/previously.password",
     "/api/file//previously.password",
@@ -77,6 +77,7 @@ constexpr std::string_view kOffTheList[] = {
     "/api/file/previously-pi5.img",
     "/api/file/config.txt",
     "/api/file/previously-admin.starts",
+    "/api/file/previously-admin.sessions",
     "/api/file/",
     "/api/file",
     "/api/file/settings/",

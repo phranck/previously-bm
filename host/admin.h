@@ -1,8 +1,8 @@
 /**
  * @file admin.h
  * @brief The HTTP admin's start counter, as the F12 menu's Administration
- *        panel reads and resets it, and the new admin password the panel
- *        hands to the running admin.
+ *        panel reads and resets it, the new admin password the panel hands to
+ *        the running admin, and the admin's sessions a restart keeps.
  *
  * The counter is `PRVSLY_ADMIN_STARTS_FILE` in the card's root, `starts=N`
  * (`interface/admin-frame/start_guard.hpp`). The Administration panel shows
@@ -27,6 +27,11 @@
  * (`interface/admin-access/password_request.hpp`). The buffer is overwritten
  * once the change is done. The desktop simulator runs no admin, so there every
  * request is unavailable.
+ *
+ * Before a restart it performs, the emulator keeps the admin's sessions on the
+ * card (`prvsly_admin_keep_sessions()`), as the admin's task last published
+ * them, so the browsers signed in before the restart are signed in after it.
+ * The desktop simulator runs no admin, so there nothing is kept.
  *
  * This header is C, as the rest of `host/` is.
  *
@@ -59,6 +64,28 @@ unsigned prvsly_admin_starts(void);
  *         writes nothing and returns `1`.
  */
 int prvsly_admin_reset_starts(void);
+
+/**
+ * @brief Keeps the admin's sessions on the card for the next start, just
+ *        before the kernel restarts the Pi (`Power()` in
+ *        `emulator/previous/machine/requests.cpp`); a switching off keeps none.
+ *
+ * The admin's task publishes its sessions whenever they change, so this
+ * reads what it published and never touches the sessions themselves. The
+ * file is `PRVSLY_ADMIN_SESSIONS_FILE` in the card's root, one line per
+ * session with the whole seconds it has left
+ * (`interface/admin-access/kept_sessions_text.hpp`), and the next start reads
+ * it once and removes it (`TakeKeptSessions()` in
+ * `boards/raspberry-pi/admin/kept_sessions_file.hpp`). Like the reset above it
+ * waits for the card and for the turn at the shared files, so its caller
+ * holds no such turn.
+ *
+ * @return How many sessions the card holds now, `0` where none is signed in,
+ *         the admin never ran, and always in the desktop simulator, and then
+ *         nothing is written; `-1` if the card refused, and then the next
+ *         start signs everybody out.
+ */
+int prvsly_admin_keep_sessions(void);
 
 /** @brief How the F12 menu's request for a new admin password stands. */
 enum prvsly_admin_password_status {

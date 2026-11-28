@@ -73,4 +73,20 @@ void Sessions::Forget(std::string_view identifier) {
 
 void Sessions::ForgetThemAll() { m_Slots.fill(Slot{}); }
 
+KeptSessions Sessions::Kept() const {
+  KeptSessions kept{};
+  std::ranges::transform(m_Slots, kept.begin(), [](const Slot &slot) { return KeptSession{.used = slot.used, .id = slot.id, .expires_at = slot.expires_at}; });
+  return kept;
+}
+
+void Sessions::Restore(const KeptSessions &kept, double now) {
+  for (const KeptSession &session : kept) {
+    if (!session.used || session.expires_at <= now) {
+      continue;
+    }
+    Slot &slot = RoomAt(now);
+    slot = Slot{.used = true, .id = session.id, .expires_at = std::min(session.expires_at, now + m_Lasting), .last_used = now};
+  }
+}
+
 }  // namespace prvsly::admin

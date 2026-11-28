@@ -78,6 +78,8 @@ constexpr const char *kRestartAtOnceLine = "the Pi restarts at once, without the
 /// What the log says when the card refuses to reset the admin's start count
 /// before the Pi goes down, so the admin may stay off at the next start.
 constexpr const char *kStartsKeptLine = "the admin's start count could not be reset, so the admin may stay off at the next start";
+/// What the log hears where the card refuses the admin's sessions before a restart.
+constexpr const char *kSessionsLostLine = "the admin's sessions could not be kept, so the restart signs every browser out";
 /// A disk image's path, with its NUL: as many bytes as the SCSI disk's
 /// `szImageName` it is copied into, Previous's `FILENAME_MAX` (`1024` on
 /// the Pi's newlib and on the desktop), which holds every path on the card
@@ -530,14 +532,19 @@ void SetDimension(const prvsly::machine::DimensionChange &change) {
  * ends cleanly: the admin's start count is reset (`prvsly_admin_reset_starts()`),
  * and restarts in a row never count as starts the admin did not survive
  * (`interface/admin-frame/start_guard.hpp`). A card that refuses the reset
- * leaves the count as a crash would, and the Pi goes down either way.
+ * leaves the count as a crash would, and the Pi goes down either way. A
+ * restart then keeps the admin's sessions for the next start
+ * (`prvsly_admin_keep_sessions()`), so nobody has to sign in again; a
+ * switching off keeps none, and a card that refuses them signs everybody out
+ * but restarts the Pi all the same.
  *
  * From its start the Pi's power is under way (`prvsly_next_power_under_way()`),
  * also for the power key's request, which only now is certain, and no longer
  * once the Pi stays on.
  *
  * The log hears `"the Pi switches off"` or `"the Pi restarts"`, and before it
- * `kStartsKeptLine` when the reset is refused.
+ * `kStartsKeptLine` when the reset is refused, and how many sessions a restart
+ * keeps or `kSessionsLostLine` when the card refuses them.
  *
  * @param off `true` to switch off (`prvsly_power_off()`), `false` to restart
  *        (`prvsly_reboot()`).
@@ -552,12 +559,21 @@ void Power(bool off) {
   if (prvsly_admin_reset_starts() == 0) {
     prvsly_log(kStartsKeptLine);
   }
-  prvsly_log(off ? "the Pi switches off" : "the Pi restarts");
   if (off) {
+    prvsly_log("the Pi switches off");
     prvsly_power_off();
-  } else {
-    prvsly_reboot();
+    return;
   }
+  const int kept = prvsly_admin_keep_sessions();
+  if (kept < 0) {
+    prvsly_log(kSessionsLostLine);
+  } else if (kept > 0) {
+    prvsly::TextLine line;
+    line << "the admin keeps " << kept << " sessions for the next start";
+    prvsly_log(line.CString());
+  }
+  prvsly_log("the Pi restarts");
+  prvsly_reboot();
 }
 
 /**

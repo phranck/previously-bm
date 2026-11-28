@@ -73,6 +73,21 @@ int s_StartResetAnswer = 1;
 /// Whether the Pi was restarted or switched off without the start count reset
 /// just before; `false` at the start.
 bool s_PowerWithoutReset = false;
+/// How often the admin's sessions were kept for a restart
+/// (`prvsly_admin_keep_sessions()`); `0` at the start.
+unsigned s_SessionKeeps = 0;
+/// What `prvsly_admin_keep_sessions()` answers: `2`, the default, two
+/// sessions kept; `-1` for a card that refused.
+int s_KeepAnswer = 2;
+/// `s_SessionKeeps` at the last restart or switching off of the Pi; `0` at
+/// the start.
+unsigned s_KeepsAtLastPower = 0;
+/// Whether the Pi was restarted without its admin's sessions kept just
+/// before; `false` at the start.
+bool s_RebootWithoutKeep = false;
+/// Whether the Pi was switched off with its admin's sessions kept since the
+/// last restart or switching off; `false` at the start.
+bool s_PowerOffWithKeep = false;
 /// The settings held for the NeXT's next start, which `NextStartSettings()`
 /// gives while `s_Held` is set; Previous's defaults at the start.
 CNF_PARAMS s_HeldParams{};
@@ -82,6 +97,9 @@ bool s_Held = false;
 /// The line the requests logged last (`prvsly_log()`); empty at the start. Only the thread that takes the requests up
 /// logs, so `TestRequestsAcrossThreads()` writes it from its emulator's thread alone.
 std::string s_LastLog;
+/// Every line the requests logged, one after another, each ended by a line
+/// feed (`prvsly_log()`); empty at the start. Written where `s_LastLog` is.
+std::string s_Logged;
 
 /**
  * @brief Notes a restart or a switching off of the Pi, and whether the start
@@ -483,6 +501,32 @@ void TestPowerUnderWayIsAnnounced() {
 }
 
 /**
+ * @brief Every restart of the Pi keeps the admin's sessions just before it,
+ *        and no switching off does; a card that refuses them does not keep
+ *        the Pi on.
+ *
+ * Every test before this one has restarted and switched off the Pi in every
+ * way the emulator does it.
+ */
+void TestOnlyARestartKeepsTheSessions() {
+  prvsly::test::Check(s_Reboots > 0 && !s_RebootWithoutKeep, kName, "every restart of the Pi keeps the admin's sessions just before it");
+  prvsly::test::Check(s_PowerOffs > 0 && !s_PowerOffWithKeep, kName, "no switching off keeps them");
+  s_Running = false;
+  s_Logged.clear();
+  prvsly_next_request_power(PRVSLY_POWER_RESTART);
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_Logged.find("the admin keeps 2 sessions for the next start\n") != std::string::npos, kName, "the log says how many sessions a restart keeps");
+  const unsigned reboots = s_Reboots;
+  s_KeepAnswer = -1;
+  s_Logged.clear();
+  prvsly_next_request_power(PRVSLY_POWER_RESTART);
+  prvsly::machine::HandleRequests();
+  s_KeepAnswer = 2;
+  prvsly::test::Check(s_Reboots == reboots + 1, kName, "a card that refuses the sessions still lets the Pi restart");
+  prvsly::test::Check(s_Logged.find("sessions could not be kept") != std::string::npos, kName, "and the log says the sessions were not kept");
+}
+
+/**
  * @brief Writes a file with a text in it.
  * @param path The file.
  * @param text What it holds.
@@ -650,9 +694,25 @@ void SwitchOffNow() { s_Running = false; }
 extern "C" {
 
 double prvsly_time() { return s_Now; }
-void prvsly_log(const char *line) { s_LastLog = line; }
-void prvsly_reboot() { NotePower(s_Reboots); }
-void prvsly_power_off() { NotePower(s_PowerOffs); }
+void prvsly_log(const char *line) {
+  s_LastLog = line;
+  s_Logged += line;
+  s_Logged += '\n';
+}
+void prvsly_reboot() {
+  NotePower(s_Reboots);
+  s_RebootWithoutKeep = s_RebootWithoutKeep || s_SessionKeeps != s_KeepsAtLastPower + 1;
+  s_KeepsAtLastPower = s_SessionKeeps;
+}
+void prvsly_power_off() {
+  NotePower(s_PowerOffs);
+  s_PowerOffWithKeep = s_PowerOffWithKeep || s_SessionKeeps != s_KeepsAtLastPower;
+  s_KeepsAtLastPower = s_SessionKeeps;
+}
+int prvsly_admin_keep_sessions() {
+  ++s_SessionKeeps;
+  return s_KeepAnswer;
+}
 int prvsly_admin_reset_starts() {
   ++s_StartResets;
   return s_StartResetAnswer;
@@ -679,6 +739,7 @@ int main() {
   TestPowerWaitsForTheFilesToSynchronize();
   TestEveryPiPowerResetsTheStartsFirst();
   TestPowerUnderWayIsAnnounced();
+  TestOnlyARestartKeepsTheSessions();
   TestPlacementWaitsUntilNoDriveHoldsTheImage();
   TestRequestsAcrossThreads();
   return prvsly::test::Finish();

@@ -4,8 +4,11 @@
  *
  * A browser that gave the password holds a session rather than the secret, so
  * what sits in the browser opens this one machine for a month. Sessions are in
- * memory, so a restart signs everybody out and nothing about who was here
- * reaches the card. The table is fixed: when it is full, a session that has run
+ * memory. Only a restart the kernel performs keeps them: it writes each
+ * identifier with the seconds it has left to the card (`Kept()`,
+ * `kept_sessions_text.hpp`), and the next start reads them once, removes the
+ * file and signs them in again (`Restore()`). Any other end of the run, a power
+ * cut or a crash, signs everybody out. The table is fixed: when it is full, a session that has run
  * out makes room, and after that the one used least recently. The identifier a
  * lookup is given is compared with every slot, in time that does not tell
  * which slot matched. Time is a monotonic clock in seconds that the caller
@@ -44,6 +47,23 @@ inline constexpr std::string_view kSessionCookie = "previously_session";
 /// A session's identifier as the cookie carries it: `kSessionIdChars` lower-case hex characters.
 using SessionId = std::array<char, kSessionIdChars>;
 
+/** @brief A held session as `Sessions::Kept()` gives it, to be held again after a restart. */
+struct KeptSession {
+  bool used = false;                             ///< Whether a session is kept here; `false` by default.
+  std::array<std::uint8_t, kSessionBytes> id{};  ///< Its random bytes; zeros by default.
+  double expires_at = 0.0;                       ///< The clock at which it stops being held; `0.0` by default.
+
+  /**
+   * @brief Whether two are the same session with the same end.
+   * @param other The other.
+   * @return `true` where every member is the same.
+   */
+  bool operator==(const KeptSession &other) const = default;
+};
+
+/// Every slot of the table as kept: `kSessionsMax` of them, trivially copyable, so one core can publish them for another (`core/concurrency/seqlock.hpp`).
+using KeptSessions = std::array<KeptSession, kSessionsMax>;
+
 /** @brief The browsers that are signed in. */
 class Sessions {
 public:
@@ -80,6 +100,23 @@ public:
 
   /** @brief Signs every browser out, which a new password means. */
   void ForgetThemAll();
+
+  /**
+   * @brief The sessions as they are now, to be kept across a restart.
+   * @return One entry per slot: the bytes and the end of each held session,
+   *         and an unused entry for every slot without one.
+   */
+  [[nodiscard]] KeptSessions Kept() const;
+
+  /**
+   * @brief Holds the sessions a restart kept again.
+   * @param kept What `Kept()` gave before the restart, its ends on the clock
+   *        @p now is read from. A session that has run out by @p now is not
+   *        held again, and none is held for longer than the table holds a new
+   *        one from @p now.
+   * @param now The clock in seconds.
+   */
+  void Restore(const KeptSessions &kept, double now);
 
 private:
   /** @brief One place in the table. */

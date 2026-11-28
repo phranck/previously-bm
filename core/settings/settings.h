@@ -51,6 +51,15 @@
  *  it has run `admin::kProofSeconds`. */
 #define PRVSLY_ADMIN_STARTS_FILE "previously-admin.starts"
 
+/** The HTTP admin's sessions kept across a restart: `"previously-admin.sessions"`,
+ *  in the card's root. The emulator writes it just before the kernel restarts
+ *  the Pi (`prvsly_admin_keep_sessions()` in `host/admin.h`), and the next
+ *  start reads it once and removes it before it decides whether the admin runs
+ *  (`TakeKeptSessions()` in `boards/raspberry-pi/admin/kept_sessions_file.hpp`).
+ *  The admin's file routes never serve it, since it holds the browsers'
+ *  sessions. */
+#define PRVSLY_ADMIN_SESSIONS_FILE "previously-admin.sessions"
+
 /** @name Logging: where the log goes.
  *
  * The Pi reads it once, as it starts (`Kernel::StartConsole` in

@@ -60,8 +60,8 @@ void LogSpanStep(admin::SpanStep step) {
 
 }  // namespace
 
-AdminTask::AdminTask(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound, unsigned starts_read)
-    : CTask(kAdminTaskStackBytes), m_pNetwork(&network), m_pMeters(&meters), m_pSound(&sound), m_nStartsRead(starts_read) {
+AdminTask::AdminTask(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound, unsigned starts_read, const admin::KeptSessions &kept)
+    : CTask(kAdminTaskStackBytes), m_pNetwork(&network), m_pMeters(&meters), m_pSound(&sound), m_nStartsRead(starts_read), m_Kept(kept) {
   SetName("admin");
 }
 
@@ -80,6 +80,7 @@ void AdminTask::Run() {
     return;
   }
   LogLine(kAdminLogSource, LogNotice) << "HTTP admin listening on port " << *port;
+  machine->RestoreSessions(m_Kept, Seconds(ClockNow()));
   PublishAdminPort(*port);
   // The F12 menu's new passwords are taken from here on, and only here, since this task owns the password and the sessions.
   admin::ResetPasswordRequests();

@@ -6,6 +6,7 @@
  */
 
 #include "boards/raspberry-pi/network/clock.hpp"
+#include "boards/raspberry-pi/network/clock_pauses.hpp"
 
 #include "boards/raspberry-pi/circle/headers.hpp"
 #include "boards/raspberry-pi/circle/prompt_rounds.hpp"
@@ -34,10 +35,6 @@ namespace {
 constexpr const char *kNtpServer = "pool.ntp.org";
 /// The environment variable the C library reads the time zone from: `"TZ"`.
 constexpr const char *kTimeZoneVariable = "TZ";
-/// Seconds before a failed attempt is tried again: `300`, 5 minutes.
-constexpr unsigned kRetrySeconds = 300;
-/// Seconds between two settings of the time: `900`, 15 minutes.
-constexpr unsigned kRefreshSeconds = 900;
 /// Seconds between two looks at whether the network is running: `1`.
 constexpr unsigned kWaitSeconds = 1;
 /// Room for the time zone's POSIX name and its NUL: `16` bytes, more than
@@ -58,15 +55,18 @@ public:
   explicit ClockTask(CNetSubSystem *network) : m_pNetwork(network) { SetName("ntp"); }
 
   /**
-   * @brief Waits for the network, then sets the time now, again after
-   *        `kRefreshSeconds`, and after `kRetrySeconds` when it failed.
+   * @brief Waits for the network, then sets the time now and again after
+   *        each pause `ClockPauses` gives: `kRefreshSeconds` after a
+   *        success, and after a failure seconds that grow up to
+   *        `kRetrySeconds` until the first success, `kRetrySeconds` after it.
    */
   void Run() override {
     while (!m_pNetwork->IsRunning()) {
       CScheduler::Get()->Sleep(kWaitSeconds);
     }
+    ClockPauses pauses;
     for (;;) {
-      CScheduler::Get()->Sleep(SetTimeOnce() ? kRefreshSeconds : kRetrySeconds);
+      CScheduler::Get()->Sleep(pauses.After(SetTimeOnce()));
     }
   }
 
@@ -79,7 +79,7 @@ private:
    *         Circle's timer refused it.
    */
   bool SetTimeOnce() {
-    // The answers of DNS and NTP cross Circle's tasks as the admin's frames do, and one that is late fails the attempt, which is repeated after `kRetrySeconds`.
+    // The answers of DNS and NTP cross Circle's tasks as the admin's frames do, and one that is late fails the attempt, which is repeated after the pause `ClockPauses` gives.
     const PromptRoundsHold hold;
     CIPAddress server;
     CDNSClient dns(m_pNetwork);

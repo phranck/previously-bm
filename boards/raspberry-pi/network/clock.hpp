@@ -35,8 +35,11 @@ bool SetTimeZone(int minutes_east);
 
 /**
  * @brief Starts a task that sets the time from NTP once the network is up,
- *        and again every 15 minutes, or 5 minutes after a failed attempt;
- *        once, for the one network.
+ *        and again every 15 minutes; once, for the one network.
+ *
+ * A failed attempt is tried again after a pause `ClockPauses` gives
+ * (`clock_pauses.hpp`): within seconds, growing up to 5 minutes, until the
+ * time was set once, and 5 minutes after that.
  *
  * `StartNetwork()` calls it once the stack is up. The time set is UTC.
  *

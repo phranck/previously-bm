@@ -14,9 +14,12 @@
  * turns, 1000 times a second of the NeXT's time in all, the front end shows
  * a frame where one is due (`prvsly::machine::FrameTurn()`), so the frames
  * follow the display's refresh within a millisecond of the NeXT's time
- * rather than at the next 5 ms turn. The menu key opens the menu, the NeXT
- * paused. Previous writes the NeXT's disks straight to their images on the
- * card, and the Pi can lose its power at any time, so what the NeXT wrote is
+ * rather than at the next 5 ms turn. A frame is due once the display has
+ * counted a refresh since the last one, and where it has no count, a
+ * refresh on the clock later (`prvsly::FramePacer`). The menu key opens the
+ * menu, the NeXT paused. Previous writes the NeXT's disks straight to their
+ * images on the card, and the Pi can lose its power at any time, so what the
+ * NeXT wrote is
  * pushed out to the card once it has stopped writing for
  * `FileSync::kQuietSeconds`, and `FileSync::kBusySeconds` after the first
  * write that waits while it keeps writing (`core/next/file_sync.hpp`).
@@ -565,9 +568,28 @@ void DiskEnds(prvsly::profiler::Mark mark) {
 }
 
 /**
- * @brief Shows the NeXT's display where a frame is due and the display has
- *        taken the last one, then looks at the picture
+ * @brief The display's count of its refreshes, where it has one
+ *        (`prvsly_picture_refresh_count()`); only once
+ *        `prvsly_picture_ready()` answered `1`.
+ * @return The count, or `std::nullopt` where the display has none.
+ */
+std::optional<unsigned> DisplayRefreshCount() {
+  unsigned count = 0;
+  if (prvsly_picture_refresh_count(&count) == 0) {
+    return std::nullopt;
+  }
+  return count;
+}
+
+/**
+ * @brief Shows the NeXT's display where the display has taken the last
+ *        frame and a frame is due, then looks at the picture
  *        (`LookAtScreen()`).
+ *
+ * A frame is due once the display's count of its refreshes has moved since
+ * the last one, so each refresh gets one frame in the display's own phase,
+ * and where the display has no count, a refresh on the clock after the last
+ * one (`prvsly::FramePacer`).
  *
  * The tick calls it, and so does each of the four turns between two ticks,
  * 1 ms of the NeXT's time apart (`prvsly::machine::FrameTurn()`, called by
@@ -582,13 +604,17 @@ void DiskEnds(prvsly::profiler::Mark mark) {
  * @param now The time, in seconds (`prvsly_time()`).
  */
 void ShowDueFrame(double now) {
-  if (!s_Front.frames.Due(now) || prvsly_picture_ready() == 0) {
+  if (prvsly_picture_ready() == 0) {
+    return;
+  }
+  const std::optional<unsigned> refresh = DisplayRefreshCount();
+  if (!s_Front.frames.Due(now, refresh)) {
     return;
   }
   const double start = prvsly_time();
   ShowFrame();
   prvsly_profile_add(PRVSLY_PROFILE_FRAMES, prvsly_time() - start);
-  s_Front.frames.Shown(now, s_Front.refresh_rate);
+  s_Front.frames.Shown(now, s_Front.refresh_rate, refresh);
   LookAtScreen(now);
 }
 

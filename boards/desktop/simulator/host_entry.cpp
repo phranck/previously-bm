@@ -132,6 +132,10 @@ void prvsly_picture_show(int wait_vsync) { Simulator::Get().Show(wait_vsync != 0
 
 int prvsly_picture_ready(void) { return 1; }  // The simulator has no display to wait for.
 
+// The simulator's display has no count of its refreshes; its frames are
+// paced on the simulated clock.
+int prvsly_picture_refresh_count(unsigned * /*count*/) { return 0; }
+
 void prvsly_picture_times(struct prvsly_show_times *times) {
   // Nothing else shares the emulator's thread.
   *times = {};

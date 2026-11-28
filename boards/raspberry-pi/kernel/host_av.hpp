@@ -33,6 +33,7 @@
 #include <circle/interrupt.h>
 
 #include <cstdint>
+#include <optional>
 
 #include "boards/raspberry-pi/sound/sound_output.hpp"
 #include "boards/raspberry-pi/picture/video_output.hpp"
@@ -186,6 +187,14 @@ public:
    *         driver still shows the buffer drawn next, `true` otherwise.
    */
   [[nodiscard]] bool FrameReady() const { return m_Video.FrameReady(); }
+
+  /**
+   * @brief The display's count of its refreshes
+   *        (`prvsly_picture_refresh_count()`).
+   * @return As `Pi4Video::RefreshCount()`: the HVS channel's frame count
+   *         with the kernel's display driver, `std::nullopt` otherwise.
+   */
+  [[nodiscard]] std::optional<unsigned> RefreshCount() const { return m_Video.RefreshCount(); }
 
   /**
    * @brief The time `Present()` spent since the last call

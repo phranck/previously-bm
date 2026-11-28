@@ -5,8 +5,9 @@
 // (emulator/previous/machine/machine_rules.hpp): the kind of ROM each
 // machine starts from and the kinds that start it, a ROM's kind by its size
 // and name, a ROM's file name, the newer of two ROMs, a path on the card
-// that fits or doesn't, a frame due once a refresh and again from now after
-// a pause, a display's refresh rate and its measure with a refresh missed,
+// that fits or doesn't, a frame due once the display's count of its refreshes
+// moves and, without the count, once a refresh on the clock and again from
+// now after a pause, a display's refresh rate and its measure with a refresh missed,
 // the NeXT's speed, the cycles a counter ran, the NeXT's speed and its
 // i860's share between two readings, and a share in percent.
 //
@@ -101,14 +102,38 @@ void TestFrames() {
   const char *name = "frames";
   prvsly::FramePacer pacer;
   pacer.Start(10.0);
-  Check(pacer.Due(10.0), name, "the first frame is due at once");
-  pacer.Shown(10.0, 50.0);
-  Check(!pacer.Due(10.01) && pacer.Due(10.02), name, "the next a refresh later");
-  pacer.Shown(10.02, 50.0);
-  pacer.Shown(11.0, 50.0);
-  Check(!pacer.Due(11.01) && pacer.Due(11.02), name, "after a pause, a refresh from now");
+  Check(pacer.Due(10.0, std::nullopt), name, "the first frame is due at once");
+  pacer.Shown(10.0, 50.0, std::nullopt);
+  Check(!pacer.Due(10.01, std::nullopt) && pacer.Due(10.02, std::nullopt), name,
+        "without a display's count, the next a refresh later on the clock");
+  pacer.Shown(10.02, 50.0, std::nullopt);
+  pacer.Shown(11.0, 50.0, std::nullopt);
+  Check(!pacer.Due(11.01, std::nullopt) && pacer.Due(11.02, std::nullopt), name, "after a pause, a refresh from now");
   Check(prvsly::PlausibleRefreshRate(60.0) && !prvsly::PlausibleRefreshRate(20.0) && !prvsly::PlausibleRefreshRate(250.0),
         name, "a display refreshes between 20 and 250 Hz");
+}
+
+/// A display's frame count as a frame is shown in `TestFramesByCount()`: `5`.
+constexpr unsigned kShownCount = 5;
+/// The HVS's largest frame count, after which it starts at `0` again: `63` (`hvs::FrameCountMask`).
+constexpr unsigned kLastCount = 63;
+
+void TestFramesByCount() {
+  const char *name = "frames by the display's count";
+  prvsly::FramePacer pacer;
+  pacer.Start(10.0);
+  Check(pacer.Due(10.0, kShownCount), name, "the first frame is due at once");
+  pacer.Shown(10.0, 50.0, kShownCount);
+  Check(!pacer.Due(10.001, kShownCount) && !pacer.Due(10.5, kShownCount), name,
+        "no frame while the count stands where the last one was shown, however long the clock ran");
+  Check(pacer.Due(10.001, kShownCount + 1), name, "the next as soon as the count moves, before the clock's refresh");
+  pacer.Shown(10.001, 50.0, kLastCount);
+  Check(pacer.Due(10.002, 0), name, "a count that starts at 0 again has moved on");
+  pacer.Start(11.0);
+  Check(pacer.Due(11.0, kLastCount), name, "after a start, due at once with the count where the last frame was shown");
+  pacer.Shown(11.0, 50.0, kShownCount);
+  Check(!pacer.Due(11.01, std::nullopt) && pacer.Due(11.02, std::nullopt), name,
+        "a display whose count goes away is paced on the clock from the last frame");
 }
 
 void TestRefreshRate() {
@@ -205,6 +230,7 @@ int main() {
   TestRoms();
   TestCardPath();
   TestFrames();
+  TestFramesByCount();
   TestRefreshRate();
   TestSpeed();
   TestShares();

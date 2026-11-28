@@ -120,7 +120,8 @@ std::size_t CardPath(std::string_view root, std::string_view folder, std::string
   return length;
 }
 
-void FramePacer::Shown(double now, double rate) {
+void FramePacer::Shown(double now, double rate, std::optional<unsigned> refresh) {
+  m_oShownAt = refresh;
   m_fNext += 1.0 / rate;
   if (now - m_fNext > kResyncSeconds || m_fNext - now > kResyncSeconds) {
     m_fNext = now + (1.0 / rate);

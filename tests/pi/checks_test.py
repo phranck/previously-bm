@@ -29,7 +29,8 @@ spacing the load check's mouse requests at its pace, counting the pixels in whic
 window a connection's peer offers, from a listener on this Mac where its
 sockets give TCP_CONNECTION_INFO, and the card-hold check's reading of
 ping's replies, its gaps, round trips and lost pings over the holds, and its
-retries of a hold that was not taken.
+retries of a hold that was not taken, and the restart-sign-in check's three
+restarts, through each of which the browser's session has to stay signed in.
 
     python3 tests/pi/checks_test.py
 
@@ -2952,6 +2953,179 @@ class AcceptedPowerOffTest(unittest.TestCase):
         for body in (b"not json", b"[]"):
             with self.subTest(body=body):
                 self.assertFalse(checks.accepted_power_off(body))
+
+
+# The session RestartSignInCheckTest's browser holds, as testloop.another_session() hands it out, a Cookie header.
+BROWSER_COOKIE = "previously_session=0123abcd"
+# How a stand-in admin refuses a status whose session it does not hold: `403` and the reason
+# testloop.REASON_PASSWORD_REQUIRED.
+SIGN_IN_STATUS = 403
+SIGN_IN_BODY = '{"ok":false,"reason":"%s"}' % testloop.REASON_PASSWORD_REQUIRED
+# The sessions a stand-in restart keeps, and how many asks of the status a stand-in Pi answers with its old boot and
+# then leaves unanswered after a restart was asked for.
+KEPT_SESSIONS = 2
+OLD_BOOT_ASKS = 2
+SILENT_ASKS = 2
+# What RestartSignInCheckTest's stand-ins note among the steps: the F12 menu opened alone, NeXTSTEP shut down from its
+# Power panel, the activity stream read, and the browser signed out.
+MENU_STEP = "menu"
+POWER_OFF_STEP = "power off"
+CORES_STEP = "cores"
+SIGN_OUT_STEP = "sign out"
+
+
+def restart_log_line(text):
+    """A line of the Pi's log with TEXT after its time, as the kernel writes one."""
+    return "Nov 28 10:00:00.00 %s" % text
+
+
+class StandInRestartPi:
+    """A Pi as the restart-sign-in check meets it: its structured state is STATE, and its status names the boot
+    `boot-N`, N one higher after every restart. A restart starts at Space in the F12 menu, as Restart Previously's
+    answer, and at the request of checks.PI_REBOOT_ROUTE, whose answer it cuts off. After it the status answers
+    OLD_BOOT_ASKS times with the old boot, saying the restart is under way where ANNOUNCES, then SILENT_ASKS times not at
+    all, and then with the new boot, or never again where it does not COME_BACK. A Pi that SIGNS_OUT refuses the
+    browser's session after the first restart. Its log holds each start's banner, and before each restart the line that
+    it keeps KEPT sessions, and after it the line that the new start took back TAKEN; None leaves a line out. STEPS lists
+    the routes, keys and stand-ins asked, in order."""
+
+    def __init__(self, state=None, announces=True, signs_out=False, come_back=True, kept=KEPT_SESSIONS,
+                 taken=KEPT_SESSIONS):
+        self.state = WORKSPACE if state is None else state
+        self.announces = announces
+        self.signs_out = signs_out
+        self.come_back = come_back
+        self.kept = kept
+        self.taken = taken
+        self.boot = 1
+        self.old_asks = 0
+        self.silent_asks = 0
+        self.steps = []
+        self.log = [restart_log_line("prvsly: " + KERNEL_BANNER)]
+
+    def restart(self):
+        """Begins a restart: the old boot answers OLD_BOOT_ASKS more times, then the Pi is silent and starts anew."""
+        self.old_asks, self.silent_asks = OLD_BOOT_ASKS, SILENT_ASKS
+        if self.kept is not None:
+            self.log.append(restart_log_line("prvsly: the admin keeps %d sessions for the next start" % self.kept))
+        self.log.append(restart_log_line("prvsly: " + KERNEL_BANNER))
+        if self.taken is not None:
+            self.log.append(restart_log_line("admin: Took back %d sessions the restart kept" % self.taken))
+
+    def status_answer(self):
+        """The status the browser's next ask gets, or raises what the Pi answers it with while it restarts."""
+        if self.old_asks:
+            self.old_asks -= 1
+            power = checks.POWER_RESTART if self.announces else None
+            return {checks.BOOT_MEMBER: "boot-%d" % self.boot, checks.POWER_MEMBER: power}
+        if self.silent_asks or (self.boot > 1 and not self.come_back):
+            self.silent_asks = max(0, self.silent_asks - 1)
+            if not self.silent_asks:
+                self.boot += 1
+            raise testloop.NoAnswer("GET %s: [Errno 61] Connection refused" % testloop.STATUS_ROUTE)
+        if self.signs_out and self.boot > 1:
+            raise testloop.Refused("GET", testloop.STATUS_ROUTE, SIGN_IN_STATUS, SIGN_IN_BODY)
+        return {checks.BOOT_MEMBER: "boot-%d" % self.boot, checks.POWER_MEMBER: None}
+
+    def exchange(self, host, path, data=None, method="GET", timeout=None, repeatable=None, headers=None,
+                 answer_seconds=None):
+        """testloop.exchange(): the browser's status, the page's restart and the browser's signing out."""
+        if (headers or {}).get("Cookie") != BROWSER_COOKIE:
+            raise AssertionError("a request for %s without the browser's session" % path)
+        self.steps.append(path)
+        if path == testloop.STATUS_ROUTE:
+            return json.dumps(self.status_answer()).encode("utf-8"), {}
+        if path == checks.PI_REBOOT_ROUTE:
+            self.restart()
+            raise testloop.NoAnswer("POST %s: [Errno 54] Connection reset by peer" % path)
+        if path == testloop.SESSION_END_ROUTE:
+            self.steps[-1] = SIGN_OUT_STEP
+            return b"{}", {}
+        raise AssertionError("an unexpected request for %s" % path)
+
+    def key(self, host, usage):
+        """testloop.key(): noted among the steps; Space answers Restart Previously's question and restarts."""
+        self.steps.append(usage)
+        if usage == testloop.USAGE_SPACE:
+            self.restart()
+
+    def stand_ins(self):
+        """The names of testloop and checks that this Pi answers, with what answers each."""
+        return ((testloop, "exchange", self.exchange), (testloop, "key", self.key),
+                (testloop, "another_session", lambda host: BROWSER_COOKIE),
+                (testloop, "status", lambda host: {"model": PI_MODEL}),
+                (testloop, "system_state", lambda host: self.state),
+                (testloop, "read_log", lambda host: log_text(*self.log)),
+                (testloop, "read_older_log", lambda host: ""),
+                (checks, "open_menu_alone", lambda host: self.steps.append(MENU_STEP)),
+                (checks, "power_off", lambda host, who: self.steps.append(POWER_OFF_STEP)),
+                (checks, "wait_for_workspace", lambda host, who: self.steps.append(WORKSPACE_WAIT)),
+                (checks, "read_cores", lambda host: self.steps.append(CORES_STEP)),
+                (checks, "power_off_answer_seconds", lambda: QUICK_SECONDS),
+                (testloop, "RESTART_WAIT_SECONDS", QUICK_SECONDS))
+
+
+class RestartSignInCheckTest(QuickWaits):
+    """The restart-sign-in check against a StandInRestartPi, with its waits shortened to QUICK_SECONDS."""
+
+    def run_check(self, pi):
+        """check_restart_sign_in() on PI, a StandInRestartPi, for SESSION; returns its line."""
+        with contextlib.ExitStack() as stack:
+            for module, name, value in pi.stand_ins():
+                stack.enter_context(unittest.mock.patch.object(module, name, value))
+            return checks.check_restart_sign_in(PI, SESSION)
+
+    def failure(self, pi):
+        """The message check_restart_sign_in() fails with on PI."""
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.run_check(pi)
+        return str(raised.exception)
+
+    def test_a_browser_stays_signed_in_through_the_three_restarts(self):
+        pi = StandInRestartPi()
+        line = self.run_check(pi)
+        self.assertEqual(line.count("still signed in, %d sessions kept" % KEPT_SESSIONS), 3)
+        restarts = [step for step in pi.steps if step in (MENU_STEP, POWER_OFF_STEP, checks.PI_REBOOT_ROUTE)]
+        self.assertEqual(restarts, [MENU_STEP, POWER_OFF_STEP, MENU_STEP, checks.PI_REBOOT_ROUTE])
+        self.assertEqual(pi.steps.count(WORKSPACE_WAIT), 3)
+        self.assertEqual(pi.steps.count(CORES_STEP), 3)
+        self.assertEqual(pi.steps[-1], SIGN_OUT_STEP)
+
+    def test_restart_previously_answers_its_question_with_the_button_after_cancel(self):
+        pi = StandInRestartPi()
+        self.run_check(pi)
+        opened = pi.steps.index(MENU_STEP)
+        keys = testloop.keys_to_open(testloop.ENTRY_RESTART_PREVIOUSLY, testloop.fan_connector(PI_MODEL))
+        self.assertEqual(pi.steps[opened + 1:opened + len(keys) + 3],
+                         keys + [testloop.USAGE_TAB, testloop.USAGE_SPACE])
+
+    def test_a_new_boot_that_asks_the_browser_to_sign_in_fails_and_still_signs_out(self):
+        pi = StandInRestartPi(signs_out=True)
+        self.assertEqual(self.failure(pi), "%s asks the browser to sign in again" % PI)
+        self.assertEqual(pi.steps[-1], SIGN_OUT_STEP)
+        self.assertNotIn(WORKSPACE_WAIT, pi.steps)
+
+    def test_a_restart_from_the_menu_that_the_status_does_not_announce_fails(self):
+        pi = StandInRestartPi(announces=False)
+        self.assertIn("said %s %r" % (checks.POWER_MEMBER, checks.POWER_RESTART), self.failure(pi))
+
+    def test_a_restart_whose_log_keeps_no_sessions_or_takes_back_another_count_fails(self):
+        for kept, taken, message in ((None, KEPT_SESSIONS, "does not say the restart kept"),
+                                     (KEPT_SESSIONS, None, "took back None"),
+                                     (KEPT_SESSIONS, KEPT_SESSIONS - 1, "took back %d" % (KEPT_SESSIONS - 1))):
+            with self.subTest(kept=kept, taken=taken):
+                pi = StandInRestartPi(kept=kept, taken=taken)
+                self.assertIn(message, self.failure(pi))
+                self.assertNotIn(WORKSPACE_WAIT, pi.steps)
+
+    def test_no_restart_is_asked_for_without_the_workspace(self):
+        pi = StandInRestartPi(state=POWER_PANEL)
+        self.assertEqual(self.failure(pi), "the Workspace is not on the screen")
+        self.assertNotIn(MENU_STEP, pi.steps)
+
+    def test_a_pi_that_does_not_come_back_fails_at_the_deadline(self):
+        pi = StandInRestartPi(come_back=False)
+        self.assertIn("did not answer with a new boot within", self.failure(pi))
 
 
 # The count a stand-in Pi of StartGuardCheckTest's limit leaves the admin off at, and the seconds its boot with the

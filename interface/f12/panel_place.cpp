@@ -8,15 +8,15 @@
 #include "interface/f12/panel_place.hpp"
 
 #include "core/memory/span_at.hpp"
+#include "core/numbers/whole_number.hpp"
 #include "core/settings/settings.h"
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string_view>
-#include <system_error>
 
 namespace prvsly::f12 {
 
@@ -46,18 +46,14 @@ bool Fits(const nextstep::Rect &frame, MenuSize area) {
  * @brief Reads a whole number from `0` in decimal.
  * @param digits The text, all of it the number.
  * @return The number; none for empty text, any other character than a digit,
- *         and a number too large for an `int`.
+ *         a `-` included, since `WholeNumber()` takes one for an `int`, and a
+ *         number too large for an `int`.
  */
 std::optional<int> ReadWhole(std::string_view digits) {
-  if (digits.empty() || !std::ranges::all_of(digits, [](char character) { return character >= '0' && character <= '9'; })) {
+  if (!std::ranges::all_of(digits, [](char character) { return character >= '0' && character <= '9'; })) {
     return std::nullopt;
   }
-  int number = 0;
-  const std::from_chars_result read = std::from_chars(digits.data(), digits.data() + digits.size(), number);
-  if (read.ec != std::errc{} || read.ptr != digits.data() + digits.size()) {
-    return std::nullopt;
-  }
-  return number;
+  return WholeNumber<int>(digits);
 }
 
 }  // namespace

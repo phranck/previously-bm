@@ -180,6 +180,18 @@ constexpr NumberRange kCardHoldRange{.digits_max = kHoldDigitsMax, .least = kCar
 /// What the `ms` of a hold of the log file's writer may be: up to `kHoldDigitsMax` digits, from `kLogHoldMsMin` to `kLogHoldMsMax`.
 constexpr NumberRange kLogHoldRange{.digits_max = kHoldDigitsMax, .least = kLogHoldMsMin, .most = kLogHoldMsMax};
 
+/** @brief What a hold's route takes, and the reasons it refuses the rest with. */
+struct HoldRule {
+  NumberRange range{};              ///< What the `ms` may be: `kCardHoldRange` or `kLogHoldRange`; by default a range no value meets.
+  std::string_view reason_query{};  ///< The reason for a body, or a query of another parameter than one `ms`: `kReasonCardHoldQuery` or `kReasonLogHoldQuery`; empty by default.
+  std::string_view reason_ms{};     ///< The reason for an `ms` outside `range`: `kReasonCardHoldMs` or `kReasonLogHoldMs`; empty by default.
+};
+
+/// What a hold of the card takes: an `ms` in `kCardHoldRange`, with the card hold's reasons.
+constexpr HoldRule kCardHoldRule{.range = kCardHoldRange, .reason_query = kReasonCardHoldQuery, .reason_ms = kReasonCardHoldMs};
+/// What a hold of the log file's writer takes: an `ms` in `kLogHoldRange`, with the log hold's reasons.
+constexpr HoldRule kLogHoldRule{.range = kLogHoldRange, .reason_query = kReasonLogHoldQuery, .reason_ms = kReasonLogHoldMs};
+
 /**
  * @brief The number a value of a query names, in a range.
  * @param value The value, as it is written in the query.
@@ -210,21 +222,19 @@ std::optional<std::string_view> OnlyValue(std::string_view query, std::string_vi
 /**
  * @brief The length of a hold a request asks for, or the refusal of the request.
  * @param request The request, whose query is one `ms` and which has no body.
- * @param answer Where the refusal goes where the request is none to take: `400` with @p reason_query for a body or a query of another parameter than one `ms`, `400` with @p reason_ms for an `ms` outside @p range.
- * @param range What the `ms` may be: `kCardHoldRange` or `kLogHoldRange`.
- * @param reason_query The hold's reason for a request it does not take.
- * @param reason_ms The hold's reason for an `ms` that is no such number.
+ * @param answer Where the refusal goes where the request is none to take: `400` with the rule's `reason_query` for a body or a query of another parameter than one `ms`, `400` with its `reason_ms` for an `ms` outside its `range`.
+ * @param rule What the hold takes: `kCardHoldRule` or `kLogHoldRule`.
  * @return The milliseconds; `std::nullopt` once the request is refused.
  */
-std::optional<std::uint32_t> HoldMsAsked(const Request &request, Answer &answer, const NumberRange &range, std::string_view reason_query, std::string_view reason_ms) {
+std::optional<std::uint32_t> HoldMsAsked(const Request &request, Answer &answer, const HoldRule &rule) {
   const std::optional<std::string_view> value = OnlyValue(request.head->query, kKeyMs);
   if (!request.body.empty() || !value) {
-    answer.Refuse(http::kStatusBadRequest, reason_query);
+    answer.Refuse(http::kStatusBadRequest, rule.reason_query);
     return std::nullopt;
   }
-  const std::optional<std::uint32_t> ms = NumberOf(*value, range);
+  const std::optional<std::uint32_t> ms = NumberOf(*value, rule.range);
   if (!ms) {
-    answer.Refuse(http::kStatusBadRequest, reason_ms);
+    answer.Refuse(http::kStatusBadRequest, rule.reason_ms);
   }
   return ms;
 }
@@ -617,7 +627,7 @@ void TestRoutes::MakeDisk(const Request &request, Answer &answer) {
 }
 
 void TestRoutes::HoldCard(const Request &request, Answer &answer) {
-  const std::optional<std::uint32_t> ms = HoldMsAsked(request, answer, kCardHoldRange, kReasonCardHoldQuery, kReasonCardHoldMs);
+  const std::optional<std::uint32_t> ms = HoldMsAsked(request, answer, kCardHoldRule);
   if (!ms) {
     return;
   }
@@ -629,7 +639,7 @@ void TestRoutes::HoldCard(const Request &request, Answer &answer) {
 }
 
 void TestRoutes::HoldLog(const Request &request, Answer &answer) {
-  const std::optional<std::uint32_t> ms = HoldMsAsked(request, answer, kLogHoldRange, kReasonLogHoldQuery, kReasonLogHoldMs);
+  const std::optional<std::uint32_t> ms = HoldMsAsked(request, answer, kLogHoldRule);
   if (!ms) {
     return;
   }

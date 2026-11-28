@@ -51,6 +51,16 @@ enum class WindowState {
 };
 
 /**
+ * @brief Where a window's title bar stands, which is drawn there and which a
+ *        window is dragged by.
+ * @param frame The window, its frame line on its outermost pixels.
+ * @return The bar: inside the frame line and the ledge, as wide as the frame
+ *         less both, and `kit::kTitleHeight` rows tall whatever the frame's
+ *         height.
+ */
+[[nodiscard]] Rect TitleBarOf(const Rect &frame);
+
+/**
  * @brief Draws a window: its frame, its face and its title bar.
  * @param canvas Where; what falls outside it is left out.
  * @param frame The window, its frame line on its outermost pixels. The bar

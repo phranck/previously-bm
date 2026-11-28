@@ -68,7 +68,7 @@ The GPIO uses 3.3 V logic. Connect the GPIO through a 1 kΩ series resistor to t
 
 **F12** opens the F12 menu, in NeXTSTEP's look, and the NeXT stops while it's open. Its picture is always sharp, because the screen shows it at a whole scale: once on a screen of fewer than 1200 rows, twice from 1200 rows, three times from 1800. At that scale it fills the screen up to 1120 by 832, so it is 1024 by 600 on a screen of 1024 by 600 and 1120 by 832 on one of 1920 by 1080. It stands in the middle, with the desk's purple around it. The menu is at its upper left, each entry's panel opens beside it, and a question stands in the middle. It opens as it was left: the panel open when it closed opens again, and without one no entry is lit.
 
-The keyboard reaches everything. The up and down arrows light an entry, and **Return** opens its panel or asks its question. In a panel, **Tab** walks the controls (**Shift-Tab** walks back), the arrow keys move a choice, a slider or a list, **Space** turns a switch over or presses a button, and what is typed goes into an entry. **Esc** goes back, and **F12** closes the menu wherever it is. The mouse works too: NeXTSTEP's arrow follows it, a click picks what it lands on, and a slider can be dragged.
+The keyboard reaches everything. The up and down arrows light an entry, and **Return** opens its panel or asks its question. In a panel, **Tab** walks the controls (**Shift-Tab** walks back), the arrow keys move a choice, a slider or a list, **Space** turns a switch over or presses a button, and what is typed goes into an entry. **Esc** goes back, and **F12** closes the menu wherever it is. The mouse works too: NeXTSTEP's arrow follows it, a click picks what it lands on, and a slider can be dragged. A panel moves when its title bar is dragged, and it stays inside the picture. It opens again where it was left, also after a restart, and where that place no longer fits the picture, it opens beside the menu.
 
 | Entry              | What it has |
 |--------------------|-------------|
@@ -242,6 +242,7 @@ NeXTSTEP shows its time in the same zone, with or without networking. As the Pi 
 | `utcp`              | `0`, `1`                     | `1`      | OpenAPI and UTCP discovery and the native structured state and Previous-control endpoints in every build (the Administration panel's *UTCP*); takes effect at once |
 | `timezone`          | minutes east of UTC          | `0`      | Time zone of the Pi's clock and of NeXTSTEP's |
 | `usbpowerdelay`     | milliseconds                 | Circle's | Circle: wait for USB devices to power up (by default 300 ms, 510 ms behind a hub) |
+| `panel_info_at`, `panel_disks_at`, `panel_machine_at`, `panel_startup_at`, `panel_display_at`, `panel_sound_at`, `panel_network_at`, `panel_administration_at`, `panel_cooling_at` | `column,row` | none | Where the F12 menu's panel was left, as its top left corner in the menu's picture. The F12 menu writes it after the panel's title bar was dragged. Without it, or where the panel no longer fits there, the panel opens beside the menu |
 
 ## Logging
 

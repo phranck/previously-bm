@@ -6,8 +6,8 @@ after each start of a series where one is asked for.
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
 order. network, usb, tone, admin-password, menu-keys, card-hold, log-hold, listed-files,
-machine-roms, restart, address, utcp, wifi, arm-boost, terminal, software-download,
-system-fetch, held-restore, admin-client, kiosk-stop, poweroff and start-guard
+machine-roms, restart, address, panel-place, utcp, wifi, arm-boost, terminal,
+software-download, system-fetch, held-restore, admin-client, kiosk-stop, poweroff and start-guard
 run only where they are named:
 network and usb are for a start (--starts), tone plays two tones through the Pi's sound,
 admin-password changes the admin's password for a while, menu-keys changes and
@@ -16,7 +16,8 @@ emulator's core hold the card for seconds at a time, log-hold has the core that
 writes the log file wait for seconds at a time while the profiler records, listed-files rewrites the
 files the admin uploads and puts them back, machine-roms changes the machine in
 previous.cfg and puts the file back, restart takes several
-minutes, address changes the settings file and starts the Pi three times, utcp
+minutes, address changes the settings file and starts the Pi three times,
+panel-place moves the F12 menu's Startup panel and starts the Pi twice, utcp
 turns the admin's UTCP routes off for a while and puts the settings file back,
 wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice,
 arm-boost changes config.txt and starts the Pi twice, terminal turns the NeXT's
@@ -117,6 +118,14 @@ the Pi up to four times and leaves its admin off for five minutes.
                notification, with admin_address=0 it posts none; the Pi's own
                settings file is then put back and the Pi started again, also
                where a step failed; it needs a Pi whose admin has a password
+    panel-place
+               the F12 menu's Startup panel dragged by its title bar, which
+               has to move, stay inside the picture and be the same pixel for
+               pixel, saved as panel_startup_at once the menu closes, and
+               opened there again after the Pi started again; the Pi's own
+               settings file is then put back and the Pi started again, after
+               which the panel has to open where it first was, also where a
+               step failed
     utcp       the F12 menu's Administration panel's switch UTCP, turned off
                and on again while the menu shows: with it off the structured
                state is refused with utcp.unavailable and the setup still
@@ -333,17 +342,17 @@ import client_test  # noqa: E402 - importable only once the line above has put t
 # the start logs, usb follows it, as it reads lines of the start that come before them, and scheduler is the last, as
 # its count holds what every check before it caused, a restart included.
 ALL_CHECKS = ("network", "usb", "cores", "menu", "tone", "admin-password", "menu-keys", "drag", "load", "window", "card-hold",
-              "log-hold", "listed-files", "machine-roms", "restart", "address", "utcp", "wifi", "arm-boost", "terminal",
+              "log-hold", "listed-files", "machine-roms", "restart", "address", "panel-place", "utcp", "wifi", "arm-boost", "terminal",
               "software-download", "system-fetch", "held-restore", "admin-client", "kiosk-stop", "poweroff", "start-guard",
               "scheduler")
 # The checks that run where none is named: all but network, usb, tone, admin-password, menu-keys, card-hold, log-hold, listed-files,
-# machine-roms, restart, address, utcp, wifi, arm-boost, terminal, software-download, system-fetch, held-restore,
+# machine-roms, restart, address, panel-place, utcp, wifi, arm-boost, terminal, software-download, system-fetch, held-restore,
 # admin-client, kiosk-stop, poweroff and start-guard. tone plays sound on the Pi, admin-password changes the admin's password for a while,
 # menu-keys changes and saves a value of each panel of the F12 menu for a while, card-hold has the emulator's core hold
 # the card for seconds while it pings the Pi, log-hold has the core that writes the log file wait for seconds while the
 # profiler records, listed-files rewrites the files the admin uploads and puts them back,
 # machine-roms changes the machine in previous.cfg and puts the file back, address changes the settings file and starts
-# the Pi three times, utcp turns the UTCP routes off for a while, wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice, arm-boost changes config.txt and starts the Pi twice,
+# the Pi three times, panel-place moves the F12 menu's Startup panel and starts the Pi twice, utcp turns the UTCP routes off for a while, wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice, arm-boost changes config.txt and starts the Pi twice,
 # terminal turns the NeXT's Ethernet in previous.cfg and starts the Pi twice, software-download fetches a CD image of
 # several hundred MB from archive.org, system-fetch fetches a disk system from there and starts the NeXT from it,
 # held-restore writes a test disk, copies it and puts it into a drive, admin-client removes the admin's password, starts the NeXT again and locks this Mac out of the admin for five
@@ -638,6 +647,18 @@ SETTLE_WAIT_SECONDS = 300
 # is where it was: `3`. The mouse's units do not map to whole pixels, so the way back is not the way there.
 BRING_BACK_TRIES = 3
 
+# The F12 menu's panel the panel-place check moves: Startup, whose picture holds nothing that changes by itself, as
+# Info's speed and Sound's Playing On do.
+PANEL_PLACE_ENTRY = testloop.ENTRY_STARTUP
+# The key of the settings file that keeps where Startup was left (PRVSLY_SETTING_PANEL_STARTUP_AT in
+# core/settings/settings.h), and what parts its value, `column,row` (kPlaceSeparator in interface/f12/panel_place.cpp).
+PANEL_PLACE_KEY = "panel_startup_at"
+PANEL_PLACE_SEPARATOR = ","
+# How far the panel-place check drags the panel, in pixels: `40` right and `60` down. Startup, 628 by 314 pixels from
+# 126,8, stays inside the smallest picture of the menu, 800 by 600 (MenuArea() in interface/f12/menu_area.hpp), so the
+# menu need not hold it back at an edge.
+PANEL_DRAG_PIXELS = (40, 60)
+
 # A title bar: a row of at least this many black pixels, `300`, which a File Viewer's has and the menus' do not.
 TITLE_BAR_MIN = 300
 # The first column of NeXTSTEP's dock, whose clock changes every minute: `1040`. Nothing right of it is compared.
@@ -821,6 +842,10 @@ BACK_KEYS = {testloop.USAGE_UP: testloop.USAGE_DOWN, testloop.USAGE_DOWN: testlo
 SAVE_WAIT_SECONDS = 5
 # How often that wait reads the file, in seconds: `0.5`.
 SAVE_POLL_SECONDS = 0.5
+# How long that wait lets the menu save before its first reading, in seconds: `1`. A reading holds the file open, and
+# the card does not rename an open file (card::WriteReplaced()), so a reading in the instant of the save makes it fail
+# with "previously.cfg was not saved". On next4 the save came 10 ms after the state said the menu closed (2026-11-28).
+SAVE_SETTLE_SECONDS = 1
 # What opens a section's line in previous.cfg, such as `[Floppy]`, and closes it.
 SECTION_OPEN = "["
 SECTION_CLOSE = "]"
@@ -1885,6 +1910,19 @@ def window_height(ppm, left, top):
     return bottom - top
 
 
+def panel_frame(ppm):
+    """The frame of the F12 menu's panel in the screenshot PPM, the menu's picture, as (left, top, right, bottom), or
+    None where no panel is open. The panel's black frame line (DrawFrameLine() in interface/nextstep/frame.cpp) is the
+    first title bar of the picture (title_bar()), looked for across all of it, as the menu's picture has no dock, and
+    the menu's own is narrower than TITLE_BAR_MIN. Its height is that of the frame's left edge (window_height())."""
+    width, _, _ = screens.picture(ppm)
+    bar = title_bar(ppm, width)
+    if bar is None:
+        return None
+    left, top, bar_width = bar
+    return left, top, left + bar_width, top + window_height(ppm, left, top)
+
+
 def pointer_target(bar):
     """Where the pointer grabs the title bar BAR, (left, top, width): a third along it, in its middle."""
     left, top, width = bar
@@ -2084,19 +2122,27 @@ def pointer_moved(before, after, old_tip, folder):
 
 
 def grab_title_bar(host, folder):
-    """Takes HOST's pointer to the File Viewer's title bar. Returns the screenshot with the pointer
-    there, the bar (left, top, width) and the pointer's tip. Raises CheckFailed where there is no
-    title bar or the pointer does not get there.
-
-    Each move's screenshot is compared with the one taken at home, the pointer in the top left corner, never with the
-    one before the move: the box of the pointer's old tip is left out of a comparison, and a pointer that moved by
-    little lies wholly inside it, so only its outline over a black title bar would show, and nothing outside the box."""
+    """Takes HOST's pointer to the File Viewer's title bar (pointer_to()). Returns the screenshot with the pointer
+    there, the bar (left, top, width) and the pointer's tip. Raises CheckFailed where there is no title bar or the
+    pointer does not get there."""
     move(host, -HOME_DISTANCE, -HOME_DISTANCE, step=HOME_STEP)
     home = testloop.screenshot(host)
     bar = title_bar(home)
     if bar is None:
         raise CheckFailed("no title bar on the screen: a File Viewer has to be open on the Workspace")
-    target = pointer_target(bar)
+    after, tip, _ = pointer_to(host, home, pointer_target(bar), folder)
+    return after, bar, tip
+
+
+def pointer_to(host, home, target, folder):
+    """Takes HOST's pointer from the top left corner, where it is in the screenshot HOME, to TARGET, (x, y), in up to
+    POINTER_MOVES moves, each by the pixels still to go over the pixels a mouse unit moved it so far, which start at
+    FIRST_POINTER_SCALE. Returns the screenshot with the pointer there, its tip, and the pixels a unit moved it, as
+    (across, down). Raises CheckFailed where the pointer does not move or does not get near TARGET (near()).
+
+    Each move's screenshot is compared with HOME, never with the one before the move: the box of the pointer's old tip
+    is left out of a comparison, and a pointer that moved by little lies wholly inside it, so only its outline over a
+    black title bar would show, and nothing outside the box. The differences are files in FOLDER."""
     home_tip = tip = (0, 0)
     scale = [FIRST_POINTER_SCALE, FIRST_POINTER_SCALE]
     for _ in range(POINTER_MOVES):
@@ -2111,8 +2157,8 @@ def grab_title_bar(host, folder):
                 scale[axis] = (found[axis] - tip[axis]) / asked[axis]
         tip = found
         if near(tip, target):
-            return after, bar, tip
-    raise CheckFailed("the pointer came to %s, not to the title bar at %s" % (tip, target))
+            return after, tip, tuple(scale)
+    raise CheckFailed("the pointer came to %s, not to %s" % (tip, target))
 
 
 def click(host):
@@ -2619,10 +2665,11 @@ def differing(first, second, leaving):
 
 def settled_file(host, route, saved):
     """The bytes of HOST's file at ROUTE once SAVED, a function of those bytes, says the menu's save reached them. The
-    file is read every SAVE_POLL_SECONDS, as the menu saves it after the state says it closed (RunMenu() and Finish()
-    in interface/f12/front/menu_front.cpp), and a reading counts only where SAVED holds for it and the reading before
-    it was the same, as a reading while the file is written gives part of it. Returns None where no reading counts
-    after SAVE_WAIT_SECONDS."""
+    file is first read after SAVE_SETTLE_SECONDS and then every SAVE_POLL_SECONDS, as the menu saves it after the
+    state says it closed (RunMenu() and Finish() in interface/f12/front/menu_front.cpp), and a reading counts only
+    where SAVED holds for it and the reading before it was the same, as a reading while the file is written gives part
+    of it. Returns None where no reading counts within SAVE_WAIT_SECONDS of the first."""
+    time.sleep(SAVE_SETTLE_SECONDS)
     deadline = time.monotonic() + SAVE_WAIT_SECONDS
     previous = None
     while True:
@@ -3882,6 +3929,168 @@ def check_address(host, who):
                           % (counts[SETTING_OFF], ADDRESS_SETTING, SETTING_OFF))
     return "the address came with %s=%s (%d notification(s)) and not with %s=%s" % (
         ADDRESS_SETTING, SETTING_ON, counts[SETTING_ON], ADDRESS_SETTING, SETTING_OFF)
+
+
+def stored_place(text):
+    """The value of PANEL_PLACE_KEY in TEXT, the bytes of the settings file (file_values()), or None where it holds
+    none."""
+    return file_values(text).get((None, PANEL_PLACE_KEY))
+
+
+def place_text(frame):
+    """The value PANEL_PLACE_KEY is saved with for a panel whose frame is FRAME, (left, top, right, bottom): its top
+    left corner as `column,row` (PanelPlaceTextOf() in interface/f12/panel_place.hpp)."""
+    return "%d%s%d" % (frame[0], PANEL_PLACE_SEPARATOR, frame[1])
+
+
+def shifted_frame(frame, shift):
+    """FRAME, (left, top, right, bottom), moved by SHIFT, (across, down)."""
+    return frame[0] + shift[0], frame[1] + shift[1], frame[2] + shift[0], frame[3] + shift[1]
+
+
+def open_startup(host, fan_connector):
+    """Opens the F12 menu on HOST alone with its pointer in the top left corner of its picture
+    (open_menu_with_pointer_home()), opens Startup with the focus on its first control (testloop.keys_to_open(),
+    PANEL_PLACE_ENTRY, with FAN_CONNECTOR, whether HOST's menu shows Cooling...), and returns the menu's picture once it
+    is steady (steady_picture()) and the panel's frame in it (panel_frame()). Raises CheckFailed where no panel shows."""
+    open_menu_with_pointer_home(host)
+    press_keys(host, testloop.keys_to_open(PANEL_PLACE_ENTRY, fan_connector))
+    picture = steady_picture(host)
+    frame = panel_frame(picture)
+    if frame is None:
+        raise CheckFailed("the Startup panel did not show")
+    return picture, frame
+
+
+def leave_menu(host):
+    """Closes the F12 menu on HOST with its panel open by ESCAPES_TO_CLOSE Escapes, the first of which closes the panel
+    (MenuInput::PanelKey() in interface/f12/menu_input.cpp), so that F12 opens the menu alone again, and waits until the
+    state events say it no longer shows (wait_for_menu())."""
+    for usage in [testloop.USAGE_ESCAPE] * ESCAPES_TO_CLOSE:
+        testloop.key(host, usage)
+    wait_for_menu(host, False)
+
+
+def saved_place(host, expected):
+    """The settings file's bytes on HOST once its PANEL_PLACE_KEY holds EXPECTED, a value or None for no value
+    (settled_file()). Raises CheckFailed with the value it holds where it does not hold EXPECTED within
+    SAVE_WAIT_SECONDS."""
+    text = settled_file(host, SETTINGS_ROUTE, lambda saved: stored_place(saved) == expected)
+    if text is None:
+        raise CheckFailed("the settings file keeps %s=%s rather than %s"
+                          % (PANEL_PLACE_KEY, stored_place(testloop.request(host, SETTINGS_ROUTE)), expected))
+    return text
+
+
+def panel_place_put_back(host, who, commit, originals, written):
+    """Puts HOST's settings file and previous.cfg back as ORIGINALS (menu_files_put_back()) and, where WRITTEN, where
+    the menu saved a place the files from before do not hold, starts the Pi again for WHO's lease into COMMIT
+    (restart_pi()), as the kernel keeps the place in memory and would save it again. Says how that went, as a clause."""
+    put_back = menu_files_put_back(host, originals)
+    if not written:
+        return put_back
+    try:
+        restart_pi(host, who, commit, False)
+    except testloop.TestLoopError as failure:
+        return "%s; the Pi did not start again: %s" % (put_back, failure)
+    return "%s, and the Pi started again" % put_back
+
+
+def move_startup(host, opened, frame, folder):
+    """Drags the Startup panel on HOST, open in the menu's picture OPENED at FRAME (open_startup()) with the pointer in
+    its corner, by its title bar by PANEL_DRAG_PIXELS: the pointer is taken to the bar (pointer_to()) and the drag's
+    mouse units are the pixels over the pixels a unit moved the pointer there (return_units()). Returns the panel's
+    frame once the picture is steady (steady_picture()) and the pixels in which the panel differs from before, with the
+    pointer's box left out (differences()). The pictures are files in FOLDER.
+
+    Raises CheckFailed where the panel is gone, did not move, changed its size or went outside the picture."""
+    width, height, _ = screens.picture(opened)
+    _, tip, scale = pointer_to(host, opened, pointer_target((frame[0], frame[1], frame[2] - frame[0])), folder)
+    drag(host, *return_units(PANEL_DRAG_PIXELS, scale))
+    moved = steady_picture(host)
+    moved_to = panel_frame(moved)
+    if moved_to is None:
+        raise CheckFailed("the Startup panel is gone after its title bar was dragged; pictures in %s" % folder)
+    shift = (moved_to[0] - frame[0], moved_to[1] - frame[1])
+    if moved_to != shifted_frame(frame, shift):
+        raise CheckFailed("the Startup panel at %s came out as %s after the drag; pictures in %s"
+                          % (frame, moved_to, folder))
+    if shift == (0, 0):
+        raise CheckFailed("the Startup panel at %s did not move when its title bar was dragged; pictures in %s"
+                          % (frame, folder))
+    if moved_to[0] < 0 or moved_to[1] < 0 or moved_to[2] > width or moved_to[3] > height:
+        raise CheckFailed("the Startup panel went outside the %dx%d picture to %s; pictures in %s"
+                          % (width, height, moved_to, folder))
+    relative_tip = (tip[0] - frame[0], tip[1] - frame[1])
+    count, box = differences(crop(opened, frame), crop(moved, moved_to), folder, [pointer_box(relative_tip)])
+    if count:
+        raise CheckFailed("the Startup panel moved by %d,%d, and %d of its pixels differ within %s; pictures in %s"
+                          % (shift[0], shift[1], count, box, folder))
+    return moved_to
+
+
+def require_panel_at(host, fan_connector, opened, frame, where, folder):
+    """Opens Startup on HOST (open_startup()) and requires it at FRAME, pixel for pixel the panel of OPENED's at its
+    first place (differences()), with WHERE saying when, as a clause of a failure. Closes the menu with the panel open
+    (leave_menu()). Raises CheckFailed where it opens elsewhere or differs; the pictures are files in FOLDER."""
+    reopened, reopened_frame = open_startup(host, fan_connector)
+    if reopened_frame != frame:
+        raise CheckFailed("the Startup panel opened at %s %s, not at %s; pictures in %s"
+                          % (reopened_frame, where, frame, folder))
+    first = panel_frame(opened)
+    count, box = differences(crop(opened, first), crop(reopened, reopened_frame), folder)
+    if count:
+        raise CheckFailed("the Startup panel opened at %s %s, and %d of its pixels differ within %s; pictures in %s"
+                          % (frame, where, count, box, folder))
+    leave_menu(host)
+
+
+def check_panel_place(host, who):
+    """The F12 menu's Startup panel dragged by its title bar and opened again where it was left, after a restart too.
+
+    The NeXT has to run in NeXTSTEP with no menu showing (require_nextstep_without_menu()), and the settings file and
+    previous.cfg are kept. Startup is opened (open_startup()) and dragged by PANEL_DRAG_PIXELS (move_startup()): it has
+    to move, stay inside the picture and be the same panel pixel for pixel. Closing the menu has to save its top left
+    corner as PANEL_PLACE_KEY (saved_place()). The Pi is started again (restart_pi()), and Startup has to open where it
+    was left (require_panel_at()). The two files are then put back and the Pi started once more
+    (panel_place_put_back()), after which Startup has to open where it first was. A step that fails puts them back as
+    well, and says so with how the menu was closed (menu_closed()). The pictures are kept in a folder of their own only
+    where a step failed."""
+    require_nextstep_without_menu(host)
+    originals = {route: testloop.request(host, route) for route in (SETTINGS_ROUTE, EMULATOR_CONFIG_ROUTE)}
+    first_place = stored_place(originals[SETTINGS_ROUTE])
+    status = testloop.status(host)
+    commit = status.get("commit")
+    fan_connector = testloop.fan_connector(status.get("model", ""))
+    folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % "panel-place")
+    written = False
+    try:
+        opened, frame = open_startup(host, fan_connector)
+        moved_to = move_startup(host, opened, frame, folder)
+        close_menu(host)
+        written = True
+        saved_place(host, place_text(moved_to))
+        restart_pi(host, who, commit, False)
+        require_panel_at(host, fan_connector, opened, moved_to, "after a restart", folder)
+        saved_place(host, place_text(moved_to))
+        restored = panel_place_put_back(host, who, commit, originals, written)
+        written = False
+        require_panel_at(host, fan_connector, opened, frame, "once the files were put back", folder)
+        saved_place(host, first_place)
+    except testloop.TestLoopError as failure:
+        raise CheckFailed("%s; %s; %s" % (failure, menu_closed(host),
+                                          panel_place_put_back(host, who, commit, originals, written))) from failure
+    except Exception:
+        # A fault of the check itself still leaves the Pi with its menu closed and its files and memory as they were.
+        menu_closed(host)
+        panel_place_put_back(host, who, commit, originals, written)
+        raise
+    shutil.rmtree(folder)
+    shift = (moved_to[0] - frame[0], moved_to[1] - frame[1])
+    return ("Startup %dx%d dragged from %d,%d by %d,%d, the same pixel for pixel, %s=%s saved, opened there after a "
+            "restart and at %d,%d again once the files were put back (%s); %s"
+            % (frame[2] - frame[0], frame[3] - frame[1], frame[0], frame[1], shift[0], shift[1], PANEL_PLACE_KEY,
+               place_text(moved_to), frame[0], frame[1], restored, menu_files_put_back(host, originals)))
 
 
 def wifi_fault(wifi):
@@ -5935,7 +6144,8 @@ CHECKS = {"network": check_network, "usb": check_usb, "cores": check_cores, "men
 # The checks that need the session as well, by their name on the command line: they shut NeXTSTEP down and start the
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
 # where they fail (run_check()).
-SESSION_CHECKS = {"restart": check_restart, "address": check_address, "utcp": check_utcp, "wifi": check_wifi,
+SESSION_CHECKS = {"restart": check_restart, "address": check_address, "panel-place": check_panel_place,
+                  "utcp": check_utcp, "wifi": check_wifi,
                   "arm-boost": check_arm_boost, "terminal": check_terminal, "software-download": check_software_download,
                   "system-fetch": check_system_fetch, "held-restore": check_held_restore,
                   "admin-client": check_admin_client,

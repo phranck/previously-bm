@@ -2304,7 +2304,8 @@ class MenuKeysTest(unittest.TestCase):
     files back after it, also where a step failed."""
 
     def setUp(self):
-        for name, value in (("SAVE_WAIT_SECONDS", QUICK_SECONDS), ("SAVE_POLL_SECONDS", QUICK_POLL_SECONDS)):
+        for name, value in (("SAVE_WAIT_SECONDS", QUICK_SECONDS), ("SAVE_POLL_SECONDS", QUICK_POLL_SECONDS),
+                            ("SAVE_SETTLE_SECONDS", QUICK_POLL_SECONDS)):
             quick = unittest.mock.patch.object(checks, name, value)
             quick.start()
             self.addCleanup(quick.stop)
@@ -2367,6 +2368,20 @@ class MenuKeysTest(unittest.TestCase):
         self.stand_in(turn)
         self.assertEqual(checks.check_value(PI, SWAP), "Machine: [Keyboard] bSwapCmdAlt FALSE to TRUE and back, "
                                                        "the save also wrote [Dimension] bI860Thread")
+
+    def test_the_file_is_first_read_once_the_save_is_done(self):
+        # As on next4, where a reading 10 ms after the menu closed held previously.cfg open, so the save could not
+        # rename it and the file was not saved (2026-11-28).
+        events = []
+
+        def request(host, route):
+            events.append(route)
+            return SETTINGS_TEXT
+
+        with unittest.mock.patch.object(testloop, "request", request), \
+                unittest.mock.patch.object(checks.time, "sleep", events.append):
+            self.assertEqual(checks.settled_file(PI, checks.SETTINGS_ROUTE, lambda text: True), SETTINGS_TEXT)
+        self.assertEqual(events[0], checks.SAVE_SETTLE_SECONDS)
 
     def test_a_value_the_keys_do_not_change_fails(self):
         self.stand_in(lambda files, value, arrow, number: None)
@@ -3940,6 +3955,44 @@ class TitleBarTest(unittest.TestCase):
         self.assertEqual(checks.title_bar(bytes(ppm)), (100, 20, 350))
 
 
+def panel_picture(frame, width=MENU_PICTURE_WIDTH, height=MENU_PICTURE_HEIGHT):
+    """The menu's picture, WIDTH by HEIGHT pixels, with the menu's title bar in its top left corner and a panel's black
+    frame line at FRAME, (left, top, right, bottom), as DrawFrameLine() draws it."""
+    ppm = paint(picture(width, height), 0, 0, MENU_WIDTH, MENU_TITLE_ROWS, checks.BLACK)
+    left, top, right, bottom = frame
+    for box in ((left, top, right, top + 1), (left, bottom - 1, right, bottom), (left, top, left + 1, bottom),
+                (right - 1, top, right, bottom)):
+        paint(ppm, *box, checks.BLACK)
+    return bytes(ppm)
+
+
+class PanelPlaceTest(unittest.TestCase):
+    """The panel-place check finds the F12 menu's panel in its picture, and reads and writes the place it is saved
+    at."""
+
+    # The Startup panel where the menu lays it out, as (left, top, right, bottom).
+    STARTUP = (126, 8, 754, 322)
+
+    def test_the_panel_is_found_beside_the_menu(self):
+        self.assertEqual(checks.panel_frame(panel_picture(self.STARTUP)), self.STARTUP)
+
+    def test_a_panel_right_of_the_docks_column_is_found_in_a_wide_picture(self):
+        frame = (480, 300, 1108, 614)
+        self.assertEqual(checks.panel_frame(panel_picture(frame, WIDTH, HEIGHT)), frame)
+
+    def test_the_menu_alone_has_no_panel(self):
+        self.assertIsNone(checks.panel_frame(bytes(paint(picture(MENU_PICTURE_WIDTH, MENU_PICTURE_HEIGHT), 0, 0,
+                                                         MENU_WIDTH, MENU_TITLE_ROWS, checks.BLACK))))
+
+    def test_the_place_is_the_frames_top_left_corner_as_the_settings_file_holds_it(self):
+        self.assertEqual(checks.place_text(self.STARTUP), "126,8")
+        self.assertEqual(checks.stored_place(b"volume=90\npanel_startup_at = 166,68\n"), "166,68")
+        self.assertIsNone(checks.stored_place(b"volume=90\npanel_info_at=1,2\n"))
+
+    def test_a_frame_moves_by_its_shift(self):
+        self.assertEqual(checks.shifted_frame(self.STARTUP, (40, -8)), (166, 0, 794, 314))
+
+
 class PointerTest(unittest.TestCase):
     """The pointer's target, its box, and the drag's direction towards the middle of the screen."""
 
@@ -4225,6 +4278,32 @@ class DifferencesTest(unittest.TestCase):
                 unittest.mock.patch.object(checks, "move"):
             returned, found_bar, tip = checks.grab_title_bar(PI, self.folder)
         self.assertEqual((returned, found_bar, tip), (bytes(second), (BAR_LEFT, BAR_TOP, BAR_WIDTH), target))
+
+    def test_the_pointer_comes_to_its_target_and_gives_the_pixels_a_unit_moved_it(self):
+        target = (300, 200)
+        landed = (250, 150)
+        home = picture()
+        moves = []
+        with unittest.mock.patch.object(testloop, "screenshot",
+                                        side_effect=[bytes(arrow(home, landed)), bytes(arrow(home, target))]), \
+                unittest.mock.patch.object(checks, "move", lambda host, dx, dy: moves.append((dx, dy))):
+            _, tip, scale = checks.pointer_to(PI, bytes(home), target, self.folder)
+        # Each move measures the pixels a unit moved the pointer again, and the last measure is the one returned.
+        first = tuple(round(axis / checks.FIRST_POINTER_SCALE) for axis in target)
+        first_scale = (landed[0] / first[0], landed[1] / first[1])
+        second = tuple(round((target[axis] - landed[axis]) / first_scale[axis]) for axis in (0, 1))
+        self.assertEqual(tip, target)
+        self.assertEqual(moves, [first, second])
+        self.assertEqual(scale, tuple((target[axis] - landed[axis]) / second[axis] for axis in (0, 1)))
+
+    def test_a_pointer_that_does_not_get_there_fails(self):
+        home = picture()
+        landed = bytes(arrow(home, (250, 150)))
+        with unittest.mock.patch.object(testloop, "screenshot", return_value=landed), \
+                unittest.mock.patch.object(checks, "move"), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.pointer_to(PI, bytes(home), (600, 400), self.folder)
+        self.assertIn("not to (600, 400)", str(raised.exception))
 
 
 @unittest.skipUnless(checks.CONNECTION_INFO_OPTION, "this system's sockets give no TCP_CONNECTION_INFO")

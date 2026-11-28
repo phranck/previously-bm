@@ -11,9 +11,11 @@
 #include "interface/f12/menu_layout.hpp"
 #include "interface/f12/menu_picture.hpp"
 #include "interface/f12/menu_structure.hpp"
+#include "interface/f12/panel_place.hpp"
 #include "interface/nextstep/browser.hpp"
 #include "interface/nextstep/scrolled_list.hpp"
 #include "interface/nextstep/slider.hpp"
+#include "interface/nextstep/window.hpp"
 
 #include "prvsly_kit_tokens.hpp"
 
@@ -220,17 +222,52 @@ Target ChooserTarget(const MenuInput &input, Action action, nextstep::Point pixe
   return ChoosesFromList(action) ? ListTarget(box, input, pixel) : BrowserTarget(box, input.Browser(), pixel);
 }
 
+/**
+ * @brief Where a pixel of the picture lies in a panel's layout, which may
+ *        stand moved (`panel_place.hpp`).
+ * @param layout The panel's layout.
+ * @param frame Where its frame stands (`PanelFrame()`).
+ * @param pixel The pixel, in the picture.
+ * @return It moved back by the panel's shift (`PanelShift()`).
+ */
+nextstep::Point InLayout(const PanelLayout &layout, const nextstep::Rect &frame, nextstep::Point pixel) {
+  const nextstep::Point shift = PanelShift(layout, frame);
+  return {.column = pixel.column - shift.column, .row = pixel.row - shift.row};
+}
+
+/**
+ * @brief What a press inside a panel's frame lands on.
+ * @param panel The panel.
+ * @param values The values.
+ * @param layout Its layout as it is shown.
+ * @param pixel The pixel, in the layout (`InLayout()`).
+ * @return The target of the first part under it that takes a press; nothing
+ *         for none.
+ */
+Target PanelTarget(PanelId panel, const MenuValues &values, const PanelLayout &layout, nextstep::Point pixel) {
+  for (const Part &part : layout.parts) {
+    if (Contains(part.box, pixel)) {
+      if (const Target target = PartTarget(panel, values, part, pixel); target.kind != Target::Kind::None) {
+        return target;
+      }
+    }
+  }
+  return {};
+}
+
 }  // namespace
 
-Target DragTargetAt(const MenuInput &input, const MenuValues &values, nextstep::Point pixel) {
+Target DragTargetAt(const MenuInput &input, const MenuValues &values, MenuSize area, nextstep::Point pixel) {
   const Control *dragged = input.Dragging();
   const std::optional<PanelId> panel = input.OpenPanel();
   if (dragged == nullptr || !panel) {
     return {};
   }
-  for (const Part &part : ShownLayoutOf(*panel, values).parts) {
+  const PanelLayout &layout = ShownLayoutOf(*panel, values);
+  const nextstep::Point in_layout = InLayout(layout, PanelFrame(layout, values.PanelPlace(*panel), area), pixel);
+  for (const Part &part : layout.parts) {
     if (part.kind == PartKind::Slider && ControlOf(*panel, part.setting) == dragged) {
-      return Clicked(dragged, SliderStep(part, *dragged, values, pixel), values);
+      return Clicked(dragged, SliderStep(part, *dragged, values, in_layout), values);
     }
   }
   return {};
@@ -245,6 +282,18 @@ Target TargetAt(const MenuInput &input, const MenuValues &values, MenuSize area,
   if (const std::optional<Action> choosing = input.Choosing()) {
     return ChooserTarget(input, *choosing, in_mockup);
   }
+  // The panel is drawn over the menu, so a panel moved onto the menu's
+  // entries takes the press before they do.
+  if (const std::optional<PanelId> panel = input.OpenPanel()) {
+    const PanelLayout &layout = ShownLayoutOf(*panel, values);
+    const nextstep::Rect frame = PanelFrame(layout, values.PanelPlace(*panel), area);
+    if (Contains(nextstep::TitleBarOf(frame), pixel)) {
+      return {.kind = Target::Kind::TitleBar};
+    }
+    if (Contains(frame, pixel)) {
+      return PanelTarget(*panel, values, layout, InLayout(layout, frame, pixel));
+    }
+  }
   // The entries there now stand one a row from the top, so a row's box is
   // the entry shown at that row, and the rows past the last shown are none.
   const std::span<const Box> rows = MenuEntryBoxes();
@@ -252,17 +301,6 @@ Target TargetAt(const MenuInput &input, const MenuValues &values, MenuSize area,
   for (std::size_t row = 0; row < rows.size() && row < shown.count; ++row) {
     if (Contains(At(rows, row), pixel)) {
       return {.kind = Target::Kind::Entry, .entry = static_cast<int>(At(std::span{shown.indexes}, row))};
-    }
-  }
-  const std::optional<PanelId> panel = input.OpenPanel();
-  if (!panel) {
-    return {};
-  }
-  for (const Part &part : ShownLayoutOf(*panel, values).parts) {
-    if (Contains(part.box, pixel)) {
-      if (const Target target = PartTarget(*panel, values, part, pixel); target.kind != Target::Kind::None) {
-        return target;
-      }
     }
   }
   return {};

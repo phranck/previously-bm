@@ -52,6 +52,7 @@
 #include "interface/f12/menu_target.hpp"
 #include "interface/f12/menu_values.hpp"
 #include "interface/f12/network/network_panel.hpp"
+#include "interface/f12/panel_place.hpp"
 #include "interface/nextstep/canvas.hpp"
 
 #include <algorithm>
@@ -161,6 +162,10 @@ struct Menu {
   /// (`ShowArmBoost()`), against which `WriteArmBoost()` tells a change;
   /// `false` at the start.
   bool arm_boost_shown = false;
+  /// The panel whose title bar the left button holds, and where its frame
+  /// and the pointer stood as the button was pressed; none at the start and
+  /// once the button is let go (`EndPanelDrag()`).
+  std::optional<PanelDrag> panel_drag{};
 };
 
 /// The menu.
@@ -588,13 +593,18 @@ void ApplyChange(Setting changed) {
   }
 }
 
-/** @brief Fills the Startup panel's boot screen and the Display, Sound,
- *         Network, Administration and Cooling panels' values from Previously's own
- *         settings, the emulator's volume, the Wi-Fi file and the HTTP
- *         admin's start counter, as the menu opens (`NetworkPanel::Show()`,
+/** @brief Fills where each panel was left (`panel_place.hpp`), the Startup
+ *         panel's boot screen and the Display, Sound, Network, Administration
+ *         and Cooling panels' values from Previously's own settings, the
+ *         emulator's volume, the Wi-Fi file and the HTTP admin's start
+ *         counter, as the menu opens (`NetworkPanel::Show()`,
  *         `AdministrationPanel::Show()`). */
 void ShowPreviouslySettings() {
   MenuValues &values = s_Menu.values;
+  for (std::size_t index = 0; index < kPanelCount; ++index) {
+    const auto id = static_cast<PanelId>(index);
+    values.SetPanelPlace(id, ParsePanelPlace(prvsly_setting_text(PanelPlaceKey(id), nullptr)));
+  }
   s_Menu.network.Show(values);
   s_Menu.administration.Show(values);
   values.SetOn(Setting::BootScreen, boot::BootScreenOn());
@@ -686,10 +696,44 @@ Next Take(int usage) {
 }
 
 /**
+ * @brief Keeps where the panel being dragged by its title bar was let go, as
+ *        one of Previously's own settings, which the menu saves to the card
+ *        as it closes, and ends the drag; nothing while no panel is dragged.
+ */
+void EndPanelDrag() {
+  if (!s_Menu.panel_drag) {
+    return;
+  }
+  const PanelId panel = s_Menu.panel_drag->panel;
+  s_Menu.panel_drag.reset();
+  if (const std::optional<nextstep::Point> place = s_Menu.values.PanelPlace(panel)) {
+    SetSetting(PanelPlaceKey(panel), PanelPlaceTextOf(*place).CString());
+  }
+}
+
+/**
+ * @brief Starts dragging the open panel by its title bar.
+ * @param tip Where the pointer's tip was pressed, in the picture.
+ * @return `Next::Stay`: the panel moves with the pointer's first move.
+ */
+Next StartPanelDrag(nextstep::Point tip) {
+  if (const std::optional<PanelId> panel = s_Menu.input.OpenPanel()) {
+    const PanelLayout &layout = ShownLayoutOf(*panel, s_Menu.values);
+    s_Menu.panel_drag = PanelDrag{.panel = *panel,
+                                  .frame = PanelFrame(layout, s_Menu.values.PanelPlace(*panel), ThePicture().Area()),
+                                  .pressed = tip};
+  }
+  return Next::Stay;
+}
+
+/**
  * @brief Moves the pointer as the mouse moved, and gives the left button's
  *        press to the menu as a click at the pointer's tip, the pointer's
  *        moves with the button held as a drag of the slider the press was
- *        on, and its letting go as the end of the drag.
+ *        on, and its letting go as the end of the drag. A press on the open
+ *        panel's title bar drags the panel instead, wholly inside the
+ *        picture, and its letting go keeps where it stands
+ *        (`EndPanelDrag()`).
  * @return What the menu asks for after it; `Next::Stay` without a mouse,
  *         after a move alone, while the button is held and the pointer
  *         still, and after the button let go.
@@ -697,11 +741,21 @@ Next Take(int usage) {
 Next TakeMouse() {
   const MouseStep mouse = ThePicture().TakeMouse();
   switch (mouse.step) {
-    case ButtonStep::Pressed:
-      return NextOf(s_Menu.input.Click(TargetAt(s_Menu.input, s_Menu.values, ThePicture().Area(), mouse.tip)));
+    case ButtonStep::Pressed: {
+      const Target target = TargetAt(s_Menu.input, s_Menu.values, ThePicture().Area(), mouse.tip);
+      if (target.kind == Target::Kind::TitleBar) {
+        return StartPanelDrag(mouse.tip);
+      }
+      return NextOf(s_Menu.input.Click(target));
+    }
     case ButtonStep::Dragged:
-      return NextOf(s_Menu.input.Drag(DragTargetAt(s_Menu.input, s_Menu.values, mouse.tip)));
+      if (s_Menu.panel_drag) {
+        s_Menu.values.SetPanelPlace(s_Menu.panel_drag->panel, DraggedPlace(*s_Menu.panel_drag, mouse.tip, ThePicture().Area()));
+        return Next::Draw;
+      }
+      return NextOf(s_Menu.input.Drag(DragTargetAt(s_Menu.input, s_Menu.values, ThePicture().Area(), mouse.tip)));
     case ButtonStep::Released:
+      EndPanelDrag();
       s_Menu.input.Release();
       break;
     case ButtonStep::None:
@@ -729,6 +783,7 @@ Next TakeKeys() {
 
 /**
  * @brief Puts what the menu chose into effect once it has closed, after
+ *        keeping where a panel still dragged stands (`EndPanelDrag()`) and
  *        clearing both admin password entries: the admin's start counter
  *        reset where the web UI was switched on (`AdministrationPanel::Write()`),
  *        what the Network panel changed (`NetworkPanel::Write()`), its connection as
@@ -744,6 +799,8 @@ Next TakeKeys() {
  * it a second time.
  */
 void Finish() {
+  // A panel still held by its title bar as the menu closes stays where it is.
+  EndPanelDrag();
   ClearAdminPasswordEntries();
   s_Menu.administration.Write(s_Menu.values);
   if (const char *connection = s_Menu.network.Write(s_Menu.values)) {

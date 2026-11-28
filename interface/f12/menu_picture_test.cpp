@@ -13,8 +13,9 @@
 // and the models the chosen one doesn't come in disabled, the keyboard's
 // ring round a button and the time zone, a reading cut where its field ends, the drawing
 // of the board in the Info panel's portrait, Choose ROM...'s panel with the
-// card's ROMs and the machine's picture, a message on the desk alone, and
-// the picture at every size the menu's area takes, up to 1120 by 832.
+// card's ROMs and the machine's picture, a message on the desk alone, the
+// picture at every size the menu's area takes, up to 1120 by 832, and a
+// panel drawn where it was left.
 // Each check but the portrait's compares two pictures that differ in one
 // value, so it holds whatever the kit's parts look like; the portrait's
 // compares it with the drawing.
@@ -857,6 +858,34 @@ void TestAreas() {
   }
 }
 
+/** @brief A panel left elsewhere is drawn there whole, the desk where it stood, and back where the layout puts it while the place does not fit. */
+void TestMovedPanel() {
+  namespace nextstep = prvsly::nextstep;
+  constexpr f12::MenuSize kLargest{.width = f12::kAreaWidthMax, .height = f12::kAreaHeightMax};
+  constexpr nextstep::Point kShift{.column = 200, .row = 100};
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kStartup);
+  const Picture laid_out = DrawIn(kLargest, input, values);
+  const f12::PanelLayout &layout = f12::LayoutOf(f12::PanelId::Startup);
+  const nextstep::Rect frame = f12::Snapped(layout.frame);
+  values.SetPanelPlace(f12::PanelId::Startup, nextstep::Point{.column = frame.left + kShift.column, .row = frame.top + kShift.row});
+  const Picture moved = DrawIn(kLargest, input, values);
+  bool same = true;
+  for (int row = frame.top; same && row < frame.top + frame.height; ++row) {
+    for (int column = frame.left; same && column < frame.left + frame.width; ++column) {
+      same = PixelIn(moved, kLargest, {.column = column + kShift.column, .row = row + kShift.row}) ==
+             PixelIn(laid_out, kLargest, {.column = column, .row = row});
+    }
+  }
+  const std::uint16_t desk = nextstep::Color565(kit::kDesktop);
+  Check(same && PixelIn(moved, kLargest, {.column = frame.left + 2, .row = frame.top + 2}) == desk, kName,
+        "a panel left elsewhere is drawn there whole, its parts with it, and the desk shows where it stood");
+  values.SetPanelPlace(f12::PanelId::Startup, nextstep::Point{.column = kLargest.width - (frame.width / 2), .row = frame.top});
+  Check(DrawIn(kLargest, input, values) == laid_out, kName, "a place where it would not lie wholly inside the picture leaves it where the layout puts it");
+}
+
 }  // namespace
 
 int main() {
@@ -883,5 +912,6 @@ int main() {
   TestBoard();
   TestMessage();
   TestAreas();
+  TestMovedPanel();
   return prvsly::test::Finish();
 }

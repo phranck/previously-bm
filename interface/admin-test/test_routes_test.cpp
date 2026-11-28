@@ -93,6 +93,8 @@ public:
   std::uint32_t period_asked = 0;                               ///< The period of the last `StartProfile()`; `0` before the first.
   bool hold_taken = true;                                       ///< What `HoldCard()` gives; `true` by default, `false` as while an earlier hold is not taken yet.
   std::uint32_t hold_asked = 0;                                 ///< The milliseconds of the last `HoldCard()`; `0` before the first.
+  bool log_hold_taken = true;                                   ///< What `HoldLog()` gives; `true` by default, `false` as while an earlier hold is not taken yet.
+  std::uint32_t log_hold_asked = 0;                             ///< The milliseconds of the last `HoldLog()`; `0` before the first.
   std::string asked;                                            ///< The last call as `name:query`; empty at the start.
 
   /**
@@ -234,6 +236,13 @@ public:
     return hold_taken;
   }
 
+  /** @brief Asks for a hold of the log file's writer. @param ms How long, kept in `log_hold_asked`. @return `log_hold_taken`. */
+  bool HoldLog(std::uint32_t ms) override {
+    asked = "log-hold";
+    log_hold_asked = ms;
+    return log_hold_taken;
+  }
+
   /** @brief Stops the profile. @return `stopped`. */
   ProfileStopped StopProfile() override {
     asked = "profile-stop";
@@ -364,7 +373,7 @@ void Serve(TestRoutes &routes, Method method, std::string_view target, std::stri
 void TestWhichRoutesExist() {
   Rig rig;
   const std::array<std::string_view, 3> reads{"/api/test/screen", "/api/test/log", "/api/test/profile"};
-  const std::array<std::string_view, 6> writes{"/api/test/key", "/api/test/mouse", "/api/test/card", "/api/test/profile-start", "/api/test/profile-stop", "/api/test/card-hold"};
+  const std::array<std::string_view, 7> writes{"/api/test/key", "/api/test/mouse", "/api/test/card", "/api/test/profile-start", "/api/test/profile-stop", "/api/test/card-hold", "/api/test/log-hold"};
   for (const std::string_view path : reads) {
     Check(rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kNone, kName,
           "what is read is for a session, with GET only");
@@ -773,31 +782,71 @@ void TestDownloadingAProfile() {
   Check(again.answer.Status() == 200 && again.answer.Source() != nullptr, kName, "a download the machine refused holds no body back from the next one");
 }
 
-void TestHoldingTheCard() {
+/** @brief What a hold's route is tested with: its path, what the machine records of it, its range and its reasons. */
+struct HoldRoute {
+  std::string path;                                ///< The route's path.
+  std::string asked;                               ///< What the machine records as `asked` for a call of the hold.
+  std::uint32_t ms_min = 0;                        ///< The shortest hold the route takes; `0` by default.
+  std::uint32_t ms_max = 0;                        ///< The longest hold the route takes; `0` by default.
+  std::string reason_query;                        ///< The reason of a request the route does not take.
+  std::string reason_ms;                           ///< The reason of an `ms` that is no such number.
+  std::string reason_pending;                      ///< The reason of a hold while the one before is not taken.
+  bool FakeMachine::*taken = nullptr;              ///< The fake's flag of whether a hold is taken: `hold_taken` or `log_hold_taken`.
+  std::uint32_t FakeMachine::*asked_ms = nullptr;  ///< The fake's record of the last hold's milliseconds: `hold_asked` or `log_hold_asked`.
+};
+
+/**
+ * @brief Tests a route that holds something for `ms` milliseconds: the lengths it takes, the lengths and queries it refuses, and a hold the machine has not taken yet.
+ * @param route The route and what it is tested against.
+ */
+void TestHolding(const HoldRoute &route) {
   Rig rig;
-  const std::string hold = "/api/test/card-hold";
-  const std::array<std::pair<std::string_view, std::uint32_t>, 4> lengths{
-      {{"250", 250}, {"1", prvsly::admin::kCardHoldMsMin}, {"2000", prvsly::admin::kCardHoldMsMax}, {"0001", prvsly::admin::kCardHoldMsMin}}};
+  const std::string &hold = route.path;
+  const std::array<std::pair<std::string_view, std::uint32_t>, 4> lengths{{{"250", 250}, {"1", route.ms_min}, {"2000", route.ms_max}, {"0001", route.ms_min}}};
   for (const auto &[text, ms] : lengths) {
     Served held;
     Serve(rig.routes, Method::kPost, hold + "?ms=" + std::string(text), {}, held);
-    Check(held.answer.Status() == 200 && held.Has("{\"ok\":true}") && rig.machine.asked == "card-hold" && rig.machine.hold_asked == ms, kName,
+    Check(held.answer.Status() == 200 && held.Has("{\"ok\":true}") && rig.machine.asked == route.asked && rig.machine.*route.asked_ms == ms, kName,
           "a hold from the shortest to the longest, in up to four digits, goes to the machine and is answered ok");
   }
   const std::array<std::string_view, 10> not_lengths{"ms", "ms=", "ms=0", "ms=2001", "ms=00001", "ms=-5", "ms=+5", "ms=0x10", "ms=1.5", "ms=%35"};
   for (const std::string_view query : not_lengths) {
-    Check(RefusedUnasked(rig, Method::kPost, hold + "?" + std::string(query), {}, 400, "test.card-hold-ms"), kName,
-          "a length that is not one to four decimal digits of a number in the range is refused, and the card is not held");
+    Check(RefusedUnasked(rig, Method::kPost, hold + "?" + std::string(query), {}, 400, route.reason_ms), kName,
+          "a length that is not one to four decimal digits of a number in the range is refused, and nothing is held");
   }
   const std::array<std::string_view, 4> other_queries{"Ms=5", "period_us=5", "ms=5&ms=6", "id=1&ms=5"};
   for (const std::string_view query : other_queries) {
-    Check(RefusedUnasked(rig, Method::kPost, hold + "?" + std::string(query), {}, 400, "test.card-hold-query"), kName,
-          "another key and a second parameter are refused, and the card is not held");
+    Check(RefusedUnasked(rig, Method::kPost, hold + "?" + std::string(query), {}, 400, route.reason_query), kName,
+          "another key and a second parameter are refused, and nothing is held");
   }
-  Check(RefusedUnasked(rig, Method::kPost, hold, {}, 400, "test.card-hold-query"), kName, "a hold without a length is refused");
-  Check(RefusedUnasked(rig, Method::kPost, hold + "?ms=5", "{}", 400, "test.card-hold-query"), kName, "a hold with a body is refused");
-  rig.machine.hold_taken = false;
-  Check(RefusedByMachine(rig, Method::kPost, hold + "?ms=5", 409, "test.card-hold-pending"), kName, "a hold while the one before is not taken yet is a conflict");
+  Check(RefusedUnasked(rig, Method::kPost, hold, {}, 400, route.reason_query), kName, "a hold without a length is refused");
+  Check(RefusedUnasked(rig, Method::kPost, hold + "?ms=5", "{}", 400, route.reason_query), kName, "a hold with a body is refused");
+  rig.machine.*route.taken = false;
+  Check(RefusedByMachine(rig, Method::kPost, hold + "?ms=5", 409, route.reason_pending), kName, "a hold while the one before is not taken yet is a conflict");
+}
+
+void TestHoldingTheCard() {
+  TestHolding({.path = "/api/test/card-hold",
+               .asked = "card-hold",
+               .ms_min = prvsly::admin::kCardHoldMsMin,
+               .ms_max = prvsly::admin::kCardHoldMsMax,
+               .reason_query = "test.card-hold-query",
+               .reason_ms = "test.card-hold-ms",
+               .reason_pending = "test.card-hold-pending",
+               .taken = &FakeMachine::hold_taken,
+               .asked_ms = &FakeMachine::hold_asked});
+}
+
+void TestHoldingTheLog() {
+  TestHolding({.path = "/api/test/log-hold",
+               .asked = "log-hold",
+               .ms_min = prvsly::admin::kLogHoldMsMin,
+               .ms_max = prvsly::admin::kLogHoldMsMax,
+               .reason_query = "test.log-hold-query",
+               .reason_ms = "test.log-hold-ms",
+               .reason_pending = "test.log-hold-pending",
+               .taken = &FakeMachine::log_hold_taken,
+               .asked_ms = &FakeMachine::log_hold_asked});
 }
 
 void TestRestartingWithTheStartsKept() {
@@ -911,6 +960,7 @@ int main() {
   TestReadingTheFirmwareSettings();
   TestReplacingTheFirmwareSettings();
   TestHoldingTheCard();
+  TestHoldingTheLog();
   TestRestartingWithTheStartsKept();
   TestTheLog();
   TestEveryBodyLentIsBusy();

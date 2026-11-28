@@ -108,7 +108,7 @@ struct ExpectedTool {
 };
 
 /// Every approved read, native control and existing power operation, of both builds.
-constexpr std::array<ExpectedTool, 32> kExpected{{
+constexpr std::array<ExpectedTool, 33> kExpected{{
     {"get_health", Method::kGet, "/api/health", RouteAccess::kPublic, Owner::kFrame},
     {"get_status", Method::kGet, "/api/status", RouteAccess::kSession, Owner::kMachine},
     {"get_session", Method::kGet, "/api/session", RouteAccess::kPublic, Owner::kFrame},
@@ -128,6 +128,7 @@ constexpr std::array<ExpectedTool, 32> kExpected{{
     {"stop_profile", Method::kPost, "/api/test/profile-stop", RouteAccess::kSession, Owner::kTest},
     {"get_profile", Method::kGet, "/api/test/profile", RouteAccess::kSession, Owner::kTest},
     {"hold_card", Method::kPost, "/api/test/card-hold", RouteAccess::kSession, Owner::kTest},
+    {"hold_log", Method::kPost, "/api/test/log-hold", RouteAccess::kSession, Owner::kTest},
     {"get_system_state", Method::kGet, "/api/test/system-state", RouteAccess::kSession, Owner::kSystem},
     {"watch_state", Method::kGet, "/api/test/events", RouteAccess::kSession, Owner::kSystem, "state"},
     {"start_from_disk", Method::kPost, "/api/test/start-from-disk", RouteAccess::kSession, Owner::kSystem},
@@ -280,6 +281,12 @@ public:
 
   /** @brief Holds no card. @param ms How long, which it does not read. @return `true`, as if the hold were asked for. */
   [[nodiscard]] bool HoldCard(std::uint32_t ms) override {
+    static_cast<void>(ms);
+    return true;
+  }
+
+  /** @brief Holds no log writer. @param ms How long, which it does not read. @return `true`, as if the hold were asked for. */
+  [[nodiscard]] bool HoldLog(std::uint32_t ms) override {
     static_cast<void>(ms);
     return true;
   }
@@ -699,6 +706,16 @@ void TestInputSchemas() {
             Member(hold_ms, "maxLength").value_or(prvsly::json::Value(document, 0)).Integer() == static_cast<std::int64_t>(longest_hold.size()) &&
             Contains(Member(Member(hold, "inputs"), "required"), "ms"),
         kName, "the card hold is a required query argument of as many digits as the longest hold has");
+  const std::optional<prvsly::json::Value> log_hold = tools ? FindTool(*tools, "hold_log") : std::nullopt;
+  const std::optional<prvsly::json::Value> log_hold_ms = Member(Member(Member(log_hold, "inputs"), "properties"), "ms");
+  const std::string longest_log_hold = std::to_string(prvsly::admin::kLogHoldMsMax);
+  Check(TextOf(Member(log_hold_ms, "description")) == "The milliseconds the log writer waits before its next piece of the log file, from " + std::to_string(prvsly::admin::kLogHoldMsMin) + " to " +
+                                                          longest_log_hold + ".",
+        kName, "the log hold's description names the range the route has");
+  Check(TextOf(Member(log_hold_ms, "type")) == "string" && TextOf(Member(log_hold_ms, "pattern")) == "^[0-9]{1," + std::to_string(longest_log_hold.size()) + "}$" &&
+            Member(log_hold_ms, "maxLength").value_or(prvsly::json::Value(document, 0)).Integer() == static_cast<std::int64_t>(longest_log_hold.size()) &&
+            Contains(Member(Member(log_hold, "inputs"), "required"), "ms"),
+        kName, "the log hold is a required query argument of as many digits as the longest hold has");
   const std::optional<prvsly::json::Value> restart = tools ? FindTool(*tools, "restart_next") : std::nullopt;
   const std::optional<prvsly::json::Value> restart_inputs = Member(restart, "inputs");
   Check(Member(restart_inputs, "properties") && Member(restart_inputs, "properties")->Size() == 0, kName, "a no-argument action accepts no properties");

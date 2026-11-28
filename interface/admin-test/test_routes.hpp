@@ -1,6 +1,6 @@
 /**
  * @file test_routes.hpp
- * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, of the admin password, of a downloaded CD image, of a fetched system's disk and of a copy of a disk, a test disk written under a system's name, the firmware settings read and replaced, a profile started, stopped and handed over, a hold of the card by the emulator's core, and a restart that keeps the admin's start counter.
+ * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, of the admin password, of a downloaded CD image, of a fetched system's disk and of a copy of a disk, a test disk written under a system's name, the firmware settings read and replaced, a profile started, stopped and handed over, a hold of the card by the emulator's core, a hold of the log file's writer, and a restart that keeps the admin's start counter.
  *
  * They let anyone signed in operate NeXTSTEP, so a release never has them
  * (`docs/adr/0007`). Every route needs a session; the
@@ -29,6 +29,7 @@
  * | `POST /api/test/profile-stop`         | Stops the profile and answers its figures (`TestMachine::StopProfile()`). |
  * | `GET /api/test/profile`               | The stopped recording as `application/octet-stream` (`TestMachine::OpenProfile()`). |
  * | `POST /api/test/card-hold?ms`         | Has the emulator's core hold the card for `ms` milliseconds (`TestMachine::HoldCard()`). |
+ * | `POST /api/test/log-hold?ms`          | Has the core that writes the log file wait `ms` milliseconds before its next piece (`TestMachine::HoldLog()`). |
  * | `POST /api/test/restart-keeping-starts` | `{"starts":N}`, then restarts the machine with the admin's start counter kept (`TestMachine::KeepStartsAtNextRestart()`). |
  *
  * `period_us` is the time between two samples of a core in microseconds: up
@@ -149,6 +150,19 @@
  * | `400`  | `test.card-hold-query`    | A body, or a query of another parameter than one `ms`.         |
  * | `400`  | `test.card-hold-ms`       | An `ms` that is no such number.                                |
  * | `409`  | `test.card-hold-pending`  | A hold while the emulator's core has not taken the one before. |
+ *
+ * A hold of the log's writer has the core that writes the log file wait for
+ * `ms` milliseconds before it writes the next piece of the log to the file, as
+ * a write to a slow card makes it wait, so the test loop can check that the
+ * emulator's frames go on meanwhile. The hold is taken once a line is logged
+ * after it. `ms` is one to four decimal digits, from `kLogHoldMsMin` to
+ * `kLogHoldMsMax`. The refusals:
+ *
+ * | Status | Reason                   | When                                                            |
+ * |--------|--------------------------|-----------------------------------------------------------------|
+ * | `400`  | `test.log-hold-query`    | A body, or a query of another parameter than one `ms`.          |
+ * | `400`  | `test.log-hold-ms`       | An `ms` that is no such number.                                 |
+ * | `409`  | `test.log-hold-pending`  | A hold while the writer has not taken the one before.           |
  *
  * A restart that keeps the start counter lets a check bring the count of the
  * admin's starts without proof to `kStartsLimit` and watch the next boot
@@ -316,6 +330,13 @@ private:
    * @param answer Where the answer goes: `{"ok":true}` once the hold is asked for, or a refusal of the file's table.
    */
   void HoldCard(const Request &request, Answer &answer);
+
+  /**
+   * @brief Answers `POST /api/test/log-hold?ms`.
+   * @param request The request, whose query is one `ms` and which has no body.
+   * @param answer Where the answer goes: `{"ok":true}` once the hold is asked for, or a refusal of the file's table.
+   */
+  void HoldLog(const Request &request, Answer &answer);
 
   /**
    * @brief Answers `POST /api/test/restart-keeping-starts`.

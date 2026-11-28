@@ -11,6 +11,18 @@
 #include "core/text/text_line.hpp"
 #include "core/concurrency/turn.hpp"
 
+// `PRVSLY_TEST_API`, which `scripts/build/kernel.mk` writes into `build/<board>/prvsly_test_api.h`: `1` defines the
+// slow log write (`log_hold.hpp`) at the end of this file, `0` leaves it out.
+#ifndef PRVSLY_TEST_API
+#include "prvsly_test_api.h"
+#endif
+
+#if PRVSLY_TEST_API
+#include "boards/raspberry-pi/log/log_hold.hpp"
+
+#include <circle/timer.h>
+#endif
+
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -49,6 +61,21 @@ public:
 private:
   CSpinLock *m_pLock;  ///< The lock held.
 };
+
+#if PRVSLY_TEST_API
+/**
+ * @brief The milliseconds of the slow write `log_hold::Request()` asked for and `log_hold::TakeIfRequested()` has not
+ *        taken yet; `0`, the default, while none waits.
+ *
+ * The test route asks for it without a log device at hand, so it lives here, in this function alone.
+ *
+ * @return It, `0` at the start.
+ */
+std::atomic<std::uint32_t> &HoldMs() {
+  static std::atomic<std::uint32_t> ms{0};
+  return ms;
+}
+#endif
 
 }  // namespace
 
@@ -165,6 +192,9 @@ void LogDevice::CloseFile() {
 }
 
 void LogDevice::WritePiece() {
+#if PRVSLY_TEST_API
+  log_hold::TakeIfRequested();
+#endif
   std::size_t count = 0;
   std::size_t dropped = 0;
   {
@@ -217,5 +247,19 @@ bool LogDevice::QueuePending() {
   const SpinLockHeld held(m_QueueLock);
   return m_Queue.Pending();
 }
+
+#if PRVSLY_TEST_API
+bool log_hold::Request(std::uint32_t ms) {
+  std::uint32_t none = 0;
+  return HoldMs().compare_exchange_strong(none, ms, std::memory_order_acq_rel);
+}
+
+void log_hold::TakeIfRequested() {
+  const std::uint32_t ms = HoldMs().exchange(0, std::memory_order_acq_rel);
+  if (ms != 0) {
+    CTimer::SimpleMsDelay(ms);
+  }
+}
+#endif
 
 }  // namespace prvsly

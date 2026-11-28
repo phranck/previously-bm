@@ -179,9 +179,9 @@ public:
 
   /**
    * @brief Writes a piece of the queue to the file, at most `kPieceBytes`,
-   *        or syncs it once the queue is empty and the last write is 500 ms
-   *        old (`kSyncWhenIdle`), unless another core is writing the file.
-   *        Does nothing while no file is open.
+   *        or syncs it once the queue is empty and the idle sync is due
+   *        (`log_sync::DueWhenIdle()`), unless another core is writing the
+   *        file. Does nothing while no file is open.
    *
    * Core 3 calls it once the emulator runs, again and again while it
    * returns `true`, and looks for core 0's card call between two calls.
@@ -193,16 +193,16 @@ public:
   bool Drain();
 
   /**
-   * @brief Whether `Drain()` may have something to do: the log goes to the
-   *        file, and text is queued or the file was written since its last
-   *        sync. Any core.
+   * @brief Whether `Drain()` has something to do: the log goes to the file,
+   *        and text is queued or the idle sync is due
+   *        (`log_sync::DueWhenIdle()`). Any core.
    *
    * Core 0 asks it each round of its loop and wakes core 3 while it says
-   * so (`prvsly::Kernel::Run()`). Core 3 then finds a sync that is not due
-   * yet and waits again, so a `true` costs it a look and no write.
+   * so (`prvsly::Kernel::Run()`). It asks the same rule `Drain()` does, so
+   * core 3 is woken only for a piece or a sync it then writes.
    *
    * @return `true` if so; `false` if the log does not go to the file, or
-   *         nothing is queued and the file is synced.
+   *         nothing is queued and no sync is due.
    */
   [[nodiscard]] bool HasWork();
 
@@ -267,15 +267,17 @@ private:
   /**
    * @brief Writes a piece of the queue, and what it dropped once it is
    *        empty, through `m_Rotation`, which keeps a file the piece would
-   *        take past `kLogFileLimitBytes` as the older file first; syncs the file if the last sync was 3 s ago or more
-   *        (`kSyncWhileWriting`). A write or sync that fails turns the log
+   *        take past `kLogFileLimitBytes` as the older file first; syncs the file once
+   *        the last sync is `log_sync::kWhileWriting` old
+   *        (`log_sync::DueWhileWriting()`). A write or sync that fails turns the log
    *        off (`Fail()`). Needs the file's turn.
    */
   void WritePiece();
 
   /**
-   * @brief Syncs the file once nothing has been written for 500 ms
-   *        (`kSyncWhenIdle`) since the last sync. Needs the file's turn.
+   * @brief Syncs the file once it was written since its last sync and that
+   *        sync is `log_sync::kWhenIdle` old (`log_sync::DueWhenIdle()`).
+   *        Needs the file's turn.
    * @return `true` if it synced, whether the card took the sync or not;
    *         `false` if the file was synced already or the sync is not due.
    */
@@ -301,6 +303,12 @@ private:
    */
   bool QueuePending();
 
+  /**
+   * @brief How long ago the file was last synced, or opened; any core.
+   * @return The time since `m_LastSync`.
+   */
+  [[nodiscard]] ClockTicks SinceSync() const;
+
   /// The serial port; every line goes there with `PRVSLY_LOG_UART`, and
   /// with `PRVSLY_LOG_FILE` only the note that the file cannot be opened.
   CDevice *m_pSerial;
@@ -321,8 +329,9 @@ private:
   LogRotation m_Rotation{m_Files, kLogFileLimitBytes};
   /// What the holder is writing, `kPieceBytes`; all `0` at the start.
   std::array<char, kPieceBytes> m_Piece{};
-  /// When the file was last synced, or opened; `0` at the start.
-  ClockTicks m_LastSync{};
+  /// When the file was last synced, or opened; `0` at the start. The holder
+  /// of the turn writes it, and `HasWork()` reads it on core 0.
+  std::atomic<ClockTicks> m_LastSync{ClockTicks{}};
   /// Whether the file was written to since then; `false` at the start. The
   /// holder of the turn writes it, and `HasWork()` reads it on core 0.
   std::atomic<bool> m_bUnsynced{false};

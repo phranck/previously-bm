@@ -183,8 +183,8 @@ public:
    * log is no longer written to the card from core 0, launches core 1, and
    * from then on gives core 0's card calls to core 3 (`RunCardCall()`).
    * Then, between interrupts, it takes new USB devices, updates the SCSI
-   * activity LED, wakes core 3 while the log has text or a sync for the file
-   * (`LogDevice::HasWork()`), watches core 1's beat and, on the Pi 5, the power button, whose press of 50 ms or more
+   * activity LED, wakes core 3 while the log has text or a due sync for the
+   * file (`LogDevice::HasWork()`), watches core 1's beat and, on the Pi 5, the power button, whose press of 50 ms or more
    * logs `"Power button: Shut Down"` and asks the emulator to switch off,
    * sets the speed of the fan on the fan connector by the SoC's temperature
    * every 4 s (`Pi5Fan::Update()`), lets the CPU throttle switch the fan

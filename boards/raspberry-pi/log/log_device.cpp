@@ -8,6 +8,7 @@
 #include "boards/raspberry-pi/log/log_device.hpp"
 #include "boards/raspberry-pi/log/log_route.hpp"
 
+#include "core/log/log_sync.hpp"
 #include "core/text/text_line.hpp"
 #include "core/concurrency/turn.hpp"
 
@@ -33,13 +34,6 @@ namespace prvsly {
 
 namespace {
 
-/// While text keeps coming, the file is synced at least this often: every
-/// 3 s, as the Pi can be switched off at any time. A shorter time loses less
-/// of the log at a power cut and writes the card more often.
-constexpr std::chrono::seconds kSyncWhileWriting{3};
-/// Once nothing more comes, the file is synced this much after the last
-/// sync: 500 ms, so the last lines reach the card too.
-constexpr std::chrono::milliseconds kSyncWhenIdle{500};
 /// How long the panic handler waits for the file's turn while another core
 /// writes: `2` s, longer than the longest piece and sync measured on a Pi 5,
 /// 734 ms, and short enough that a Pi whose holder hangs still halts soon.
@@ -106,7 +100,7 @@ bool LogDevice::SetDestination(int destination) {
     m_pSerial->Write(text.data(), text.size());
     return false;
   }
-  m_LastSync = ClockNow();
+  m_LastSync.store(ClockNow(), std::memory_order_relaxed);
   m_Destination.store(PRVSLY_LOG_FILE, std::memory_order_release);
   return true;
 }
@@ -143,7 +137,8 @@ bool LogDevice::Drain() {
 }
 
 bool LogDevice::HasWork() {
-  return GetDestination() == PRVSLY_LOG_FILE && (m_bUnsynced.load(std::memory_order_relaxed) || QueuePending());
+  return GetDestination() == PRVSLY_LOG_FILE &&
+         (QueuePending() || log_sync::DueWhenIdle(m_bUnsynced.load(std::memory_order_relaxed), SinceSync()));
 }
 
 void LogDevice::Flush() {
@@ -166,7 +161,7 @@ void LogDevice::WriteOut() {
     WritePiece();
   }
   if (m_File.IsOpen() && m_File.Sync() == card::Result::Ok) {
-    m_LastSync = ClockNow();
+    m_LastSync.store(ClockNow(), std::memory_order_relaxed);
     m_bUnsynced.store(false, std::memory_order_relaxed);
   }
 }
@@ -229,10 +224,10 @@ void LogDevice::WritePiece() {
     ok = WriteDroppedNote(dropped);
   }
   m_bUnsynced.store(true, std::memory_order_relaxed);
-  if (ok && ClockNow() - m_LastSync >= kSyncWhileWriting) {
+  if (ok && log_sync::DueWhileWriting(SinceSync())) {
     ok = m_File.Sync() == card::Result::Ok;
     m_bUnsynced.store(!ok, std::memory_order_relaxed);
-    m_LastSync = ClockNow();
+    m_LastSync.store(ClockNow(), std::memory_order_relaxed);
   }
   if (!ok) {
     Fail();
@@ -240,15 +235,17 @@ void LogDevice::WritePiece() {
 }
 
 bool LogDevice::SyncWhenIdle() {
-  if (!m_bUnsynced.load(std::memory_order_relaxed) || ClockNow() - m_LastSync < kSyncWhenIdle) {
+  if (!log_sync::DueWhenIdle(m_bUnsynced.load(std::memory_order_relaxed), SinceSync())) {
     return false;
   }
   if (m_File.Sync() == card::Result::Ok) {
     m_bUnsynced.store(false, std::memory_order_relaxed);
   }
-  m_LastSync = ClockNow();
+  m_LastSync.store(ClockNow(), std::memory_order_relaxed);
   return true;
 }
+
+ClockTicks LogDevice::SinceSync() const { return ClockNow() - m_LastSync.load(std::memory_order_relaxed); }
 
 bool LogDevice::WriteDroppedNote(std::size_t dropped) {
   TextLine note;

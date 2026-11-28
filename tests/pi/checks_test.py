@@ -2304,7 +2304,8 @@ class MenuKeysTest(unittest.TestCase):
     files back after it, also where a step failed."""
 
     def setUp(self):
-        for name, value in (("SAVE_WAIT_SECONDS", QUICK_SECONDS), ("SAVE_POLL_SECONDS", QUICK_POLL_SECONDS)):
+        for name, value in (("SAVE_WAIT_SECONDS", QUICK_SECONDS), ("SAVE_POLL_SECONDS", QUICK_POLL_SECONDS),
+                            ("SAVE_SETTLE_SECONDS", QUICK_POLL_SECONDS)):
             quick = unittest.mock.patch.object(checks, name, value)
             quick.start()
             self.addCleanup(quick.stop)
@@ -2367,6 +2368,20 @@ class MenuKeysTest(unittest.TestCase):
         self.stand_in(turn)
         self.assertEqual(checks.check_value(PI, SWAP), "Machine: [Keyboard] bSwapCmdAlt FALSE to TRUE and back, "
                                                        "the save also wrote [Dimension] bI860Thread")
+
+    def test_the_file_is_first_read_once_the_save_is_done(self):
+        # As on next4, where a reading 10 ms after the menu closed held previously.cfg open, so the save could not
+        # rename it and the file was not saved (2026-11-28).
+        events = []
+
+        def request(host, route):
+            events.append(route)
+            return SETTINGS_TEXT
+
+        with unittest.mock.patch.object(testloop, "request", request), \
+                unittest.mock.patch.object(checks.time, "sleep", events.append):
+            self.assertEqual(checks.settled_file(PI, checks.SETTINGS_ROUTE, lambda text: True), SETTINGS_TEXT)
+        self.assertEqual(events[0], checks.SAVE_SETTLE_SECONDS)
 
     def test_a_value_the_keys_do_not_change_fails(self):
         self.stand_in(lambda files, value, arrow, number: None)

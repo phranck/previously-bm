@@ -842,6 +842,10 @@ BACK_KEYS = {testloop.USAGE_UP: testloop.USAGE_DOWN, testloop.USAGE_DOWN: testlo
 SAVE_WAIT_SECONDS = 5
 # How often that wait reads the file, in seconds: `0.5`.
 SAVE_POLL_SECONDS = 0.5
+# How long that wait lets the menu save before its first reading, in seconds: `1`. A reading holds the file open, and
+# the card does not rename an open file (card::WriteReplaced()), so a reading in the instant of the save makes it fail
+# with "previously.cfg was not saved". On next4 the save came 10 ms after the state said the menu closed (2026-11-28).
+SAVE_SETTLE_SECONDS = 1
 # What opens a section's line in previous.cfg, such as `[Floppy]`, and closes it.
 SECTION_OPEN = "["
 SECTION_CLOSE = "]"
@@ -2661,10 +2665,11 @@ def differing(first, second, leaving):
 
 def settled_file(host, route, saved):
     """The bytes of HOST's file at ROUTE once SAVED, a function of those bytes, says the menu's save reached them. The
-    file is read every SAVE_POLL_SECONDS, as the menu saves it after the state says it closed (RunMenu() and Finish()
-    in interface/f12/front/menu_front.cpp), and a reading counts only where SAVED holds for it and the reading before
-    it was the same, as a reading while the file is written gives part of it. Returns None where no reading counts
-    after SAVE_WAIT_SECONDS."""
+    file is first read after SAVE_SETTLE_SECONDS and then every SAVE_POLL_SECONDS, as the menu saves it after the
+    state says it closed (RunMenu() and Finish() in interface/f12/front/menu_front.cpp), and a reading counts only
+    where SAVED holds for it and the reading before it was the same, as a reading while the file is written gives part
+    of it. Returns None where no reading counts within SAVE_WAIT_SECONDS of the first."""
+    time.sleep(SAVE_SETTLE_SECONDS)
     deadline = time.monotonic() + SAVE_WAIT_SECONDS
     previous = None
     while True:

@@ -18,18 +18,23 @@ extern "C" {
 #endif
 
 /**
- * @brief The ARM's clock and the chip's temperature now.
+ * @brief The ARM's clock and the chip's temperature, as the board took them
+ *        last.
  *
  * The front end logs both every 10 s, the clock followed by `" MHz "` and
  * the temperature followed by `" C"` (`ReportSpeed` in
- * `emulator/previous/machine/front_end.cpp`).
+ * `emulator/previous/machine/front_end.cpp`). On the Pi core 3 asks the
+ * firmware for them every `f12::kLiveReadingSeconds` while the emulator runs
+ * (`admin::CachedBoard` in `interface/admin-board/cached_board.hpp`), so this
+ * call never waits for the firmware.
  *
- * @param mhz Where the clock goes, in MHz, as Circle's CPU throttle reads it
- *        (`CCPUThrottle`); `0` without the throttle, and always in the
- *        desktop simulator.
- * @param celsius Where the temperature goes, in degrees Celsius; `0` if it
- *        is unknown, as when the firmware doesn't answer, without the
- *        throttle, and always in the desktop simulator.
+ * @param mhz Where the clock goes, in whole MHz, as the firmware gave it to
+ *        Circle's CPU throttle (`CCPUThrottle::GetClockRate()`); `0` before
+ *        core 3's first reading, where the firmware doesn't answer, without
+ *        the throttle, and always in the desktop simulator.
+ * @param celsius Where the temperature goes, in whole degrees Celsius,
+ *        rounded half up; `0` before core 3's first reading, where the
+ *        firmware doesn't answer, and always in the desktop simulator.
  */
 void prvsly_cpu_status(unsigned *mhz, unsigned *celsius);
 
@@ -39,7 +44,9 @@ void prvsly_cpu_status(unsigned *mhz, unsigned *celsius);
  * The board's host entry point calls `f12::UpdateLiveReadings()` with the
  * current clock. The readings themselves rate-limit this to their interval
  * (`f12::kLiveReadingSeconds`) and keep the load and per-core histories while
- * the menu is closed.
+ * the menu is closed. On the Pi they read what core 3 took last of the
+ * firmware and the card (`admin::CachedBoard`), so this call never waits for
+ * either.
  */
 void prvsly_live_readings_tick(void);
 

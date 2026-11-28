@@ -7,11 +7,11 @@
 
 #include "interface/admin-board/live_readings.hpp"
 
-#include "host/system.h"
 #include "interface/admin-board/fixed_board.hpp"
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace prvsly::f12 {
@@ -101,8 +101,7 @@ void LiveReadings::Put(LiveId id, const TextLine &text) {
   ++m_nRevision;
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): seconds and megahertz are different units, and the API's order is intentional
-void LiveReadings::Update(double now, unsigned arm_mhz) {
+void LiveReadings::Update(double now) {
   if (!Due(now)) {
     return;
   }
@@ -112,7 +111,8 @@ void LiveReadings::Update(double now, unsigned arm_mhz) {
   const std::optional<admin::CoreShares> cores = m_Sampler.Cores(board, now);
   const std::optional<admin::EmulatorCost> emulator = m_Sampler.Emulator(board, now);
 
-  Put(LiveId::ArmClock, arm_mhz == 0 ? Unavailable() : Line([&](TextLine &line) { line << arm_mhz << " MHz"; }));
+  const std::optional<std::uint32_t> arm_mhz = board.ArmMegahertz();
+  Put(LiveId::ArmClock, arm_mhz ? Line([&](TextLine &line) { line << *arm_mhz << " MHz"; }) : Unavailable());
   const std::optional<double> temperature = board.TemperatureCelsius();
   Put(LiveId::Temperature,
       temperature ? Line([&](TextLine &line) { line << Fixed{.value = *temperature, .decimals = kTemperatureDecimals} << " \xC2\xB0" << 'C'; })
@@ -163,16 +163,7 @@ LiveReadings s_Readings{s_DesktopBoard};  // NOLINT(cppcoreguidelines-avoid-non-
 
 void SetLiveBoardSource(const admin::BoardSource &board) { s_Readings.SetSource(board); }
 
-void UpdateLiveReadings(double now) {
-  // The F12 menu's loop calls this every round, and only a due reading needs the clock.
-  if (!s_Readings.Due(now)) {
-    return;
-  }
-  unsigned megahertz = 0;
-  unsigned celsius = 0;
-  prvsly_cpu_status(&megahertz, &celsius);
-  s_Readings.Update(now, megahertz);
-}
+void UpdateLiveReadings(double now) { s_Readings.Update(now); }
 
 std::uint32_t LiveReadingsRevision() { return s_Readings.Revision(); }
 

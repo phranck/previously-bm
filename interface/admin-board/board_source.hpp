@@ -93,6 +93,12 @@ public:
   [[nodiscard]] virtual prvsly_board Board() const = 0;
 
   /**
+   * @brief The clock the ARM runs at now.
+   * @return Megahertz, as the Pi's firmware gives them to Circle's CPU throttle (`CCPUThrottle::GetClockRate()`); none where the board cannot read it, as in the desktop simulator.
+   */
+  [[nodiscard]] virtual std::optional<std::uint32_t> ArmMegahertz() const = 0;
+
+  /**
    * @brief The chip's temperature.
    * @return Degrees Celsius, or none where the board cannot read it.
    */

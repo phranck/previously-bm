@@ -34,6 +34,12 @@ public:
   [[nodiscard]] prvsly_board Board() const override { return m_Board; }
 
   /**
+   * @brief The ARM's clock.
+   * @return What `SetArmMegahertz()` set; none by default, so the desktop simulator's F12 menu shows `n/a` for it.
+   */
+  [[nodiscard]] std::optional<std::uint32_t> ArmMegahertz() const override { return m_ArmMegahertz; }
+
+  /**
    * @brief The chip's temperature.
    * @return What `SetTemperature()` set; `kQuietTemperature` by default.
    */
@@ -89,6 +95,9 @@ public:
   /** @brief Sets which board this is. @param board One of `prvsly_board`. */
   void SetBoard(prvsly_board board) { m_Board = board; }
 
+  /** @brief Sets the ARM's clock. @param megahertz Megahertz, or none for a board that cannot read it. */
+  void SetArmMegahertz(std::optional<std::uint32_t> megahertz) { m_ArmMegahertz = megahertz; }
+
   /** @brief Sets the temperature. @param celsius Degrees Celsius, or none for a board that cannot read it. */
   void SetTemperature(std::optional<double> celsius) { m_Temperature = celsius; }
 
@@ -130,6 +139,7 @@ private:
   static constexpr DiskReading kQuietDisk{.total_mb = kQuietCardMb, .free_mb = kQuietCardFreeMb};            ///< The quiet board's card.
 
   prvsly_board m_Board = PRVSLY_BOARD_PI5;                         ///< Which board; a Pi 5 by default.
+  std::optional<std::uint32_t> m_ArmMegahertz;                     ///< The ARM's clock; none by default.
   std::optional<double> m_Temperature = kQuietTemperature;         ///< The temperature; `kQuietTemperature` by default.
   std::optional<std::uint32_t> m_Throttled = 0;                    ///< The power and heat bits; `0` by default.
   std::optional<double> m_SupplyVolts = kQuietSupplyVolts;         ///< The supply voltage; `kQuietSupplyVolts` by default.

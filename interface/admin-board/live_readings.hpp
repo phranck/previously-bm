@@ -38,7 +38,7 @@ inline constexpr double kLiveReadingSeconds = 0.5;
  * `menu_front.cpp` pairs each with the Info panel's row that shows it. A reading the board cannot take reads `n/a`.
  */
 enum class LiveId : std::uint8_t {
-  ArmClock,     ///< The ARM clock, as `"1500 MHz"`, from `prvsly_cpu_status()`; `n/a` where that gives `0`.
+  ArmClock,     ///< The ARM clock, as `"1500 MHz"` (`admin::BoardSource::ArmMegahertz()`).
   Temperature,  ///< The board's temperature in degrees Celsius with one decimal (`admin::BoardSource::TemperatureCelsius()`).
   Power,        ///< The firmware's throttled bits (`admin::BoardSource::Throttled()`), as `0x` and eight hexadecimal digits.
   Memory,       ///< The memory free and in all, as `"<free> / <total> MB free"` (`admin::BoardSource::Memory()`).
@@ -79,11 +79,10 @@ public:
   [[nodiscard]] bool Due(double now) const { return m_NextUpdate <= 0.0 || now >= m_NextUpdate; }
 
   /**
-   * @brief Takes new readings when they are due (`Due()`), and nothing otherwise.
+   * @brief Takes new readings from the board when they are due (`Due()`), and nothing otherwise.
    * @param now The board's uptime in seconds on a clock that only goes forward.
-   * @param arm_mhz The ARM clock in megahertz, `0` where it cannot be read.
    */
-  void Update(double now, unsigned arm_mhz);
+  void Update(double now);
 
   /**
    * @brief One reading's text.
@@ -121,8 +120,13 @@ private:
 void SetLiveBoardSource(const admin::BoardSource &board);
 
 /**
- * @brief Updates the global F12 readings if they are due, and asks for the ARM
- *        clock (`prvsly_cpu_status()`) only then.
+ * @brief Updates the global F12 readings if they are due.
+ *
+ * The emulator's core calls it, once a second from `machine::Tick()` and
+ * every round of the F12 menu's loop, so the board registered with
+ * `SetLiveBoardSource()` answers without waiting: on the Pi an
+ * `admin::CachedBoard` that the card core keeps current.
+ *
  * @param now The board's uptime in seconds.
  */
 void UpdateLiveReadings(double now);

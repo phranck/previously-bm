@@ -27,6 +27,7 @@
 #include "host/log.h"
 #include "host/system.h"
 
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -78,6 +79,9 @@ CNF_PARAMS s_HeldParams{};
 /// Whether settings are held for the next start (`s_HeldParams`); `false`,
 /// `ConfigureParams` alone, at the start.
 bool s_Held = false;
+/// The line the requests logged last (`prvsly_log()`); empty at the start. Only the thread that takes the requests up
+/// logs, so `TestRequestsAcrossThreads()` writes it from its emulator's thread alone.
+std::string s_LastLog;
 
 /**
  * @brief Notes a restart or a switching off of the Pi, and whether the start
@@ -505,6 +509,8 @@ void TestPlacementWaitsUntilNoDriveHoldsTheImage() {
   static_cast<void>(prvsly_next_request_place(from.c_str(), to.c_str(), to.c_str()));
   prvsly::machine::HandlePlacement();
   prvsly::test::Check(prvsly_next_take_place_outcome() == PRVSLY_PLACE_FAILED, kName, "a file that is not there is a failed placement");
+  prvsly::test::Check(s_LastLog == "a file is not put in place, because it cannot be renamed: " + from + ", errno " + std::to_string(ENOENT), kName,
+                      "the log names the file that could not be renamed and the C library's error");
   s_Held = false;
   std::filesystem::remove_all(folder);
 }
@@ -607,7 +613,7 @@ void SwitchOffNow() { s_Running = false; }
 extern "C" {
 
 double prvsly_time() { return s_Now; }
-void prvsly_log(const char *) {}
+void prvsly_log(const char *line) { s_LastLog = line; }
 void prvsly_reboot() { NotePower(s_Reboots); }
 void prvsly_power_off() { NotePower(s_PowerOffs); }
 int prvsly_admin_reset_starts() {

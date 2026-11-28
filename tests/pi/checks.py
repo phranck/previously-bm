@@ -22,8 +22,8 @@ arm-boost changes config.txt and starts the Pi twice, terminal turns the NeXT's
 Ethernet in previous.cfg and starts the Pi twice, software-download fetches
 a CD image from archive.org, several hundred MB, and deletes it again,
 system-fetch fetches and unpacks a disk system from archive.org, starts the NeXT
-from it, and deletes it again, held-restore writes a test disk, backs it up,
-restores it twice and puts its disk into a drive, admin-client removes the admin's password, starts
+from it, and deletes it again, held-restore writes a test disk, backs it up and
+asks to remove it during the backup, restores it twice and puts its disk into a drive, admin-client removes the admin's password, starts
 the NeXT again and locks this Mac out of the admin for five minutes, kiosk-stop
 shuts NeXTSTEP down and starts the NeXT twice, poweroff switches the Pi off,
 which somebody at the Pi has to switch on again by hand, and start-guard starts

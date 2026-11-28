@@ -1753,8 +1753,11 @@ class StandInCopyAdmin:
     card and removals as testloop.request() answers them, for the held-restore check. A copy ends at the second ask of
     the setup after it was asked for: a restore during which the disk went into a drive fails with
     checks.REASON_MACHINE_IS_RUNNING and logs checks.PLACE_HELD_LINE, unless PLACES_HELD is set, which plays the fault
-    of a restore that puts its copy over the held disk. HOLDS counts the holds of the card, and REQUESTS notes each
-    POST by its route, and MAKE_DISK_WAITS the timeout and answer seconds the test disk was asked with."""
+    of a restore that puts its copy over the held disk. A removal of the test disk while a backup runs is refused with
+    checks.REASON_SYSTEM_NOT_REMOVED and logged as the card logs it, unless OPEN_REMOVED is set, which plays a card
+    that removes an open file, or OPEN_UNLOGGED, which plays a refusal the log does not name. HOLDS counts the holds of
+    the card, and REQUESTS notes each POST by its route, and MAKE_DISK_WAITS the timeout and answer seconds the test
+    disk was asked with."""
 
     def __init__(self):
         """A Pi that boots BOOTED_SYSTEM, whose card lacks FETCHED_SYSTEM and holds one copy of the owner's."""
@@ -1765,6 +1768,8 @@ class StandInCopyAdmin:
         self.asks_to_end = None
         self.held = False
         self.places_held = False
+        self.open_removed = False
+        self.open_unlogged = False
         self.holds = 0
         self.make_disk_waits = None
         self.log = "banner\n"
@@ -1837,6 +1842,12 @@ class StandInCopyAdmin:
                 raise testloop.Refused("POST", path, 409, json.dumps({"reason": "test.system-in-a-drive"}))
             if TEST_DISK not in self.disks:
                 raise testloop.Refused("POST", path, 404, json.dumps({"reason": checks.REASON_NO_SYSTEM}))
+            backing_up = (self.progress is not None and self.progress["do"] == checks.BACKUP_JOB
+                          and self.progress["finished_at"] is None)
+            if backing_up and not self.open_removed:
+                if not self.open_unlogged:
+                    self.log += "card: Not removing SD:/disks/nextstep-2.2.dd: it is open\n"
+                raise testloop.Refused("POST", path, 503, json.dumps({"reason": checks.REASON_SYSTEM_NOT_REMOVED}))
             del self.disks[TEST_DISK]
             self.here(FETCHED_SYSTEM, False)
             return json.dumps({"ok": True}).encode()
@@ -1890,16 +1901,37 @@ class HeldRestoreCheckTest(unittest.TestCase):
     def test_a_restore_whose_disk_went_into_a_drive_fails_and_the_pi_is_put_back(self):
         text = checks.check_held_restore(PI, SESSION)
         self.assertIn("test disk nextstep-2.2 backed up as %s" % TEST_BACKUP_NAME, text)
+        self.assertIn("the removal of the disk during its backup was refused with %s, and the log says "
+                      "'card: Not removing SD:/disks/nextstep-2.2.dd: it is open'" % checks.REASON_SYSTEM_NOT_REMOVED,
+                      text)
         self.assertIn("ended after 0.0 s with %s" % checks.REASON_MACHINE_IS_RUNNING, text)
         self.assertIn("previous.cfg was written back and the Pi restarted to its Workspace", text)
         self.assertIn("previous.cfg is as it was byte for byte; the disks and copies are as they were", text)
-        self.assertEqual(self.admin.holds, 1)
+        self.assertEqual(self.admin.holds, 2)
         self.assertEqual(self.admin.make_disk_waits, (checks.MAKE_DISK_SECONDS, checks.MAKE_DISK_SECONDS))
-        self.assertEqual(self.admin.requests, [checks.MAKE_DISK_ROUTE, checks.BACKUP_ROUTE, checks.RESTORE_ROUTE,
+        self.assertEqual(self.admin.requests, [checks.MAKE_DISK_ROUTE, checks.BACKUP_ROUTE, checks.CARD_HOLD_ROUTE,
+                                               checks.REMOVE_SYSTEM_ROUTE, checks.RESTORE_ROUTE,
                                                checks.RESTORE_ROUTE, checks.CARD_HOLD_ROUTE, checks.BOOT_DISK_ROUTE,
                                                checks.EMULATOR_CONFIG_ROUTE, checks.REMOVE_BACKUP_ROUTE,
                                                checks.REMOVE_SYSTEM_ROUTE])
         self.assertEqual(self.steps, ["workspace", "taken", "restart %s" % PI_COMMIT, "workspace", "workspace"])
+        self.assert_put_back()
+
+    def test_a_disk_removed_while_its_backup_has_it_open_fails_the_check_and_the_pi_is_put_back(self):
+        self.admin.open_removed = True
+        with unittest.mock.patch.object(checks, "saved_evidence", lambda host, name: "kept"):
+            with self.assertRaises(checks.EvidenceKept) as raised:
+                checks.check_held_restore(PI, SESSION)
+        self.assertIn("the disk of nextstep-2.2 was removed while its backup had it open", str(raised.exception))
+        self.assertIn("the disks and copies are as they were", str(raised.exception))
+        self.assert_put_back()
+
+    def test_a_refused_removal_the_log_does_not_name_fails_the_check(self):
+        self.admin.open_unlogged = True
+        with unittest.mock.patch.object(checks, "saved_evidence", lambda host, name: "kept"):
+            with self.assertRaises(checks.EvidenceKept) as raised:
+                checks.check_held_restore(PI, SESSION)
+        self.assertIn("the removal of nextstep-2.2 was refused, but the log holds no new line", str(raised.exception))
         self.assert_put_back()
 
     def test_a_restore_that_puts_its_copy_over_the_held_disk_fails_the_check_and_the_pi_is_put_back(self):

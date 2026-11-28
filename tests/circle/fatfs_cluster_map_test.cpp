@@ -2,7 +2,7 @@
 // fatfs_cluster_map_test.cpp
 //
 // Tests of the cluster map FatFs makes for a big file as it is opened
-// on a FAT16 volume in memory: a
+// on a FAT16 volume in memory (tests/circle/stubs/fat16_volume.hpp): a
 // file of 1 MiB or more gets its map, as big as it needs, and a smaller one
 // or one opened to append gets none; a seek back by one cluster costs one
 // read with the map and the whole cluster chain without; what is read after
@@ -17,17 +17,13 @@
 
 #include <ff.h>
 
-#include <diskio.h>
-
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cstdlib>
-#include <cstring>
-#include <string_view>
 #include <vector>
 
 #include "core/testing/check.hpp"
+#include "tests/circle/stubs/fat16_volume.hpp"
 
 namespace {
 
@@ -35,57 +31,11 @@ using prvsly::test::Check;
 
 constexpr const char *kName = "FatFs cluster map";
 
-constexpr unsigned kSectorBytes = 512;          ///< FatFs's sector size here (FF_MAX_SS).
-constexpr unsigned kEntryBytes = 32;            ///< A directory entry's bytes.
-constexpr unsigned kReservedSectors = 1;        ///< The boot sector.
-constexpr unsigned kFatSectors = 33;            ///< One FAT16, room for the clusters' entries.
-constexpr unsigned kRootEntries = 512;          ///< The root directory's entries.
-constexpr unsigned kRootSectors = kRootEntries * kEntryBytes / kSectorBytes;  ///< Its sectors.
-constexpr unsigned kClusters = 8192;            ///< Enough for FAT16 (4085 or more), a sector each.
-/// The volume's sectors.
-constexpr unsigned kVolumeSectors = kReservedSectors + kFatSectors + kRootSectors + kClusters;
+constexpr unsigned kSectorBytes = prvsly::test::kFat16SectorBytes;  ///< A sector, which is a cluster here.
 constexpr unsigned kMapped = 3 * 512 * 1024;    ///< A file the map is made for, 1.5 MiB.
 constexpr unsigned kSmall = 512 * 1024;         ///< A file too small for one.
 constexpr DWORD kMapFirstItems = 64;            ///< The items a map gets first (CLMT_FIRST_ITEMS).
 constexpr unsigned kWholeChainReads = 10;       ///< Fewer FAT sector reads than the big file's chain takes.
-
-/// @brief The volume's sectors; disk_read() and disk_write() reach them.
-std::vector<BYTE> s_Volume(std::size_t{kVolumeSectors} * kSectorBytes);
-unsigned s_SectorReads = 0;  ///< The disk_read() calls so far.
-int s_Blocks = 0;            ///< The blocks ff_memalloc() gave and ff_memfree() didn't take back.
-
-/// @brief Writes a 16-bit little endian number into the volume.
-/// @param at Its first byte.
-/// @param value The number.
-void Put16(std::size_t at, unsigned value) {
-  s_Volume.at(at) = static_cast<BYTE>(value);
-  s_Volume.at(at + 1) = static_cast<BYTE>(value >> 8U);
-}
-
-/// @brief Makes an empty FAT16 volume: a boot sector, one FAT, the root
-///        directory and a cluster of one sector for each.
-void Format() {
-  std::ranges::fill(s_Volume, 0);
-  constexpr std::array<BYTE, 3> kJump = {0xEB, 0x3C, 0x90};
-  std::ranges::copy(kJump, s_Volume.begin());
-  Put16(11, kSectorBytes);        // BPB_BytsPerSec
-  s_Volume.at(13) = 1;            // BPB_SecPerClus
-  Put16(14, kReservedSectors);    // BPB_RsvdSecCnt
-  s_Volume.at(16) = 1;            // BPB_NumFATs
-  Put16(17, kRootEntries);        // BPB_RootEntCnt
-  Put16(19, kVolumeSectors);      // BPB_TotSec16
-  s_Volume.at(21) = 0xF8;         // BPB_Media
-  Put16(22, kFatSectors);         // BPB_FATSz16
-  s_Volume.at(38) = 0x29;         // BS_BootSig
-  constexpr std::string_view kType = "FAT16   ";
-  for (std::size_t index = 0; index < kType.size(); ++index) {
-    s_Volume.at(54 + index) = static_cast<BYTE>(kType.at(index));  // BS_FilSysType
-  }
-  Put16(510, 0xAA55);             // BS_55AA
-  const std::size_t fat = std::size_t{kReservedSectors} * kSectorBytes;
-  Put16(fat, 0xFFF8);             // FAT entry 0: the media byte
-  Put16(fat + 2, 0xFFFF);         // FAT entry 1
-}
 
 /// @brief The byte a test file holds at an offset.
 /// @param offset The offset.
@@ -165,9 +115,9 @@ bool Reads(FIL &file, unsigned offset, bool inverted) {
 /// @return The reads.
 unsigned SeekBackCost(FIL &file) {
   (void)Reads(file, kMapped - kSectorBytes, false);
-  const unsigned before = s_SectorReads;
+  const unsigned before = prvsly::test::Fat16SectorReads();
   (void)Reads(file, kMapped - (2 * kSectorBytes), false);
-  return s_SectorReads - before;
+  return prvsly::test::Fat16SectorReads() - before;
 }
 
 void TestMaps() {
@@ -179,7 +129,7 @@ void TestMaps() {
   Check(Reads(file, kSectorBytes * 1000, false) && Reads(file, 0, false) && Reads(file, kMapped - kSectorBytes, false),
         kName, "what is read after a seek is the file's");
   const unsigned mapped = SeekBackCost(file);
-  Check(f_close(&file) == FR_OK && file.cltbl == nullptr && s_Blocks == 0, kName, "closing the file frees its map");
+  Check(f_close(&file) == FR_OK && file.cltbl == nullptr && prvsly::test::Fat16HeldBlocks() == 0, kName, "closing the file frees its map");
 
   FIL appended{};
   Check(f_open(&appended, "SD:/big.img", FA_READ | FA_WRITE | FA_OPEN_APPEND) == FR_OK && appended.cltbl == nullptr,
@@ -220,62 +170,13 @@ void TestWrites() {
             f_lseek(&file, kGrown) == FR_OK && file.cltbl == nullptr && f_tell(&file) == kGrown &&
             f_size(&file) == kGrown,
         kName, "a seek past the end frees the map, and the file grows to it");
-  Check(f_close(&file) == FR_OK && s_Blocks == 0, kName, "nothing is left of the maps");
+  Check(f_close(&file) == FR_OK && prvsly::test::Fat16HeldBlocks() == 0, kName, "nothing is left of the maps");
 }
 
 }  // namespace
 
-extern "C" {
-
-DSTATUS disk_initialize(BYTE /*pdrv*/) { return 0; }
-
-DSTATUS disk_status(BYTE /*pdrv*/) { return 0; }
-
-DRESULT disk_read(BYTE /*pdrv*/, BYTE *buff, LBA_t sector, UINT count) {
-  if (sector + count > kVolumeSectors) {
-    return RES_PARERR;
-  }
-  ++s_SectorReads;
-  std::memcpy(buff, &s_Volume.at(std::size_t{sector} * kSectorBytes), std::size_t{count} * kSectorBytes);
-  return RES_OK;
-}
-
-DRESULT disk_write(BYTE /*pdrv*/, const BYTE *buff, LBA_t sector, UINT count) {
-  if (sector + count > kVolumeSectors) {
-    return RES_PARERR;
-  }
-  std::memcpy(&s_Volume.at(std::size_t{sector} * kSectorBytes), buff, std::size_t{count} * kSectorBytes);
-  return RES_OK;
-}
-
-DRESULT disk_ioctl(BYTE /*pdrv*/, BYTE /*cmd*/, void * /*buff*/) { return RES_OK; }
-
-void *ff_memalloc(UINT msize) {
-  ++s_Blocks;
-  return std::malloc(msize);  // NOLINT(cppcoreguidelines-no-malloc): FatFs gives it back with ff_memfree()
-}
-
-void ff_memfree(void *mblock) {
-  if (mblock != nullptr) {
-    --s_Blocks;
-  }
-  std::free(mblock);  // NOLINT(cppcoreguidelines-no-malloc): see ff_memalloc()
-}
-
-int ff_mutex_create(int /*vol*/) { return 1; }
-
-void ff_mutex_delete(int /*vol*/) {}
-
-int ff_mutex_take(int /*vol*/) { return 1; }
-
-void ff_mutex_give(int /*vol*/) {}
-
-DWORD get_fattime() { return 0; }
-
-}  // extern "C"
-
 int main() {
-  Format();
+  prvsly::test::FormatFat16Volume();
   FATFS volume{};
   const bool written = f_mount(&volume, "SD:", 1) == FR_OK && WriteInterleaved("SD:/big.img", kMapped, "SD:/filler.img") &&
                        WriteWhole("SD:/small.img", kSmall);

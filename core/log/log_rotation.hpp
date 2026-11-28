@@ -1,12 +1,20 @@
 /**
  * @file log_rotation.hpp
- * @brief The log file kept within its limit: once it reaches the limit, what it holds becomes the older file and the log file starts anew, so the card holds at most two limits of log.
+ * @brief The log file kept within its limit: once it reaches the limit, what it holds becomes the older file and the log file starts anew, so the card holds at most two limits of log while the card lets the older file be kept.
  *
  * A file is kept as the older file when a start finds it at the limit or
  * past it, and when the next write would take it past the limit. The older
  * file a start keeps holds the boots before it, the last of them at its end,
  * so the boot before a failed start is on the card beside the log of the
  * start after it. What the older file held before is removed.
+ *
+ * The card refuses to keep the older file while the log file or the older
+ * file is open elsewhere, such as for a download (`FF_FS_LOCK` in
+ * `scripts/build/circle_options.mk`). The log file then grows on past the
+ * limit, and the card is asked again each time it has grown by a sixteenth of
+ * the limit (`kRetriesPerLimit`). A log file that would grow past two limits
+ * (`kMostLimitsWhileRefused`) starts anew, so each file holds two limits at
+ * most and the card four.
  *
  * The Pi's log device (`boards/raspberry-pi/log/log_device.hpp`) writes the
  * log file through this, and keeps the file itself behind `LogFiles`, so
@@ -18,6 +26,7 @@
 #ifndef PRVSLY_CORE_LOG_LOG_ROTATION_HPP_
 #define PRVSLY_CORE_LOG_LOG_ROTATION_HPP_
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -42,7 +51,8 @@ public:
 
   /**
    * @brief Closes the log file and keeps it as the older file, in place of the older file there was.
-   * @return `true` once the older file holds what the log file held and no log file is there; `false` if a step was refused.
+   * @return `true` once the older file holds what the log file held and no log file is there; `false` if a step was refused,
+   *         and then the log file is still there, with what it held, though it may be closed.
    */
   [[nodiscard]] virtual bool KeepAsOlder() = 0;
 
@@ -78,21 +88,47 @@ public:
 
   /**
    * @brief Writes text at the log file's end; a file it would take past the limit is kept as the older file first, and the text starts the log file anew.
-   * @param text The text, fewer bytes than the limit, so a file never holds more than the limit.
+   *
+   * While the card refuses to keep the older file, the text goes at the end of the grown file instead, and the card is
+   * asked again once the file has grown by a sixteenth of the limit; text that would take the file past
+   * `kMostLimitsWhileRefused` limits starts it anew.
+   *
+   * @param text The text, fewer bytes than the limit, so a file the card lets go of never holds more than the limit.
    * @return `true` once it is written; `false` if a write was refused.
    */
   [[nodiscard]] bool Write(std::span<const char> text);
 
 private:
+  /// How many times the card is asked again to keep the older file while the log file grows by one limit with it
+  /// refused: `16`, so once for each sixteenth of the limit. More asks more often, and each refusal the card logs adds a
+  /// line.
+  static constexpr std::uint32_t kRetriesPerLimit = 16;
+  /// How many limits the log file grows to at most while the card refuses to keep the older file: `2`, past which it
+  /// starts anew, so the card never fills with log.
+  static constexpr std::uint32_t kMostLimitsWhileRefused = 2;
+
   /**
-   * @brief Keeps the log file as the older file and opens it anew, empty; if the older file cannot be kept, the log file is emptied all the same.
-   * @return `true` once the empty log file is open; `false` otherwise.
+   * @brief Keeps the log file as the older file and opens it anew, empty. If the card refuses to keep it, the log file is
+   *        opened to append again and grows on, unless `incoming` would take it past `kMostLimitsWhileRefused` limits or
+   *        it cannot be opened; then it is emptied.
+   * @param incoming The bytes about to be written, `0` as the Pi starts.
+   * @return `true` once the log file is open; `false` otherwise.
    */
-  [[nodiscard]] bool Rotate();
+  [[nodiscard]] bool Rotate(std::size_t incoming);
+
+  /**
+   * @brief Opens the log file empty, and counts from `0` again up to the limit.
+   * @return `true` once it is open; `false` otherwise.
+   */
+  [[nodiscard]] bool StartAnew();
 
   LogFiles *m_pFiles;         ///< The files, from the constructor.
   std::uint32_t m_Limit;      ///< The most bytes the log file holds, from the constructor.
   std::uint32_t m_Size = 0;   ///< The bytes the log file holds now; `0` until `Open()`.
+  /// The size past which a write rotates the log file: `m_Limit`, from the constructor and after each start anew; while
+  /// the card refuses to keep the older file, the grown size and a sixteenth of the limit, `kMostLimitsWhileRefused`
+  /// limits at most.
+  std::uint32_t m_RotateAt = m_Limit;
 };
 
 }  // namespace prvsly

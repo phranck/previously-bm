@@ -43,6 +43,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cerrno>
 #include <cstddef>
 #include <cstdio>
 #include <optional>
@@ -238,6 +239,25 @@ Requests s_Requests;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variabl
 
 /// What the log says before the image a placement finds in a drive.
 constexpr const char *kPlaceHeldLine = "a file is not put in place, because a drive holds ";
+/// What the log says before the file in the image's place that a placement cannot remove. On the Pi the card refuses
+/// while the file is open anywhere in the kernel (`FF_FS_LOCK` in `scripts/build/circle_options.mk`), and circle-newlib
+/// then sets `errno` to `EACCES`.
+constexpr const char *kPlaceNotRemovedLine = "a file in an image's place is not removed: ";
+/// What the log says before the file a placement cannot rename into the image's place, for the same reasons; the
+/// placement then answers `PRVSLY_PLACE_FAILED`.
+constexpr const char *kPlaceNotRenamedLine = "a file is not put in place, because it cannot be renamed: ";
+
+/**
+ * @brief Logs a step of a placement the card refused: the line, the path and the C library's error number.
+ * @param line What the log says first, `kPlaceNotRemovedLine` or `kPlaceNotRenamedLine`.
+ * @param path The file the step was refused for, in the settings' form.
+ * @param error `errno` as the step left it; `0` where the C library set none.
+ */
+void LogPlaceStep(const char *line, const char *path, int error) {
+  prvsly::TextLine text;
+  text << line << path << ", errno " << error;
+  prvsly_log(text.CString());
+}
 
 /**
  * @brief Whether one of a set of drives holds an image.
@@ -268,7 +288,8 @@ bool HoldsImage(const CNF_PARAMS &params, std::string_view image) {
  *        it checks in the drives the NeXT runs with and in those it starts
  *        with next (`prvsly::machine::NextStartSettings()`), since a drive
  *        change can wait for the next start while the running NeXT still
- *        holds the old image.
+ *        holds the old image. A removal or rename the card refuses is logged
+ *        (`LogPlaceStep()`).
  * @param request The file, its new path and the guarded image.
  * @return `PRVSLY_PLACE_HELD`, `PRVSLY_PLACE_DONE` or `PRVSLY_PLACE_FAILED`.
  */
@@ -280,8 +301,16 @@ int Place(const PlaceRequest &request) {
     prvsly_log(line.CString());
     return PRVSLY_PLACE_HELD;
   }
-  static_cast<void>(std::remove(request.to.data()));  // the card renames only onto a free name; a missing file is fine
-  return std::rename(request.from.data(), request.to.data()) == 0 ? PRVSLY_PLACE_DONE : PRVSLY_PLACE_FAILED;
+  errno = 0;
+  if (std::remove(request.to.data()) != 0 && errno != ENOENT) {  // the card renames only onto a free name; a missing file is fine
+    LogPlaceStep(kPlaceNotRemovedLine, request.to.data(), errno);
+  }
+  errno = 0;
+  if (std::rename(request.from.data(), request.to.data()) != 0) {
+    LogPlaceStep(kPlaceNotRenamedLine, request.from.data(), errno);
+    return PRVSLY_PLACE_FAILED;
+  }
+  return PRVSLY_PLACE_DONE;
 }
 
 /**

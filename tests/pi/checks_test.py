@@ -39,6 +39,7 @@ ImageMagick's magick on the PATH and are skipped where it is not. Only Python's 
 (docs/adr/0008).
 """
 
+import array
 import contextlib
 import datetime
 import http
@@ -59,6 +60,8 @@ import urllib.parse
 import checks
 import events
 import pilock
+import profiler
+import profiler_recording
 import screens
 import terminal_client
 import testloop
@@ -522,6 +525,48 @@ class StreamTest(unittest.TestCase):
     def test_the_loads_are_printed_with_one_place(self):
         self.assertEqual(checks.loads_text([0.0, 99.96, 1.04, 0.0]), "0.0 100.0 1.0 0.0")
         self.assertEqual(checks.loads_text([]), "none")
+
+
+class CardCoreTest(unittest.TestCase):
+    """The core that writes the log file has to rest in the cores check (require_card_core_rests())."""
+
+    # The cores' load a Pi 5 showed at rest with a log that took its queue's lock at each look (#576): core 3 at 74.9 %.
+    SPINNING = [1.1, 29.2, 0.3, 74.9]
+    # The same with a card core that rests between its events.
+    RESTING = [1.1, 29.2, 0.3, 1.5]
+    # The card core a header in a test tree defines, and the definition, as pi_cores.hpp writes it.
+    HEADER_CARD_CORE = 3
+    CARD_CORE_DEFINITION = "inline constexpr std::size_t kCardCore = %d;\n"
+
+    def write_tree(self, root):
+        """Writes the cores' header with HEADER_CARD_CORE under ROOT."""
+        write_header(root, checks.CORES_HEADER, self.CARD_CORE_DEFINITION % self.HEADER_CARD_CORE)
+
+    def test_the_card_core_is_the_one_the_header_defines(self):
+        self.assertLess(checks.card_core(), len(self.SPINNING))
+        with tempfile.TemporaryDirectory() as root:
+            self.write_tree(root)
+            self.assertEqual(checks.card_core(root), self.HEADER_CARD_CORE)
+
+    def test_a_card_core_that_spins_fails(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.write_tree(root)
+            with self.assertRaises(checks.CheckFailed) as raised:
+                checks.require_card_core_rests(self.SPINNING, root)
+            self.assertIn("core 3", str(raised.exception))
+            self.assertIn("74.9 %", str(raised.exception))
+
+    def test_a_resting_card_core_holds(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.write_tree(root)
+            self.assertIsNone(checks.require_card_core_rests(self.RESTING, root))
+
+    def test_loads_without_the_card_core_fail(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.write_tree(root)
+            with self.assertRaises(checks.CheckFailed) as raised:
+                checks.require_card_core_rests(self.RESTING[:self.HEADER_CARD_CORE], root)
+            self.assertIn("none for core 3", str(raised.exception))
 
 
 class SharesTest(unittest.TestCase):
@@ -4869,6 +4914,195 @@ class CardHoldTest(unittest.TestCase):
         self.assertNotIn("card-hold", checks.DEFAULT_CHECKS)
         self.assertIs(checks.CHECKS["card-hold"], checks.check_card_hold)
         self.assertEqual(checks.chosen_checks(["scheduler", "card-hold", "window"]), ["window", "card-hold", "scheduler"])
+
+
+# The clock of the recordings in LogHoldTest, in counts a second: `1000000`, so a count is a microsecond and a gap of
+# 1000 counts is 1 ms.
+RECORDING_CLOCK_HZ = 1000000
+# The counts of the begins of the NeXT frame mark on the core that runs the emulator in LogHoldTest: 16 ms apart, then a
+# gap of 30 ms, a gap of 1500 ms and a gap of 16 ms, as a hold of the log file's writer that stalled the frames once
+# would leave them.
+FRAME_TICKS = (0, 16000, 46000, 1546000, 1562000)
+# The longest and the second longest gap those begins show, in milliseconds.
+FRAME_LONGEST_MS = 1500
+FRAME_SECOND_MS = 30
+# The marks LogHoldTest's recordings name, with the frame mark second so its index is not 0, and the index of the other
+# mark.
+TEST_MARK_NAMES = ("Admin request", checks.NEXT_FRAME_MARK_NAME)
+OTHER_MARK = 0
+FRAME_MARK = 1
+# The words LogHoldTest's records are made of: a record's length and kind in a head, and the length of a mark.
+TEST_MARK_WORDS = profiler_recording.MARK_WORDS
+# The bytes the stop of a recording answers in LogHoldTest, and the host's profiler stand-ins are told.
+TEST_RECORDING_BYTES = 4096
+
+
+def mark_words(kind, ticks, mark):
+    """The words of a mark record of KIND (a profiler_recording.Kind) at the count TICKS for the step MARK: the head
+    with its length, kind and step, and the low and high halves of the time."""
+    head = (TEST_MARK_WORDS | kind << profiler_recording.KIND_SHIFT | mark << profiler_recording.MARK_SHIFT)
+    return [head, ticks & 0xFFFFFFFF, ticks >> profiler_recording.WORD_BITS]
+
+
+def core_of(begin_ticks, others=()):
+    """A profiler_recording.Core whose records are a begin of the frame mark at each of BEGIN_TICKS, a frame mark's
+    end after each, and the marks of the other step and the kinds that are no begin in OTHERS, a list of (kind, ticks)."""
+    words = []
+    for ticks in begin_ticks:
+        words += mark_words(profiler_recording.Kind.MARK_BEGIN, ticks, FRAME_MARK)
+        words += mark_words(profiler_recording.Kind.MARK_END, ticks + 1, FRAME_MARK)
+    for kind, ticks in others:
+        words += mark_words(kind, ticks, OTHER_MARK)
+    return profiler_recording.Core(len(words), 0, profiler_recording.GuestCpu.NONE, array.array(profiler_recording.WORD_TYPE, words))
+
+
+def recording_of(*cores, marks=TEST_MARK_NAMES):
+    """A profiler_recording.Recording of CORES, named MARKS, on the clock of RECORDING_CLOCK_HZ."""
+    return profiler_recording.Recording("abc1234", "Raspberry Pi 5", RECORDING_CLOCK_HZ, 10000, tuple(marks), tuple(cores))
+
+
+class FrameGapsTest(unittest.TestCase):
+    """The gaps between the begins of the NeXT frame mark in a recording, and what passes the log-hold check."""
+
+    def test_the_two_longest_gaps_come_from_the_core_with_the_most_frames(self):
+        quiet = core_of(FRAME_TICKS[:2], others=[(profiler_recording.Kind.MARK_BEGIN, 0)])
+        busy = core_of(FRAME_TICKS, others=[(profiler_recording.Kind.MARK_BEGIN, 5000000)])
+        for cores in ((quiet, busy), (busy, quiet)):
+            self.assertEqual(checks.frame_gaps(recording_of(*cores)),
+                             checks.FrameGaps(len(FRAME_TICKS), FRAME_LONGEST_MS, FRAME_SECOND_MS))
+
+    def test_only_begins_of_the_frame_mark_count(self):
+        core = core_of([], others=[(profiler_recording.Kind.MARK_BEGIN, 0), (profiler_recording.Kind.MARK_END, 9000000)])
+        self.assertEqual(checks.frame_gaps(recording_of(core)), checks.FrameGaps(0, 0, 0))
+
+    def test_a_recording_that_names_no_frame_mark_holds_no_frames(self):
+        self.assertEqual(checks.frame_gaps(recording_of(core_of(FRAME_TICKS), marks=(TEST_MARK_NAMES[OTHER_MARK],))),
+                         checks.FrameGaps(0, 0, 0))
+
+    def test_one_frame_and_two_frames_leave_the_missing_gaps_at_zero(self):
+        self.assertEqual(checks.frame_gaps(recording_of(core_of(FRAME_TICKS[:1]))), checks.FrameGaps(1, 0, 0))
+        self.assertEqual(checks.frame_gaps(recording_of(core_of(FRAME_TICKS[:2]))), checks.FrameGaps(2, 16, 0))
+
+    def test_a_gap_under_the_bound_passes_and_one_at_it_fails(self):
+        self.assertIsNone(checks.log_hold_failure(checks.FrameGaps(10, checks.FRAME_GAP_MS_MAX - 1, 20)))
+        self.assertIn("less than %d ms apart" % checks.FRAME_GAP_MS_MAX,
+                      checks.log_hold_failure(checks.FrameGaps(10, checks.FRAME_GAP_MS_MAX, 20)))
+
+    def test_no_frame_at_all_fails(self):
+        self.assertIn("no frame was seen", checks.log_hold_failure(checks.FrameGaps(0, 0, 0)))
+
+    def test_the_line_gives_the_holds_the_frames_and_the_two_longest_gaps(self):
+        self.assertEqual(checks.log_hold_text(3, checks.FrameGaps(1432, 33.6, 32.5)),
+                         "3 holds of %d ms, 1432 frames, longest gap between two frames 34 ms, second longest 32 ms"
+                         % checks.LOG_HOLD_MS)
+
+
+class LogHoldTest(unittest.TestCase):
+    """The log-hold check asks for its holds, one more request after the last, and reads the frames of the recording
+    its profiler made. The admin is played by stand-ins: the route refuses the next REFUSALS by their reason, and the
+    profiler hands over RECORDING."""
+
+    def setUp(self):
+        self.refusals = []
+        self.requests = []
+        self.calls = []
+        self.recording = recording_of(core_of(FRAME_TICKS[:2]))
+        self.stop_refused = False
+        for module, name, value in ((testloop, "request", self.request),
+                                    (checks.profiler, "start", lambda host, period: self.calls.append(("start", period))),
+                                    (checks.profiler, "stop", self.stop),
+                                    (checks.profiler, "download", self.download),
+                                    (checks.profiler_recording, "read", lambda data: self.recording),
+                                    (time, "sleep", lambda seconds: self.calls.append(("sleep", seconds)))):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def request(self, host, path, data=None, method="GET", **options):
+        """testloop.request() for the hold route: the next of REFUSALS, or an answer of `{"ok":true}`."""
+        self.requests.append((path, data, method))
+        if self.refusals:
+            reason = self.refusals.pop(0)
+            if reason is not None:
+                raise testloop.Refused(method, path, 409, json.dumps({"reason": reason}))
+        return b'{"ok":true}'
+
+    def stop(self, host):
+        """profiler.stop(): the answer of a stopped recording, or a refusal where stop_refused is set."""
+        self.calls.append(("stop",))
+        if self.stop_refused:
+            raise testloop.Refused("POST", profiler.STOP_ROUTE, 409, json.dumps({"reason": profiler.REASON_NOT_RECORDING}))
+        return {profiler.BYTES_KEY: TEST_RECORDING_BYTES}
+
+    def download(self, host, expected_bytes=None):
+        """profiler.download(): the bytes of a recording, which the stand-in for the reader does not read."""
+        self.calls.append(("download", expected_bytes))
+        return b""
+
+    def test_every_hold_is_asked_for_and_waited_out_and_one_more_request_follows(self):
+        self.assertEqual(checks.check_log_hold(PI), "%d holds of %d ms, 2 frames, longest gap between two frames 16 ms, "
+                                                    "second longest 0 ms" % (checks.LOG_HOLD_ROUNDS, checks.LOG_HOLD_MS))
+        holds = ["%s?%s=%d" % (checks.LOG_HOLD_ROUTE, checks.LOG_HOLD_MS_KEY, checks.LOG_HOLD_MS)] * checks.LOG_HOLD_ROUNDS
+        holds.append("%s?%s=%d" % (checks.LOG_HOLD_ROUTE, checks.LOG_HOLD_MS_KEY, checks.LOG_HOLD_MS_MIN))
+        self.assertEqual(self.requests, [(path, b"", "POST") for path in holds])
+        waits = [call[1] for call in self.calls if call[0] == "sleep"]
+        self.assertEqual(waits, [checks.LOG_HOLD_MS / checks.MILLISECONDS_PER_SECOND + checks.LOG_HOLD_MARGIN_SECONDS]
+                         * checks.LOG_HOLD_ROUNDS)
+        self.assertEqual([call[0] for call in self.calls if call[0] != "sleep"], ["start", "stop", "download"])
+        self.assertEqual(self.calls[0], ("start", checks.LOG_HOLD_PROFILE_PERIOD_US))
+        self.assertIn(("download", TEST_RECORDING_BYTES), self.calls)
+
+    def test_a_hold_refused_as_pending_after_the_first_round_names_the_hold_before_it(self):
+        self.refusals = [None, checks.REASON_LOG_HOLD_PENDING]
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_log_hold(PI)
+        self.assertIn("never took the hold of round 1", str(raised.exception))
+        self.assertEqual(self.calls[-1], ("stop",))
+
+    def test_the_request_after_the_last_round_refused_as_pending_names_the_last_hold(self):
+        self.refusals = [None] * checks.LOG_HOLD_ROUNDS + [checks.REASON_LOG_HOLD_PENDING]
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_log_hold(PI)
+        self.assertIn("never took the hold of round %d" % checks.LOG_HOLD_ROUNDS, str(raised.exception))
+        self.assertNotIn(("download", TEST_RECORDING_BYTES), self.calls)
+
+    def test_another_refusal_passes_on_and_the_recording_is_stopped(self):
+        self.refusals = ["test.log-hold-ms"]
+        with self.assertRaises(testloop.Refused):
+            checks.check_log_hold(PI)
+        self.assertEqual(self.calls, [("start", checks.LOG_HOLD_PROFILE_PERIOD_US), ("stop",)])
+
+    def test_a_stop_refused_while_a_step_failed_leaves_the_failure_as_it_was(self):
+        self.refusals = [checks.REASON_LOG_HOLD_PENDING]
+        self.stop_refused = True
+        with self.assertRaises(checks.CheckFailed):
+            checks.check_log_hold(PI)
+
+    def test_a_frame_stalled_for_the_whole_hold_fails_with_the_line(self):
+        self.recording = recording_of(core_of(FRAME_TICKS))
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_log_hold(PI)
+        self.assertIn("5 frames, longest gap between two frames %d ms, second longest %d ms" % (FRAME_LONGEST_MS, FRAME_SECOND_MS),
+                      str(raised.exception))
+
+    def test_a_recording_without_frames_fails(self):
+        self.recording = recording_of(core_of([]))
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_log_hold(PI)
+        self.assertIn("no frame was seen", str(raised.exception))
+
+    def test_bytes_that_are_no_recording_fail_the_check(self):
+        with unittest.mock.patch.object(checks.profiler_recording, "read",
+                                        side_effect=profiler_recording.RecordingError("too short")):
+            with self.assertRaises(checks.CheckFailed) as raised:
+                checks.check_log_hold(PI)
+        self.assertIn("cannot be read: too short", str(raised.exception))
+
+    def test_it_runs_only_where_named_and_after_the_card_hold_check(self):
+        self.assertNotIn("log-hold", checks.DEFAULT_CHECKS)
+        self.assertIs(checks.CHECKS["log-hold"], checks.check_log_hold)
+        self.assertEqual(checks.chosen_checks(["scheduler", "log-hold", "card-hold", "window"]),
+                         ["window", "card-hold", "log-hold", "scheduler"])
 
 
 class UtcpTest(unittest.TestCase):

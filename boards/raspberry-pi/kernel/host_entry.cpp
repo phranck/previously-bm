@@ -60,9 +60,9 @@
 
 namespace {
 
-/// How long `prvsly_sleep_us()` waits at a time before it writes the log out
-/// again: `1` ms. Each round also beats `Sleeping`, and a wait never ends
-/// sooner than asked. Circle's tasks run on core 0, not on this core.
+/// How long `prvsly_sleep_us()` waits at a time before it beats `Sleeping`
+/// again: `1` ms. A wait never ends sooner than asked. Circle's tasks run on
+/// core 0, and core 3 writes the log file, not this core.
 constexpr std::chrono::milliseconds kSleepStep{1};
 
 /// The connection's name in front of the address with Ethernet:
@@ -169,18 +169,17 @@ int prvsly_settings_save(void) {
 double prvsly_time(void) { return Seconds(ClockNow()); }
 
 void prvsly_sleep_us(unsigned us) {
-  // In small steps, so the log keeps moving and the watch sees the wait.
+  // In small steps, so the watch sees the wait.
   prvsly::Kernel &kernel = RunningKernel();
   const ClockTicks end = ClockNow() + std::chrono::microseconds{us};
   for (;;) {
     kernel.GetCore1Beat().Beat(Core1Stage::Sleeping);
-    kernel.DrainLog();
     const ClockTicks now = ClockNow();
     if (now >= end) {
       break;
     }
     const auto step = std::chrono::duration_cast<std::chrono::microseconds>(std::min<ClockTicks>(end - now, kSleepStep));
-    // The wait itself is the core's idle time; the tasks, the log and the beat above are its work.
+    // The wait itself is the core's idle time; the beat above is its work.
     const prvsly::IdleWait wait(kernel.GetMeters(), prvsly::kEmulatorCore);
     CTimer::SimpleusDelay(static_cast<unsigned>(step.count()));
   }

@@ -1,6 +1,6 @@
 /**
  * @file test_machine.hpp
- * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, the admin password, a downloaded CD image, a fetched system's disk and a copy of a disk, write a test disk under a system's name, read and replace the firmware settings, record a profile, have the emulator's core hold the card, and keep the admin's start counter through a restart.
+ * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, the admin password, a downloaded CD image, a fetched system's disk and a copy of a disk, write a test disk under a system's name, read and replace the firmware settings, record a profile, have the emulator's core hold the card, have the log file's writer wait, and keep the admin's start counter through a restart.
  *
  * The routes of a test build (`test_routes.hpp`) ask the machine through this
  * and know nothing of the emulator, so `test_routes_test.cpp` tests them on
@@ -31,6 +31,10 @@ namespace prvsly::admin {
 inline constexpr std::uint32_t kCardHoldMsMin = 1;
 /// The longest hold of the card `TestMachine::HoldCard()` is asked for: `2000` ms, below the three seconds after which the Pi's watch of the emulator's core reports it as stalled (`Core1Watch::kStall` in `core/watch/core1_watch.hpp`).
 inline constexpr std::uint32_t kCardHoldMsMax = 2000;
+/// The shortest hold of the log file's writer `TestMachine::HoldLog()` is asked for: `1` ms.
+inline constexpr std::uint32_t kLogHoldMsMin = 1;
+/// The longest hold of the log file's writer `TestMachine::HoldLog()` is asked for: `2000` ms, as long as the card's.
+inline constexpr std::uint32_t kLogHoldMsMax = 2000;
 
 /** @brief What came of starting a profile. */
 enum class ProfileStart : std::uint8_t {
@@ -201,6 +205,13 @@ public:
    * @return `true` once the hold is asked for, which the emulator's core takes at the NeXT's next tick; `false` while an earlier one is not taken yet, and then nothing changes.
    */
   [[nodiscard]] virtual bool HoldCard(std::uint32_t ms) = 0;
+
+  /**
+   * @brief Asks the core that writes the log file to wait before its next piece, as a write to a slow card makes it wait, so the test loop can check that the emulator's frames go on meanwhile.
+   * @param ms How long, from `kLogHoldMsMin` to `kLogHoldMsMax` milliseconds, which the route has checked.
+   * @return `true` once the hold is asked for, which the writer takes as it writes the next piece of the log; `false` while an earlier one is not taken yet, and then nothing changes.
+   */
+  [[nodiscard]] virtual bool HoldLog(std::uint32_t ms) = 0;
 
   /**
    * @brief Has the next reset of the admin's start counter leave the count as it is, so the restart the route asks for next counts as a start the admin did not survive (`interface/admin-frame/start_guard.hpp`).

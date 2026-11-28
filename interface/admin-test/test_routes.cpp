@@ -47,12 +47,13 @@ constexpr std::string_view kPathProfileStop = "/api/test/profile-stop";    ///< 
 constexpr std::string_view kPathProfile = "/api/test/profile";             ///< `GET`: the stopped recording.
 constexpr std::string_view kPathFirmwareConfig = "/api/test/firmware-config";  ///< `GET`: the card's `config.txt`; `POST`: replaces it.
 constexpr std::string_view kPathCardHold = "/api/test/card-hold";          ///< `POST`: has the emulator's core hold the card.
+constexpr std::string_view kPathLogHold = "/api/test/log-hold";            ///< `POST`: has the core that writes the log file wait before its next piece.
 constexpr std::string_view kPathRestartKeepingStarts = "/api/test/restart-keeping-starts";  ///< `POST`: restarts the machine with the admin's start counter kept.
 constexpr std::string_view kKeyCode = "code";                 ///< The key of the claim code in its answer.
 constexpr std::string_view kKeyStarts = "starts";             ///< The key of the count of starts without proof, in the answer of a restart that keeps it.
 constexpr std::string_view kKeyName = "name";                 ///< The key of what a removal removes, or a test disk is made for, in its query: the image's file name for a disc or a copy, the system's identifier for a system and a test disk.
 constexpr std::string_view kKeyPeriodUs = "period_us";        ///< The key of the time between two samples, in the query of a start and in a stop's answer.
-constexpr std::string_view kKeyMs = "ms";                     ///< The key of how long the card is held, in the query of a hold.
+constexpr std::string_view kKeyMs = "ms";                     ///< The key of how long the card or the log file's writer is held, in the query of a hold.
 constexpr std::string_view kKeySecondsHeld = "seconds_held";  ///< The key of the seconds a stopped recording holds, in a stop's answer.
 constexpr std::string_view kKeyBytes = "bytes";               ///< The key of a stopped recording's size, in a stop's answer.
 constexpr std::string_view kKeyCores = "cores";               ///< The key of the cores' figures, in a stop's answer.
@@ -71,8 +72,8 @@ constexpr std::string_view kPathSeparators = "/\\";
 constexpr std::string_view kParentStep = "..";
 /// The most digits a `period_us` is written with: `6`, as many as `profiler::kPeriodMaxUs` has.
 constexpr std::size_t kPeriodDigitsMax = 6;
-/// The most digits an `ms` of a hold is written with: `4`, as many as `kCardHoldMsMax` has.
-constexpr std::size_t kCardHoldDigitsMax = 4;
+/// The most digits an `ms` of a hold is written with: `4`, as many as `kCardHoldMsMax` and `kLogHoldMsMax` have.
+constexpr std::size_t kHoldDigitsMax = 4;
 /// The places after the point of `seconds_held`: `3`, down to a millisecond.
 constexpr unsigned kSecondsHeldPlaces = 3;
 
@@ -146,10 +147,16 @@ constexpr std::string_view kReasonFirmwareConfigNotReady = "test.firmware-config
 constexpr std::string_view kReasonFirmwareConfigUnreadable = "test.firmware-config-unreadable";
 /// The reason of a hold of the card with a body, or with a query of another parameter than one `ms`: answered `400`.
 constexpr std::string_view kReasonCardHoldQuery = "test.card-hold-query";
-/// The reason of an `ms` that is not one to `kCardHoldDigitsMax` decimal digits of a number from `kCardHoldMsMin` to `kCardHoldMsMax`: answered `400`.
+/// The reason of an `ms` that is not one to `kHoldDigitsMax` decimal digits of a number from `kCardHoldMsMin` to `kCardHoldMsMax`: answered `400`.
 constexpr std::string_view kReasonCardHoldMs = "test.card-hold-ms";
 /// The reason of a hold while an earlier one is not taken yet: answered `409`.
 constexpr std::string_view kReasonCardHoldPending = "test.card-hold-pending";
+/// The reason of a hold of the log file's writer with a body, or with a query of another parameter than one `ms`: answered `400`.
+constexpr std::string_view kReasonLogHoldQuery = "test.log-hold-query";
+/// The reason of an `ms` that is not one to `kHoldDigitsMax` decimal digits of a number from `kLogHoldMsMin` to `kLogHoldMsMax`: answered `400`.
+constexpr std::string_view kReasonLogHoldMs = "test.log-hold-ms";
+/// The reason of a hold of the log file's writer while an earlier one is not taken yet: answered `409`.
+constexpr std::string_view kReasonLogHoldPending = "test.log-hold-pending";
 /// The reason of a restart that keeps the start counter, asked for with a query or a body, which it takes neither of: answered `400`.
 constexpr std::string_view kReasonRestartKeepingStartsQuery = "test.restart-keeping-starts-query";
 
@@ -161,20 +168,34 @@ struct PeriodAsked {
 
 /** @brief The numbers a value of a query may name, and how it may be written. */
 struct NumberRange {
-  std::size_t digits_max = 0;  ///< The most decimal digits the value may be written with: `kPeriodDigitsMax` for a `period_us`, `kCardHoldDigitsMax` for an `ms`; `0` by default, which no value meets.
-  std::uint32_t least = 0;     ///< The smallest number it may name: `profiler::kPeriodMinUs` for a `period_us`, `kCardHoldMsMin` for an `ms`; `0` by default.
-  std::uint32_t most = 0;      ///< The largest number it may name: `profiler::kPeriodMaxUs` for a `period_us`, `kCardHoldMsMax` for an `ms`; `0` by default.
+  std::size_t digits_max = 0;  ///< The most decimal digits the value may be written with: `kPeriodDigitsMax` for a `period_us`, `kHoldDigitsMax` for an `ms`; `0` by default, which no value meets.
+  std::uint32_t least = 0;     ///< The smallest number it may name: `profiler::kPeriodMinUs` for a `period_us`, `kCardHoldMsMin` or `kLogHoldMsMin` for an `ms`; `0` by default.
+  std::uint32_t most = 0;      ///< The largest number it may name: `profiler::kPeriodMaxUs` for a `period_us`, `kCardHoldMsMax` or `kLogHoldMsMax` for an `ms`; `0` by default.
 };
 
 /// What a `period_us` may be: up to `kPeriodDigitsMax` digits, from `profiler::kPeriodMinUs` to `profiler::kPeriodMaxUs`.
 constexpr NumberRange kPeriodRange{.digits_max = kPeriodDigitsMax, .least = profiler::kPeriodMinUs, .most = profiler::kPeriodMaxUs};
-/// What the `ms` of a hold may be: up to `kCardHoldDigitsMax` digits, from `kCardHoldMsMin` to `kCardHoldMsMax`.
-constexpr NumberRange kCardHoldRange{.digits_max = kCardHoldDigitsMax, .least = kCardHoldMsMin, .most = kCardHoldMsMax};
+/// What the `ms` of a hold of the card may be: up to `kHoldDigitsMax` digits, from `kCardHoldMsMin` to `kCardHoldMsMax`.
+constexpr NumberRange kCardHoldRange{.digits_max = kHoldDigitsMax, .least = kCardHoldMsMin, .most = kCardHoldMsMax};
+/// What the `ms` of a hold of the log file's writer may be: up to `kHoldDigitsMax` digits, from `kLogHoldMsMin` to `kLogHoldMsMax`.
+constexpr NumberRange kLogHoldRange{.digits_max = kHoldDigitsMax, .least = kLogHoldMsMin, .most = kLogHoldMsMax};
+
+/** @brief What a hold's route takes, and the reasons it refuses the rest with. */
+struct HoldRule {
+  NumberRange range{};              ///< What the `ms` may be: `kCardHoldRange` or `kLogHoldRange`; by default a range no value meets.
+  std::string_view reason_query{};  ///< The reason for a body, or a query of another parameter than one `ms`: `kReasonCardHoldQuery` or `kReasonLogHoldQuery`; empty by default.
+  std::string_view reason_ms{};     ///< The reason for an `ms` outside `range`: `kReasonCardHoldMs` or `kReasonLogHoldMs`; empty by default.
+};
+
+/// What a hold of the card takes: an `ms` in `kCardHoldRange`, with the card hold's reasons.
+constexpr HoldRule kCardHoldRule{.range = kCardHoldRange, .reason_query = kReasonCardHoldQuery, .reason_ms = kReasonCardHoldMs};
+/// What a hold of the log file's writer takes: an `ms` in `kLogHoldRange`, with the log hold's reasons.
+constexpr HoldRule kLogHoldRule{.range = kLogHoldRange, .reason_query = kReasonLogHoldQuery, .reason_ms = kReasonLogHoldMs};
 
 /**
  * @brief The number a value of a query names, in a range.
  * @param value The value, as it is written in the query.
- * @param range What it may be: `kPeriodRange` for a `period_us`, `kCardHoldRange` for an `ms`.
+ * @param range What it may be: `kPeriodRange` for a `period_us`, `kCardHoldRange` or `kLogHoldRange` for an `ms`.
  * @return The number; `std::nullopt` unless @p value is one to `range.digits_max` decimal digits and nothing else, of a number from `range.least` to `range.most`.
  */
 std::optional<std::uint32_t> NumberOf(std::string_view value, const NumberRange &range) {
@@ -196,6 +217,26 @@ std::optional<std::uint32_t> NumberOf(std::string_view value, const NumberRange 
  */
 std::optional<std::string_view> OnlyValue(std::string_view query, std::string_view key) {
   return query.find(kParameterSeparator) == std::string_view::npos ? http::QueryValue(query, key) : std::nullopt;
+}
+
+/**
+ * @brief The length of a hold a request asks for, or the refusal of the request.
+ * @param request The request, whose query is one `ms` and which has no body.
+ * @param answer Where the refusal goes where the request is none to take: `400` with the rule's `reason_query` for a body or a query of another parameter than one `ms`, `400` with its `reason_ms` for an `ms` outside its `range`.
+ * @param rule What the hold takes: `kCardHoldRule` or `kLogHoldRule`.
+ * @return The milliseconds; `std::nullopt` once the request is refused.
+ */
+std::optional<std::uint32_t> HoldMsAsked(const Request &request, Answer &answer, const HoldRule &rule) {
+  const std::optional<std::string_view> value = OnlyValue(request.head->query, kKeyMs);
+  if (!request.body.empty() || !value) {
+    answer.Refuse(http::kStatusBadRequest, rule.reason_query);
+    return std::nullopt;
+  }
+  const std::optional<std::uint32_t> ms = NumberOf(*value, rule.range);
+  if (!ms) {
+    answer.Refuse(http::kStatusBadRequest, rule.reason_ms);
+  }
+  return ms;
 }
 
 /**
@@ -306,7 +347,7 @@ RouteAccess TestRoutes::AccessOf(http::Method method, std::string_view path) con
   }
   const bool is_get = method == http::Method::kGet && (path == kPathScreen || path == kPathLog || path == kPathProfile || path == kPathFirmwareConfig);
   const bool is_post = method == http::Method::kPost && (path == kPathKey || path == kPathMouse || path == kPathCard || path == kPathRemoveWifi || path == kPathRemovePassword || path == kPathRemoveDisc || path == kPathRemoveSystem || path == kPathRemoveBackup || path == kPathMakeDisk ||
-                                                         path == kPathProfileStart || path == kPathProfileStop || path == kPathFirmwareConfig || path == kPathCardHold ||
+                                                         path == kPathProfileStart || path == kPathProfileStop || path == kPathFirmwareConfig || path == kPathCardHold || path == kPathLogHold ||
                                                          path == kPathRestartKeepingStarts);
   return is_get || is_post ? RouteAccess::kSession : RouteAccess::kNone;
 }
@@ -586,18 +627,24 @@ void TestRoutes::MakeDisk(const Request &request, Answer &answer) {
 }
 
 void TestRoutes::HoldCard(const Request &request, Answer &answer) {
-  const std::optional<std::string_view> value = OnlyValue(request.head->query, kKeyMs);
-  if (!request.body.empty() || !value) {
-    answer.Refuse(http::kStatusBadRequest, kReasonCardHoldQuery);
-    return;
-  }
-  const std::optional<std::uint32_t> ms = NumberOf(*value, kCardHoldRange);
+  const std::optional<std::uint32_t> ms = HoldMsAsked(request, answer, kCardHoldRule);
   if (!ms) {
-    answer.Refuse(http::kStatusBadRequest, kReasonCardHoldMs);
     return;
   }
   if (!m_pMachine->HoldCard(*ms)) {
     answer.Refuse(http::kStatusConflict, kReasonCardHoldPending);
+    return;
+  }
+  answer.Succeed();
+}
+
+void TestRoutes::HoldLog(const Request &request, Answer &answer) {
+  const std::optional<std::uint32_t> ms = HoldMsAsked(request, answer, kLogHoldRule);
+  if (!ms) {
+    return;
+  }
+  if (!m_pMachine->HoldLog(*ms)) {
+    answer.Refuse(http::kStatusConflict, kReasonLogHoldPending);
     return;
   }
   answer.Succeed();
@@ -654,6 +701,8 @@ void TestRoutes::Handle(const Request &request, Answer &answer) {
     ShowFirmwareConfig(request, answer);
   } else if (path == kPathCardHold) {
     HoldCard(request, answer);
+  } else if (path == kPathLogHold) {
+    HoldLog(request, answer);
   } else if (path == kPathRestartKeepingStarts) {
     RestartKeepingStarts(request, answer);
   } else {

@@ -58,7 +58,8 @@ public:
    * @brief Takes what the picture and sound depend on.
    * @param settings The settings: `video_driver` and `audio_out` at the
    *        start, `scale` with each view, `resolution` with each rate.
-   * @param log The log, which `Present()` writes out.
+   * @param log The log, which `Initialize()` writes out after the display
+   *        and after the sound.
    * @param beat Core 1's beat, for core 0's watch.
    * @param workers The work queue the sound's write job goes to.
    * @param meters The cores' meters, which hear core 1's wait for a frame's
@@ -162,14 +163,15 @@ public:
   [[nodiscard]] bool ResolutionChoice() const;
 
   /**
-   * @brief Writes the log, posts the frame's worker job and counts the time
-   *        of each part (`prvsly_picture_show()`). Circle's tasks run on core 0.
+   * @brief Posts the frame's worker job and counts the time of each part
+   *        (`prvsly_picture_show()`). Circle's tasks run on core 0, and core 3
+   *        writes the log file, so no frame waits for the card.
    *
    * A test build first takes up the change its test route asked for between the
    * test card and the NeXT's picture, and the display's capture then copies
    * the frame for a picture the admin waits for
    * (`ScreenCapture::Present()`). Core 0's watch hears `RunningTasks`,
-   * `WritingLog`, `ShowingFrame` and then `Emulating`.
+   * `ShowingFrame` and then `Emulating`.
    *
    * @param wait_vsync `true` to wait for the frame's refresh
    *        (`Pi4Video::AwaitRefresh()`), a wait the admin counts as core 1's
@@ -236,7 +238,6 @@ private:
     /// The test card's change and the screen's capture; `0` at the start.
     ClockTicks capture{};
     ClockTicks tasks{};          ///< Circle's tasks; `0` at the start.
-    ClockTicks log{};            ///< Writing the log file; `0` at the start.
     ClockTicks picture{};        ///< Showing the picture; `0` at the start.
   };
 

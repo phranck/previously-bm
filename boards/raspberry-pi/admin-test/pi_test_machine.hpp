@@ -1,6 +1,6 @@
 /**
  * @file pi_test_machine.hpp
- * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log, Wi-Fi, admin password and firmware settings files on the card, the downloaded CD images, a fetched system's disk, the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`), and a hold of the card by the emulator's core.
+ * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log, Wi-Fi, admin password and firmware settings files on the card, the downloaded CD images, a fetched system's disk, the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`), a hold of the card by the emulator's core, and a hold of the log file's writer.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -166,6 +166,13 @@ public:
    * @return What `card::RequestHold()` gives: `false` while an earlier hold is not taken yet.
    */
   [[nodiscard]] bool HoldCard(std::uint32_t ms) override;
+
+  /**
+   * @brief Asks the core that writes the log file to wait before its next piece (`log_hold::Request()`), and logs a line, which the writer takes the hold at.
+   * @param ms How long, as the route checked it.
+   * @return What `log_hold::Request()` gives: `false` while an earlier hold is not taken yet, and then nothing is logged.
+   */
+  [[nodiscard]] bool HoldLog(std::uint32_t ms) override;
 
   /**
    * @brief Has the next reset of the start counter leave the count as it is, through the keeper the constructor was given, and logs the count.

@@ -4,9 +4,9 @@
  *        and the display it is shown on.
  *
  * All of it runs on core 1. `prvsly_picture_show()` also copies the pictures
- * the admin asked for and writes the log out, once a frame; Circle's tasks
- * run on core 0 (`Kernel::Run()` in
- * `boards/raspberry-pi/kernel/pi_kernel.cpp`). On the Pi the kernel's `HostAv`
+ * the admin asked for, once a frame; Circle's tasks run on core 0
+ * (`Kernel::Run()` in `boards/raspberry-pi/kernel/pi_kernel.cpp`), and core 3
+ * writes the log file. On the Pi the kernel's `HostAv`
  * does the work (`boards/raspberry-pi/kernel/host_av.hpp`), in the desktop
  * simulator `SimPicture` (`boards/desktop/picture/sim_picture.hpp`), which
  * has no window.
@@ -113,10 +113,9 @@ void prvsly_picture_replace(const uint16_t *pixels, int width, int height, uint1
  * @brief Shows the frame buffer.
  *
  * On the Pi it first copies the frame for a screenshot a test build's web
- * UI waits for, then lets Circle's tasks run, writes up to 1024 bytes of
- * the log's waiting lines to the log file, and shows the frame
- * (`HostAv::Present`); core 0's watch hears `RunningTasks`, `WritingLog`
- * and `ShowingFrame` in turn. In the desktop simulator it moves the
+ * UI waits for, then lets Circle's tasks run and shows the frame
+ * (`HostAv::Present`); core 0's watch hears `RunningTasks` and
+ * `ShowingFrame` in turn. In the desktop simulator it moves the
  * simulated clock on and then runs what is due: its script's lines, the
  * typed text's keys, or its live page.
  *
@@ -166,8 +165,6 @@ struct prvsly_show_times {
 	double capture;
 	/** Circle's tasks, from `0` up. */
 	double tasks;
-	/** Writing the log file, from `0` up. */
-	double log;
 	/** Showing the frame, from `0` up. */
 	double picture;
 	/** The kernel's display driver's flips one refresh after the flip

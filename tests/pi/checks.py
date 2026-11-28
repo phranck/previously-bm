@@ -5,14 +5,15 @@ after each start of a series where one is asked for.
     checks.py HOST [--kernel FILE] [--starts N] [CHECK...] --who NAME
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
-order. network, usb, tone, admin-password, menu-keys, card-hold, listed-files,
+order. network, usb, tone, admin-password, menu-keys, card-hold, log-hold, listed-files,
 machine-roms, restart, address, utcp, wifi, arm-boost, terminal, software-download,
 system-fetch, held-restore, admin-client, kiosk-stop, poweroff and start-guard
 run only where they are named:
 network and usb are for a start (--starts), tone plays two tones through the Pi's sound,
 admin-password changes the admin's password for a while, menu-keys changes and
 saves a value of each panel of the F12 menu for a while, card-hold has the
-emulator's core hold the card for seconds at a time, listed-files rewrites the
+emulator's core hold the card for seconds at a time, log-hold has the core that
+writes the log file wait for seconds at a time while the profiler records, listed-files rewrites the
 files the admin uploads and puts them back, machine-roms changes the machine in
 previous.cfg and puts the file back, restart takes several
 minutes, address changes the settings file and starts the Pi three times, utcp
@@ -38,7 +39,8 @@ the Pi up to four times and leaves its admin off for five minutes.
                a Pi that halts at one fails the network check before it
     cores      the cores' load from the admin's activity stream, and
                NeXTSTEP's speed and the i860's share over the same time, with
-               NeXTSTEP as it is
+               NeXTSTEP as it is; the core that writes the log file has
+               CARD_CORE_RESTING_LOAD_MAX at most
     menu       the cores' load with the F12 menu open, and after it closed;
                then its Cooling panel, which only a board with a fan
                connector shows, by the model /api/status names: there Fan
@@ -86,6 +88,13 @@ the Pi up to four times and leaves its admin off for five minutes.
                right after it waited for most of it; the longest gap between
                two replies over the holds has to stay under REPLY_GAP_MS_MAX,
                with no ping lost
+    log-hold   the profiler recording while the core that writes the log file
+               waits LOG_HOLD_ROUNDS times for LOG_HOLD_MS, each hold taken
+               once a line is logged after it, with one more request after
+               the last that the route has to accept, which proves the last
+               hold was taken; the longest gap between two begins of the
+               NeXT frame mark in the recording has to stay under
+               FRAME_GAP_MS_MAX
     listed-files
                the admin's list of files: a download without a session
                refused, every file on the card downloaded under its name, the
@@ -307,6 +316,8 @@ import urllib.request
 
 import events
 import pilock
+import profiler
+import profiler_recording
 import reboot_response
 import screens
 import terminal_client
@@ -322,14 +333,15 @@ import client_test  # noqa: E402 - importable only once the line above has put t
 # the start logs, usb follows it, as it reads lines of the start that come before them, and scheduler is the last, as
 # its count holds what every check before it caused, a restart included.
 ALL_CHECKS = ("network", "usb", "cores", "menu", "tone", "admin-password", "menu-keys", "drag", "load", "window", "card-hold",
-              "listed-files", "machine-roms", "restart", "address", "utcp", "wifi", "arm-boost", "terminal",
+              "log-hold", "listed-files", "machine-roms", "restart", "address", "utcp", "wifi", "arm-boost", "terminal",
               "software-download", "system-fetch", "held-restore", "admin-client", "kiosk-stop", "poweroff", "start-guard",
               "scheduler")
-# The checks that run where none is named: all but network, usb, tone, admin-password, menu-keys, card-hold, listed-files,
+# The checks that run where none is named: all but network, usb, tone, admin-password, menu-keys, card-hold, log-hold, listed-files,
 # machine-roms, restart, address, utcp, wifi, arm-boost, terminal, software-download, system-fetch, held-restore,
 # admin-client, kiosk-stop, poweroff and start-guard. tone plays sound on the Pi, admin-password changes the admin's password for a while,
 # menu-keys changes and saves a value of each panel of the F12 menu for a while, card-hold has the emulator's core hold
-# the card for seconds while it pings the Pi, listed-files rewrites the files the admin uploads and puts them back,
+# the card for seconds while it pings the Pi, log-hold has the core that writes the log file wait for seconds while the
+# profiler records, listed-files rewrites the files the admin uploads and puts them back,
 # machine-roms changes the machine in previous.cfg and puts the file back, address changes the settings file and starts
 # the Pi three times, utcp turns the UTCP routes off for a while, wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice, arm-boost changes config.txt and starts the Pi twice,
 # terminal turns the NeXT's Ethernet in previous.cfg and starts the Pi twice, software-download fetches a CD image of
@@ -362,6 +374,16 @@ CORE_READING_SECONDS = 5
 STREAM_TIMEOUT_SECONDS = 30
 # The places a load in percent is printed with: `1`, as the stream gives it.
 LOAD_PLACES = 1
+# The header that numbers the Pi's cores, relative to the repository's root, and the name there of the core that
+# writes the log file and runs the card's calls (kCardCore in boards/raspberry-pi/circle/pi_cores.hpp). card_core()
+# reads it, so the cores check looks at the core a kernel built from this tree gives that work.
+CORES_HEADER = os.path.join("boards", "raspberry-pi", "circle", "pi_cores.hpp")
+CARD_CORE_NAME = "kCardCore"
+# The most load in percent the card core (CARD_CORE_NAME) may have in the cores check, with NeXTSTEP at rest: `20`.
+# It wakes for a line of the log, a sync of the file, a card call or a job of the work queue, and waits for the next
+# event between them. A card core that ends each of its waits at once by its own look at the log showed 74.9 % on a
+# Pi 5 (#576).
+CARD_CORE_RESTING_LOAD_MAX = 20.0
 
 # The members of the admin's structured state (testloop.system_state(), WriteState() in
 # interface/admin-utcp/system_routes.cpp) the checks read. The latest reading of the counters NeXTSTEP's speed is
@@ -924,7 +946,7 @@ KERNEL_STARTS = 1
 NO_STARTS = 0
 # The checks that read NeXTSTEP's speed, the cores' load or its screen, which a NeXTSTEP still busy with its start
 # would change, so a start waits for NeXTSTEP to be quiet (wait_for_quiet()) where one of them follows it. network,
-# window, card-hold and scheduler read the admin and the log rather than NeXTSTEP, tone and admin-password read the F12
+# window, card-hold, log-hold and scheduler read the admin and the log rather than NeXTSTEP, tone and admin-password read the F12
 # menu's picture, which shows in place of NeXTSTEP's while the machine's tick is paused for the menu (RunMenu() in
 # interface/f12/front/menu_front.cpp), and restart shuts NeXTSTEP down, so none of them waits.
 QUIET_CHECKS = ("cores", "menu", "drag", "load")
@@ -1232,6 +1254,37 @@ PingReply = collections.namedtuple("PingReply", "received sequence milliseconds"
 # hold, and the longest round trip of a ping under way during a hold, both in milliseconds, the round trip None where no
 # ping was answered during a hold; and the pings sent during a hold that got no reply.
 HoldPings = collections.namedtuple("HoldPings", "gap_ms rtt_ms lost")
+
+# The test build's route that has the core that writes the log file wait before its next piece, the milliseconds in its
+# query under LOG_HOLD_MS_KEY (`POST /api/test/log-hold?ms`, interface/admin-test/test_routes.hpp), and the reason it
+# refuses a hold while that core has not taken the one asked for before.
+LOG_HOLD_ROUTE = "/api/test/log-hold"
+LOG_HOLD_MS_KEY = CARD_HOLD_MS_KEY
+REASON_LOG_HOLD_PENDING = "test.log-hold-pending"
+# The milliseconds each hold of the log-hold check lasts: `2000`, the most the route takes (kLogHoldMsMax in
+# interface/admin-test/test_machine.hpp).
+LOG_HOLD_MS = 2000
+# The shortest hold the route takes, which the check asks for after the last round: `1` (kLogHoldMsMin). The route
+# accepts it only where the last hold of a round was taken.
+LOG_HOLD_MS_MIN = 1
+# The holds the log-hold check asks for, one after the other: `3`.
+LOG_HOLD_ROUNDS = 3
+# The seconds the check waits after a hold's length before it asks again: `1`. The hold begins once the line the route
+# logs reaches the file, which takes a moment after the request, and the margin covers that moment.
+LOG_HOLD_MARGIN_SECONDS = 1.0
+# The time between two samples of the recording the log-hold check makes, in microseconds: `10000`. The check reads the
+# marks of the recording and no samples, so a long period keeps the rings of the cores from filling with samples.
+LOG_HOLD_PROFILE_PERIOD_US = 10000
+# The name of the step the emulator records for each frame it shows (kMarkNames[Mark::NextFrame] in host/profiler.hpp),
+# as a recording's header names it.
+NEXT_FRAME_MARK_NAME = "NeXT frame"
+# The longest gap between two begins of NEXT_FRAME_MARK_NAME, in milliseconds, that the log-hold check lets pass: `1000`,
+# half of LOG_HOLD_MS. A frame that waited for the held write shows a gap of the whole hold, and a Pi whose HDMI is
+# unplugged shows about two frames a second, so its gaps of about 500 ms stay under it.
+FRAME_GAP_MS_MAX = 1000
+# What the frames of a recording show: how many begins of NEXT_FRAME_MARK_NAME the recording holds, and the longest and
+# the second longest gap between two of them in a row, in milliseconds (0 where fewer gaps exist).
+FrameGaps = collections.namedtuple("FrameGaps", "frames longest_ms second_ms")
 # What every route of the admin's list of files begins with, followed by an entry's name: `/api/file/`
 # (kListedFileRoutePrefix in interface/admin-listed-files/listed_files.hpp).
 LISTED_FILE_ROUTE_PREFIX = "/api/file/"
@@ -1453,6 +1506,26 @@ def read_cores(host, seconds=CORE_READING_SECONDS):
     reader = CoreReader(host).start()
     time.sleep(seconds)
     return mean_loads(reader.stop())
+
+
+def card_core(root=testloop.ROOT):
+    """The number of the core that writes the log file and runs the card's calls: CARD_CORE_NAME as CORES_HEADER under
+    ROOT, the repository's root by default, defines it (header_number()). Raises CheckFailed where the header cannot
+    be read or does not define it."""
+    return int(header_number(CORES_HEADER, CARD_CORE_NAME, root))
+
+
+def require_card_core_rests(loads, root=testloop.ROOT):
+    """Raises CheckFailed where LOADS, each core's mean load in percent with NeXTSTEP at rest, gives the card core
+    (card_core() under ROOT) more than CARD_CORE_RESTING_LOAD_MAX, or gives no load for it."""
+    core = card_core(root)
+    if core >= len(loads):
+        raise CheckFailed("the activity stream gave %d cores' load, none for core %d, which writes the log"
+                          % (len(loads), core))
+    if loads[core] > CARD_CORE_RESTING_LOAD_MAX:
+        raise CheckFailed("core %d, which writes the log and runs the card's calls, has %s %% load with NeXTSTEP at "
+                          "rest, more than %s %%" % (core, loads_text([loads[core]]),
+                                                     loads_text([CARD_CORE_RESTING_LOAD_MAX])))
 
 
 # The speed, from the structured state.
@@ -2286,10 +2359,12 @@ def admin_password_restored(host, original, temporary):
 
 def check_cores(host):
     """The cores' load, and NeXTSTEP's speed and the i860's share between a reading of the structured state before
-    the load is read and one after, with NeXTSTEP as it is."""
+    the load is read and one after, with NeXTSTEP as it is, which the checks leave at rest first (QUIET_CHECKS). The
+    core that writes the log file has to rest meanwhile (require_card_core_rests())."""
     before = testloop.system_state(host)
     loads = read_cores(host)
     after = testloop.system_state(host)
+    require_card_core_rests(loads)
     return "cores %s; %s" % (loads_text(loads), speed_text(shares_between(before, after)))
 
 
@@ -3054,6 +3129,100 @@ def check_card_hold(host):
     if pings.gap_ms >= REPLY_GAP_MS_MAX or pings.lost:
         raise CheckFailed("%s; the replies have to come less than %d ms apart with none lost while the emulator's core "
                           "holds the card" % (text, REPLY_GAP_MS_MAX))
+    return text
+
+
+def frame_begin_ticks(recording):
+    """The clock's counts at each begin of NEXT_FRAME_MARK_NAME in RECORDING, a profiler_recording.Recording, oldest
+    first, from the core that holds the most of them, which is the core that runs the emulator. An empty list where the
+    recording names no such mark or holds none."""
+    if NEXT_FRAME_MARK_NAME not in recording.marks:
+        return []
+    frame = recording.marks.index(NEXT_FRAME_MARK_NAME)
+    begins = [sorted(record.ticks for record in profiler_recording.records(core)
+                     if isinstance(record, profiler_recording.Mark) and record.kind == profiler_recording.Kind.MARK_BEGIN
+                     and record.mark == frame)
+              for core in recording.cores]
+    return max(begins, key=len, default=[])
+
+
+def frame_gaps(recording):
+    """The FrameGaps of RECORDING, a profiler_recording.Recording: the begins of NEXT_FRAME_MARK_NAME (frame_begin_ticks())
+    counted, and the gaps between two in a row worked out in milliseconds from the recording's clock."""
+    ticks = frame_begin_ticks(recording)
+    gaps = sorted(((later - earlier) * MILLISECONDS_PER_SECOND / recording.clock_hz
+                   for earlier, later in zip(ticks, ticks[1:])), reverse=True)
+    return FrameGaps(len(ticks), gaps[0] if gaps else 0, gaps[1] if len(gaps) > 1 else 0)
+
+
+def log_hold_failure(gaps):
+    """Why GAPS, a FrameGaps, do not pass the log-hold check: the text that says no frame was recorded, or that the
+    longest gap reaches FRAME_GAP_MS_MAX. None where they pass."""
+    if gaps.frames == 0:
+        return "the recording holds no begin of the %s step, so no frame was seen" % NEXT_FRAME_MARK_NAME
+    if gaps.longest_ms >= FRAME_GAP_MS_MAX:
+        return ("the frames have to come less than %d ms apart while the core that writes the log file waits"
+                % FRAME_GAP_MS_MAX)
+    return None
+
+
+def log_hold_text(holds, gaps):
+    """The line of the log-hold check for HOLDS holds and GAPS, a FrameGaps: `3 holds of 2000 ms, 1432 frames, longest
+    gap between two frames 34 ms, second longest 33 ms`."""
+    return "%d holds of %d ms, %d frames, longest gap between two frames %d ms, second longest %d ms" % (
+        holds, LOG_HOLD_MS, gaps.frames, round(gaps.longest_ms), round(gaps.second_ms))
+
+
+def log_hold_asked(host, ms, never_taken):
+    """Asks HOST for a hold of the log's writer of MS milliseconds (LOG_HOLD_ROUTE). Raises CheckFailed with NEVER_TAKEN,
+    the text that says which hold was not taken, where the route refuses with REASON_LOG_HOLD_PENDING, and passes any
+    other refusal on."""
+    path = "%s?%s" % (LOG_HOLD_ROUTE, urllib.parse.urlencode({LOG_HOLD_MS_KEY: ms}))
+    try:
+        testloop.request(host, path, b"", "POST")
+    except testloop.Refused as refusal:
+        if refusal.reason != REASON_LOG_HOLD_PENDING:
+            raise
+        raise CheckFailed(never_taken) from refusal
+
+
+def log_hold_recording(host):
+    """HOST's recording of the holds of check_log_hold(), stopped and downloaded (profiler.stop(), profiler.download()),
+    as a profiler_recording.Recording. Raises CheckFailed where the bytes are no recording."""
+    stopped = profiler.stop(host)
+    data = profiler.download(host, stopped[profiler.BYTES_KEY])
+    try:
+        return profiler_recording.read(data)
+    except profiler_recording.RecordingError as error:
+        raise CheckFailed("the recording cannot be read: %s" % error) from error
+
+
+def check_log_hold(host):
+    """HOST's profiler records (profiler.start(), every LOG_HOLD_PROFILE_PERIOD_US) while the core that writes the log
+    file waits LOG_HOLD_ROUNDS times for LOG_HOLD_MS (LOG_HOLD_ROUTE), each followed by LOG_HOLD_MS and
+    LOG_HOLD_MARGIN_SECONDS of waiting, so the hold has been taken and has ended. A refusal with REASON_LOG_HOLD_PENDING
+    means the hold before was never taken. One request of LOG_HOLD_MS_MIN after the last round has to be accepted too,
+    which proves the last hold was taken. The recording is then stopped and downloaded, and the longest gap between two
+    begins of NEXT_FRAME_MARK_NAME in it has to stay under FRAME_GAP_MS_MAX (frame_gaps(), log_hold_failure()). The
+    recording is stopped where a step fails. The line gives the holds, the frames counted and the two longest gaps:
+    `3 holds of 2000 ms, 1432 frames, longest gap between two frames 34 ms, second longest 33 ms`. Raises CheckFailed with
+    that text where the gap does not hold, and where a hold is not taken or no frame was recorded."""
+    profiler.start(host, LOG_HOLD_PROFILE_PERIOD_US)
+    try:
+        for round_number in range(1, LOG_HOLD_ROUNDS + 1):
+            log_hold_asked(host, LOG_HOLD_MS, "the log's writer has a hold it has not taken yet, so none was asked for"
+                           if round_number == 1 else "the log's writer never took the hold of round %d" % (round_number - 1))
+            time.sleep(LOG_HOLD_MS / MILLISECONDS_PER_SECOND + LOG_HOLD_MARGIN_SECONDS)
+        log_hold_asked(host, LOG_HOLD_MS_MIN, "the log's writer never took the hold of round %d" % LOG_HOLD_ROUNDS)
+    except BaseException:
+        with contextlib.suppress(testloop.TestLoopError):
+            profiler.stop(host)
+        raise
+    gaps = frame_gaps(log_hold_recording(host))
+    text = log_hold_text(LOG_HOLD_ROUNDS, gaps)
+    failure = log_hold_failure(gaps)
+    if failure:
+        raise CheckFailed("%s; %s" % (text, failure))
     return text
 
 
@@ -5761,6 +5930,7 @@ def run_check(host, who, name):
 CHECKS = {"network": check_network, "usb": check_usb, "cores": check_cores, "menu": check_menu, "tone": check_tone,
           "admin-password": check_admin_password, "menu-keys": check_menu_keys, "drag": check_drag,
           "load": check_load, "window": check_window, "card-hold": check_card_hold,
+          "log-hold": check_log_hold,
           "listed-files": check_listed_files, "machine-roms": check_machine_roms, "scheduler": check_scheduler}
 # The checks that need the session as well, by their name on the command line: they shut NeXTSTEP down and start the
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it

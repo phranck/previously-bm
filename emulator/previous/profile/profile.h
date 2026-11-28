@@ -8,7 +8,7 @@
  * `emulator/previous/machine/front_end.cpp`), and logs each as a share of
  * those seconds, as `"frames 12%"`. What showing the frames spends its time
  * on is added up part by part as well (`prvsly_frame_part`), and logged after
- * the kinds, as `"(frames: copy 8% overlay 0% capture 0% tasks 2% log 1%
+ * the kinds, as `"(frames: copy 8% overlay 0% capture 0% tasks 2%
  * picture 1%)"`. Beside the sums the report takes, each kind keeps its
  * total since the start, which nothing resets, so a test reads the exact time
  * between two of the admin's speed readings (`prvsly_profile_total()`). Only
@@ -134,13 +134,10 @@ enum prvsly_frame_part {
 	/** The machine's other tasks, which get their turn once a frame: `3`,
 	    `"tasks"`. The report adds what the board counted. */
 	PRVSLY_FRAME_TASKS,
-	/** Writing the log file: `4`, `"log"`. The report adds what the board
-	    counted. */
-	PRVSLY_FRAME_LOG,
-	/** Putting the frame buffer on the screen: `5`, `"picture"`. The report
+	/** Putting the frame buffer on the screen: `4`, `"picture"`. The report
 	    adds what the board counted. */
 	PRVSLY_FRAME_PICTURE,
-	/** How many parts there are: `6`. No part of its own: it and anything
+	/** How many parts there are: `5`. No part of its own: it and anything
 	    above it, or below `0`, is out of range.
 	    `prvsly_frame_part_add()` adds nothing for such a part,
 	    `prvsly_frame_part_take()` gives `0` and `prvsly_frame_part_name()`
@@ -167,9 +164,8 @@ double prvsly_frame_part_take(enum prvsly_frame_part part);
 /**
  * @brief The word the log names a part of showing the frames by.
  * @param part The part, any.
- * @return `"copy"`, `"overlay"`, `"capture"`, `"tasks"`, `"log"` or
- *         `"picture"`, in `prvsly_frame_part`'s order; `""` for a part out of
- *         range.
+ * @return `"copy"`, `"overlay"`, `"capture"`, `"tasks"` or `"picture"`, in
+ *         `prvsly_frame_part`'s order; `""` for a part out of range.
  */
 const char *prvsly_frame_part_name(enum prvsly_frame_part part);
 

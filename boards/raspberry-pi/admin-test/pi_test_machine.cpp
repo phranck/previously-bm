@@ -11,6 +11,7 @@
 #include "boards/raspberry-pi/circle/task_sleep.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/log/log_device.hpp"
+#include "boards/raspberry-pi/log/log_hold.hpp"
 #include "boards/raspberry-pi/profiler/sampler.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
 #include "boards/raspberry-pi/storage/card_hold.hpp"
@@ -211,5 +212,14 @@ admin::ProfileOpen PiTestMachine::OpenProfile(profiler::RecordingBytes &recordin
 }
 
 bool PiTestMachine::HoldCard(std::uint32_t ms) { return card::RequestHold(ms); }
+
+bool PiTestMachine::HoldLog(std::uint32_t ms) {
+  if (!log_hold::Request(ms)) {
+    return false;
+  }
+  // The core that writes the log file takes the hold as it writes the next piece of the queue, so a line is queued after the request.
+  LogLine(kTestLogSource, LogNotice) << "The log's writer waits " << ms << " ms before its next piece";
+  return true;
+}
 
 }  // namespace prvsly

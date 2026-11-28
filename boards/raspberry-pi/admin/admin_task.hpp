@@ -17,6 +17,7 @@
 
 #include "boards/raspberry-pi/circle/headers.hpp"
 #include "boards/raspberry-pi/circle/pi_cores.hpp"
+#include "interface/admin-access/sessions.hpp"
 
 #include <circle/sched/task.h>
 
@@ -45,8 +46,9 @@ public:
    * @param meters What the cores keep of the time they wait; they outlive the task.
    * @param sound The Pi's sound, whose output playing the status tells; it outlives the task.
    * @param starts_read The count of starts the kernel read as it started the admin (`ReadAdminStarts()`).
+   * @param kept The sessions the last restart kept (`TakeKeptSessions()`), which the admin signs in again once it listens.
    */
-  AdminTask(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound, unsigned starts_read);
+  AdminTask(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound, unsigned starts_read, const admin::KeptSessions &kept);
 
   /**
    * @brief The task's work: waits until the network has its address, makes the admin, listens on the first of `kAdminPorts` that takes it, and steps the admin for ever: every `kAdminStepMilliseconds`, or after a yield to the other tasks while the next piece of an answer waits (`PiAdmin::Sending()`) or a client's bytes arrive (`PiAdmin::Receiving()`).
@@ -54,7 +56,10 @@ public:
    * Once it listens, it takes the F12 menu's requests for a new password
    * (`admin::PublishPasswordRequestAvailability()`) and changes the password
    * for one waiting request before each step (`PiAdmin::SetPassword()`), in
-   * this task, so the password and the sessions never leave it.
+   * this task, so the password and the sessions never leave it. The sessions
+   * the last restart kept are signed in again before the first step
+   * (`PiAdmin::RestoreSessions()`), so a browser signed in before the restart
+   * needs no sign-in after it.
    *
    * At every step it tells the admin's spans the time (`PiAdmin::ProofStep()`),
    * so the count of starts goes back to `admin::kStartsAfterProof` once the
@@ -69,6 +74,7 @@ private:
   const PiCoreMeters *m_pMeters;  ///< What the cores keep of the time they wait, from the constructor; never null.
   Pi4Sound *m_pSound = nullptr;   ///< The Pi's sound, from the constructor; `nullptr` only before the constructor sets it.
   unsigned m_nStartsRead = 0;     ///< The count of starts read at this start, from the constructor; `0` only before the constructor sets it.
+  admin::KeptSessions m_Kept{};   ///< The sessions the last restart kept, from the constructor; none only before the constructor sets them.
 };
 
 /// The task's stack while the admin is left off: `0x4000` bytes, 16 KiB, for a sleep and one write of the counter file.

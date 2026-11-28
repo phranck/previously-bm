@@ -19,6 +19,7 @@
 
 namespace {
 
+using prvsly::admin::KeptSessions;
 using prvsly::admin::kSessionBytes;
 using prvsly::admin::kSessionIdChars;
 using prvsly::admin::kSessionsMax;
@@ -135,6 +136,45 @@ void TestUnusedSlotIsNoSession() {
   Check(!sessions.Holds(zeros, -5.0), kName, "an empty slot is no session, whatever the clock says");
 }
 
+void TestKeptAcrossARestart() {
+  Sessions before(10.0);
+  const SessionId one = before.Open(Random(0), 100.0);
+  const SessionId other = before.Open(Random(1), 104.0);
+  const KeptSessions kept = before.Kept();
+  Check(kept.at(0).used && kept.at(0).id == Random(0) && kept.at(0).expires_at == 110.0, kName, "a kept session has its bytes and the clock at which it runs out");
+  Check(kept.at(1).used && kept.at(1).expires_at == 114.0 && !kept.at(2).used, kName, "every held session is kept, and an empty slot keeps none");
+  Sessions after(10.0);
+  after.Restore(kept, 105.0);
+  Check(after.Holds(Text(one), 109.9) && !after.Holds(Text(one), 110.0), kName, "a restored session is held until the time it had left is up");
+  Check(after.Holds(Text(other), 113.0), kName, "and so is every other");
+}
+
+void TestRestoredNoLongerThanASession() {
+  Sessions before;
+  const SessionId identifier = before.Open(Random(0), 0.0);
+  KeptSessions kept = before.Kept();
+  kept.at(0).expires_at = 1.0e12;
+  Sessions after(10.0);
+  after.Restore(kept, 50.0);
+  Check(after.Holds(Text(identifier), 59.0) && !after.Holds(Text(identifier), 60.0), kName, "a restored session is held no longer than the table holds a new one");
+}
+
+void TestExpiredNotRestored() {
+  Sessions before(10.0);
+  const SessionId identifier = before.Open(Random(0), 0.0);
+  Sessions after(10.0);
+  after.Restore(before.Kept(), 10.0);
+  Check(!after.Kept().at(0).used, kName, "a session that ran out by the restore takes no slot");
+  Check(!after.Holds(Text(identifier), 10.0), kName, "and is not held again");
+}
+
+void TestForgottenNotKept() {
+  Sessions sessions;
+  const SessionId identifier = sessions.Open(Random(0), 0.0);
+  sessions.Forget(Text(identifier));
+  Check(!sessions.Kept().at(0).used, kName, "an ended session is not kept");
+}
+
 }  // namespace
 
 int main() {
@@ -146,5 +186,9 @@ int main() {
   TestTableFull();
   TestExpiredMakesRoomFirst();
   TestUnusedSlotIsNoSession();
+  TestKeptAcrossARestart();
+  TestRestoredNoLongerThanASession();
+  TestExpiredNotRestored();
+  TestForgottenNotKept();
   return prvsly::test::Finish();
 }

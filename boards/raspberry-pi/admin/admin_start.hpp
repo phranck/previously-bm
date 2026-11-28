@@ -38,12 +38,14 @@ inline constexpr std::array<std::uint16_t, 2> kAdminPorts = {kAdminPort, kAdminF
  * @brief Starts the admin as a task, if it is to run.
  *
  * First it logs the `os_prefix` `config.txt` names and the kernel the firmware
- * started by it (`LogKernelPlace()`), whether or not the admin runs. It starts nothing and logs nothing when both `admin`
+ * started by it (`LogKernelPlace()`), and takes the sessions the last restart
+ * kept off the card (`TakeKeptSessions()`), whether or not the admin runs. It starts nothing and logs nothing when both `admin`
  * and `utcp` are off, since the owner turned both off. It starts nothing and logs why when there is no network,
  * when the count is at the limit, and when the count cannot be written. Otherwise it
  * writes the count plus one to the card and starts the task, which waits for the
  * network's address, listens on the first of `kAdminPorts` it can and logs
- * `"HTTP admin listening on port "` and that port.
+ * `"HTTP admin listening on port "` and that port, and signs the kept sessions
+ * in again.
  *
  * @param settings The settings: `admin` (`PRVSLY_SETTING_ADMIN`) and `utcp`
  *        (`PRVSLY_SETTING_UTCP`), either of which starts the server.

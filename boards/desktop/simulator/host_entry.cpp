@@ -285,6 +285,9 @@ unsigned prvsly_admin_starts(void) { return prvsly::admin::kStartsAfterProof; }
 
 int prvsly_admin_reset_starts(void) { return 1; }
 
+// The desktop simulator runs no admin, so a restart has no sessions to keep.
+int prvsly_admin_keep_sessions(void) { return 0; }
+
 // The desktop simulator runs no admin, so no request for a new password is taken.
 int prvsly_admin_password_set(const char * /*text*/, unsigned /*length*/) { return 0; }
 

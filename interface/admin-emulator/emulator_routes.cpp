@@ -36,6 +36,9 @@ constexpr std::string_view kKeyHeld = "held";                      ///< In the s
 constexpr std::string_view kKeyConsoleActive = "console_active";   ///< In the status: whether the emulator can switch it on.
 constexpr std::string_view kKeyUptime = "uptime_seconds";          ///< In the status: how long it has been running.
 constexpr std::string_view kKeyJob = "job";                        ///< In the status: the last stop, restart or switching off of the Pi, and how it stands (`KioskJob::WriteRecord()`).
+constexpr std::string_view kKeyPower = "power";                    ///< In the status: what the Pi is about to do, `kPowerRestart`, `kPowerOff` or `null` for neither.
+constexpr std::string_view kPowerRestart = "restart";              ///< `power`: the Pi restarts once the NeXT is off.
+constexpr std::string_view kPowerOff = "off";                      ///< `power`: the Pi switches off once the NeXT is off.
 
 /// The room a picture's name is read into: `kPictureNameBytesMax` bytes; a longer name is no picture's.
 using NameBuffer = std::array<char, kPictureNameBytesMax>;
@@ -65,6 +68,18 @@ void EmulatorRoutes::WriteStatus(json::Writer &body) const {
   }
   body.Key(kKeyJob);
   m_Job.WriteRecord(body);
+  body.Key(kKeyPower);
+  switch (run.power) {
+  case PowerUnderWay::kRestart:
+    body.String(kPowerRestart);
+    break;
+  case PowerUnderWay::kOff:
+    body.String(kPowerOff);
+    break;
+  case PowerUnderWay::kNone:
+    body.Null();
+    break;
+  }
 }
 
 void EmulatorRoutes::Report(const KioskOutcome &outcome, Answer &answer, std::string_view action) const {

@@ -6,7 +6,7 @@ after each start of a series where one is asked for.
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
 order. network, usb, tone, admin-password, menu-keys, card-hold, log-hold, listed-files,
-machine-roms, restart, address, panel-place, utcp, wifi, arm-boost, terminal,
+machine-roms, restart, restart-sign-in, address, panel-place, utcp, wifi, arm-boost, terminal,
 software-download, system-fetch, held-restore, admin-client, kiosk-stop, poweroff and start-guard
 run only where they are named:
 network and usb are for a start (--starts), tone plays two tones through the Pi's sound,
@@ -16,7 +16,7 @@ emulator's core hold the card for seconds at a time, log-hold has the core that
 writes the log file wait for seconds at a time while the profiler records, listed-files rewrites the
 files the admin uploads and puts them back, machine-roms changes the machine in
 previous.cfg and puts the file back, restart takes several
-minutes, address changes the settings file and starts the Pi three times,
+minutes, restart-sign-in starts the Pi three times, address changes the settings file and starts the Pi three times,
 panel-place moves the F12 menu's Startup panel and starts the Pi twice, utcp
 turns the admin's UTCP routes off for a while and puts the settings file back,
 wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice,
@@ -113,6 +113,18 @@ the Pi up to four times and leaves its admin off for five minutes.
                where a step failed; the NeXT runs on meanwhile
     restart    NeXTSTEP shut down from its Power panel and the NeXT switched
                on again, with the seconds each step took
+    restart-sign-in
+               a browser signed in to the admin and the Pi restarted three
+               times by Previously, each from the Workspace: Restart
+               Previously in the F12 menu, which the status has to announce
+               while NeXTSTEP shuts down, Restart Previously in the F12 menu
+               the Switched Off message opens once NeXTSTEP switched the NeXT
+               off from its Power panel, and the page's
+               Raspberry Pi window (/api/pi/reboot); each time every status
+               the browser asks for has to answer it signed in until the new
+               boot does, the log has to say the restart kept the sessions
+               and the new start took as many back, and the Workspace and the
+               activity stream have to come back; the browser then signs out
     address    the admin's address at each start: with admin_address=1 in
                the settings file the Pi starts again and posts an admin
                notification, with admin_address=0 it posts none; the Pi's own
@@ -342,16 +354,19 @@ import client_test  # noqa: E402 - importable only once the line above has put t
 # the start logs, usb follows it, as it reads lines of the start that come before them, and scheduler is the last, as
 # its count holds what every check before it caused, a restart included.
 ALL_CHECKS = ("network", "usb", "cores", "menu", "tone", "admin-password", "menu-keys", "drag", "load", "window", "card-hold",
-              "log-hold", "listed-files", "machine-roms", "restart", "address", "panel-place", "utcp", "wifi", "arm-boost", "terminal",
+              "log-hold", "listed-files", "machine-roms", "restart", "restart-sign-in", "address", "panel-place", "utcp",
+              "wifi", "arm-boost", "terminal",
               "software-download", "system-fetch", "held-restore", "admin-client", "kiosk-stop", "poweroff", "start-guard",
               "scheduler")
 # The checks that run where none is named: all but network, usb, tone, admin-password, menu-keys, card-hold, log-hold, listed-files,
-# machine-roms, restart, address, panel-place, utcp, wifi, arm-boost, terminal, software-download, system-fetch, held-restore,
+# machine-roms, restart, restart-sign-in, address, panel-place, utcp, wifi, arm-boost, terminal, software-download,
+# system-fetch, held-restore,
 # admin-client, kiosk-stop, poweroff and start-guard. tone plays sound on the Pi, admin-password changes the admin's password for a while,
 # menu-keys changes and saves a value of each panel of the F12 menu for a while, card-hold has the emulator's core hold
 # the card for seconds while it pings the Pi, log-hold has the core that writes the log file wait for seconds while the
 # profiler records, listed-files rewrites the files the admin uploads and puts them back,
-# machine-roms changes the machine in previous.cfg and puts the file back, address changes the settings file and starts
+# machine-roms changes the machine in previous.cfg and puts the file back, restart-sign-in starts the Pi three times,
+# address changes the settings file and starts
 # the Pi three times, panel-place moves the F12 menu's Startup panel and starts the Pi twice, utcp turns the UTCP routes off for a while, wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice, arm-boost changes config.txt and starts the Pi twice,
 # terminal turns the NeXT's Ethernet in previous.cfg and starts the Pi twice, software-download fetches a CD image of
 # several hundred MB from archive.org, system-fetch fetches a disk system from there and starts the NeXT from it,
@@ -723,6 +738,19 @@ POWER_RESTORE_WAIT_SECONDS = 7200
 # What the poweroff check asks of whoever comes by the Pi, with the Pi's name.
 POWER_RESTORE_REQUEST_FORMAT = ("%s is switched off: restore its power by hand, a Pi 4 B's plug pulled and plugged "
                                 "again, a Pi 5's or Pi 500's power button or key pressed")
+
+# The restart-sign-in check's route for the admin page's Raspberry Pi window, a session route with no body that
+# restarts the Pi at once, without asking the NeXT (kPathPiReboot in interface/admin-emulator/emulator_routes.cpp).
+PI_REBOOT_ROUTE = "/api/pi/reboot"
+# The member of the admin's status that says what the Pi is about to do, and its value while a restart is under way
+# (kKeyPower and kPowerRestart there).
+POWER_MEMBER = "power"
+POWER_RESTART = "restart"
+# The line the Pi logs as a restart keeps the admin's sessions, and the line the next start logs as it takes them back,
+# each with the count (Power() in emulator/previous/machine/requests.cpp, TakeKeptSessions() in
+# boards/raspberry-pi/admin/kept_sessions_file.cpp).
+SESSIONS_KEPT_PATTERN = re.compile(r"the admin keeps (\d+) sessions for the next start")
+SESSIONS_TAKEN_PATTERN = re.compile(r"Took back (\d+) sessions the restart kept")
 
 # The start-guard check's route, a test build's session route with no body that answers the admin's count of starts in
 # STARTS_MEMBER and restarts the Pi as testloop.REBOOT_ROUTE does, NeXTSTEP shut down first, with the count kept
@@ -3658,6 +3686,153 @@ def check_poweroff(host, who):
                time.monotonic() - started))
 
 
+def signed_status(host, cookie):
+    """HOST's status for the session COOKIE, a Cookie header, from a single attempt (testloop.exchange()), as the
+    admin's page asks it: the status as a dict, or None where the attempt gets no answer or a refusal for another
+    reason than testloop.REASON_PASSWORD_REQUIRED, as while the Pi restarts. Raises CheckFailed where the admin answers
+    that COOKIE is not signed in."""
+    try:
+        body, _ = testloop.exchange(host, testloop.STATUS_ROUTE, repeatable=False, headers={"Cookie": cookie})
+    except testloop.Refused as refused:
+        if refused.reason == testloop.REASON_PASSWORD_REQUIRED:
+            raise CheckFailed("%s asks the browser to sign in again" % host) from refused
+        return None
+    except testloop.TestLoopError:
+        return None
+    return json.loads(body)
+
+
+def wait_for_signed_in_boot(host, cookie, boot_before, seconds):
+    """Asks HOST's status for the session COOKIE every testloop.STATUS_POLL_SECONDS (signed_status()) until it names a
+    boot other than BOOT_BEFORE. Returns that status, and whether an answer before it said that a restart is under way
+    (POWER_MEMBER). Raises CheckFailed where the admin asks COOKIE to sign in again, and where no new boot answers
+    within SECONDS."""
+    announced = False
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        answer = signed_status(host, cookie)
+        if answer is not None:
+            if answer.get(BOOT_MEMBER) not in (None, boot_before):
+                return answer, announced
+            announced = announced or answer.get(POWER_MEMBER) == POWER_RESTART
+        time.sleep(testloop.STATUS_POLL_SECONDS)
+    raise CheckFailed("%s did not answer with a new boot within %d s" % (host, seconds))
+
+
+def logged_sessions(host):
+    """The count of sessions HOST's log says the restart before the running start kept (SESSIONS_KEPT_PATTERN, its
+    last line in the start before, previous_start_text()), and the count the running start took back
+    (SESSIONS_TAKEN_PATTERN, in the text since its banner, testloop.text_since_start()), each None where its line is
+    missing."""
+    current, older = testloop.read_log(host), testloop.read_older_log(host)
+    kept = SESSIONS_KEPT_PATTERN.findall(previous_start_text(current, older))
+    taken = SESSIONS_TAKEN_PATTERN.findall(testloop.text_since_start(current, older))
+    return (int(kept[-1]) if kept else None), (int(taken[0]) if taken else None)
+
+
+def restart_from_menu(host, model):
+    """Answers Restart Previously in the F12 menu of HOST, a Pi of the model MODEL as /api/status names it: the menu
+    opened alone (open_menu_alone()), the entry opened (testloop.keys_to_open(), with the fan connector MODEL has), and
+    its question answered with Tab, which goes from Cancel to the button that restarts, and Space
+    (MenuInput::QuestionKey() in interface/f12/menu_input.cpp)."""
+    open_menu_alone(host)
+    press_keys(host, testloop.keys_to_open(testloop.ENTRY_RESTART_PREVIOUSLY, testloop.fan_connector(model))
+               + [testloop.USAGE_TAB, testloop.USAGE_SPACE])
+
+
+def restart_from_switched_off(host, who, model, while_shown=lambda: None):
+    """Shuts NeXTSTEP down on HOST from its Power panel for WHO's lease (power_off()), as the Workspace menu's Power
+    Off does, and answers Restart Previously in the F12 menu opened from the Switched Off message that follows, on a Pi
+    of the model MODEL as /api/status names it. WHILE_SHOWN, a function of no arguments, is called once the message
+    shows and before F12 is pressed, for what a person reads off the message first; by default it does nothing.
+
+    The message takes F12 to open the menu on the entry lit when the menu last closed (RunMenu() in
+    interface/f12/front/menu_run.hpp), and once the menu closes the message ends and the NeXT starts again
+    (interface/f12/front/message_front.cpp). So open_menu_alone()'s Escapes cannot be pressed there. The menu is opened
+    alone and closed with one Escape before the Power panel, which leaves no entry lit, and after a state event says
+    the message shows (testloop.next_switched_off()) one F12 opens it, and the entry is opened and its question
+    answered as restart_from_menu() does."""
+    open_menu_alone(host)
+    testloop.key(host, testloop.USAGE_ESCAPE)
+    wait_for_menu(host, False)
+    power_off(host, who)
+    wait_on_state_stream(host, who, testloop.next_switched_off, OFF_STATE_WAIT_SECONDS,
+                         "the NeXT did not show that it is switched off")
+    while_shown()
+    testloop.key(host, testloop.USAGE_F12)
+    wait_for_menu(host, True)
+    press_keys(host, testloop.keys_to_open(testloop.ENTRY_RESTART_PREVIOUSLY, testloop.fan_connector(model))
+               + [testloop.USAGE_TAB, testloop.USAGE_SPACE])
+
+
+def restart_from_page(host, cookie):
+    """Asks HOST to restart at once for the session COOKIE, as the admin page's Raspberry Pi window does
+    (PI_REBOOT_ROUTE). The request is sent once, as a second would restart the Pi again, and an answer the restart
+    cuts off is no failure, as the new boot tells whether it restarted."""
+    try:
+        testloop.exchange(host, PI_REBOOT_ROUTE, b"", "POST", repeatable=False, headers={"Cookie": cookie})
+    except testloop.NoAnswer:
+        pass
+
+
+def restart_keeping_sign_in(host, who, cookie, restart, announced):
+    """Restarts HOST with RESTART, a function of no arguments, with the NeXT at its Workspace, and requires the session
+    COOKIE to be signed in through it: every status the session asks for answers it until the new boot does
+    (wait_for_signed_in_boot()), within the longest a shutdown of NeXTSTEP takes (power_off_answer_seconds()) and
+    testloop.RESTART_WAIT_SECONDS, while WHO's lease is kept. Where ANNOUNCED, a status before the new boot has to say
+    the restart is under way. The log has to say the restart kept sessions and the new start took as many back
+    (logged_sessions()). Then the Workspace has to show (wait_for_workspace()) and the activity stream has to give the
+    cores' load (read_cores()). Returns the seconds from RESTART until the new boot answered, and the count of sessions
+    kept.
+
+    Raises CheckFailed where the Workspace does not show before RESTART, and where any step does not hold."""
+    if not workspace_shown(testloop.system_state(host)):
+        raise CheckFailed("the Workspace is not on the screen")
+    before = signed_status(host, cookie)
+    if before is None:
+        raise CheckFailed("%s did not answer the status before the restart" % host)
+    started = time.monotonic()
+    restart()
+    with lease_kept(host, who):
+        _, said = wait_for_signed_in_boot(host, cookie, before.get(BOOT_MEMBER),
+                                          power_off_answer_seconds() + testloop.RESTART_WAIT_SECONDS)
+    answered = time.monotonic() - started
+    if announced and not said:
+        raise CheckFailed("no status before the new boot said %s %r" % (POWER_MEMBER, POWER_RESTART))
+    kept, taken = logged_sessions(host)
+    if not kept:
+        raise CheckFailed("the log of the start before does not say the restart kept the admin's sessions")
+    if taken != kept:
+        raise CheckFailed("the restart kept %d sessions and the new start took back %s" % (kept, taken))
+    wait_for_workspace(host, who)
+    read_cores(host)
+    return answered, kept
+
+
+def check_restart_sign_in(host, who):
+    """A browser signed in to HOST's admin stays signed in through three restarts that Previously performs
+    (restart_keeping_sign_in()), each from the NeXT at its Workspace: Restart Previously in the F12 menu, which shuts
+    NeXTSTEP down first and has to be announced in the status (restart_from_menu()); NeXTSTEP shut down from its Power
+    panel, as the Workspace menu's Power Off does, and then Restart Previously from the Switched Off message
+    (restart_from_switched_off()); and the admin page's Raspberry Pi window, which restarts at once
+    (restart_from_page()). The browser is a session of its own (testloop.another_session()), which signs out at the
+    end, also where a step failed and the Pi answers."""
+    cookie = testloop.another_session(host)
+    model = testloop.status(host).get("model", "")
+    restarts = (("F12 menu", lambda: restart_from_menu(host, model), True),
+                ("NeXT switched off", lambda: restart_from_switched_off(host, who, model), False),
+                ("Raspberry Pi window", lambda: restart_from_page(host, cookie), False))
+    parts = []
+    try:
+        for name, restart, announced in restarts:
+            answered, kept = restart_keeping_sign_in(host, who, cookie, restart, announced)
+            parts.append("%s: new boot after %d s, still signed in, %d sessions kept" % (name, answered, kept))
+    finally:
+        with contextlib.suppress(testloop.TestLoopError):
+            testloop.sign_out(host, cookie)
+    return "; ".join(parts)
+
+
 def start_guard_numbers(root=testloop.ROOT):
     """The start guard's numbers as START_GUARD_HEADER under ROOT, the repository's root by default, defines them
     (header_number()): the count of starts at which the kernel leaves the admin off (STARTS_LIMIT_NAME), as an int, and
@@ -6144,8 +6319,8 @@ CHECKS = {"network": check_network, "usb": check_usb, "cores": check_cores, "men
 # The checks that need the session as well, by their name on the command line: they shut NeXTSTEP down and start the
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
 # where they fail (run_check()).
-SESSION_CHECKS = {"restart": check_restart, "address": check_address, "panel-place": check_panel_place,
-                  "utcp": check_utcp, "wifi": check_wifi,
+SESSION_CHECKS = {"restart": check_restart, "restart-sign-in": check_restart_sign_in, "address": check_address,
+                  "panel-place": check_panel_place, "utcp": check_utcp, "wifi": check_wifi,
                   "arm-boost": check_arm_boost, "terminal": check_terminal, "software-download": check_software_download,
                   "system-fetch": check_system_fetch, "held-restore": check_held_restore,
                   "admin-client": check_admin_client,

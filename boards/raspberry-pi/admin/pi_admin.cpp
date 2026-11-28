@@ -7,6 +7,7 @@
 
 #include "boards/raspberry-pi/admin/pi_admin.hpp"
 
+#include "boards/raspberry-pi/admin/kept_sessions_file.hpp"
 #include "boards/raspberry-pi/admin/log_source.hpp"
 #include "boards/raspberry-pi/admin/shown_claim_code.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
@@ -79,9 +80,17 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
   }
 }
 
+void PiAdmin::RestoreSessions(const admin::KeptSessions &kept, double now) { m_Sessions.Restore(kept, now); }
+
 void PiAdmin::Step(double now) {
   m_Server.Accept(now);
   m_Server.Serve(now);
+  // Only this task touches the sessions, so it publishes them for the emulator's core, which keeps them as it restarts the Pi.
+  const admin::KeptSessions kept = m_Sessions.Kept();
+  if (kept != m_Published) {
+    PublishAdminSessions(kept);
+    m_Published = kept;
+  }
 }
 
 bool PiAdmin::SetPassword(std::string_view typed) {

@@ -9,6 +9,7 @@
 
 #include "boards/raspberry-pi/admin/admin_task.hpp"
 #include "boards/raspberry-pi/admin/card_kernel_store.hpp"
+#include "boards/raspberry-pi/admin/kept_sessions_file.hpp"
 #include "boards/raspberry-pi/admin/log_source.hpp"
 #include "boards/raspberry-pi/admin/starts_file.hpp"
 #include "boards/raspberry-pi/circle/pi_cores.hpp"
@@ -24,6 +25,8 @@ namespace prvsly {
 
 void StartAdminServer(CardSettings &settings, const PiCoreMeters &meters, Pi4Sound &sound) {
   LogKernelPlace();
+  // Taken at every start, whether the admin runs or not, so the file never outlives the start after the restart that wrote it.
+  const admin::KeptSessions kept = TakeKeptSessions();
   const bool wanted = settings.On(PRVSLY_SETTING_ADMIN, PRVSLY_SETTING_ADMIN_DEFAULT) ||
                       settings.On(PRVSLY_SETTING_UTCP, PRVSLY_SETTING_UTCP_DEFAULT);
   if (!wanted) {
@@ -53,7 +56,7 @@ void StartAdminServer(CardSettings &settings, const PiCoreMeters &meters, Pi4Sou
   }
   // The task registers itself with Circle's scheduler and lives until the Pi goes down; this pointer is the scheduler's owner-by-proxy and keeps the task reachable.
   static AdminTask *task = nullptr;
-  task = new (std::nothrow) AdminTask(*network, meters, sound, starts);  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
+  task = new (std::nothrow) AdminTask(*network, meters, sound, starts, kept);  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
   if (task == nullptr) {
     LogLine(kAdminLogSource, LogError) << "Cannot start the HTTP admin's task";
   }

@@ -19,7 +19,7 @@
  * they did what was asked and `409` where not, as the Python service's
  * `{"ok": finished, **told, **self._status()}` does; the status is the whole
  * of `GET /api/status` (`StatusPart`), of which the set is itself a part:
- * `running`, `held`, `console_active`, `uptime_seconds` and `job`.
+ * `running`, `held`, `console_active`, `uptime_seconds`, `job` and `power`.
  *
  * The Pi's two routes answer `kReasonOnItsWay` with the `action`,
  * `kActionReboot` or `kActionPowerOff`, as the page's `BoardAnswer` reads
@@ -124,7 +124,7 @@ public:
   void Handle(const Request &request, Answer &answer) override;
 
   /**
-   * @brief Writes the emulator's members of the status: `running`, `held`, `console_active`, `uptime_seconds`, a whole number while the NeXT runs and `null` otherwise, and `job`, the record of the last long job (`KioskJob::WriteRecord()`).
+   * @brief Writes the emulator's members of the status: `running`, `held`, `console_active`, `uptime_seconds`, a whole number while the NeXT runs and `null` otherwise, `job`, the record of the last long job (`KioskJob::WriteRecord()`), and `power`, `"restart"` or `"off"` while the Pi is about to do that and `null` otherwise (`EmulatorRun::power`).
    * @param body The writer, inside the status's object.
    */
   void WriteStatus(json::Writer &body) const override;

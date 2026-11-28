@@ -122,7 +122,18 @@ public:
   [[nodiscard]] bool Listen(std::uint16_t port) { return m_Listener.Listen(port); }
 
   /**
+   * @brief Signs the browsers in again that the last restart kept (`TakeKeptSessions()`), before the first step.
+   * @param kept The sessions, their ends on the clock `Step()` is given.
+   * @param now The time on that clock.
+   */
+  void RestoreSessions(const admin::KeptSessions &kept, double now);
+
+  /**
    * @brief Accepts the clients that are connected and serves every connection once; it does not wait.
+   *
+   * The sessions are then published as they stand (`PublishAdminSessions()`)
+   * where they changed, so a restart the kernel performs keeps them.
+   *
    * @param now The time in seconds on a clock that only goes forward.
    */
   void Step(double now);
@@ -186,6 +197,7 @@ private:
   HashWorkspace m_Workspace;                   ///< The working memory of the hash; empty if there was no room.
   admin::Password m_Password;                  ///< The machine's password; used only if `m_Workspace` is not empty.
   admin::Sessions m_Sessions;                  ///< The browsers signed in.
+  admin::KeptSessions m_Published{};           ///< The sessions as `Step()` last published them; none at the start.
   admin::Attempts m_Attempts;                  ///< The wrong answers by source.
   admin::FileRoutes m_Files;                   ///< The files of the interface the kernel was built with.
   PiEmulator m_Emulator;                       ///< The NeXT the kernel runs.

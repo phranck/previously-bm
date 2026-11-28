@@ -39,6 +39,22 @@ std::optional<std::uint32_t> UptimeOf(const machine::RunProgress &progress) {
   return age > 0.0 ? static_cast<std::uint32_t>(std::floor(age)) : 0;
 }
 
+/**
+ * @brief What the Pi is about to do, as the emulator announces it.
+ * @return `admin::PowerUnderWay::kRestart` or `kOff` while
+ *         `prvsly_next_power_under_way()` says so; `kNone` otherwise.
+ */
+admin::PowerUnderWay PowerUnderWay() {
+  switch (prvsly_next_power_under_way()) {
+  case PRVSLY_POWER_RESTART:
+    return admin::PowerUnderWay::kRestart;
+  case PRVSLY_POWER_OFF:
+    return admin::PowerUnderWay::kOff;
+  default:
+    return admin::PowerUnderWay::kNone;
+  }
+}
+
 }  // namespace
 
 admin::EmulatorRun PiEmulator::Run() const {
@@ -48,7 +64,8 @@ admin::EmulatorRun PiEmulator::Run() const {
           .starts = run.progress.starts,
           .uptime = UptimeOf(run.progress),
           .dialog = run.dialog,
-          .screen = run.screen};
+          .screen = run.screen,
+          .power = PowerUnderWay()};
 }
 
 bool PiEmulator::PressPower() {

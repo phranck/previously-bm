@@ -107,8 +107,9 @@ the Pi up to four times and leaves its admin off for five minutes.
                a browser signed in to the admin and the Pi restarted three
                times by Previously, each from the Workspace: Restart
                Previously in the F12 menu, which the status has to announce
-               while NeXTSTEP shuts down, Restart Previously once NeXTSTEP
-               switched the NeXT off from its Power panel, and the page's
+               while NeXTSTEP shuts down, Restart Previously in the F12 menu
+               the Switched Off message opens once NeXTSTEP switched the NeXT
+               off from its Power panel, and the page's
                Raspberry Pi window (/api/pi/reboot); each time every status
                the browser asks for has to answer it signed in until the new
                boot does, the log has to say the restart kept the sessions
@@ -3521,6 +3522,29 @@ def restart_from_menu(host, model):
                + [testloop.USAGE_TAB, testloop.USAGE_SPACE])
 
 
+def restart_from_switched_off(host, who, model):
+    """Shuts NeXTSTEP down on HOST from its Power panel for WHO's lease (power_off()), as the Workspace menu's Power
+    Off does, and answers Restart Previously in the F12 menu opened from the Switched Off message that follows, on a Pi
+    of the model MODEL as /api/status names it.
+
+    The message takes F12 to open the menu on the entry lit when the menu last closed (RunMenu() in
+    interface/f12/front/menu_run.hpp), and once the menu closes the message ends and the NeXT starts again
+    (interface/f12/front/message_front.cpp). So open_menu_alone()'s Escapes cannot be pressed there. The menu is opened
+    alone and closed with one Escape before the Power panel, which leaves no entry lit, and after a state event says
+    the message shows (testloop.next_switched_off()) one F12 opens it, and the entry is opened and its question
+    answered as restart_from_menu() does."""
+    open_menu_alone(host)
+    testloop.key(host, testloop.USAGE_ESCAPE)
+    wait_for_menu(host, False)
+    power_off(host, who)
+    wait_on_state_stream(host, who, testloop.next_switched_off, OFF_STATE_WAIT_SECONDS,
+                         "the NeXT did not show that it is switched off")
+    testloop.key(host, testloop.USAGE_F12)
+    wait_for_menu(host, True)
+    press_keys(host, testloop.keys_to_open(testloop.ENTRY_RESTART_PREVIOUSLY, testloop.fan_connector(model))
+               + [testloop.USAGE_TAB, testloop.USAGE_SPACE])
+
+
 def restart_from_page(host, cookie):
     """Asks HOST to restart at once for the session COOKIE, as the admin page's Raspberry Pi window does
     (PI_REBOOT_ROUTE). The request is sent once, as a second would restart the Pi again, and an answer the restart
@@ -3569,13 +3593,14 @@ def check_restart_sign_in(host, who):
     """A browser signed in to HOST's admin stays signed in through three restarts that Previously performs
     (restart_keeping_sign_in()), each from the NeXT at its Workspace: Restart Previously in the F12 menu, which shuts
     NeXTSTEP down first and has to be announced in the status (restart_from_menu()); NeXTSTEP shut down from its Power
-    panel (power_off()), as the Workspace menu's Power Off does, and then Restart Previously with the NeXT switched off;
-    and the admin page's Raspberry Pi window, which restarts at once (restart_from_page()). The browser is a session of
-    its own (testloop.another_session()), which signs out at the end, also where a step failed and the Pi answers."""
+    panel, as the Workspace menu's Power Off does, and then Restart Previously from the Switched Off message
+    (restart_from_switched_off()); and the admin page's Raspberry Pi window, which restarts at once
+    (restart_from_page()). The browser is a session of its own (testloop.another_session()), which signs out at the
+    end, also where a step failed and the Pi answers."""
     cookie = testloop.another_session(host)
     model = testloop.status(host).get("model", "")
     restarts = (("F12 menu", lambda: restart_from_menu(host, model), True),
-                ("NeXT switched off", lambda: (power_off(host, who), restart_from_menu(host, model)), False),
+                ("NeXT switched off", lambda: restart_from_switched_off(host, who, model), False),
                 ("Raspberry Pi window", lambda: restart_from_page(host, cookie), False))
     parts = []
     try:

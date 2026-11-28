@@ -2972,6 +2972,10 @@ MENU_STEP = "menu"
 POWER_OFF_STEP = "power off"
 CORES_STEP = "cores"
 SIGN_OUT_STEP = "sign out"
+# What they note for a wait on the state events: the Switched Off message, and the F12 menu shown or closed.
+SWITCHED_OFF_WAIT = "switched off"
+MENU_SHOWN = "menu shown"
+MENU_CLOSED = "menu closed"
 
 
 def restart_log_line(text):
@@ -3049,9 +3053,19 @@ class StandInRestartPi:
         if usage == testloop.USAGE_SPACE:
             self.restart()
 
+    def wait_on_state_stream(self, host, who, holds, seconds, failure):
+        """checks.wait_on_state_stream(): the wait for the Switched Off message is noted among the steps, and any
+        other is unexpected."""
+        if holds is not testloop.next_switched_off:
+            raise AssertionError("an unexpected wait on the state events: %s" % failure)
+        self.steps.append(SWITCHED_OFF_WAIT)
+
     def stand_ins(self):
         """The names of testloop and checks that this Pi answers, with what answers each."""
         return ((testloop, "exchange", self.exchange), (testloop, "key", self.key),
+                (checks, "wait_on_state_stream", self.wait_on_state_stream),
+                (checks, "wait_for_menu",
+                 lambda host, shown, seconds=None: self.steps.append(MENU_SHOWN if shown else MENU_CLOSED)),
                 (testloop, "another_session", lambda host: BROWSER_COOKIE),
                 (testloop, "status", lambda host: {"model": PI_MODEL}),
                 (testloop, "system_state", lambda host: self.state),
@@ -3086,7 +3100,7 @@ class RestartSignInCheckTest(QuickWaits):
         line = self.run_check(pi)
         self.assertEqual(line.count("still signed in, %d sessions kept" % KEPT_SESSIONS), 3)
         restarts = [step for step in pi.steps if step in (MENU_STEP, POWER_OFF_STEP, checks.PI_REBOOT_ROUTE)]
-        self.assertEqual(restarts, [MENU_STEP, POWER_OFF_STEP, MENU_STEP, checks.PI_REBOOT_ROUTE])
+        self.assertEqual(restarts, [MENU_STEP, MENU_STEP, POWER_OFF_STEP, checks.PI_REBOOT_ROUTE])
         self.assertEqual(pi.steps.count(WORKSPACE_WAIT), 3)
         self.assertEqual(pi.steps.count(CORES_STEP), 3)
         self.assertEqual(pi.steps[-1], SIGN_OUT_STEP)
@@ -3098,6 +3112,18 @@ class RestartSignInCheckTest(QuickWaits):
         keys = testloop.keys_to_open(testloop.ENTRY_RESTART_PREVIOUSLY, testloop.fan_connector(PI_MODEL))
         self.assertEqual(pi.steps[opened + 1:opened + len(keys) + 3],
                          keys + [testloop.USAGE_TAB, testloop.USAGE_SPACE])
+
+    def test_the_switched_off_next_restarts_through_one_f12_from_its_message(self):
+        """An Escape or a closed menu while the Switched Off message shows switches the NeXT on again, so the menu is
+        left alone with no entry lit before the Power panel, and opened from the message with F12 alone."""
+        pi = StandInRestartPi()
+        self.run_check(pi)
+        off = pi.steps.index(POWER_OFF_STEP)
+        keys = testloop.keys_to_open(testloop.ENTRY_RESTART_PREVIOUSLY, testloop.fan_connector(PI_MODEL))
+        self.assertEqual(pi.steps[off - 3:off], [MENU_STEP, testloop.USAGE_ESCAPE, MENU_CLOSED])
+        self.assertEqual(pi.steps[off + 1:off + len(keys) + 6],
+                         [SWITCHED_OFF_WAIT, testloop.USAGE_F12, MENU_SHOWN] + keys
+                         + [testloop.USAGE_TAB, testloop.USAGE_SPACE])
 
     def test_a_new_boot_that_asks_the_browser_to_sign_in_fails_and_still_signs_out(self):
         pi = StandInRestartPi(signs_out=True)

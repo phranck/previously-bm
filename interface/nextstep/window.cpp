@@ -84,10 +84,7 @@ void DrawTitle(Canvas &canvas, const Rect &bar, std::string_view title) {
  * @return The bar, for what stands on it.
  */
 Rect DrawBar(Canvas &canvas, const Rect &frame, WindowState state) {
-  const Rect bar{.left = frame.left + kBarInset,
-                 .top = frame.top + kBarInset,
-                 .width = frame.width - (kSides * kBarInset),
-                 .height = kit::kTitleHeight};
+  const Rect bar = TitleBarOf(frame);
   for (const kit::ColorStop &stop : StopsOf(state)) {
     canvas.Fill({.left = bar.left, .top = bar.top + stop.start, .width = bar.width, .height = stop.end - stop.start},
                 Color565(stop.color));
@@ -135,6 +132,13 @@ Rect DrawPanel(Canvas &canvas, const Rect &frame) {
 }
 
 }  // namespace
+
+Rect TitleBarOf(const Rect &frame) {
+  return {.left = frame.left + kBarInset,
+          .top = frame.top + kBarInset,
+          .width = frame.width - (kSides * kBarInset),
+          .height = kit::kTitleHeight};
+}
 
 void DrawWindow(Canvas &canvas, const Rect &frame, std::string_view title, WindowState state) {
   DrawFrame(canvas, frame);

@@ -224,6 +224,9 @@ struct Target {
     ChoiceRow,     ///< A row of a column of the chooser's browser, or of the size list (column `0`): `column` and `option`, its row.
     ChoiceArrow,   ///< An arrow of a browser column's or the size list's scroller: `column`, and `option` the rows to scroll, `-1` up or `1` down.
     StripArrow,    ///< An arrow of the strip along the browser's foot: `option` the columns to move the view, `-1` left or `1` right.
+    /// The open panel's title bar, which drags the panel (`panel_place.hpp`);
+    /// `MenuInput::Click()` does nothing with it.
+    TitleBar,
   };
   Kind kind = Kind::None;  ///< What it is; nothing by default.
   /// With `Kind::Entry`, its index in `Entries()`; `-1` otherwise and by

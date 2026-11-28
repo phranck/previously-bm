@@ -493,6 +493,27 @@
 #define PRVSLY_FAN_HYSTERESIS_C 5
 /** @} */
 
+/** @name Where each panel of the F12 menu opens.
+ *
+ * The menu stores a panel's place as its title bar is let go after a drag,
+ * and reads every place as it opens (`interface/f12/panel_place.hpp`). A
+ * value is the top left corner of the panel's frame in the menu's picture,
+ * its column and its row, both whole numbers from `0`, as `"312,60"`.
+ * Without the setting, with a value that is not two such numbers, and while
+ * the panel would not lie wholly inside the picture there, the panel opens
+ * where the menu's layout puts it. */
+/** @{ */
+#define PRVSLY_SETTING_PANEL_INFO_AT "panel_info_at"                     /**< The Info panel's: `"panel_info_at"`. */
+#define PRVSLY_SETTING_PANEL_DISKS_AT "panel_disks_at"                   /**< The Disks panel's: `"panel_disks_at"`. */
+#define PRVSLY_SETTING_PANEL_MACHINE_AT "panel_machine_at"               /**< The Machine panel's: `"panel_machine_at"`. */
+#define PRVSLY_SETTING_PANEL_STARTUP_AT "panel_startup_at"               /**< The Startup panel's: `"panel_startup_at"`. */
+#define PRVSLY_SETTING_PANEL_DISPLAY_AT "panel_display_at"               /**< The Display panel's: `"panel_display_at"`. */
+#define PRVSLY_SETTING_PANEL_SOUND_AT "panel_sound_at"                   /**< The Sound panel's: `"panel_sound_at"`. */
+#define PRVSLY_SETTING_PANEL_NETWORK_AT "panel_network_at"               /**< The Network panel's: `"panel_network_at"`. */
+#define PRVSLY_SETTING_PANEL_ADMINISTRATION_AT "panel_administration_at" /**< The Administration panel's: `"panel_administration_at"`. */
+#define PRVSLY_SETTING_PANEL_COOLING_AT "panel_cooling_at"               /**< The Cooling panel's: `"panel_cooling_at"`. */
+/** @} */
+
 /** What the F12 menu writes for a switch that is on: `"1"`, the first of the
  *  words `prvsly_setting_on()` reads as on. */
 #define PRVSLY_SWITCH_ON "1"

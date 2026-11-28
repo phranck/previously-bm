@@ -18,6 +18,7 @@
 
 #include "core/picture/rgb565.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 
@@ -95,16 +96,18 @@ public:
   Canvas(std::span<std::uint16_t> pixels, CanvasShape shape);
 
   /**
-   * @brief The columns drawn into.
-   * @return From `1` up, or `0` for an empty canvas.
+   * @brief The columns from this canvas's `0` to the picture's right edge.
+   * @return From `1` up; `0` for an empty canvas and for one whose `0` lies
+   *         at or past that edge.
    */
-  [[nodiscard]] int Width() const { return m_Shape.width; }
+  [[nodiscard]] int Width() const { return m_Shape.width > m_Origin.column ? m_Shape.width - m_Origin.column : 0; }
 
   /**
-   * @brief The rows drawn into.
-   * @return From `1` up, or `0` for an empty canvas.
+   * @brief The rows from this canvas's `0` to the picture's bottom edge.
+   * @return From `1` up; `0` for an empty canvas and for one whose `0` lies
+   *         at or below that edge.
    */
-  [[nodiscard]] int Height() const { return m_Shape.height; }
+  [[nodiscard]] int Height() const { return m_Shape.height > m_Origin.row ? m_Shape.height - m_Origin.row : 0; }
 
   /**
    * @brief Sets one pixel.
@@ -140,27 +143,39 @@ public:
 
   /**
    * @brief The same picture seen from another corner, as the F12 menu draws a
-   *        question laid out in its mockup's picture into a larger one.
-   * @param corner Where the new canvas's `0`, `0` lies in this one, from `0`,
-   *        `0` up and inside it.
+   *        question laid out in its mockup's picture into a larger one, or a
+   *        panel moved away from where its layout puts it.
+   * @param corner Where the new canvas's `0`, `0` lies in this one, any: a
+   *        corner left of, above or past this one's picture moves everything
+   *        drawn by as much.
    * @return A canvas over the same pixels whose column and row `0` are this
-   *         one's @p corner, which draws only where this one does; an empty
-   *         canvas for a @p corner left of or above this one's `0`, `0` or
-   *         outside it.
+   *         one's @p corner, which draws only where this one does.
    */
   [[nodiscard]] Canvas Shifted(Point corner) const;
 
 private:
   /**
    * @brief Whether a pixel lies where this canvas draws.
-   * @param point The pixel.
+   * @param point The pixel, in this canvas's columns and rows.
    * @return `true` inside the clip, which is never outside the picture.
    */
   [[nodiscard]] bool Inside(Point point) const;
 
+  /**
+   * @brief Where a pixel lies in the buffer.
+   * @param point The pixel, in this canvas's columns and rows, inside the clip.
+   * @return Its index in `m_Pixels`.
+   */
+  [[nodiscard]] std::size_t IndexOf(Point point) const;
+
   std::span<std::uint16_t> m_Pixels{};  ///< The buffer; empty for an empty canvas.
-  CanvasShape m_Shape;                ///< Its shape; all `0` for an empty canvas.
-  Rect m_Clip;                        ///< Where it draws: the whole picture unless `Clipped()` narrowed it.
+  CanvasShape m_Shape;                ///< The buffer's picture; all `0` for an empty canvas.
+  /// Where this canvas's column and row `0` lie in the buffer's picture, any;
+  /// its `0`, `0` until `Shifted()` moves it.
+  Point m_Origin{};
+  /// Where it draws, in its own columns and rows: the whole picture unless
+  /// `Clipped()` narrowed it, and never outside the picture.
+  Rect m_Clip;
 };
 
 }  // namespace prvsly::nextstep

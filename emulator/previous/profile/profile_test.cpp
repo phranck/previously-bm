@@ -89,7 +89,6 @@ void TestFramePartNames() {
             std::string_view{prvsly_frame_part_name(PRVSLY_FRAME_OVERLAY)} == "overlay" &&
             std::string_view{prvsly_frame_part_name(PRVSLY_FRAME_CAPTURE)} == "capture" &&
             std::string_view{prvsly_frame_part_name(PRVSLY_FRAME_TASKS)} == "tasks" &&
-            std::string_view{prvsly_frame_part_name(PRVSLY_FRAME_LOG)} == "log" &&
             std::string_view{prvsly_frame_part_name(PRVSLY_FRAME_PICTURE)} == "picture",
         name, "each part has the log's word");
 }

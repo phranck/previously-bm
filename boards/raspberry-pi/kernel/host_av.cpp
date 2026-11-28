@@ -24,24 +24,19 @@ void HostAv::Present(bool wait_vsync) {
   prvsly::TheScreenCapture().Present();
   m_pBeat->Beat(Core1Stage::RunningTasks);
   const ClockTicks captured = ClockNow();
-  m_pBeat->Beat(Core1Stage::WritingLog);
-  const ClockTicks tasks_done = ClockNow();
-  m_pLog->Drain();
   m_pBeat->Beat(Core1Stage::ShowingFrame);
-  const ClockTicks log_done = ClockNow();
+  const ClockTicks tasks_done = ClockNow();
   ShowFrame(wait_vsync);
   m_pBeat->Beat(Core1Stage::Emulating);
   m_Spent.capture += captured - start;
   m_Spent.tasks += tasks_done - captured;
-  m_Spent.log += log_done - tasks_done;
-  m_Spent.picture += ClockNow() - log_done;
+  m_Spent.picture += ClockNow() - tasks_done;
 }
 
 prvsly_show_times HostAv::TakePresentTimes() {
   const prvsly::FlipCounts flips = m_Video.TakeFlipCounts();
   const prvsly_show_times times = {.capture = Seconds(m_Spent.capture),
                                    .tasks = Seconds(m_Spent.tasks),
-                                   .log = Seconds(m_Spent.log),
                                    .picture = Seconds(m_Spent.picture),
                                    .flips_next = flips.next,
                                    .flips_same = flips.same,

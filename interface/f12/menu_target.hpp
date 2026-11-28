@@ -24,8 +24,10 @@ namespace prvsly::f12 {
  * @brief What lies under a pixel of the menu's picture.
  *
  * While a question is asked only its two buttons are there to click
- * (`QuestionButtonsOf()`). Otherwise an entry of the menu, or a part of the
- * open panel showing a control that is there now: a radio button with its
+ * (`QuestionButtonsOf()`). Otherwise the open panel's title bar, which drags
+ * it (`panel_place.hpp`), or a part of the open panel showing a control that
+ * is there now, where the panel stands (`PanelFrame()`), which lies over the
+ * menu's entries; or else an entry of the menu. A part is: a radio button with its
  * option, a switch, a slider with the step nearest the pixel, the figure
  * beside it, a cell, a list's row, an entry, the time zone, a button. A
  * label, a reading, a group's groove, a note and the portrait are nothing.
@@ -51,12 +53,14 @@ Target TargetAt(const MenuInput &input, const MenuValues &values, MenuSize area,
  *
  * @param input Where the focus is, and the slider being dragged
  *        (`MenuInput::Dragging()`).
- * @param values The values, for how many steps the slider offers.
+ * @param values The values, for how many steps the slider offers and where
+ *        its panel stands.
+ * @param area The picture's size, from `MenuArea()`.
  * @param pixel The pixel, in the picture's columns and rows.
  * @return The control with the step, as `TargetAt()` gives a press on a
  *         slider; `Target::Kind::None` while no drag is on.
  */
-Target DragTargetAt(const MenuInput &input, const MenuValues &values, nextstep::Point pixel);
+Target DragTargetAt(const MenuInput &input, const MenuValues &values, MenuSize area, nextstep::Point pixel);
 
 }  // namespace prvsly::f12
 

@@ -94,8 +94,19 @@ void TestShifted() {
   clipped.Fill({.left = -3, .top = 0, .width = kWidth, .height = 1}, kDark);
   Check(std::ranges::count(picture.pixels, kDark) == 2 && picture.At(4, 0) == kDark && picture.At(5, 0) == kDark, kName,
         "a clip stays where it was in the picture");
-  Check(picture.canvas.Shifted({.column = -1, .row = 0}).Width() == 0 && picture.canvas.Shifted({.column = kWidth, .row = 0}).Width() == 0,
-        kName, "a corner outside the picture gives an empty canvas");
+  Picture back;
+  Canvas up_left = back.canvas.Shifted({.column = -2, .row = -1});
+  up_left.Fill({.left = 0, .top = 0, .width = 4, .height = 3}, kWhite);
+  up_left.Set({.column = 3, .row = 2}, kBlack);
+  up_left.Set({.column = 1, .row = 0}, kBlack);
+  Check(up_left.Width() == kWidth + 2 && up_left.Height() == kHeight + 1 && back.At(1, 1) == kBlack &&
+            std::ranges::count(back.pixels, kBlack) == 1 && std::ranges::count(back.pixels, kWhite) == 3,
+        kName, "a corner left of and above the picture draws everything moved left and up, cut at its left and top");
+  Picture beyond;
+  Canvas past = beyond.canvas.Shifted({.column = kWidth, .row = 0});
+  past.Fill({.left = -kWidth, .top = 0, .width = kWidth, .height = kHeight}, kBlack);
+  Check(past.Width() == 0 && std::ranges::count(beyond.pixels, kBlack) == static_cast<long>(beyond.pixels.size()), kName,
+        "a corner past the picture's right edge draws only what comes back into it");
   std::array<std::uint16_t, (2 * kWidth) + 3> rows{};
   Canvas tight{rows, {.width = 3, .height = 3, .pitch = kWidth}};
   Check(tight.Width() == 3, kName, "a buffer that ends with its last row's pixels holds the shape");

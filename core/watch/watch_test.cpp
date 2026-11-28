@@ -48,10 +48,10 @@ void TestWatch() {
 
   Core1Beat beat;
   Check(beat.Count() == 0 && beat.Stage() == Core1Stage::Starting, name, "no beat before core 1 starts");
-  beat.Beat(Core1Stage::WritingLog);
-  Check(beat.Count() == 1 && beat.Stage() == Core1Stage::WritingLog, name, "a beat counts and keeps its stage");
+  beat.Beat(Core1Stage::RunningTasks);
+  Check(beat.Count() == 1 && beat.Stage() == Core1Stage::RunningTasks, name, "a beat counts and keeps its stage");
   Check(Core1StageName(Core1Stage::Starting) == "starting" &&
-            Core1StageName(Core1Stage::WritingLog) == "writing the log file" &&
+            Core1StageName(Core1Stage::RunningTasks) == "running Circle tasks" &&
             Core1StageName(Core1Stage::Sleeping) == "sleeping",
         name, "the stages' names in the log, first, middle and last");
 }

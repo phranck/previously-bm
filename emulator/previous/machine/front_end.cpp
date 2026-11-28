@@ -424,8 +424,8 @@ void ShowAdmin(double now) {
  * Celsius, then each profile kind's share of the time since the last
  * report, and in brackets the share of each part of showing the frames
  * (`prvsly_frame_part`), which together are the frames' share:
- * `"(frames: copy 8% overlay 0% capture 0% tasks 2% log 1% picture 1%)"`.
- * The board counts the last four (`prvsly_picture_times()`). The profile's
+ * `"(frames: copy 8% overlay 0% capture 0% tasks 2% picture 1%)"`.
+ * The board counts the last three (`prvsly_picture_times()`). The profile's
  * sums start again from `0`. It ends with `"; disk "`, the writes the NeXT
  * has made to its files since the run started, the KiB they came to, and the
  * syncs that pushed them out to the card. Where the kernel's display driver
@@ -472,7 +472,6 @@ void ReportSpeed(double now, const prvsly::machine::SpeedReading &reading) {
   prvsly_picture_times(&shown);
   prvsly_frame_part_add(PRVSLY_FRAME_CAPTURE, shown.capture);
   prvsly_frame_part_add(PRVSLY_FRAME_TASKS, shown.tasks);
-  prvsly_frame_part_add(PRVSLY_FRAME_LOG, shown.log);
   prvsly_frame_part_add(PRVSLY_FRAME_PICTURE, shown.picture);
   prvsly::TextLine parts;
   for (int part = PRVSLY_FRAME_COPY; part < PRVSLY_FRAME_PARTS; ++part) {

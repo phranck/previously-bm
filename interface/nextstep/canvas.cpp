@@ -63,12 +63,16 @@ bool Canvas::Inside(Point point) const {
          point.row - m_Clip.top < m_Clip.height;
 }
 
+std::size_t Canvas::IndexOf(Point point) const {
+  return (static_cast<std::size_t>(point.row + m_Origin.row) * static_cast<std::size_t>(m_Shape.pitch)) +
+         static_cast<std::size_t>(point.column + m_Origin.column);
+}
+
 void Canvas::Set(Point point, std::uint16_t color) {
   if (!Inside(point)) {
     return;
   }
-  At(m_Pixels, (static_cast<std::size_t>(point.row) * static_cast<std::size_t>(m_Shape.pitch)) +
-                   static_cast<std::size_t>(point.column)) = color;
+  At(m_Pixels, IndexOf(point)) = color;
 }
 
 void Canvas::Blend(Point point, Ink ink) {
@@ -77,8 +81,7 @@ void Canvas::Blend(Point point, Ink ink) {
   if (coverage == 0 || !Inside(point)) {
     return;
   }
-  std::uint16_t &pixel = At(m_Pixels, (static_cast<std::size_t>(point.row) * static_cast<std::size_t>(m_Shape.pitch)) +
-                                          static_cast<std::size_t>(point.column));
+  std::uint16_t &pixel = At(m_Pixels, IndexOf(point));
   if (coverage == kFullCoverage) {
     pixel = color;
     return;
@@ -98,9 +101,8 @@ void Canvas::Blend(Point point, Ink ink) {
 void Canvas::Fill(const Rect &rect, std::uint16_t color) {
   const Rect inside = Overlap(rect, m_Clip);
   for (int row = inside.top; row < inside.top + inside.height; ++row) {
-    const std::size_t start = (static_cast<std::size_t>(row) * static_cast<std::size_t>(m_Shape.pitch)) +
-                              static_cast<std::size_t>(inside.left);
-    std::ranges::fill(m_Pixels.subspan(start, static_cast<std::size_t>(inside.width)), color);
+    std::ranges::fill(m_Pixels.subspan(IndexOf({.column = inside.left, .row = row}), static_cast<std::size_t>(inside.width)),
+                      color);
   }
 }
 
@@ -111,17 +113,11 @@ Canvas Canvas::Clipped(const Rect &clip) const {
 }
 
 Canvas Canvas::Shifted(Point corner) const {
-  if (corner.column < 0 || corner.row < 0 || corner.column >= m_Shape.width || corner.row >= m_Shape.height) {
-    return {{}, {}};
-  }
-  const std::size_t first = (static_cast<std::size_t>(corner.row) * static_cast<std::size_t>(m_Shape.pitch)) +
-                            static_cast<std::size_t>(corner.column);
-  Canvas moved{m_Pixels.subspan(first),
-               {.width = m_Shape.width - corner.column, .height = m_Shape.height - corner.row, .pitch = m_Shape.pitch}};
-  moved.m_Clip = Overlap(moved.m_Clip, {.left = m_Clip.left - corner.column,
-                                        .top = m_Clip.top - corner.row,
-                                        .width = m_Clip.width,
-                                        .height = m_Clip.height});
+  Canvas moved = *this;
+  moved.m_Origin = {.column = m_Origin.column + corner.column, .row = m_Origin.row + corner.row};
+  // The clip stays on the same pixels of the picture, so it moves the other way.
+  moved.m_Clip.left = m_Clip.left - corner.column;
+  moved.m_Clip.top = m_Clip.top - corner.row;
   return moved;
 }
 

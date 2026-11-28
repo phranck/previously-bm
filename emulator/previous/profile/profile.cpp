@@ -18,7 +18,7 @@ namespace {
 /// The kinds there are: `PRVSLY_PROFILE_KINDS`, `6`. It sizes `s_Kinds`, so a
 /// kind added before `PRVSLY_PROFILE_KINDS` needs its name there as well.
 constexpr std::size_t kKinds = PRVSLY_PROFILE_KINDS;
-/// The parts of showing the frames there are: `PRVSLY_FRAME_PARTS`, `6`. It
+/// The parts of showing the frames there are: `PRVSLY_FRAME_PARTS`, `5`. It
 /// sizes `s_Parts`, so a part added before `PRVSLY_FRAME_PARTS` needs its
 /// name there as well.
 constexpr std::size_t kParts = PRVSLY_FRAME_PARTS;
@@ -115,9 +115,9 @@ Sums<kKinds> s_Kinds{{"frames", "network", "sound", "files", "disk", "sleeping"}
 
 /// The time spent on each part of showing the frames, with the log's word for
 /// each, in the order of `enum prvsly_frame_part`: `"copy"`, `"overlay"`,
-/// `"capture"`, `"tasks"`, `"log"` and `"picture"`. Only the emulator's
-/// thread touches it.
-Sums<kParts> s_Parts{{"copy", "overlay", "capture", "tasks", "log", "picture"}};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the emulator's one profile, see above
+/// `"capture"`, `"tasks"` and `"picture"`. Only the emulator's thread touches
+/// it.
+Sums<kParts> s_Parts{{"copy", "overlay", "capture", "tasks", "picture"}};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the emulator's one profile, see above
 
 }  // namespace
 

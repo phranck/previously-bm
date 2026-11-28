@@ -4,7 +4,8 @@
  *
  * One row a `Setting` (`menu_structure.hpp`): the choice of a radio group, a
  * slider, a shelf, a list or a stepper; whether a switch is on; an
- * entry's text; how many rows a list filled at run time has. The menu's
+ * entry's text; how many rows a list filled at run time has. Beside them,
+ * where each panel was left after its title bar was dragged. The menu's
  * input changes them as keys come (`menu_input.hpp`), and the menu's panels
  * in the kernel (P068) fill them from where each value lives and write the
  * changes back.
@@ -18,9 +19,11 @@
 #define PRVSLY_INTERFACE_F12_MENU_VALUES_HPP_
 
 #include "interface/f12/menu_structure.hpp"
+#include "interface/nextstep/canvas.hpp"
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <string_view>
 
 namespace prvsly::f12 {
@@ -187,6 +190,22 @@ public:
    */
   void SetDiskInDrive(bool inserted) { m_bDiskInDrive = inserted; }
 
+  /**
+   * @brief Where a panel was left after its title bar was dragged
+   *        (`panel_place.hpp`).
+   * @param panel The panel, any.
+   * @return Its frame's top left corner in the menu's picture; none until
+   *         set, for a panel that stands where the layout puts it.
+   */
+  [[nodiscard]] std::optional<nextstep::Point> PanelPlace(PanelId panel) const;
+
+  /**
+   * @brief Sets where a panel was left, or forgets it.
+   * @param panel The panel, any.
+   * @param place Its frame's top left corner; none for the layout's place.
+   */
+  void SetPanelPlace(PanelId panel, std::optional<nextstep::Point> place);
+
 private:
   /** @brief One value's row. */
   struct Slot {
@@ -219,6 +238,9 @@ private:
   bool m_bArmBoostChoice = false;         ///< Whether the ARM switch is shown; `false` at the start.
   bool m_bFanChoice = false;              ///< Whether the Cooling entry is shown; `false` at the start.
   bool m_bDiskInDrive = false;            ///< Whether the drive shown has a disk in it; `false` at the start.
+  /// Where each panel was left, in `PanelId`'s order; none, the layout's
+  /// place, at the start.
+  std::array<std::optional<nextstep::Point>, kPanelCount> m_PanelPlaces{};
 };
 
 /**

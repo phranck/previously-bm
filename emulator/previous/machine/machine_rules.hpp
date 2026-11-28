@@ -131,41 +131,72 @@ std::size_t CardPath(std::string_view root, std::string_view folder, std::string
  *
  * The front end keeps one (`Front::frames` in `front_end.cpp`): it starts
  * it as the emulator starts and after the menu, and shows a frame on a
- * tick where one is due.
+ * turn where one is due. Where the display counts its refreshes
+ * (`prvsly_picture_refresh_count()`), a frame is due once the count has
+ * moved since the last frame, so each refresh gets one frame and the frames
+ * keep the display's own phase. Elsewhere a frame is due a refresh on the
+ * clock after the last one.
  */
 class FramePacer {
 public:
-  /// A frame further off than this from when it was due is due from now:
-  /// `0.25` seconds, after the menu was open, or the NeXT was paused. A
-  /// shorter time starts over after smaller hitches, a longer one lets
-  /// frames catch up longer.
+  /// A frame further off than this from when it was due on the clock is
+  /// due from now: `0.25` seconds, after the menu was open, or the NeXT was
+  /// paused. A shorter time starts over after smaller hitches, a longer one
+  /// lets frames catch up longer.
   static constexpr double kResyncSeconds = 0.25;
 
   /**
    * @brief Starts from now: a frame is due at once.
    * @param now The time, in seconds (`prvsly_time()`).
    */
-  void Start(double now) { m_fNext = now; }
+  void Start(double now) {
+    m_fNext = now;
+    m_oShownAt.reset();
+  }
 
   /**
    * @brief Whether a frame is due.
    * @param now The time, in seconds.
-   * @return `true` if it is, `false` if not yet.
+   * @param refresh The display's count of its refreshes now, or
+   *        `std::nullopt` where the display has none.
+   * @return With a count, `true` once it differs from the count the last
+   *         frame was shown at, or no frame was shown since the start. A
+   *         count that wraps (at `63` on the HVS) moves on all the same; one
+   *         that comes round to the same value in the meantime holds the
+   *         frame at most one refresh longer. Without a count, `true` once
+   *         the clock reached a refresh after the last frame. `false`
+   *         otherwise.
    */
-  [[nodiscard]] bool Due(double now) const { return now >= m_fNext; }
+  [[nodiscard]] bool Due(double now, std::optional<unsigned> refresh) const {
+    if (refresh) {
+      return !m_oShownAt || *refresh != *m_oShownAt;
+    }
+    return now >= m_fNext;
+  }
 
   /**
-   * @brief A frame was shown: the next is due a refresh later, or a refresh
-   *        from now where it was more than `kResyncSeconds` off.
+   * @brief A frame was shown: the next is due once the display's count
+   *        moves, and on the clock a refresh later, or a refresh from now
+   *        where it was more than `kResyncSeconds` off.
+   *
+   * The clock is kept going with a count too, so a display whose count goes
+   * away (the kernel's display driver falling back to the firmware's
+   * framebuffer) is paced on from the last frame.
+   *
    * @param now The time, in seconds.
    * @param rate The display's refresh rate, in Hz, above `0`: the measured
    *        one (`prvsly_next_refresh_rate()`).
+   * @param refresh The display's count of its refreshes as the frame was
+   *        shown, or `std::nullopt` where the display has none.
    */
-  void Shown(double now, double rate);
+  void Shown(double now, double rate, std::optional<unsigned> refresh);
 
 private:
-  /// When the next frame is due, in seconds; `0` at the start.
+  /// When the next frame is due on the clock, in seconds; `0` at the start.
   double m_fNext = 0.0;
+  /// The display's count of its refreshes as the last frame was shown;
+  /// empty at the start and where the display has no count.
+  std::optional<unsigned> m_oShownAt;
 };
 
 /**

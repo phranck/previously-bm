@@ -154,6 +154,27 @@ void prvsly_picture_show(int wait_vsync);
 int prvsly_picture_ready(void);
 
 /**
+ * @brief The display's count of its refreshes, where it has one.
+ *
+ * The front end shows each of the NeXT's frames once this count has moved
+ * since the last frame, so the frames follow the display's own refresh, one
+ * for each (`prvsly::FramePacer` in
+ * `emulator/previous/machine/machine_rules.hpp`). Where there is no count,
+ * it shows them a refresh apart on its clock. It reads the count only after
+ * `prvsly_picture_ready()` answered `1`, so on the Pi no frame is still
+ * being handed over and the call never waits.
+ *
+ * @param count Where the count goes, not `NULL`: with the kernel's display
+ *        driver the HVS channel's frame count, from `0` to `63`, which then
+ *        starts at `0` again (`av::KmsScreen::FrameCount()`). Left as it was
+ *        where the call returns `0`.
+ * @return `1` with the kernel's display driver; `0` with the firmware's
+ *         framebuffer, on a Pi without a display, and always in the desktop
+ *         simulator.
+ */
+int prvsly_picture_refresh_count(unsigned *count);
+
+/**
  * @brief The seconds `prvsly_picture_show()` spent in its parts
  *        (`prvsly_picture_times()`), which together are all of its time.
  *

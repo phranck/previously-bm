@@ -33,6 +33,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 
 /**
  * @brief The display of a Pi 4 or Pi 5.
@@ -184,6 +185,23 @@ public:
    *         (`av::KmsScreen::CanPresent()`); `true` otherwise.
    */
   [[nodiscard]] bool FrameReady() const;
+
+  /**
+   * @brief The HVS channel's count of its refreshes; core 1.
+   *
+   * The front end paces its frames by it (`prvsly_picture_refresh_count()`),
+   * and reads it once `FrameReady()` answered `true`, so the wait for the
+   * worker, which may drop the kernel's display driver as it falls back to
+   * the framebuffer, ends at once.
+   *
+   * @return From `0` to `hvs::FrameCountMask` with the kernel's display
+   *         driver (`av::KmsScreen::FrameCount()`); `std::nullopt` in the
+   *         firmware's framebuffer and without a display.
+   */
+  [[nodiscard]] std::optional<unsigned> RefreshCount() const {
+    AwaitPicture();
+    return m_Kms ? std::optional<unsigned>{m_Kms->FrameCount()} : std::nullopt;
+  }
 
   /**
    * @brief How the HVS's flips fell on its refreshes since the last call,

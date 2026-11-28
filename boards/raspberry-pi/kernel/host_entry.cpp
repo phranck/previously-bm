@@ -201,6 +201,15 @@ void prvsly_picture_show(int wait_vsync) { RunningKernel().GetAv().Present(wait_
 
 int prvsly_picture_ready(void) { return RunningKernel().GetAv().FrameReady() ? 1 : 0; }
 
+int prvsly_picture_refresh_count(unsigned *count) {
+  const std::optional<unsigned> refresh = RunningKernel().GetAv().RefreshCount();
+  if (!refresh) {
+    return 0;
+  }
+  *count = *refresh;
+  return 1;
+}
+
 void prvsly_picture_times(struct prvsly_show_times *times) { *times = RunningKernel().GetAv().TakePresentTimes(); }
 
 void prvsly_display_size(int *width, int *height) {

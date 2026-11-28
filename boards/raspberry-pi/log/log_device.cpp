@@ -40,6 +40,10 @@ constexpr std::chrono::seconds kSyncWhileWriting{3};
 /// Once nothing more comes, the file is synced this much after the last
 /// sync: 500 ms, so the last lines reach the card too.
 constexpr std::chrono::milliseconds kSyncWhenIdle{500};
+/// How long the panic handler waits for the file's turn while another core
+/// writes: `2` s, longer than the longest piece and sync measured on a Pi 5,
+/// 734 ms, and short enough that a Pi whose holder hangs still halts soon.
+constexpr std::chrono::seconds kPanicTurnWait{2};
 
 /** @brief Holds a spin lock while it lives. */
 class SpinLockHeld {
@@ -126,29 +130,44 @@ void LogDevice::WriteFile(std::span<const char> text) {
   static_cast<void>(m_Queue.Push(text));  // What doesn't fit is counted, and reported in the file.
 }
 
-void LogDevice::Drain() {
+bool LogDevice::Drain() {
   const Turn turn = Turn::TryTake(m_FileTurn);
   if (!turn.Held() || !m_File.IsOpen()) {
-    return;
+    return false;
   }
   if (QueuePending()) {
     WritePiece();
-  } else {
-    SyncWhenIdle();
+    return true;
   }
+  return SyncWhenIdle();
+}
+
+bool LogDevice::HasWork() {
+  return GetDestination() == PRVSLY_LOG_FILE && (m_bUnsynced.load(std::memory_order_relaxed) || QueuePending());
 }
 
 void LogDevice::Flush() {
   const Turn turn = Turn::TryTake(m_FileTurn);
-  if (!turn.Held()) {
-    return;
+  if (turn.Held()) {
+    WriteOut();
   }
+}
+
+void LogDevice::FlushAfterPanic() {
+  const ClockTicks start = ClockNow();
+  const Turn turn = Turn::TakeUntil(m_FileTurn, [start] { return ClockNow() - start >= kPanicTurnWait; });
+  if (turn.Held()) {
+    WriteOut();
+  }
+}
+
+void LogDevice::WriteOut() {
   while (m_File.IsOpen() && QueuePending()) {
     WritePiece();
   }
   if (m_File.IsOpen() && m_File.Sync() == card::Result::Ok) {
     m_LastSync = ClockNow();
-    m_bUnsynced = false;
+    m_bUnsynced.store(false, std::memory_order_relaxed);
   }
 }
 
@@ -209,10 +228,10 @@ void LogDevice::WritePiece() {
   if (ok && dropped != 0) {
     ok = WriteDroppedNote(dropped);
   }
-  m_bUnsynced = true;
+  m_bUnsynced.store(true, std::memory_order_relaxed);
   if (ok && ClockNow() - m_LastSync >= kSyncWhileWriting) {
     ok = m_File.Sync() == card::Result::Ok;
-    m_bUnsynced = !ok;
+    m_bUnsynced.store(!ok, std::memory_order_relaxed);
     m_LastSync = ClockNow();
   }
   if (!ok) {
@@ -220,14 +239,15 @@ void LogDevice::WritePiece() {
   }
 }
 
-void LogDevice::SyncWhenIdle() {
-  if (!m_bUnsynced || ClockNow() - m_LastSync < kSyncWhenIdle) {
-    return;
+bool LogDevice::SyncWhenIdle() {
+  if (!m_bUnsynced.load(std::memory_order_relaxed) || ClockNow() - m_LastSync < kSyncWhenIdle) {
+    return false;
   }
   if (m_File.Sync() == card::Result::Ok) {
-    m_bUnsynced = false;
+    m_bUnsynced.store(false, std::memory_order_relaxed);
   }
   m_LastSync = ClockNow();
+  return true;
 }
 
 bool LogDevice::WriteDroppedNote(std::size_t dropped) {

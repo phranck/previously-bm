@@ -5,15 +5,17 @@
  *        (`log_route.hpp`).
  *
  * Text comes in on any core and from interrupts (`Write()`). For the file it
- * is queued (`log_queue.hpp`) and written out by `Drain()`, which core 1
- * calls once a frame (`HostAv::Present()`) and while it waits
- * (`prvsly_sleep_us()`), and by `Flush()`, which core 0 calls during start
- * up, before core 1 runs the emulator, and the panic handler calls before
- * the Pi halts. Once the emulator runs, core 0 leaves the file to core 1
- * (`prvsly::Kernel::ReportCore1()`). Whoever writes the file holds its turn
- * (`turn.hpp`): a drain or flush that finds the other core writing skips
+ * is queued (`log_queue.hpp`) and written out by `Flush()`, which core 0
+ * calls during start up, and once the emulator runs by `Drain()`, which core
+ * 3 calls between core 0's card calls (`prvsly::EmulatorCores::Run()`).
+ * Core 0 wakes core 3 for it while `HasWork()` says so, and never writes the
+ * file itself then, so neither the emulator's frames on core 1 nor core 0's
+ * loop wait for the card. The panic handler writes the rest with
+ * `FlushAfterPanic()` before the Pi halts. Whoever writes the file holds its
+ * turn (`turn.hpp`): a drain or flush that finds another core writing skips
  * rather than waits, and no part of the file's state is touched by two
- * cores at once. FatFs locks the card's volume on its own
+ * cores at once. The text leaves the queue in the order it came, one piece
+ * after the other. FatFs locks the card's volume on its own
  * (`FF_FS_REENTRANT`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -177,20 +179,52 @@ public:
 
   /**
    * @brief Writes a piece of the queue to the file, at most `kPieceBytes`,
-   *        or syncs it once the queue is empty, unless the other core is
-   *        writing the file. Does nothing while no file is open.
+   *        or syncs it once the queue is empty and the last write is 500 ms
+   *        old (`kSyncWhenIdle`), unless another core is writing the file.
+   *        Does nothing while no file is open.
+   *
+   * Core 3 calls it once the emulator runs, again and again while it
+   * returns `true`, and looks for core 0's card call between two calls.
+   *
+   * @return `true` if it wrote a piece or synced, so there may be more to
+   *         do; `false` if another core had the file, no file is open, or
+   *         nothing was due.
    */
-  void Drain();
+  bool Drain();
 
   /**
-   * @brief Writes everything queued to the file and syncs it, unless the
-   *        other core is writing the file.
+   * @brief Whether `Drain()` may have something to do: the log goes to the
+   *        file, and text is queued or the file was written since its last
+   *        sync. Any core.
    *
-   * The kernel calls it between the steps of its start, its panic handler
-   * calls it before the cores halt, and `FlushStartupLog()` during the
-   * display's start and after a failed start.
+   * Core 0 asks it each round of its loop and wakes core 3 while it says
+   * so (`prvsly::Kernel::Run()`). Core 3 then finds a sync that is not due
+   * yet and waits again, so a `true` costs it a look and no write.
+   *
+   * @return `true` if so; `false` if the log does not go to the file, or
+   *         nothing is queued and the file is synced.
+   */
+  [[nodiscard]] bool HasWork();
+
+  /**
+   * @brief Writes everything queued to the file and syncs it, unless
+   *        another core is writing the file.
+   *
+   * The kernel calls it between the steps of its start, and
+   * `FlushStartupLog()` during the display's start and after a failed start.
    */
   void Flush();
+
+  /**
+   * @brief Writes everything queued to the file and syncs it; the panic
+   *        handler, before the cores halt.
+   *
+   * The other cores still run during the handler, and core 3 may be writing
+   * a piece, so it waits for the file's turn up to 2 s (`kPanicTurnWait`).
+   * Where the panic hit the core that holds the turn, the wait ends without
+   * it and the queue stays unwritten, since that core's write never ends.
+   */
+  void FlushAfterPanic();
 
   /**
    * @brief Writes everything queued and closes the file, before a reboot
@@ -205,10 +239,16 @@ private:
   /// `" bytes of log lost]"` once the queue has been written out. A larger
   /// queue loses less while the file can't keep up.
   static constexpr std::size_t kQueueBytes = 32768;
-  /// What one `Drain()` writes at most: `1024` bytes, so a frame spends
-  /// little time on the log. `Flush()` and `Close()` write piece after piece
-  /// of this size until the queue is empty.
+  /// What one `Drain()` writes at most: `1024` bytes, so a card call of core
+  /// 0's waits on core 3 for a piece at most. `Flush()` and `Close()` write
+  /// piece after piece of this size until the queue is empty.
   static constexpr std::size_t kPieceBytes = 1024;
+
+  /**
+   * @brief Writes everything queued to the file and syncs it. Needs the
+   *        file's turn; `Flush()` and `FlushAfterPanic()` share it.
+   */
+  void WriteOut();
 
   /**
    * @brief Opens the log file to append to it; one that has reached
@@ -236,8 +276,10 @@ private:
   /**
    * @brief Syncs the file once nothing has been written for 500 ms
    *        (`kSyncWhenIdle`) since the last sync. Needs the file's turn.
+   * @return `true` if it synced, whether the card took the sync or not;
+   *         `false` if the file was synced already or the sync is not due.
    */
-  void SyncWhenIdle();
+  bool SyncWhenIdle();
 
   /**
    * @brief Writes a line saying how much of the log was lost:
@@ -281,8 +323,9 @@ private:
   std::array<char, kPieceBytes> m_Piece{};
   /// When the file was last synced, or opened; `0` at the start.
   ClockTicks m_LastSync{};
-  /// Whether the file was written to since then; `false` at the start.
-  bool m_bUnsynced = false;
+  /// Whether the file was written to since then; `false` at the start. The
+  /// holder of the turn writes it, and `HasWork()` reads it on core 0.
+  std::atomic<bool> m_bUnsynced{false};
 };
 
 }  // namespace prvsly

@@ -67,7 +67,7 @@ struct CoreTasks {
   CoreTask *card = nullptr;   ///< The card call core 0 gives the card's core, `kCardCore` (`Kernel::RunCardCall()`); `nullptr` by default, which `EmulatorCores` never takes.
 };
 
-/** @brief The cores besides core 0: core 1 runs the emulator, core 2 the function the emulator gives the spare core, and the others take jobs from the work queue. */
+/** @brief The cores besides core 0: core 1 runs the emulator, core 2 the function the emulator gives the spare core, core 3 core 0's card calls and the log file, and the others take jobs from the work queue. */
 class EmulatorCores : public CMultiCoreSupport {
 public:
   /**
@@ -77,8 +77,10 @@ public:
    * @param meters What each core keeps of the time it waits.
    * @param workers The work queue the other cores take jobs from.
    * @param tasks The spare core's and the card's core's tasks, neither `nullptr`; both live as long as the cores.
+   * @param log The log, whose file core 3 writes once the emulator runs; it lives as long as the cores.
    */
-  EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers, const CoreTasks &tasks);
+  EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers, const CoreTasks &tasks,
+                LogDevice &log);
 
   /**
    * @brief Each core's work, from Circle once the cores are started
@@ -91,8 +93,10 @@ public:
    *        event of the next post, for ever, and `2`, `kSpareCore`, first runs
    *        the function the emulator gave it, if any, until that returns,
    *        while `3`, `kCardCore`, first runs core 0's card call, if any, and
-   *        wakes core 0 with an IPI once it returned. Every wait is told to
-   *        the meters.
+   *        wakes core 0 with an IPI once it returned, and once core 1 runs
+   *        the emulator writes the log file after the jobs, a piece at a
+   *        time with a look for a card call between (`LogDevice::Drain()`),
+   *        until nothing is due. Every wait is told to the meters.
    */
   void Run(unsigned nCore) override;
 
@@ -122,8 +126,9 @@ private:
   PiCoreMeters *m_pMeters;             ///< The cores' meters, from the constructor.
   Workers *m_pWorkers;                 ///< The work queue, from the constructor; never null.
   CoreTasks m_Tasks;                   ///< The spare core's function and core 0's card call, from the constructor; neither null.
+  LogDevice *m_pLog;                   ///< The log, from the constructor; never null.
   /// Whether core 1 may start: `false` at the start, `true` from `Launch()`
-  /// on.
+  /// on, and from then on core 3 writes the log file.
   std::atomic<bool> m_bLaunch{false};
 };
 
@@ -178,7 +183,8 @@ public:
    * log is no longer written to the card from core 0, launches core 1, and
    * from then on gives core 0's card calls to core 3 (`RunCardCall()`).
    * Then, between interrupts, it takes new USB devices, updates the SCSI
-   * activity LED, watches core 1's beat and, on the Pi 5, the power button, whose press of 50 ms or more
+   * activity LED, wakes core 3 while the log has text or a sync for the file
+   * (`LogDevice::HasWork()`), watches core 1's beat and, on the Pi 5, the power button, whose press of 50 ms or more
    * logs `"Power button: Shut Down"` and asks the emulator to switch off,
    * sets the speed of the fan on the fan connector by the SoC's temperature
    * every 4 s (`Pi5Fan::Update()`), lets the CPU throttle switch the fan
@@ -218,13 +224,6 @@ public:
    *         if the log file can't be opened, and the log is then off.
    */
   bool SetLogDestination(int destination);
-
-  /**
-   * @brief Core 1: writes up to 1024 bytes of queued log text to the log
-   *        file (`LogDevice::Drain()`); `prvsly_sleep_us()` calls it each
-   *        round of its wait.
-   */
-  void DrainLog() { m_Log.Drain(); }
 
   /**
    * @brief The picture and sound.
@@ -519,8 +518,8 @@ private:
   /// a pin the fan connector's PWM does not drive.
   bool m_bThrottleSwitchesFan = false;
   /// Whether the start goes on: `true` until `Run()` launches the emulator,
-  /// `false` from then on. Until then only core 0 runs, and may write the
-  /// log file itself (`FlushStartupLog()`).
+  /// `false` from then on. Until then core 0 alone writes the log file
+  /// (`FlushStartupLog()`), and from then on core 3 does.
   std::atomic<bool> m_bStarting{true};
   /// Whether core 0's card calls go to core 3 (`RunCardCall()`): `false`
   /// during the start, `true` from `Run()`'s launch on, and `false` again

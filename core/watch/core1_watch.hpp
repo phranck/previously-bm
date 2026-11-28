@@ -59,9 +59,6 @@ enum class Core1Stage : std::uint8_t {
   /// Core 1 lets Circle's tasks, the network and the web UI, run, once a
   /// frame (`HostAv::Present` in `boards/raspberry-pi/kernel/host_av.cpp`).
   RunningTasks,
-  /// Core 1 writes the log's waiting lines to the log file, once a frame
-  /// (`HostAv::Present`).
-  WritingLog,
   /// Core 1 shows a finished frame, after the display's vertical blank where
   /// the frame waits for it (`HostAv::Present`).
   ShowingFrame,
@@ -73,7 +70,7 @@ enum class Core1Stage : std::uint8_t {
   Sleeping,
 };
 
-/// How many stages `Core1Stage` has, `12`: `Sleeping`, the last, plus one. It
+/// How many stages `Core1Stage` has, `11`: `Sleeping`, the last, plus one. It
 /// sizes `kCore1StageNames`, so a stage added after `Sleeping` has to become
 /// the last one here as well, or its name is missing.
 constexpr std::size_t kCore1Stages = static_cast<std::size_t>(Core1Stage::Sleeping) + 1;
@@ -82,8 +79,7 @@ constexpr std::size_t kCore1Stages = static_cast<std::size_t>(Core1Stage::Sleepi
 /// order: `"starting"`, `"starting the emulator"`, `"emulating"`,
 /// `"reading keys"`, `"setting up the picture"`, `"laying out the picture"`,
 /// `"setting the video mode"`, `"running Circle tasks"`,
-/// `"writing the log file"`, `"showing a frame"`, `"writing sound"` and
-/// `"sleeping"`.
+/// `"showing a frame"`, `"writing sound"` and `"sleeping"`.
 constexpr std::array<std::string_view, kCore1Stages> kCore1StageNames = {
     "starting",
     "starting the emulator",
@@ -93,7 +89,6 @@ constexpr std::array<std::string_view, kCore1Stages> kCore1StageNames = {
     "laying out the picture",
     "setting the video mode",
     "running Circle tasks",
-    "writing the log file",
     "showing a frame",
     "writing sound",
     "sleeping",
@@ -163,8 +158,9 @@ struct WatchEvent {
     None,
     /// The beat has not moved for longer than `Core1Watch::kStall`. Core 0
     /// logs a warning that names the stage core 1 said last; the warning
-    /// reaches the serial port at once and the log file once core 1 moves
-    /// again. Reported once for each stall.
+    /// reaches the serial port at once and the log file once core 3 writes
+    /// it, which waits while core 1 holds the card's volume. Reported once
+    /// for each stall.
     Stalled,
     /// The beat moves again after a `Stalled`. Core 0 logs a notice with
     /// `stalled_for`. Reported once for each stall.

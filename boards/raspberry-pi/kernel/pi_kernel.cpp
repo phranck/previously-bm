@@ -189,8 +189,9 @@ bool Kernel::StartFailed(std::string_view step) {
 Kernel *Kernel::s_pThis = nullptr;
 
 EmulatorCores::EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers,
-                             const CoreTasks &tasks)
-    : CMultiCoreSupport(memory), m_pBeat(&beat), m_pMeters(&meters), m_pWorkers(&workers), m_Tasks(tasks) {}
+                             const CoreTasks &tasks, LogDevice &log)
+    : CMultiCoreSupport(memory), m_pBeat(&beat), m_pMeters(&meters), m_pWorkers(&workers), m_Tasks(tasks),
+      m_pLog(&log) {}
 
 void EmulatorCores::Launch() {
   m_bLaunch.store(true, std::memory_order_release);
@@ -242,6 +243,11 @@ void EmulatorCores::Run(unsigned nCore) {
       continue;
     }
     m_pWorkers->RunAll();
+    // Core 3 writes the log file, one piece at a time, so a card call waits a
+    // piece at most. Core 0 sends the event while the log has work for it.
+    if (nCore == kCardCore && m_bLaunch.load(std::memory_order_acquire) && m_pLog->Drain()) {
+      continue;
+    }
     const IdleWait wait(*m_pMeters, nCore);
     WaitForEvent();
   }
@@ -258,7 +264,8 @@ Kernel::Kernel()
       m_CpuThrottle(CPUSpeedMaximum),
       m_Usb(&m_Interrupt, &m_Timer, TRUE),
       m_Console(&m_Serial, &m_Log),
-      m_Cores(CMemorySystem::Get(), m_Core1Beat, m_Meters, m_Workers, {.spare = &m_SpareTask, .card = &m_CardTask}),
+      m_Cores(CMemorySystem::Get(), m_Core1Beat, m_Meters, m_Workers, {.spare = &m_SpareTask, .card = &m_CardTask},
+              m_Log),
       m_Av(m_Settings, m_Log, m_Core1Beat, m_Workers, m_Meters),
       m_BoardSource(m_Meters, m_Av.Sound()) {
   s_pThis = this;
@@ -451,7 +458,9 @@ void Kernel::Run() {
       // at once.
       static_cast<void>(m_CpuThrottle.Update());
     }
-    if (m_Core0Task.RunIfGiven()) {
+    // Core 3 writes the log file and waits for an event, not an interrupt, so
+    // a line or a sync that is due waits one round of this loop at most.
+    if (m_Core0Task.RunIfGiven() || m_Log.HasWork()) {
       WakeWaitingCores();
     }
     // Core 0 is a worker too, between its interrupts, which keep their order
@@ -506,11 +515,11 @@ void Kernel::ReportCore1(const WatchEvent &event) {
   case WatchEvent::Kind::Stalled:
     LogLine(kKernelLogSource, LogWarning) << "Emulator has not moved for " << Core1Watch::kStall.count()
                                           << " s; last seen: " << Core1StageName(m_Core1Beat.Stage());
-    // The line is on the serial port now, and reaches the file once core 1
-    // moves again. Core 0 never writes the file itself: core 1 may be stuck
-    // inside FatFs with the card's volume locked, reading the NeXT's disk,
-    // and this loop would wait in its card call (`RunCardCall()`) until core
-    // 1 lets go, with USB's plug and play and the Pi 5's power button.
+    // Core 3 writes the line to the file. Core 0 never writes the file
+    // itself: core 1 may be stuck inside FatFs with the card's volume
+    // locked, reading the NeXT's disk, and this loop would wait until core 1
+    // lets go, with USB's plug and play and the Pi 5's power button. Core 3
+    // waits there instead.
     break;
   }
 }
@@ -554,7 +563,7 @@ void Kernel::PanicHandler() {
   if (kernel != nullptr) {
     // Core 3 may be halted already, so the log's card calls run where the panic is.
     kernel->m_bCardCoreOpen.store(false, std::memory_order_release);
-    kernel->m_Log.Flush();
+    kernel->m_Log.FlushAfterPanic();
   }
 }
 

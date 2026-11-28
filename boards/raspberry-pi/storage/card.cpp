@@ -9,6 +9,8 @@
 
 #include "boards/raspberry-pi/circle/card_core_call.hpp"
 
+#include <circle/logger.h>
+
 // `PRVSLY_TEST_API`, which `scripts/build/kernel.mk` writes into `build/<board>/prvsly_test_api.h`: `1` defines the
 // hold of the card (`card_hold.hpp`) at the end of this file, `0` leaves it out.
 #ifndef PRVSLY_TEST_API
@@ -47,6 +49,9 @@ constexpr DWORD kReservedClusters = 2;
 constexpr std::string_view kSelf = ".";
 /// The name a folder lists for its parent: `".."`, left out as `kSelf` is.
 constexpr std::string_view kParent = "..";
+/// The name the card's lines carry in the log: `"card"`, which Circle's logger writes before the line and `": "`.
+/// `Remove()` and `Rename()` log under it a file or folder they leave because it is open.
+constexpr const char *kCardLogSource = "card";
 
 /// The card's volume, which `Volume()` answers: `kSdVolume` by default,
 /// set by `Mount()` to the volume of the storage it is given. `Mount()`
@@ -278,12 +283,26 @@ Result Rename(std::string_view from, std::string_view to) {  // NOLINT(bugprone-
   if (!old_path.Fits() || !new_path.Fits()) {
     return Result::Invalid;
   }
-  return ResultOf(OnCardCore([&] { return f_rename(old_path.CString(), new_path.CString()); }));
+  const FRESULT result = OnCardCore([&] { return f_rename(old_path.CString(), new_path.CString()); });
+  if (result == FR_LOCKED) {
+    // Circle's logger takes printf-style arguments only, and the paths are NUL-terminated by `FatPath`.
+    CLogger::Get()->Write(kCardLogSource, LogWarning, "Not renaming %s to %s: it is open", old_path.CString(),  // NOLINT(cppcoreguidelines-pro-type-vararg): see above
+                          new_path.CString());
+  }
+  return ResultOf(result);
 }
 
 Result Remove(std::string_view path) {
   const FatPath fat_path{path};
-  return fat_path.Fits() ? ResultOf(OnCardCore([&] { return f_unlink(fat_path.CString()); })) : Result::Invalid;
+  if (!fat_path.Fits()) {
+    return Result::Invalid;
+  }
+  const FRESULT result = OnCardCore([&] { return f_unlink(fat_path.CString()); });
+  if (result == FR_LOCKED) {
+    // As in `Rename()`.
+    CLogger::Get()->Write(kCardLogSource, LogWarning, "Not removing %s: it is open", fat_path.CString());  // NOLINT(cppcoreguidelines-pro-type-vararg): see Rename()
+  }
+  return ResultOf(result);
 }
 
 Result MakeFolder(std::string_view path) {

@@ -8,6 +8,7 @@
 #include "core/log/log_rotation.hpp"
 #include "core/testing/check.hpp"
 
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
@@ -24,6 +25,14 @@ constexpr const char *kName = "log rotation";
 constexpr std::uint32_t kLimit = 100;
 /// How many lines a long boot writes: `40`, several limits' worth.
 constexpr int kLongBootLines = 40;
+/// The limit of the tests of an older file the card refuses: `1600` bytes, so a sixteenth of it, `100` bytes, takes
+/// several lines.
+constexpr std::uint32_t kWideLimit = 1600;
+/// The most times the card is asked to keep the older file while the log file grows by one `kWideLimit` with it
+/// refused: `17`, once as the file reaches the limit and once for each sixteenth of the limit it grows after.
+constexpr int kMostKeepAttemptsPerLimit = 17;
+/// The most lines a test of a refused older file writes: `1000`, far more than three `kWideLimit` of lines take.
+constexpr int kMostLines = 1000;
 
 /** @brief The log file and its older file in memory. */
 class MemoryLogFiles final : public LogFiles {
@@ -46,8 +55,11 @@ public:
     return static_cast<std::uint32_t>(current.size());
   }
 
-  /** @brief Keeps the log file as the older one, unless refused. @return `false` if `keeping_fails`. */
+  int keep_attempts = 0;        ///< How often `KeepAsOlder()` was called; `0` at the start.
+
+  /** @brief Keeps the log file as the older one, unless refused, and counts the call. @return `false` if `keeping_fails`. */
   bool KeepAsOlder() override {
+    ++keep_attempts;
     if (keeping_fails) {
       return false;
     }
@@ -82,6 +94,14 @@ public:
 };
 
 /**
+ * @brief A line of the log, which names its boot and its number.
+ * @param boot The boot's number.
+ * @param line The line's number in the boot.
+ * @return `"boot <boot> line <line>"` and a line feed.
+ */
+std::string Line(int boot, int line) { return "boot " + std::to_string(boot) + " line " + std::to_string(line) + "\n"; }
+
+/**
  * @brief One boot: the file opened, then lines written.
  * @param files The files.
  * @param boot The boot's number, which its lines name.
@@ -92,8 +112,7 @@ bool Boot(MemoryLogFiles &files, int boot, int lines) {
   LogRotation log(files, kLimit);
   bool ok = log.Open();
   for (int line = 0; line < lines && ok; ++line) {
-    const std::string text = "boot " + std::to_string(boot) + " line " + std::to_string(line) + "\n";
-    ok = log.Write(text);
+    ok = log.Write(Line(boot, line));
   }
   return ok;
 }
@@ -109,7 +128,7 @@ void TestTheBootAfterAFullFileKeepsThePreviousBoot() {
   MemoryLogFiles files;
   Check(Boot(files, 1, kLongBootLines), kName, "a long boot writes past what one file holds");
   Check(Boot(files, 2, 1), kName, "the next boot writes its line");
-  Check(files.Both().find("boot 1 line " + std::to_string(kLongBootLines - 1) + "\n") != std::string::npos, kName,
+  Check(files.Both().find(Line(1, kLongBootLines - 1)) != std::string::npos, kName,
         "after the file reached the limit, the next boot still has the previous boot's last lines on the card");
   Check(files.older_there && files.older.find("boot 1 line") != std::string::npos, kName, "they are in the older file");
   Check(files.current.size() <= kLimit && files.older.size() <= kLimit, kName, "and neither file holds more than the limit");
@@ -122,20 +141,53 @@ void TestTheCardNeverHoldsMoreThanTwoLimits() {
     LogRotation log(files, kLimit);
     within = log.Open() && within;
     for (int line = 0; line < kLongBootLines; ++line) {
-      const std::string text = "boot " + std::to_string(boot) + " line " + std::to_string(line) + "\n";
-      within = log.Write(text) && within && files.current.size() <= kLimit && files.Both().size() <= 2 * kLimit;
+      within = log.Write(Line(boot, line)) && within && files.current.size() <= kLimit && files.Both().size() <= 2 * kLimit;
     }
   }
   Check(within, kName, "over boots that each write several limits, the two files together never hold more than two limits");
-  Check(files.current.find("boot 5 line " + std::to_string(kLongBootLines - 1)) != std::string::npos, kName, "and the last line written is on the card");
+  Check(files.current.find(Line(5, kLongBootLines - 1)) != std::string::npos, kName, "and the last line written is on the card");
 }
 
-void TestAnOlderFileThatCannotBeKept() {
+/**
+ * @brief Checks a log file whose older file the card refuses, as it does while the log or the older file is open for a
+ *        download: the file grows on and loses no line, the card is asked again only as it grows, and once the older
+ *        file is kept, all of it goes there.
+ */
+void TestARefusedOlderFileLosesNoLine() {
+  MemoryLogFiles files;
+  LogRotation log(files, kWideLimit);
+  bool ok = log.Open();
+  files.keeping_fails = true;
+  int line = 0;
+  while (ok && files.current.size() < 2 * std::size_t{kWideLimit} - kLimit && line < kMostLines) {
+    ok = log.Write(Line(1, line++));
+  }
+  Check(ok && files.current.size() > kWideLimit && files.current.find(Line(1, 0)) != std::string::npos, kName,
+        "with the older file refused, the log file grows past the limit and keeps every line");
+  Check(files.keep_attempts > 0 && files.keep_attempts <= kMostKeepAttemptsPerLimit, kName,
+        "the card is asked again only each time the file grew by a sixteenth of the limit");
+  files.keeping_fails = false;
+  while (ok && !files.older_there && line < kMostLines) {
+    ok = log.Write(Line(1, line++));
+  }
+  Check(ok && files.older.find(Line(1, 0)) != std::string::npos && files.current.size() < kLimit, kName,
+        "once the older file is kept, all the log goes there, and the log file starts anew");
+}
+
+/** @brief Checks that a log file the card never lets go of grows to two limits at most, and starts anew there. */
+void TestARefusedOlderFileStaysWithinTwoLimits() {
   MemoryLogFiles files;
   files.keeping_fails = true;
-  Check(Boot(files, 1, kLongBootLines), kName, "with the older file refused, the log still writes every line");
-  Check(files.current.size() <= kLimit && files.current.find("boot 1 line " + std::to_string(kLongBootLines - 1)) != std::string::npos, kName,
-        "the log file is started anew instead, within the limit, with the last line in it");
+  LogRotation log(files, kWideLimit);
+  bool ok = log.Open();
+  bool within = true;
+  int line = 0;
+  for (; line < kMostLines && ok; ++line) {
+    ok = log.Write(Line(1, line));
+    within = within && files.current.size() <= 2 * std::size_t{kWideLimit};
+  }
+  Check(ok && within, kName, "with the older file always refused, the log file never holds more than two limits");
+  Check(files.current.find(Line(1, line - 1)) != std::string::npos, kName, "and the last line written is in it");
 }
 
 void TestWhatTheCardRefuses() {
@@ -165,7 +217,8 @@ int main() {
   TestABootUnderTheLimitAppends();
   TestTheBootAfterAFullFileKeepsThePreviousBoot();
   TestTheCardNeverHoldsMoreThanTwoLimits();
-  TestAnOlderFileThatCannotBeKept();
+  TestARefusedOlderFileLosesNoLine();
+  TestARefusedOlderFileStaysWithinTwoLimits();
   TestWhatTheCardRefuses();
   return prvsly::test::Finish();
 }

@@ -56,8 +56,10 @@ enum class Result {
   NotFound,
   /// The destination exists: `FR_EXIST`, as `Rename()` onto a taken name.
   Exists,
-  /// A folder isn't empty, or the file is read-only or in use: `FR_DENIED`,
-  /// `FR_WRITE_PROTECTED` and `FR_LOCKED`.
+  /// A folder isn't empty, or the file is read-only or open: `FR_DENIED`,
+  /// `FR_WRITE_PROTECTED` and `FR_LOCKED`. FatFs refuses to remove or rename
+  /// a file or folder that is open anywhere in the kernel (`FF_FS_LOCK` in
+  /// `scripts/build/circle_options.mk`), and `Remove()` and `Rename()` log it.
   Denied,
   /// A bad name, or a path too long: `FR_INVALID_NAME`, a path beyond
   /// `kPathBytes`, and a `File` call while no file is open.
@@ -197,7 +199,8 @@ public:
   /**
    * @brief How large the file is.
    * @return Its bytes, from `0` up; `0` while no file is open. The log
-   *         starts a file larger than 1 MiB again.
+   *         keeps a file of 1 MiB or more as the older log
+   *         (`core/log/log_rotation.hpp`).
    */
   [[nodiscard]] std::uint32_t Size() const;
 
@@ -242,7 +245,8 @@ Result Stat(std::string_view path, Entry *entry);
  * @param from Its path.
  * @param to Its new path, which must not exist, else `Result::Exists`; a
  *        change of case alone is allowed.
- * @return `Result::Ok`, or why not.
+ * @return `Result::Ok`, `Result::Denied` while it is open, which the log
+ *         names under `"card"` with both paths, or why not.
  */
 Result Rename(std::string_view from, std::string_view to);
 
@@ -250,7 +254,8 @@ Result Rename(std::string_view from, std::string_view to);
  * @brief Deletes a file or an empty folder.
  * @param path Its path.
  * @return `Result::Ok`, `Result::NotFound` if there is none, `Result::Denied`
- *         for a folder that isn't empty, or why not.
+ *         for a folder that isn't empty and while it is open, which the log
+ *         names under `"card"` with the path, or why not.
  */
 Result Remove(std::string_view path);
 

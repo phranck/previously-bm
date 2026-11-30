@@ -36,14 +36,18 @@ using prvsly::test::Check;
 
 constexpr const char *kName = "pi sound order";
 
-/// A Pi 4 B: a headphone jack, no USB sound device.
-constexpr SoundBoard kPi4{.usb = false, .jack = true};
-/// A Pi 400 or 5: no headphone jack, no USB sound device.
-constexpr SoundBoard kNoJack{.usb = false, .jack = false};
-/// A Pi 4 B with a USB sound device.
-constexpr SoundBoard kPi4Usb{.usb = true, .jack = true};
-/// A Pi 400 or 5 with a USB sound device.
-constexpr SoundBoard kNoJackUsb{.usb = true, .jack = false};
+/// A Pi 4 B with a display: a headphone jack, no USB sound device.
+constexpr SoundBoard kPi4{.usb = false, .jack = true, .display = true};
+/// A Pi 400 or 5 with a display: no headphone jack, no USB sound device.
+constexpr SoundBoard kNoJack{.usb = false, .jack = false, .display = true};
+/// A Pi 4 B with a display and a USB sound device.
+constexpr SoundBoard kPi4Usb{.usb = true, .jack = true, .display = true};
+/// A Pi 400 or 5 with a display and a USB sound device.
+constexpr SoundBoard kNoJackUsb{.usb = true, .jack = false, .display = true};
+/// A Pi 4 B without a display.
+constexpr SoundBoard kPi4Headless{.usb = false, .jack = true, .display = false};
+/// A Pi 400 or 5 without a display.
+constexpr SoundBoard kNoJackHeadless{.usb = false, .jack = false, .display = false};
 
 /**
  * @brief Whether an order tries exactly these outputs, in this order.
@@ -116,6 +120,17 @@ void TestAuto() {
   Check(Tries(SoundOutputOrder(SoundChoice::Auto, kNoJackUsb), {SoundPort::Usb, SoundPort::Hdmi}), kName,
         "auto tries a USB sound device, then HDMI, without a headphone jack");
   Check(!SoundOutputOrder(SoundChoice::Auto, kPi4).usb_missing, kName, "auto warns of no missing USB sound device");
+  Check(Tries(SoundOutputOrder(SoundChoice::Auto, kPi4Headless), {SoundPort::HeadphoneJack}), kName,
+        "auto skips HDMI without a display, where forced hotplug runs a port anyway");
+  Check(Tries(SoundOutputOrder(SoundChoice::Auto, kNoJackHeadless), {}), kName,
+        "auto tries nothing without a display or a jack, until a display comes");
+  Check(Tries(SoundOutputOrder(SoundChoice::Hdmi, kPi4Headless), {SoundPort::Hdmi}), kName,
+        "hdmi tries HDMI without a display too, as asked");
+  Check(Tries(prvsly::DisplayGoneOrder(SoundChoice::Auto, kPi4Headless), {SoundPort::HeadphoneJack}), kName,
+        "auto moves on to the headphone jack as HDMI's display goes, whatever the board says of it");
+  const prvsly::SoundSwitch removed = SoundSwitchOrder(SoundChoice::Auto, kPi4Headless, true);
+  Check(removed.drop && Tries(removed.order, {SoundPort::HeadphoneJack}), kName,
+        "auto goes to the headphone jack without a display once the USB sound device is removed");
 }
 
 void TestUsb() {

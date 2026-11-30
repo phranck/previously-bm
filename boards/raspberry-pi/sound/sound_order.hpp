@@ -32,8 +32,9 @@ namespace prvsly {
  *        reads it. `Pi4Sound::Output` is this.
  */
 enum class SoundChoice {
-  /// A USB sound device, then HDMI, then the headphone jack where the board
-  /// has one: `audio_out=auto`, the default, and anything unknown. A USB
+  /// A USB sound device, then HDMI where a display is plugged in, then the
+  /// headphone jack where the board has one: `audio_out=auto`, the default,
+  /// and anything unknown. A display that comes takes the sound to HDMI. A USB
   /// sound device plugged in later takes the sound over, and once it is
   /// removed the sound goes back to HDMI, then the headphone jack.
   Auto,
@@ -70,6 +71,10 @@ struct SoundBoard {
   /// `true` on a board with a headphone jack, the Pi 4 B; `false`, the
   /// default, on the Pi 400, 5, 500 and 500+.
   bool jack = false;
+  /// `true` where a display is plugged into an HDMI port, as its hot plug
+  /// line says; `false`, the default, without one. `hdmi_force_hotplug`
+  /// runs a port without a display, where HDMI starts but nobody hears it.
+  bool display = false;
 };
 
 /** @brief The outputs to try, in order, and what to warn of in the log. */
@@ -99,7 +104,9 @@ struct SoundOrder {
  * @param choice What `audio_out` asks for; see `SoundChoice` for each.
  * @param board The outputs the board has.
  * @return `Auto`: a USB sound device if the board has one, then
- *         HDMI, then the headphone jack if the board has one. `Usb`: the USB
+ *         HDMI if a display is plugged in, then the headphone jack if the
+ *         board has one; nothing on a board with none of them, until a
+ *         display comes (`DisplayCameOrder()`). `Usb`: the USB
  *         sound device; nothing, with `usb_missing` set, without one. `Hdmi`:
  *         HDMI. `Headphones`: the headphone jack; HDMI on a board without
  *         one, with `jack_missing` set.
@@ -130,7 +137,9 @@ constexpr SoundOrder SoundOutputOrder(SoundChoice choice, SoundBoard board) {
   if (board.usb) {
     add(SoundPort::Usb);
   }
-  add(SoundPort::Hdmi);
+  if (board.display) {
+    add(SoundPort::Hdmi);
+  }
   if (board.jack) {
     add(SoundPort::HeadphoneJack);
   }
@@ -194,7 +203,11 @@ constexpr SoundOrder DisplayGoneOrder(SoundChoice choice, SoundBoard board) {
   if (choice != SoundChoice::Auto) {
     return order;
   }
-  const SoundOrder all = SoundOutputOrder(choice, board);
+  // HDMI played, so it stands in the order whatever its hot plug line says
+  // now, and the outputs after it are the ones to try.
+  SoundBoard played = board;
+  played.display = true;
+  const SoundOrder all = SoundOutputOrder(choice, played);
   const auto after_hdmi = std::ranges::find(all.Tried(), SoundPort::Hdmi) + 1;
   for (const SoundPort port : std::span{after_hdmi, all.Tried().end()}) {
     order.ports.at(order.count) = port;

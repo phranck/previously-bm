@@ -71,14 +71,17 @@ constexpr std::chrono::milliseconds kHandoffWait{200};
 /**
  * @brief The outputs this board has that can be missing.
  * @param usb Whether a USB sound device's output is plugged in now.
- * @return @p usb, and a headphone jack on the Pi 4 B; none on the Pi 400 and
- *         on the Pi 5, 500 and 500+ (`RASPPI` `5`).
+ * @return @p usb; a headphone jack on the Pi 4 B, none on the Pi 400 and on
+ *         the Pi 5, 500 and 500+ (`RASPPI` `5`); and a display where either
+ *         HDMI port's hot plug line says one is plugged in
+ *         (`Pi4HdmiSound::ConnectedPort()`).
  */
 prvsly::SoundBoard ThisBoard(bool usb) {
+  const bool display = Pi4HdmiSound::ConnectedPort().has_value();
 #if RASPPI >= 5
-  return {.usb = usb, .jack = false};
+  return {.usb = usb, .jack = false, .display = display};
 #else
-  return {.usb = usb, .jack = CMachineInfo::Get()->GetMachineModel() != MachineModel400};
+  return {.usb = usb, .jack = CMachineInfo::Get()->GetMachineModel() != MachineModel400, .display = display};
 #endif
 }
 

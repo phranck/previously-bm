@@ -63,6 +63,9 @@ Assignment SplitAssignment(std::string_view text) {
           .value = assign == std::string_view::npos ? std::string_view{} : text.substr(assign + 1)};
 }
 
+/** @brief A number with no name, for CI's red run. @return It. */
+[[maybe_unused]] int RedRun() { return 4711; }
+
 }  // namespace
 
 bool SettingsTable::Set(std::string_view key, std::string_view value) {

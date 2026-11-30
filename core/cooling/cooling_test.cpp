@@ -33,9 +33,9 @@ constexpr unsigned kRoundingUpRange = 20;
 /// The lowest running duty of `kRoundingUpRange`: `6`.
 constexpr unsigned kRoundingUpDuty = 6;
 /// The interval the regulator tests step by: `10` s.
-constexpr double kStepSeconds = 10.0;
+constexpr prvsly::FanSeconds kStepSeconds{10.0};
 /// No time since the look before: `0` s, as at the first look.
-constexpr double kNoTime = 0.0;
+constexpr prvsly::FanSeconds kNoTime{0.0};
 /// The Hold setting the regulator tests use: the factory default, 55 C.
 constexpr FanSetting kHold55{};
 /// The On/Off setting the regulator tests use: on at 60 C, off at 55 C.

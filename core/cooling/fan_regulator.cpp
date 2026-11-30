@@ -33,18 +33,18 @@ int Bounded(int level) { return std::clamp(level, kFanLevelOff, kFanLevelMax); }
 
 int FanStartLevel(FanMode mode) { return mode == FanMode::Hold ? kFanLevelMin : kFanLevelOff; }
 
-int FanRegulator::Step(const FanSetting &setting, double temperature_c, double elapsed_seconds) {
+int FanRegulator::Step(const FanSetting &setting, double temperature_c, FanSeconds elapsed) {
   if (m_Mode != setting.mode) {
     m_Integral = 0.0;
     m_Level = FanStartLevel(setting.mode);
     m_Mode = setting.mode;
   }
-  m_Level = setting.mode == FanMode::Hold ? HoldStep(setting.target_c, temperature_c, std::max(elapsed_seconds, 0.0))
+  m_Level = setting.mode == FanMode::Hold ? HoldStep(setting.target_c, temperature_c, std::max(elapsed, FanSeconds::zero()))
                                           : OnOffStep(setting, temperature_c);
   return m_Level;
 }
 
-int FanRegulator::HoldStep(int target_c, double temperature_c, double elapsed_seconds) {
+int FanRegulator::HoldStep(int target_c, double temperature_c, FanSeconds elapsed) {
   const double error = temperature_c - target_c;
   const double unbounded = kFanLevelMin + (kFanLevelsPerKelvin * error) + m_Integral;
   // The integral grows only where it can still move the level: never while
@@ -52,7 +52,7 @@ int FanRegulator::HoldStep(int target_c, double temperature_c, double elapsed_se
   const bool pushed_past_max = unbounded >= kFanLevelMax && error > 0.0;
   const bool pushed_past_min = unbounded <= kFanLevelMin && error < 0.0;
   if (!pushed_past_max && !pushed_past_min) {
-    m_Integral = std::clamp(m_Integral + (kFanLevelsPerKelvinSecond * error * elapsed_seconds), 0.0, kIntegralMax);
+    m_Integral = std::clamp(m_Integral + (kFanLevelsPerKelvinSecond * error * elapsed.count()), 0.0, kIntegralMax);
   }
   const double level = kFanLevelMin + (kFanLevelsPerKelvin * error) + m_Integral;
   return static_cast<int>(std::lround(std::clamp(level, double{kFanLevelMin}, double{kFanLevelMax})));

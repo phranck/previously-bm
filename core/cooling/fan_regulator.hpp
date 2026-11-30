@@ -24,6 +24,7 @@
 
 #include "core/cooling/fan_policy.hpp"
 
+#include <chrono>
 #include <optional>
 
 namespace prvsly {
@@ -48,6 +49,10 @@ inline constexpr double kFanLevelsPerKelvin = 20.0;
 /// adds as much as the proportional gain in `100` s, longer than the SoC with
 /// its heat sink takes to follow a change of the fan's speed.
 inline constexpr double kFanLevelsPerKelvinSecond = 0.2;
+
+/// A time between two looks at the temperature, in seconds, as a type of
+/// its own so that no caller passes a temperature for it.
+using FanSeconds = std::chrono::duration<double>;
 
 /**
  * @brief The fan's level before the first look at the temperature.
@@ -77,21 +82,21 @@ public:
    * @brief The fan's level after one look at the SoC's temperature.
    * @param setting How the fan runs and at which temperatures.
    * @param temperature_c The SoC's temperature in degrees Celsius; any number.
-   * @param elapsed_seconds The time since the look before, `0` at the first;
-   *        a negative one counts as `0`.
+   * @param elapsed The time since the look before, `0` s at the first; a
+   *        negative one counts as `0` s.
    * @return The level, `kFanLevelOff` to `kFanLevelMax`.
    */
-  [[nodiscard]] int Step(const FanSetting &setting, double temperature_c, double elapsed_seconds);
+  [[nodiscard]] int Step(const FanSetting &setting, double temperature_c, FanSeconds elapsed);
 
 private:
   /**
    * @brief One look in `FanMode::Hold`.
    * @param target_c The temperature to hold, in degrees Celsius.
    * @param temperature_c The SoC's temperature in degrees Celsius.
-   * @param elapsed_seconds The time since the look before, from `0`.
+   * @param elapsed The time since the look before, from `0` s.
    * @return The level, `kFanLevelMin` to `kFanLevelMax`.
    */
-  [[nodiscard]] int HoldStep(int target_c, double temperature_c, double elapsed_seconds);
+  [[nodiscard]] int HoldStep(int target_c, double temperature_c, FanSeconds elapsed);
 
   /**
    * @brief One look in `FanMode::OnOff`.

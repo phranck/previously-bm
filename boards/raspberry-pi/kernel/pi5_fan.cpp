@@ -52,7 +52,7 @@ void Pi5Fan::Update(std::optional<double> temperature_c, ClockTicks now) {
     return;
   }
   const FanSetting setting = StoredFanSetting();
-  const double elapsed = m_LastStep ? Seconds(now - *m_LastStep) : 0.0;
+  const FanSeconds elapsed{m_LastStep ? Seconds(now - *m_LastStep) : 0.0};
   m_LastStep = now;
   const int level = m_Regulator.Step(setting, *temperature_c, elapsed);
   if (m_Level != level) {

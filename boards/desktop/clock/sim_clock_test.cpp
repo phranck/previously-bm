@@ -14,8 +14,6 @@
 #include "boards/desktop/clock/sim_clock.hpp"
 #include "core/testing/check.hpp"
 
-#include <cmath>
-
 namespace {
 
 using prvsly::desktop::SimClock;
@@ -52,10 +50,12 @@ void TestRealTime() {
   constexpr double kNap = 0.02;
   clock.Sleep(kNap);
   Check(clock.RealTime() && clock.Now() - start >= kNap, kName, "the live mode sleeps on the host's time");
+  // The host decides how late after its time a sleep ends, so only the lower
+  // bound is the clock's: it never wakes before the next refresh.
+  (void)clock.Now();
+  const long before = clock.Refreshes();
   clock.WaitForRefresh();
-  const double phase = std::fmod(clock.Now() * kRate, 1.0);
-  constexpr double kSlack = 0.5;
-  Check(phase < kSlack, kName, "and wakes after a refresh's time");
+  Check(clock.Refreshes() > before, kName, "and wakes after a refresh's time");
 }
 
 }  // namespace

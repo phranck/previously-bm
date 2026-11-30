@@ -22,6 +22,7 @@
 #ifndef PRVSLY_INTERFACE_F12_MENU_SETTINGS_HPP_
 #define PRVSLY_INTERFACE_F12_MENU_SETTINGS_HPP_
 
+#include "core/cooling/fan_policy.hpp"
 #include "core/network/wifi_config.hpp"
 #include "core/settings/settings.h"
 #include "core/text/text_line.hpp"
@@ -151,42 +152,44 @@ inline constexpr std::string_view kUsbPlays = " (USB)";
 [[nodiscard]] int BootScreenSecondsValue(int choice);
 
 /**
- * @brief The Cooling panel's Fan radio button for a `fan`.
- * @param value The setting's value, not `NULL`.
- * @return In the mockup's order: `0` for Interval, `PRVSLY_FAN_INTERVAL`, as
- *         anything the reader doesn't know is (`FanModeFromSetting()` in
- *         `core/cooling/fan_policy.hpp`); `1` for Continuous,
- *         `PRVSLY_FAN_CONTINUOUS`.
+ * @brief Fills the Cooling panel's values from the fan's settings.
+ *
+ * The mode is its radio button in `FanMode`'s order, and each temperature
+ * the step of its slider nearest to it, a step each `PRVSLY_FAN_TEMP_STEP`
+ * degrees: the target and the switch-on temperature from
+ * `PRVSLY_FAN_TEMP_MIN`, the switch-off temperature from
+ * `PRVSLY_FAN_OFF_TEMP_MIN`.
+ *
+ * @param setting The settings, as `ReadFanSetting()` read them, so every
+ *        temperature is in its range and `off_c` below `on_c`.
+ * @param values Where the values go: `Setting::Fan`, `Setting::FanTarget`,
+ *        `Setting::FanOnTemp` and `Setting::FanOffTemp`.
  */
-[[nodiscard]] int FanChoice(const char *value);
+void ShowFanSetting(const FanSetting &setting, MenuValues &values);
 
 /**
- * @brief The `fan` a radio button sets.
- * @param choice The button, `0` or `1`; outside, Interval.
- * @return `PRVSLY_FAN_INTERVAL` or `PRVSLY_FAN_CONTINUOUS`.
+ * @brief The fan's settings the Cooling panel's values choose.
+ * @param values The values; a step past a slider's end counts as that end,
+ *        and a radio button past the last as `FanMode::OnOff`.
+ * @return The settings, each temperature its step's.
  */
-[[nodiscard]] const char *FanValue(int choice);
+[[nodiscard]] FanSetting ChosenFanSetting(const MenuValues &values);
 
 /**
- * @brief The Cooling panel's switch-on temperature slider's step for a
- *        `fan_on_temp`.
- * @param celsius The setting as read, any; one outside
- *        `PRVSLY_FAN_ON_TEMP_MIN` to `PRVSLY_FAN_ON_TEMP_MAX` counts as
- *        `PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT`, as `FanOnTempFromSetting()`
- *        takes it.
- * @return The step of the nearest temperature, `0` for
- *         `PRVSLY_FAN_ON_TEMP_MIN` to `8` for `PRVSLY_FAN_ON_TEMP_MAX`, half a
- *         step of `PRVSLY_FAN_ON_TEMP_STEP` rounding up.
+ * @brief Keeps the switch-off temperature below the switch-on one after a
+ *        change in the Cooling panel.
+ *
+ * The two sliders' steps line up a step apart: Off's step `n` is
+ * `PRVSLY_FAN_HYSTERESIS_C` below On's step `n`. A switch-on temperature
+ * moved down to the switch-off one or below takes the switch-off one along,
+ * to its own step; a switch-off temperature moved up to the switch-on one or
+ * above takes the switch-on one along the same way. Any other change leaves
+ * both as they are.
+ *
+ * @param changed The value that changed, any.
+ * @param values The values, changed in place.
  */
-[[nodiscard]] int FanOnTempChoice(int celsius);
-
-/**
- * @brief The `fan_on_temp` a step of the switch-on temperature slider sets.
- * @param choice The step, `0` to `8`; outside, the nearer end.
- * @return `PRVSLY_FAN_ON_TEMP_MIN` to `PRVSLY_FAN_ON_TEMP_MAX` degrees
- *         Celsius, in steps of `PRVSLY_FAN_ON_TEMP_STEP`.
- */
-[[nodiscard]] int FanOnTempValue(int choice);
+void FollowFanChange(Setting changed, MenuValues &values);
 
 /**
  * @brief Fills the Machine, Startup and Disks panels' values from the NeXT's

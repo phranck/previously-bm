@@ -14,9 +14,9 @@
  * setting as a switch the menu stores again on each change
  * (`core/settings/utcp_open.hpp`) and the card's `root` as a copy
  * (`prvsly_next_settle_card_root()` in
- * `emulator/previous/machine/next_machine.h`); for the fan, the `fan` and
- * `fan_on_temp` settings as values the menu stores again on each change
- * (`core/cooling/fan_settings.hpp`).
+ * `emulator/previous/machine/next_machine.h`); for the fan, the `fan`,
+ * `fan_target`, `fan_on_temp` and `fan_off_temp` settings as values the menu
+ * stores again on each change (`core/cooling/fan_settings.hpp`).
  * Which text is a setting and which wins is `core/settings`'s
  * (`settings_store.hpp`); here is where the Pi reads and writes them.
  *

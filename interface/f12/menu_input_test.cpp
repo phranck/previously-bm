@@ -346,7 +346,7 @@ void TestAdministrationPanel() {
   Check(input.Focused()->setting == f12::Setting::WebUi, kName, "from where Tab wraps to the first");
 }
 
-/** @brief Cooling... stands in the menu only on a board with a fan connector, and its panel's radio buttons and slider take the keys. */
+/** @brief Cooling... stands in the menu only on a board with a fan connector, and its panel's radio buttons and the sliders of the mode chosen take the keys. */
 void TestCoolingPanel() {
   f12::MenuValues values;
   f12::MenuInput input(values);
@@ -366,16 +366,23 @@ void TestCoolingPanel() {
   Check(OpenEntry(input, kCooling).kind == f12::Outcome::Kind::Moved && input.OpenPanel() == f12::PanelId::Cooling &&
             input.Lit() == kCooling,
         kName, "Cooling..., between Administration... and Restart NeXT, opens its panel");
-  Check(input.Focused()->setting == f12::Setting::Fan && ChangedOf(Press(input, PRVSLY_USAGE_DOWN), f12::Setting::Fan) &&
-            values.Choice(f12::Setting::Fan) == 1,
-        kName, "it focuses the fan's mode first, which the arrows choose");
+  Check(input.Focused()->setting == f12::Setting::Fan && values.Choice(f12::Setting::Fan) == 0, kName,
+        "it focuses the fan's mode first, Hold Temperature");
   Press(input, PRVSLY_USAGE_TAB);
-  const int temperature = values.Choice(f12::Setting::FanOnTemp);
-  Check(input.Focused()->setting == f12::Setting::FanOnTemp && ChangedOf(Press(input, PRVSLY_USAGE_RIGHT), f12::Setting::FanOnTemp) &&
-            values.Choice(f12::Setting::FanOnTemp) == temperature + 1,
-        kName, "Tab goes on to the switch-on temperature, which the arrows step");
+  const int target = values.Choice(f12::Setting::FanTarget);
+  Check(input.Focused()->setting == f12::Setting::FanTarget && ChangedOf(Press(input, PRVSLY_USAGE_RIGHT), f12::Setting::FanTarget) &&
+            values.Choice(f12::Setting::FanTarget) == target + 1,
+        kName, "Tab goes on to the target, which the arrows step");
   Press(input, PRVSLY_USAGE_TAB);
-  Check(input.Focused()->setting == f12::Setting::Fan, kName, "and Tab wraps to the fan's mode");
+  Check(input.Focused()->setting == f12::Setting::Fan, kName, "and Tab passes over On and Off, disabled, back to the mode");
+  Check(ChangedOf(Press(input, PRVSLY_USAGE_DOWN), f12::Setting::Fan) && values.Choice(f12::Setting::Fan) == 1, kName,
+        "the arrows choose On/Off");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::FanOnTemp, kName, "from which Tab passes over the target to On");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::FanOffTemp, kName, "then to Off");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::Fan, kName, "and wraps to the mode");
 }
 
 void TestText() {

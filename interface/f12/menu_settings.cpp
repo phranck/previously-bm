@@ -8,7 +8,6 @@
 
 #include "interface/f12/menu_settings.hpp"
 
-#include "core/cooling/fan_policy.hpp"
 #include "core/memory/span_at.hpp"
 #include "core/network/time_zone.hpp"
 #include "core/next/next_choices.hpp"
@@ -139,12 +138,13 @@ constexpr std::array<const char *, 4> kOutputValues{PRVSLY_AUDIO_OUT_AUTO, PRVSL
 /// The connections, in the radio buttons' order, off first, which is also
 /// what an unknown value is.
 constexpr std::array<const char *, 3> kConnectionValues{PRVSLY_NETWORK_OFF, PRVSLY_NETWORK_ETHERNET, PRVSLY_NETWORK_WIFI};
-/// The fan's modes, in the radio buttons' order, the mockup's: Interval,
-/// which is also what an unknown value is, and Continuous.
-constexpr std::array<const char *, 2> kFanValues{PRVSLY_FAN_INTERVAL, PRVSLY_FAN_CONTINUOUS};
-/// The switch-on temperature slider's last step: `8`, for
-/// `PRVSLY_FAN_ON_TEMP_MAX`.
-constexpr int kLastFanOnTemp = (PRVSLY_FAN_ON_TEMP_MAX - PRVSLY_FAN_ON_TEMP_MIN) / PRVSLY_FAN_ON_TEMP_STEP;
+/// The last step of each of the Cooling panel's sliders: `8`, for
+/// `PRVSLY_FAN_TEMP_MAX` and `PRVSLY_FAN_OFF_TEMP_MAX`.
+constexpr int kLastFanTemp = (PRVSLY_FAN_TEMP_MAX - PRVSLY_FAN_TEMP_MIN) / PRVSLY_FAN_TEMP_STEP;
+static_assert(PRVSLY_FAN_OFF_TEMP_MIN + PRVSLY_FAN_HYSTERESIS_C == PRVSLY_FAN_TEMP_MIN &&
+                  PRVSLY_FAN_OFF_TEMP_MAX + PRVSLY_FAN_HYSTERESIS_C == PRVSLY_FAN_TEMP_MAX &&
+                  PRVSLY_FAN_HYSTERESIS_C == PRVSLY_FAN_TEMP_STEP,
+              "the Off slider's steps lie one step below the On slider's, as FollowFanChange() takes them");
 /// The time zone's last step: `26`, for UTC+14.
 constexpr int kLastTimeZone = kTimeZoneHoursMax - kTimeZoneHoursMin;
 /// What the Network panel's list says beside a network, in the mockup's
@@ -240,6 +240,26 @@ const char *ValueOf(std::span<const char *const> values, int choice) {
                                                                           : values.front();
 }
 
+/**
+ * @brief The step of a Cooling panel slider nearest to a temperature.
+ * @param celsius The temperature, any whole degrees Celsius.
+ * @param lowest The slider's first step's temperature: `PRVSLY_FAN_TEMP_MIN`
+ *        or `PRVSLY_FAN_OFF_TEMP_MIN`.
+ * @return The step, `0` to `kLastFanTemp`; one between two steps stands on the
+ *         nearer, and one outside on the nearer end.
+ */
+int FanTempChoice(int celsius, int lowest) {
+  return std::clamp((celsius - lowest + (PRVSLY_FAN_TEMP_STEP / 2)) / PRVSLY_FAN_TEMP_STEP, 0, kLastFanTemp);
+}
+
+/**
+ * @brief The temperature a step of a Cooling panel slider sets.
+ * @param choice The step, any; outside `0` to `kLastFanTemp`, the nearer end.
+ * @param lowest The slider's first step's temperature, as above.
+ * @return @p lowest and a `PRVSLY_FAN_TEMP_STEP` for each step.
+ */
+int FanTempValue(int choice, int lowest) { return lowest + (std::clamp(choice, 0, kLastFanTemp) * PRVSLY_FAN_TEMP_STEP); }
+
 }  // namespace
 
 int PictureSizeChoice(double scale) {
@@ -310,26 +330,34 @@ int BootScreenSecondsValue(int choice) {
   return PRVSLY_BOOT_SCREEN_SECONDS_MIN + std::clamp(choice, 0, PRVSLY_BOOT_SCREEN_SECONDS_MAX - PRVSLY_BOOT_SCREEN_SECONDS_MIN);
 }
 
-int FanChoice(const char *value) {
-  // The button whose value reads as the same mode, which every unknown value
-  // shares with Interval.
-  const FanMode mode = FanModeFromSetting(value);
-  for (std::size_t button = 0; button < kFanValues.size(); ++button) {
-    if (FanModeFromSetting(At(std::span{kFanValues}, button)) == mode) {
-      return static_cast<int>(button);
-    }
+void ShowFanSetting(const FanSetting &setting, MenuValues &values) {
+  values.SetChoice(Setting::Fan, static_cast<int>(setting.mode));
+  values.SetChoice(Setting::FanTarget, FanTempChoice(setting.target_c, PRVSLY_FAN_TEMP_MIN));
+  values.SetChoice(Setting::FanOnTemp, FanTempChoice(setting.on_c, PRVSLY_FAN_TEMP_MIN));
+  values.SetChoice(Setting::FanOffTemp, FanTempChoice(setting.off_c, PRVSLY_FAN_OFF_TEMP_MIN));
+}
+
+FanSetting ChosenFanSetting(const MenuValues &values) {
+  return {.mode = values.Choice(Setting::Fan) == static_cast<int>(FanMode::Hold) ? FanMode::Hold : FanMode::OnOff,
+          .target_c = FanTempValue(values.Choice(Setting::FanTarget), PRVSLY_FAN_TEMP_MIN),
+          .on_c = FanTempValue(values.Choice(Setting::FanOnTemp), PRVSLY_FAN_TEMP_MIN),
+          .off_c = FanTempValue(values.Choice(Setting::FanOffTemp), PRVSLY_FAN_OFF_TEMP_MIN)};
+}
+
+void FollowFanChange(Setting changed, MenuValues &values) {
+  // Off's step `n` lies a step below On's step `n`, so Off is below On while
+  // its step is On's or lower.
+  const int on = values.Choice(Setting::FanOnTemp);
+  const int off = values.Choice(Setting::FanOffTemp);
+  if (off <= on) {
+    return;
   }
-  return 0;
+  if (changed == Setting::FanOnTemp) {
+    values.SetChoice(Setting::FanOffTemp, on);
+  } else if (changed == Setting::FanOffTemp) {
+    values.SetChoice(Setting::FanOnTemp, off);
+  }
 }
-
-const char *FanValue(int choice) { return ValueOf(kFanValues, choice); }
-
-int FanOnTempChoice(int celsius) {
-  const int above_min = FanOnTempFromSetting(celsius) - PRVSLY_FAN_ON_TEMP_MIN;
-  return std::clamp((above_min + (PRVSLY_FAN_ON_TEMP_STEP / 2)) / PRVSLY_FAN_ON_TEMP_STEP, 0, kLastFanOnTemp);
-}
-
-int FanOnTempValue(int choice) { return PRVSLY_FAN_ON_TEMP_MIN + (std::clamp(choice, 0, kLastFanOnTemp) * PRVSLY_FAN_ON_TEMP_STEP); }
 
 void ShowNextSettings(const machine::NextSettings &settings, MenuValues &values) {
   for (const ChoiceField &choice : kChoices) {

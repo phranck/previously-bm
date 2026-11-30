@@ -13,7 +13,8 @@
 // panel's switches as the settings and the HTTP admin's start counter show
 // them, and the web UI switched on setting that counter back to none; the Sound panel's
 // outputs each way and what it says plays; the Cooling panel's fan mode and
-// switch-on temperature each way; and what the menu closes with.
+// its three temperatures each way, On and Off kept apart; and what the menu
+// closes with.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -412,31 +413,53 @@ void TestBootScreenSeconds() {
         "and the slider has a step for each second");
 }
 
-/** @brief The Cooling panel: the fan's mode each way, and the switch-on temperature's steps each way. */
+/** @brief The Cooling panel: the fan's mode and its three temperatures each way, and the switch-off temperature kept below the switch-on one. */
 void TestFan() {
-  Check(f12::FanChoice(PRVSLY_FAN_INTERVAL) == 0 && f12::FanChoice(PRVSLY_FAN_CONTINUOUS) == 1 && f12::FanChoice("") == 0 &&
-            f12::FanChoice("turbo") == 0,
-        kName, "each fan mode its radio button, anything unknown Interval, as the kernel takes it");
-  Check(std::string_view{f12::FanValue(1)} == PRVSLY_FAN_CONTINUOUS && std::string_view{f12::FanValue(0)} == PRVSLY_FAN_INTERVAL &&
-            std::string_view{f12::FanValue(5)} == PRVSLY_FAN_INTERVAL,
-        kName, "and each button its mode, one outside Interval");
-  Check(OptionsOf(f12::Setting::Fan).size() == 2, kName, "as many buttons as modes");
-  constexpr int kSteps = (PRVSLY_FAN_ON_TEMP_MAX - PRVSLY_FAN_ON_TEMP_MIN) / PRVSLY_FAN_ON_TEMP_STEP + 1;
-  Check(f12::FanOnTempChoice(PRVSLY_FAN_ON_TEMP_MIN) == 0 && f12::FanOnTempChoice(PRVSLY_FAN_ON_TEMP_MAX) == kSteps - 1, kName,
-        "the lowest switch-on temperature is the slider's first step, the highest its last");
-  Check(f12::FanOnTempChoice(PRVSLY_FAN_ON_TEMP_MAX + 1) == f12::FanOnTempChoice(PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT) &&
-            f12::FanOnTempChoice(0) == f12::FanOnTempChoice(PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT),
-        kName, "a setting outside the range stands on the default's step, as the kernel takes it");
-  Check(f12::FanOnTempChoice(PRVSLY_FAN_ON_TEMP_MIN + PRVSLY_FAN_ON_TEMP_STEP / 2) == 0 &&
-            f12::FanOnTempChoice(PRVSLY_FAN_ON_TEMP_MIN + PRVSLY_FAN_ON_TEMP_STEP / 2 + 1) == 1,
-        kName, "a temperature between steps stands on the nearest");
-  bool round_trip = true;
+  using prvsly::FanMode;
+  using prvsly::FanSetting;
+  constexpr int kSteps = (PRVSLY_FAN_TEMP_MAX - PRVSLY_FAN_TEMP_MIN) / PRVSLY_FAN_TEMP_STEP + 1;
+  Check(OptionsOf(f12::Setting::Fan).size() == 2 && OptionsOf(f12::Setting::FanTarget).size() == static_cast<std::size_t>(kSteps) &&
+            OptionsOf(f12::Setting::FanOnTemp).size() == static_cast<std::size_t>(kSteps) &&
+            OptionsOf(f12::Setting::FanOffTemp).size() == static_cast<std::size_t>(kSteps),
+        kName, "a radio button for each mode and a step for each temperature on each slider");
+
+  f12::MenuValues values;
+  f12::ShowFanSetting({.mode = FanMode::OnOff, .target_c = 70, .on_c = 65, .off_c = 50}, values);
+  Check(values.Choice(f12::Setting::Fan) == 1 && values.Choice(f12::Setting::FanTarget) == 6 &&
+            values.Choice(f12::Setting::FanOnTemp) == 5 && values.Choice(f12::Setting::FanOffTemp) == 3,
+        kName, "On/Off is the second button, and each temperature stands on its step: 70 the target's seventh, 65 On's sixth, 50 Off's fourth");
+  Check(f12::ChosenFanSetting(values) == FanSetting{.mode = FanMode::OnOff, .target_c = 70, .on_c = 65, .off_c = 50}, kName,
+        "and the values give the setting back");
+  f12::ShowFanSetting({}, values);
+  Check(values.Choice(f12::Setting::Fan) == 0 && f12::ChosenFanSetting(values) == FanSetting{}, kName,
+        "the default, Hold Temperature at 55 C, is the first button and comes back as it went in");
+  f12::ShowFanSetting({.target_c = 57, .on_c = 63, .off_c = 52}, values);
+  Check(values.Choice(f12::Setting::FanTarget) == 3 && values.Choice(f12::Setting::FanOnTemp) == 5 &&
+            values.Choice(f12::Setting::FanOffTemp) == 3,
+        kName, "a temperature between steps stands on the nearest: 57 on 55, 63 on 65, 52 on 50");
+
+  bool extremes = true;
   for (int step = 0; step < kSteps; ++step) {
-    round_trip = round_trip && f12::FanOnTempChoice(f12::FanOnTempValue(step)) == step;
+    values.SetChoice(f12::Setting::FanTarget, step);
+    extremes = extremes && f12::ChosenFanSetting(values).target_c == PRVSLY_FAN_TEMP_MIN + (step * PRVSLY_FAN_TEMP_STEP);
   }
-  Check(round_trip && f12::FanOnTempValue(-1) == PRVSLY_FAN_ON_TEMP_MIN && f12::FanOnTempValue(kSteps) == PRVSLY_FAN_ON_TEMP_MAX, kName,
-        "each step sets its temperature, a step outside the nearer end's");
-  Check(OptionsOf(f12::Setting::FanOnTemp).size() == static_cast<std::size_t>(kSteps), kName, "and the slider has a step for each");
+  values.SetChoice(f12::Setting::FanTarget, kSteps + 3);
+  Check(extremes && f12::ChosenFanSetting(values).target_c == PRVSLY_FAN_TEMP_MAX, kName,
+        "each step of the target sets its temperature, one past the last the highest");
+
+  f12::ShowFanSetting({.mode = FanMode::OnOff, .on_c = 60, .off_c = 55}, values);
+  values.SetChoice(f12::Setting::FanOnTemp, 2);
+  f12::FollowFanChange(f12::Setting::FanOnTemp, values);
+  Check(f12::ChosenFanSetting(values).on_c == 50 && f12::ChosenFanSetting(values).off_c == 45, kName,
+        "On moved down to Off's temperature or below takes Off along, a step below it");
+  values.SetChoice(f12::Setting::FanOffTemp, 7);
+  f12::FollowFanChange(f12::Setting::FanOffTemp, values);
+  Check(f12::ChosenFanSetting(values).off_c == 70 && f12::ChosenFanSetting(values).on_c == 75, kName,
+        "Off moved up to On's temperature or above takes On along, a step above it");
+  values.SetChoice(f12::Setting::FanOffTemp, 1);
+  f12::FollowFanChange(f12::Setting::FanOffTemp, values);
+  Check(f12::ChosenFanSetting(values).off_c == 40 && f12::ChosenFanSetting(values).on_c == 75, kName,
+        "Off below On leaves On where it is");
 }
 
 void TestConnection() {

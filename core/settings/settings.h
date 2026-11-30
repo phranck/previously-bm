@@ -452,44 +452,72 @@
 /** @name The fan on a board with a fan connector, the Pi 5 and the CM5
  *  (`prvsly_fan_connector()` in `host/system.h`).
  *
- * The board stores both as it starts and the F12 menu's Cooling panel
- * stores each again as it changes it (`core/cooling/fan_settings.hpp`). The
- * Pi reads what is stored each time it looks at the SoC's temperature,
- * every `4` s, so a change takes effect at the next look. */
+ * The board reads them as it starts and the F12 menu's Cooling panel writes
+ * all four whenever it changes one (`ReadFanSetting()` in
+ * `core/cooling/fan_policy.hpp` reads them, `core/cooling/fan_settings.hpp`
+ * holds what was read for every core). The Pi reads what is held each time it
+ * looks at the SoC's temperature, every `2` s, so a change takes effect at the
+ * next look. */
 /** @{ */
-/** The key of how the fan runs: `"fan"`, `PRVSLY_FAN_INTERVAL` or
- *  `PRVSLY_FAN_CONTINUOUS`. */
+/** The key of how the fan runs: `"fan"`, `PRVSLY_FAN_HOLD` or
+ *  `PRVSLY_FAN_ON_OFF`. The older `PRVSLY_FAN_CONTINUOUS` reads as the first
+ *  and `PRVSLY_FAN_INTERVAL` as the second. */
 #define PRVSLY_SETTING_FAN "fan"
-/** In bursts: `"interval"`, and so any value the reader doesn't know. The fan
- *  runs at full speed above the switch-on temperature and stops
- *  `PRVSLY_FAN_HYSTERESIS_C` below it, and is still in between. */
+/** Hold a temperature: `"hold"`, and so any value the reader doesn't know. The
+ *  fan always runs, at the speed that holds `PRVSLY_SETTING_FAN_TARGET`. */
+#define PRVSLY_FAN_HOLD "hold"
+/** On and off: `"onoff"`. The fan runs at full speed from
+ *  `PRVSLY_SETTING_FAN_ON_TEMP` and stops at `PRVSLY_SETTING_FAN_OFF_TEMP`,
+ *  and stays as it was in between. */
+#define PRVSLY_FAN_ON_OFF "onoff"
+/** An older value, read as `PRVSLY_FAN_ON_OFF`: `"interval"`. Nothing writes
+ *  it any more. */
 #define PRVSLY_FAN_INTERVAL "interval"
-/** All the time: `"continuous"`. The fan runs slowly below the switch-on
- *  temperature and at full speed above it, and slows again
- *  `PRVSLY_FAN_HYSTERESIS_C` below it. */
+/** An older value, read as `PRVSLY_FAN_HOLD` at the temperature of
+ *  `PRVSLY_SETTING_FAN_ON_TEMP` where `PRVSLY_SETTING_FAN_TARGET` is missing:
+ *  `"continuous"`. Nothing writes it any more. */
 #define PRVSLY_FAN_CONTINUOUS "continuous"
-/** Without the setting: `PRVSLY_FAN_INTERVAL`, as the fan ran before the
- *  setting existed. */
-#define PRVSLY_SETTING_FAN_DEFAULT PRVSLY_FAN_INTERVAL
-/** The key of the switch-on temperature in whole degrees Celsius:
- *  `"fan_on_temp"`, `PRVSLY_FAN_ON_TEMP_MIN` to `PRVSLY_FAN_ON_TEMP_MAX` in
- *  steps of `PRVSLY_FAN_ON_TEMP_STEP`, as the Cooling panel offers it. */
+/** Without the setting: `PRVSLY_FAN_HOLD`. */
+#define PRVSLY_SETTING_FAN_DEFAULT PRVSLY_FAN_HOLD
+/** The lowest temperature a fan setting takes: `40` C, the lowest
+ *  `socmaxtemp` Circle's CPU throttle accepts (`lib/cputhrottle.cpp`). */
+#define PRVSLY_FAN_TEMP_MIN 40
+/** The highest temperature a fan setting takes: `80` C, below the `85` C at
+ *  which the Pi 5's firmware slows the ARM down itself. */
+#define PRVSLY_FAN_TEMP_MAX 80
+/** The Cooling panel's step for each temperature: `5` C. */
+#define PRVSLY_FAN_TEMP_STEP 5
+/** The key of the temperature `PRVSLY_FAN_HOLD` holds, in whole degrees
+ *  Celsius: `"fan_target"`, `PRVSLY_FAN_TEMP_MIN` to `PRVSLY_FAN_TEMP_MAX`. */
+#define PRVSLY_SETTING_FAN_TARGET "fan_target"
+/** Without the setting, or with one outside `PRVSLY_FAN_TEMP_MIN` to
+ *  `PRVSLY_FAN_TEMP_MAX` or not a whole number: `55` C, unless `fan` is
+ *  `PRVSLY_FAN_CONTINUOUS`, which holds `PRVSLY_SETTING_FAN_ON_TEMP`. */
+#define PRVSLY_SETTING_FAN_TARGET_DEFAULT 55
+/** The key of the temperature `PRVSLY_FAN_ON_OFF` switches the fan on at, in
+ *  whole degrees Celsius: `"fan_on_temp"`, `PRVSLY_FAN_TEMP_MIN` to
+ *  `PRVSLY_FAN_TEMP_MAX`. */
 #define PRVSLY_SETTING_FAN_ON_TEMP "fan_on_temp"
-/** The lowest: `40` C, the lowest `socmaxtemp` Circle's CPU throttle accepts
- *  (`lib/cputhrottle.cpp`). */
-#define PRVSLY_FAN_ON_TEMP_MIN 40
-/** The highest: `80` C, below the `85` C at which the Pi 5's firmware slows
- *  the ARM down itself. */
-#define PRVSLY_FAN_ON_TEMP_MAX 80
-/** The Cooling panel's step: `5` C. */
-#define PRVSLY_FAN_ON_TEMP_STEP 5
-/** Without the setting, or with one outside `PRVSLY_FAN_ON_TEMP_MIN` to
- *  `PRVSLY_FAN_ON_TEMP_MAX` or not a whole number: `60` C, Circle's default
+/** Without the setting, or with one outside `PRVSLY_FAN_TEMP_MIN` to
+ *  `PRVSLY_FAN_TEMP_MAX` or not a whole number: `60` C, Circle's default
  *  `socmaxtemp`. */
 #define PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT 60
-/** How far below the switch-on temperature the fan slows or stops again:
- *  `5` C, as Circle's CPU throttle has it, so the fan does not switch at
- *  every reading near the temperature. */
+/** The key of the temperature `PRVSLY_FAN_ON_OFF` switches the fan off at, in
+ *  whole degrees Celsius: `"fan_off_temp"`, `PRVSLY_FAN_OFF_TEMP_MIN` to
+ *  `PRVSLY_FAN_OFF_TEMP_MAX`, and below `PRVSLY_SETTING_FAN_ON_TEMP`. Without
+ *  it, or with one outside those, it is `PRVSLY_SETTING_FAN_ON_TEMP` less
+ *  `PRVSLY_FAN_HYSTERESIS_C`. */
+#define PRVSLY_SETTING_FAN_OFF_TEMP "fan_off_temp"
+/** The lowest switch-off temperature: `35` C, `PRVSLY_FAN_HYSTERESIS_C` below
+ *  the lowest switch-on temperature. */
+#define PRVSLY_FAN_OFF_TEMP_MIN (PRVSLY_FAN_TEMP_MIN - PRVSLY_FAN_HYSTERESIS_C)
+/** The highest switch-off temperature: `75` C, `PRVSLY_FAN_HYSTERESIS_C`
+ *  below the highest switch-on temperature. */
+#define PRVSLY_FAN_OFF_TEMP_MAX (PRVSLY_FAN_TEMP_MAX - PRVSLY_FAN_HYSTERESIS_C)
+/** How far below the switch-on temperature the switch-off temperature lies
+ *  at least, and where it lies without its setting: `5` C, as Circle's CPU
+ *  throttle has it, so the fan does not switch at every reading near one
+ *  temperature. */
 #define PRVSLY_FAN_HYSTERESIS_C 5
 /** @} */
 

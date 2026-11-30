@@ -27,9 +27,8 @@
 #if RASPPI >= 5
 
 #include "boards/raspberry-pi/circle/clock.hpp"
-#include "core/cooling/fan_policy.hpp"
+#include "core/cooling/fan_regulator.hpp"
 
-#include <circle/cputhrottle.h>
 #include <circle/gpiopin.h>
 #include <circle/pwmoutput.h>
 
@@ -52,7 +51,9 @@ inline constexpr unsigned kFanConnectorGpio = 45;
 class Pi5Fan {
 public:
   /**
-   * @brief Hands GPIO `45` to the PWM and starts it, with the fan stopped.
+   * @brief Hands GPIO `45` to the PWM and starts it, with the fan at the
+   *        stored mode's start level (`FanStartLevel()`): at the lowest
+   *        running level in `FanMode::Hold`, stopped in `FanMode::OnOff`.
    *
    * Without a fan connector it does nothing. A PWM that does not start is
    * logged as a warning, `"Fan: the PWM does not start"`, and the fan then
@@ -75,24 +76,29 @@ public:
    * @brief Looks at the SoC's temperature at most every `kLookInterval`, and
    *        sets the fan's speed by it.
    *
-   * The first call after `Start()` looks at once. A look reads the `fan` and
-   * `fan_on_temp` settings as the board and the F12 menu stored them
-   * (`core/cooling/fan_settings.hpp`), asks `NextFanLevel()` for the level and
-   * writes `FanDuty()` of it to the PWM. A changed level, and the first,
-   * is logged as a notice, `"Fan "`, the level's name, `" at "`, the
-   * temperature and `" C"`. A reading of `0` is Circle's failed one, and
-   * leaves the fan as it is until the next look. Before `Start()` succeeded
-   * it does nothing.
+   * A look reads the fan's settings as the board and the F12 menu stored
+   * them (`core/cooling/fan_settings.hpp`), asks `FanRegulator::Step()` for
+   * the level and writes `FanDuty()` of it to the PWM. Where
+   * `FanWorthLogging()` says so it logs a notice, `"Fan "`, the speed in
+   * percent, `" % at "`, the temperature to a tenth and `" C, "`, then
+   * `"hold "` and the target, or `"on "`, the switch-on, `" off "` and the
+   * switch-off temperature, each with `" C"`. Without a temperature, before
+   * the first reading or when it failed, a look leaves the fan as it is.
+   * Before `Start()` succeeded it does nothing.
    *
-   * @param throttle Circle's CPU throttle, which reads the SoC's temperature.
+   * @param temperature_c The SoC's temperature in degrees Celsius, as the
+   *        kernel's `admin::CachedBoard` last took it; none before its first
+   *        take or where it failed.
    * @param now The system clock now.
    */
-  void Update(const CCPUThrottle &throttle, ClockTicks now);
+  void Update(std::optional<double> temperature_c, ClockTicks now);
 
 private:
-  /// The time between two looks at the temperature: `4` s, as long as
-  /// `CCPUThrottle::Update()` waits between its own.
-  static constexpr ClockTicks kLookInterval = std::chrono::duration_cast<ClockTicks>(std::chrono::seconds{4});
+  /// The time between two looks at the temperature: `2` s, four of the
+  /// kernel's live readings (`f12::kLiveReadingSeconds`, `0.5` s), so each
+  /// look has a reading of its own, and short against the time the SoC with
+  /// its heat sink takes to follow the fan.
+  static constexpr ClockTicks kLookInterval = std::chrono::duration_cast<ClockTicks>(std::chrono::seconds{2});
   /// The PWM's clock: `50000000` Hz, 50 MHz, PWM1's clock in Raspberry Pi's
   /// Linux (`rp1.dtsi:407` to `:415`).
   static constexpr unsigned kPwmClockHz = 50000000;
@@ -112,9 +118,14 @@ private:
   CPWMOutput m_Pwm{kPwmClockHz, kPwmRange, TRUE, TRUE, kPwmDevice};
   /// Whether `Start()` succeeded: `false` until it did.
   bool m_bStarted = false;
-  /// The level written last: none until the first look, then `Off`, `Slow`
-  /// or `Full`.
-  std::optional<FanLevel> m_Level;
+  /// The fan's speed from look to look; no integral at the start.
+  FanRegulator m_Regulator;
+  /// The level written last: none before `Start()` wrote the start level.
+  std::optional<int> m_Level;
+  /// What the log said last: none before the first line.
+  std::optional<FanLogged> m_Logged;
+  /// When the last look with a temperature was: none until the first.
+  std::optional<ClockTicks> m_LastStep;
   /// When the last look was: none until the first.
   std::optional<ClockTicks> m_LastLook;
 };

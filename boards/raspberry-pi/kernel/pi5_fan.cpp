@@ -19,9 +19,8 @@ namespace prvsly {
 
 namespace {
 
-/// Circle's SoC temperature when it could not be read: `0` C
-/// (`lib/cputhrottle.cpp`, `GetTemperature()`).
-constexpr unsigned kFailedTemperature = 0;
+/// The decimals of the temperature in the log: `1`, a tenth of a degree.
+constexpr unsigned kTemperatureDecimals = 1;
 
 }  // namespace
 
@@ -35,30 +34,43 @@ bool Pi5Fan::Start() {
     LogLine(kKernelLogSource, LogWarning) << "Fan: the PWM does not start";
     return false;
   }
+  const int level = FanStartLevel(StoredFanSetting().mode);
+  m_Pwm.Write(kPwmChannel, FanDuty(level, kPwmRange));
+  m_Level = level;
   m_bStarted = true;
   return true;
 }
 
 bool Pi5Fan::Drives(unsigned gpio) const { return m_bStarted && gpio == kFanConnectorGpio; }
 
-void Pi5Fan::Update(const CCPUThrottle &throttle, ClockTicks now) {
+void Pi5Fan::Update(std::optional<double> temperature_c, ClockTicks now) {
   if (!m_bStarted || (m_LastLook.has_value() && now - *m_LastLook < kLookInterval)) {
     return;
   }
   m_LastLook = now;
-  const unsigned temperature = throttle.GetTemperature();
-  if (temperature == kFailedTemperature) {
+  if (!temperature_c) {
     return;
   }
-  const FanSetting setting{StoredFanMode(), StoredFanOnTemp()};
-  const FanLevel level =
-      NextFanLevel(setting, static_cast<int>(temperature), m_Level.value_or(FanStartLevel(setting.mode)));
-  if (m_Level == level) {
+  const FanSetting setting = StoredFanSetting();
+  const FanSeconds elapsed{m_LastStep ? Seconds(now - *m_LastStep) : 0.0};
+  m_LastStep = now;
+  const int level = m_Regulator.Step(setting, *temperature_c, elapsed);
+  if (m_Level != level) {
+    m_Pwm.Write(kPwmChannel, FanDuty(level, kPwmRange));
+    m_Level = level;
+  }
+  const FanLogged logged{setting, FanPercent(level)};
+  if (!FanWorthLogging(m_Logged, logged)) {
     return;
   }
-  m_Pwm.Write(kPwmChannel, FanDuty(level, kPwmRange));
-  m_Level = level;
-  LogLine(kKernelLogSource, LogNotice) << "Fan " << FanLevelName(level) << " at " << temperature << " C";
+  m_Logged = logged;
+  LogLine line(kKernelLogSource, LogNotice);
+  line << "Fan " << logged.percent << " % at " << Fixed{*temperature_c, kTemperatureDecimals} << " C, ";
+  if (setting.mode == FanMode::Hold) {
+    line << "hold " << setting.target_c << " C";
+  } else {
+    line << "on " << setting.on_c << " C off " << setting.off_c << " C";
+  }
 }
 
 }  // namespace prvsly

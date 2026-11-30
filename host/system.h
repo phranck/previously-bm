@@ -98,8 +98,8 @@ enum prvsly_board prvsly_which_board(void);
 
 /**
  * @brief Whether the board has a fan connector, which the kernel drives by
- *        the SoC's temperature and the `fan` and `fan_on_temp` settings
- *        (`core/settings/settings.h`).
+ *        the SoC's temperature and the `fan`, `fan_target`, `fan_on_temp`
+ *        and `fan_off_temp` settings (`core/settings/settings.h`).
  *
  * The F12 menu shows its Cooling panel only where this is so. Both boards
  * wire the connector to GPIO `45`, RP1's PWM1, as Raspberry Pi's Linux

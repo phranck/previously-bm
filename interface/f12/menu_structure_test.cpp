@@ -156,26 +156,36 @@ void TestAdminPassword() {
   Check(f12::kTextMax == prvsly::admin::kPasswordBytesMax, kName, "an entry's text holds the longest admin password");
 }
 
-/** @brief The Cooling panel's Fan group: how the fan runs and the temperature it speeds up at, both at once. */
+/** @brief The Cooling panel's Fan group: how the fan runs, the temperature it holds and the two it switches at, all at once. */
 void TestCooling() {
+  constexpr std::size_t kControls = 4;
   const f12::Panel &cooling = f12::PanelOf(f12::PanelId::Cooling);
   const std::optional<f12::Group> fan = GroupOf(f12::PanelId::Cooling, "Fan");
-  Check(cooling.title == "Cooling" && cooling.groups.size() == 1 && cooling.buttons.empty() && fan && fan->controls.size() == 2,
-        kName, "the Cooling panel holds the Fan group alone, two controls, and no buttons along its foot");
-  if (!fan || fan->controls.size() != 2) {
+  Check(cooling.title == "Cooling" && cooling.groups.size() == 1 && cooling.buttons.empty() && fan && fan->controls.size() == kControls,
+        kName, "the Cooling panel holds the Fan group alone, four controls, and no buttons along its foot");
+  if (!fan || fan->controls.size() != kControls) {
     return;
   }
   const f12::Control &mode = fan->controls[0];
-  const f12::Control &on_temp = fan->controls[1];
-  constexpr std::array<std::string_view, 2> kModes{"Interval", "Continuous"};
+  const f12::Control &target = fan->controls[1];
+  const f12::Control &on = fan->controls[2];
+  const f12::Control &off = fan->controls[3];
+  constexpr std::array<std::string_view, 2> kModes{"Hold Temperature", "On/Off"};
   Check(mode.kind == f12::Kind::Radio && mode.setting == f12::Setting::Fan && mode.effect == f12::Effect::AtOnce &&
             std::ranges::equal(mode.options, kModes),
-        kName, "Interval or Continuous, as radio buttons, at once");
-  constexpr std::size_t kSteps = ((PRVSLY_FAN_ON_TEMP_MAX - PRVSLY_FAN_ON_TEMP_MIN) / PRVSLY_FAN_ON_TEMP_STEP) + 1;
-  Check(on_temp.kind == f12::Kind::Slider && on_temp.setting == f12::Setting::FanOnTemp && on_temp.effect == f12::Effect::AtOnce &&
-            on_temp.options.size() == kSteps && on_temp.options.front() == "40 °C" && on_temp.options[4] == "60 °C" &&
-            on_temp.options.back() == "80 °C" && on_temp.unit == "°C",
-        kName, "the switch-on temperature, a slider from 40 °C to 80 °C in steps of 5 °C, at once");
+        kName, "Hold Temperature or On/Off, as radio buttons, at once");
+  constexpr std::size_t kSteps = ((PRVSLY_FAN_TEMP_MAX - PRVSLY_FAN_TEMP_MIN) / PRVSLY_FAN_TEMP_STEP) + 1;
+  const auto slider = [](const f12::Control &control, f12::Setting setting, std::string_view unit, f12::Enabled enabled,
+                         std::string_view lowest, std::string_view highest) {
+    return control.kind == f12::Kind::Slider && control.setting == setting && control.effect == f12::Effect::AtOnce &&
+           control.options.size() == kSteps && control.options.front() == lowest && control.options.back() == highest &&
+           control.unit == unit && control.enabled == enabled;
+  };
+  Check(slider(target, f12::Setting::FanTarget, "Target", f12::Enabled::FanHold, "40 °C", "80 °C"), kName,
+        "the target, a slider from 40 °C to 80 °C in steps of 5 °C, usable while the fan holds a temperature");
+  Check(slider(on, f12::Setting::FanOnTemp, "On at", f12::Enabled::FanOnOff, "40 °C", "80 °C") &&
+            slider(off, f12::Setting::FanOffTemp, "Off at", f12::Enabled::FanOnOff, "35 °C", "75 °C"),
+        kName, "On from 40 °C to 80 °C and Off from 35 °C to 75 °C, usable while the fan switches on and off");
 }
 
 /** @brief The Network panel keeps the address, Connection, the time zone and Wi-Fi, and none of the switches that moved. */
@@ -332,11 +342,14 @@ void TestEnabled() {
     const bool disk_buttons = control.kind == f12::Kind::Button && (control.action == f12::Action::Eject || control.action == f12::Action::NewBlankDisk);
     const bool protection = control.setting == f12::Setting::WriteProtected;
     const bool boot_seconds = control.setting == f12::Setting::BootScreenSeconds;
-    only_the_expected = only_the_expected && (control.enabled == f12::Enabled::Always) != (disk_buttons || protection || boot_seconds);
+    const bool fan_temps = control.setting == f12::Setting::FanTarget || control.setting == f12::Setting::FanOnTemp ||
+                           control.setting == f12::Setting::FanOffTemp;
+    only_the_expected =
+        only_the_expected && (control.enabled == f12::Enabled::Always) != (disk_buttons || protection || boot_seconds || fan_temps);
   });
   Check(only_the_expected, kName,
-        "only Eject, New Blank Disk..., Write Protected and the boot screen's Duration name a condition; UTCP is available in every "
-        "build");
+        "only Eject, New Blank Disk..., Write Protected, the boot screen's Duration and the fan's temperatures name a condition; "
+        "UTCP is available in every build");
   const std::optional<f12::Control> protect = Changing(f12::Setting::WriteProtected);
   Check(protect && protect->enabled == f12::Enabled::NotStartDisk, kName, "Write Protected wants a disk other than the one the NeXT starts from");
   const std::optional<f12::Control> seconds = Changing(f12::Setting::BootScreenSeconds);

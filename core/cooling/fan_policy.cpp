@@ -1,6 +1,6 @@
 /**
  * @file fan_policy.cpp
- * @brief How fast the fan runs: see `fan_policy.hpp`.
+ * @brief The fan's settings read: see `fan_policy.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -8,71 +8,57 @@
 #include "core/cooling/fan_policy.hpp"
 
 #include "core/settings/settings.h"
-
-#include <cstdint>
+#include "core/settings/settings_table.hpp"
 
 namespace prvsly {
 
 namespace {
 
-/// The name of `FanLevel::Off` in the log: `"off"`.
-constexpr std::string_view kOffName = "off";
-/// The name of `FanLevel::Slow` in the log: `"slow"`.
-constexpr std::string_view kSlowName = "slow";
-/// The name of `FanLevel::Full` in the log: `"full"`.
-constexpr std::string_view kFullName = "full";
+/**
+ * @brief A temperature setting, where it is a whole number in a range.
+ * @param text The setting; `nullptr` where it isn't set.
+ * @param lowest The lowest it may be, in degrees Celsius.
+ * @param highest The highest it may be, in degrees Celsius.
+ * @param fallback What it is otherwise; any number.
+ * @return The number from @p lowest to @p highest, or @p fallback.
+ */
+int TemperatureFromSetting(const char *text, int lowest, int highest, int fallback) {
+  const int celsius = ParseSettingInteger(text, fallback);
+  return celsius >= lowest && celsius <= highest ? celsius : fallback;
+}
+
+/**
+ * @brief Reads the `fan` setting.
+ * @param text The setting; `nullptr` where it isn't set.
+ * @return `FanMode::OnOff` for `PRVSLY_FAN_ON_OFF` and `PRVSLY_FAN_INTERVAL`,
+ *         `FanMode::Hold` for any other text and for none.
+ */
+FanMode ModeFromSetting(const char *text) {
+  if (text == nullptr) {
+    return FanMode::Hold;
+  }
+  const std::string_view mode{text};
+  return mode == PRVSLY_FAN_ON_OFF || mode == PRVSLY_FAN_INTERVAL ? FanMode::OnOff : FanMode::Hold;
+}
 
 }  // namespace
 
-FanMode FanModeFromSetting(std::string_view text) {
-  return text == PRVSLY_FAN_CONTINUOUS ? FanMode::Continuous : FanMode::Interval;
+FanSetting ReadFanSetting(const FanSettingTexts &texts) {
+  FanSetting setting;
+  setting.mode = ModeFromSetting(texts.mode);
+  setting.on_c = TemperatureFromSetting(texts.on, PRVSLY_FAN_TEMP_MIN, PRVSLY_FAN_TEMP_MAX,
+                                        PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT);
+  // The older `continuous` held the switch-on temperature, so it stays the
+  // target until the Cooling panel writes one.
+  const bool continuous = texts.mode != nullptr && std::string_view{texts.mode} == PRVSLY_FAN_CONTINUOUS;
+  setting.target_c = TemperatureFromSetting(texts.target, PRVSLY_FAN_TEMP_MIN, PRVSLY_FAN_TEMP_MAX,
+                                            continuous ? setting.on_c : PRVSLY_SETTING_FAN_TARGET_DEFAULT);
+  const int below_on = setting.on_c - PRVSLY_FAN_HYSTERESIS_C;
+  const int off = TemperatureFromSetting(texts.off, PRVSLY_FAN_OFF_TEMP_MIN, PRVSLY_FAN_OFF_TEMP_MAX, below_on);
+  setting.off_c = off < setting.on_c ? off : below_on;
+  return setting;
 }
 
-int FanOnTempFromSetting(int celsius) {
-  if (celsius < PRVSLY_FAN_ON_TEMP_MIN || celsius > PRVSLY_FAN_ON_TEMP_MAX) {
-    return PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT;
-  }
-  return celsius;
-}
-
-FanLevel FanStartLevel(FanMode mode) { return mode == FanMode::Continuous ? FanLevel::Slow : FanLevel::Off; }
-
-FanLevel NextFanLevel(const FanSetting &setting, int temperature_c, FanLevel previous) {
-  const int on_temp = FanOnTempFromSetting(setting.on_temp_c);
-  if (temperature_c > on_temp) {
-    return FanLevel::Full;
-  }
-  if (temperature_c <= on_temp - PRVSLY_FAN_HYSTERESIS_C || previous != FanLevel::Full) {
-    return FanStartLevel(setting.mode);
-  }
-  return FanLevel::Full;
-}
-
-unsigned FanDuty(FanLevel level, unsigned range) {
-  switch (level) {
-  case FanLevel::Off:
-    return 0;
-  case FanLevel::Slow: {
-    // Rounded to the nearest: half the divisor added before the division.
-    const std::uint64_t scaled = std::uint64_t{range} * kFanSlowLevel + kFanLevelMax / 2;
-    return static_cast<unsigned>(scaled / kFanLevelMax);
-  }
-  case FanLevel::Full:
-    break;
-  }
-  return range;
-}
-
-std::string_view FanLevelName(FanLevel level) {
-  switch (level) {
-  case FanLevel::Off:
-    return kOffName;
-  case FanLevel::Slow:
-    return kSlowName;
-  case FanLevel::Full:
-    break;
-  }
-  return kFullName;
-}
+const char *FanModeValue(FanMode mode) { return mode == FanMode::OnOff ? PRVSLY_FAN_ON_OFF : PRVSLY_FAN_HOLD; }
 
 }  // namespace prvsly

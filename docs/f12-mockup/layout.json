@@ -2106,7 +2106,7 @@
     126,
     8,
     628,
-    160
+    206
    ],
    "title": "Cooling",
    "parts": [
@@ -2116,7 +2116,7 @@
       135,
       39,
       610,
-      86
+      166
      ],
      "text": "Fan",
      "key": "",
@@ -2136,7 +2136,7 @@
       16
      ],
      "key": "Fan:0",
-     "text": "Interval"
+     "text": "Hold Temperature"
     },
     {
      "kind": "radio",
@@ -2147,7 +2147,7 @@
       16
      ],
      "key": "Fan:1",
-     "text": "Continuous"
+     "text": "On/Off"
     },
     {
      "kind": "slider",
@@ -2157,8 +2157,8 @@
       514,
       30
      ],
-     "key": "FanOnTemp",
-     "text": "°C",
+     "key": "FanTarget",
+     "text": "Target",
      "words": [
       "40 °C",
       "45 °C",
@@ -2190,7 +2190,93 @@
       64,
       16
      ],
+     "key": "FanTarget"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      147,
+      123,
+      514,
+      30
+     ],
+     "key": "FanOnTemp",
+     "text": "On at",
+     "words": [
+      "40 °C",
+      "45 °C",
+      "50 °C",
+      "55 °C",
+      "60 °C",
+      "65 °C",
+      "70 °C",
+      "75 °C",
+      "80 °C"
+     ],
+     "ticks": [
+      "40",
+      "",
+      "",
+      "",
+      "60",
+      "",
+      "",
+      "",
+      "80"
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      669,
+      137,
+      64,
+      16
+     ],
      "key": "FanOnTemp"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      147,
+      163,
+      514,
+      30
+     ],
+     "key": "FanOffTemp",
+     "text": "Off at",
+     "words": [
+      "35 °C",
+      "40 °C",
+      "45 °C",
+      "50 °C",
+      "55 °C",
+      "60 °C",
+      "65 °C",
+      "70 °C",
+      "75 °C"
+     ],
+     "ticks": [
+      "35",
+      "",
+      "",
+      "",
+      "55",
+      "",
+      "",
+      "",
+      "75"
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      669,
+      177,
+      64,
+      16
+     ],
+     "key": "FanOffTemp"
     }
    ]
   },

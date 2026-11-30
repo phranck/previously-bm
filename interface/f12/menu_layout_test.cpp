@@ -668,18 +668,25 @@ void TestAdministrationColumns() {
         "the note under the first entry gives the password's rule");
 }
 
-/** @brief The Cooling panel: the fan's radio buttons and the switch-on temperature's slider in the Fan group. */
+/** @brief The Cooling panel: the fan's radio buttons and its three sliders, one under another, in the Fan group. */
 void TestCoolingColumns() {
   using f12::testing::BoxOf;
   const f12::PanelLayout &cooling = f12::LayoutOf(f12::PanelId::Cooling);
   const f12::Box fan = GroupBoxOf(cooling, "Fan");
-  const f12::Box interval = BoxOf(cooling, f12::PartKind::Radio, f12::Setting::Fan, 0);
-  const f12::Box continuous = BoxOf(cooling, f12::PartKind::Radio, f12::Setting::Fan, 1);
-  const f12::Box slider = BoxOf(cooling, f12::PartKind::Slider, f12::Setting::FanOnTemp, -1);
-  const f12::Box figure = BoxOf(cooling, f12::PartKind::Figure, f12::Setting::FanOnTemp, -1);
-  Check(Holds(fan, interval) && Holds(fan, continuous) && Holds(fan, slider) && Holds(fan, figure), kName,
-        "Interval, Continuous, the slider and its figure stand in the Fan group");
-  Check(Under(interval, slider) && Under(continuous, slider), kName, "the slider stands under the radio buttons");
+  const f12::Box hold = BoxOf(cooling, f12::PartKind::Radio, f12::Setting::Fan, 0);
+  const f12::Box on_off = BoxOf(cooling, f12::PartKind::Radio, f12::Setting::Fan, 1);
+  constexpr std::array kSliders{f12::Setting::FanTarget, f12::Setting::FanOnTemp, f12::Setting::FanOffTemp};
+  bool held = Holds(fan, hold) && Holds(fan, on_off);
+  f12::Box above = on_off;
+  bool stacked = Under(hold, BoxOf(cooling, f12::PartKind::Slider, kSliders.front(), -1));
+  for (const f12::Setting setting : kSliders) {
+    const f12::Box slider = BoxOf(cooling, f12::PartKind::Slider, setting, -1);
+    held = held && Holds(fan, slider) && Holds(fan, BoxOf(cooling, f12::PartKind::Figure, setting, -1));
+    stacked = stacked && Under(above, slider);
+    above = slider;
+  }
+  Check(held, kName, "Hold Temperature, On/Off, the three sliders and their figures stand in the Fan group");
+  Check(stacked, kName, "Target stands under the radio buttons, On under Target and Off under On");
   Check(Inside(cooling.frame) && GroupsEndTogether(cooling), kName, "the Cooling panel stands inside the picture");
 }
 

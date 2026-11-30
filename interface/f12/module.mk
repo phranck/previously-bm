@@ -23,7 +23,7 @@ interface/f12/menu_pointer_test.sources := interface/f12/menu_pointer_test.cpp i
 # Whether the Pi shows the menu's picture at its scale: core/picture's border round a picture shown in place of the emulator's.
 interface/f12/menu_area_test.sources := interface/f12/menu_area_test.cpp core/picture/view_layout.cpp core/hdmi/edid.cpp core/hdmi/video_modes.cpp
 # What the menu's values filled from the settings need, which the settings' test and the Administration panel's (interface/f12/administration) build on. Expanded when a rule is made, as interface/admin-machine/module.mk may be read after this one.
-interface/f12/settings_sources = interface/f12/menu_settings.cpp interface/f12/menu_structure.cpp core/cooling/fan_policy.cpp interface/f12/menu_values.cpp core/text/utf8.cpp core/network/wifi_config.cpp core/next/next_images.cpp core/text/span_writer.cpp core/text/text_line.cpp interface/admin-machine/previous_config.cpp $(interface/admin-machine/settings_sources)
+interface/f12/settings_sources = interface/f12/menu_settings.cpp interface/f12/menu_structure.cpp core/cooling/fan_policy.cpp core/settings/settings_table.cpp interface/f12/menu_values.cpp core/text/utf8.cpp core/network/wifi_config.cpp core/next/next_images.cpp core/text/span_writer.cpp core/text/text_line.cpp interface/admin-machine/previous_config.cpp $(interface/admin-machine/settings_sources)
 interface/f12/menu_settings_test.sources = interface/f12/menu_settings_test.cpp interface/admin-frame/start_guard.cpp $(interface/f12/settings_sources)
 # What draws the menu, which its picture's test and its clicks' test build
 # on. Expanded when a rule is made, since interface/nextstep/module.mk is

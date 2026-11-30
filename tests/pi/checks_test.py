@@ -128,12 +128,16 @@ COOLING_CLAUSE = "no Cooling... on a %s" % PI_MODEL
 # The header that defines the settings, and the fan's macros there with the value checks.py gives each.
 SETTINGS_HEADER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "settings", "settings.h")
 FAN_DEFINITIONS = (("PRVSLY_SETTING_FAN", '"%s"' % checks.FAN_SETTING),
+                   ("PRVSLY_FAN_HOLD", '"%s"' % checks.FAN_HOLD),
+                   ("PRVSLY_FAN_ON_OFF", '"%s"' % checks.FAN_ON_OFF),
                    ("PRVSLY_FAN_INTERVAL", '"%s"' % checks.FAN_INTERVAL),
                    ("PRVSLY_FAN_CONTINUOUS", '"%s"' % checks.FAN_CONTINUOUS),
+                   ("PRVSLY_SETTING_FAN_TARGET", '"%s"' % checks.FAN_TARGET_SETTING),
                    ("PRVSLY_SETTING_FAN_ON_TEMP", '"%s"' % checks.FAN_ON_TEMP_SETTING),
-                   ("PRVSLY_FAN_ON_TEMP_MIN", str(checks.FAN_ON_TEMP_MIN)),
-                   ("PRVSLY_FAN_ON_TEMP_MAX", str(checks.FAN_ON_TEMP_MAX)),
-                   ("PRVSLY_FAN_ON_TEMP_STEP", str(checks.FAN_ON_TEMP_STEP)),
+                   ("PRVSLY_FAN_TEMP_MIN", str(checks.FAN_TEMP_MIN)),
+                   ("PRVSLY_FAN_TEMP_MAX", str(checks.FAN_TEMP_MAX)),
+                   ("PRVSLY_FAN_TEMP_STEP", str(checks.FAN_TEMP_STEP)),
+                   ("PRVSLY_SETTING_FAN_TARGET_DEFAULT", str(checks.FAN_TARGET_DEFAULT)),
                    ("PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT", str(checks.FAN_ON_TEMP_DEFAULT)))
 # The kernel's file the Pi 4 loads, and one it does not, as a scratch series named one.
 LOADED_KERNEL = "previously-pi4.img"
@@ -667,31 +671,45 @@ class FanSettingsTest(unittest.TestCase):
 
     def test_no_settings_are_the_defaults(self):
         self.assertEqual(checks.shown_fan(b"# Previously\r\nadmin=1\r\n"),
-                         checks.Fan(checks.FAN_INTERVAL, checks.FAN_ON_TEMP_DEFAULT))
+                         checks.Fan(checks.FAN_HOLD, checks.FAN_TARGET_DEFAULT, checks.FAN_ON_TEMP_DEFAULT))
 
     def test_the_file_s_settings_are_shown_at_the_nearer_step(self):
-        cases = {b"fan=continuous\r\nfan_on_temp=75\r\n": checks.Fan(checks.FAN_CONTINUOUS, 75),
-                 b" fan = continuous \nfan_on_temp=62\n": checks.Fan(checks.FAN_CONTINUOUS, 60),
-                 b"fan=interval\r\nfan_on_temp=63": checks.Fan(checks.FAN_INTERVAL, 65),
-                 b"fan=fast\r\nfan_on_temp=85\r\n": checks.Fan(checks.FAN_INTERVAL, checks.FAN_ON_TEMP_DEFAULT),
-                 b"fan_on_temp=+70\r\n": checks.Fan(checks.FAN_INTERVAL, checks.FAN_ON_TEMP_DEFAULT),
-                 b"fan=continuous\r\n#fan=interval\r\nfan=interval\r\nfan=continuous\r\n":
-                     checks.Fan(checks.FAN_CONTINUOUS, checks.FAN_ON_TEMP_DEFAULT)}
+        cases = {b"fan=hold\r\nfan_target=70\r\nfan_on_temp=75\r\n": checks.Fan(checks.FAN_HOLD, 70, 75),
+                 b" fan = onoff \nfan_target=48\nfan_on_temp=62\n": checks.Fan(checks.FAN_ON_OFF, 50, 60),
+                 b"fan=onoff\r\nfan_on_temp=63": checks.Fan(checks.FAN_ON_OFF, checks.FAN_TARGET_DEFAULT, 65),
+                 b"fan=fast\r\nfan_target=85\r\nfan_on_temp=85\r\n":
+                     checks.Fan(checks.FAN_HOLD, checks.FAN_TARGET_DEFAULT, checks.FAN_ON_TEMP_DEFAULT),
+                 b"fan_on_temp=+70\r\n": checks.Fan(checks.FAN_HOLD, checks.FAN_TARGET_DEFAULT, checks.FAN_ON_TEMP_DEFAULT),
+                 b"fan=onoff\r\n#fan=hold\r\nfan=hold\r\nfan=onoff\r\n":
+                     checks.Fan(checks.FAN_ON_OFF, checks.FAN_TARGET_DEFAULT, checks.FAN_ON_TEMP_DEFAULT)}
         for text, fan in cases.items():
             with self.subTest(text=text):
                 self.assertEqual(checks.shown_fan(text), fan)
 
-    def test_a_turn_takes_the_other_mode_and_the_next_temperature(self):
-        self.assertEqual(checks.turned_fan(checks.Fan(checks.FAN_INTERVAL, 60)), checks.Fan(checks.FAN_CONTINUOUS, 65))
-        self.assertEqual(checks.turned_fan(checks.Fan(checks.FAN_CONTINUOUS, checks.FAN_ON_TEMP_MAX)),
-                         checks.Fan(checks.FAN_INTERVAL, checks.FAN_ON_TEMP_MAX - checks.FAN_ON_TEMP_STEP))
+    def test_the_older_modes_read_as_the_panel_shows_them(self):
+        self.assertEqual(checks.shown_fan(b"fan=interval\r\nfan_on_temp=70\r\n"),
+                         checks.Fan(checks.FAN_ON_OFF, checks.FAN_TARGET_DEFAULT, 70))
+        self.assertEqual(checks.shown_fan(b"fan=continuous\r\nfan_on_temp=70\r\n"), checks.Fan(checks.FAN_HOLD, 70, 70))
+        self.assertEqual(checks.shown_fan(b"fan=continuous\r\nfan_target=45\r\nfan_on_temp=70\r\n"),
+                         checks.Fan(checks.FAN_HOLD, 45, 70))
 
-    def test_the_keys_choose_the_mode_tab_to_the_slider_and_step_it(self):
-        interval, continuous = checks.Fan(checks.FAN_INTERVAL, 60), checks.Fan(checks.FAN_CONTINUOUS, 70)
-        self.assertEqual(checks.keys_to_fan(interval, continuous),
-                         [testloop.USAGE_DOWN, testloop.USAGE_TAB, testloop.USAGE_RIGHT, testloop.USAGE_RIGHT])
-        self.assertEqual(checks.keys_to_fan(continuous, interval),
-                         [testloop.USAGE_UP, testloop.USAGE_TAB, testloop.USAGE_LEFT, testloop.USAGE_LEFT])
+    def test_a_turn_takes_the_other_mode_and_its_next_temperature(self):
+        self.assertEqual(checks.turned_fan(checks.Fan(checks.FAN_HOLD, 55, 60)), checks.Fan(checks.FAN_ON_OFF, 55, 65))
+        self.assertEqual(checks.turned_fan(checks.Fan(checks.FAN_ON_OFF, 55, 60)), checks.Fan(checks.FAN_HOLD, 60, 60))
+        self.assertEqual(checks.turned_fan(checks.Fan(checks.FAN_ON_OFF, checks.FAN_TEMP_MAX, 60)),
+                         checks.Fan(checks.FAN_HOLD, checks.FAN_TEMP_MAX - checks.FAN_TEMP_STEP, 60))
+
+    def test_the_keys_set_the_mode_s_slider_back_choose_the_mode_and_step_its_slider(self):
+        hold, on_off = checks.Fan(checks.FAN_HOLD, 55, 60), checks.Fan(checks.FAN_ON_OFF, 55, 70)
+        self.assertEqual(checks.keys_to_fan(hold, on_off),
+                         [testloop.USAGE_TAB, testloop.USAGE_TAB, testloop.USAGE_DOWN, testloop.USAGE_TAB,
+                          testloop.USAGE_RIGHT, testloop.USAGE_RIGHT])
+        self.assertEqual(checks.keys_to_fan(on_off, hold),
+                         [testloop.USAGE_TAB, testloop.USAGE_LEFT, testloop.USAGE_LEFT, testloop.USAGE_TAB,
+                          testloop.USAGE_TAB, testloop.USAGE_UP, testloop.USAGE_TAB])
+        self.assertEqual(checks.keys_to_fan(hold, hold._replace(target=45)),
+                         [testloop.USAGE_TAB, testloop.USAGE_LEFT, testloop.USAGE_LEFT, testloop.USAGE_TAB,
+                          testloop.USAGE_UP, testloop.USAGE_TAB])
 
     def test_the_keys_to_cooling_go_up_from_hide_and_open_it(self):
         self.assertEqual(checks.keys_to_cooling(),
@@ -713,8 +731,8 @@ class CoolingTest(unittest.TestCase):
     next of TURNED, and the settings route returns ORIGINAL."""
 
     ORIGINAL = b"admin=1\r\n"
-    TURNED = b"admin=1\r\nfan=continuous\r\nfan_on_temp=65\r\n"
-    BACK = b"admin=1\r\nfan=interval\r\nfan_on_temp=60\r\n"
+    TURNED = b"admin=1\r\nfan=onoff\r\nfan_target=55\r\nfan_on_temp=65\r\nfan_off_temp=60\r\n"
+    BACK = b"admin=1\r\nfan=hold\r\nfan_target=55\r\nfan_on_temp=60\r\nfan_off_temp=55\r\n"
 
     def setUp(self):
         self.calls = []
@@ -748,9 +766,9 @@ class CoolingTest(unittest.TestCase):
 
     def test_a_fan_board_turns_the_settings_one_step_and_back(self):
         text = checks.cooling_text(PI)
-        self.assertEqual(text, "Cooling... on a %s set fan=continuous fan_on_temp=65 and fan=interval fan_on_temp=60 "
+        self.assertEqual(text, "Cooling... on a %s set fan=onoff fan_on_temp=65 and fan=hold fan_target=55 "
                                "again" % FAN_MODEL)
-        default, turned = checks.Fan(checks.FAN_INTERVAL, 60), checks.Fan(checks.FAN_CONTINUOUS, 65)
+        default, turned = checks.Fan(checks.FAN_HOLD, 55, 60), checks.Fan(checks.FAN_ON_OFF, 55, 65)
         self.assertEqual(self.turns(), [checks.keys_to_fan(default, turned), checks.keys_to_fan(turned, default)])
         self.assertEqual(self.calls[-1], ("POST", checks.SETTINGS_ROUTE, self.ORIGINAL))
 
@@ -758,7 +776,7 @@ class CoolingTest(unittest.TestCase):
         self.files = [self.BACK, self.BACK]
         with self.assertRaises(checks.CheckFailed) as raised:
             checks.cooling_text(PI)
-        self.assertIn("rather than fan=continuous fan_on_temp=65", str(raised.exception))
+        self.assertIn("rather than fan=onoff fan_on_temp=65", str(raised.exception))
         self.assertIn("the F12 menu was closed", str(raised.exception))
         self.assertEqual(self.calls[-1], ("POST", checks.SETTINGS_ROUTE, self.ORIGINAL))
 

@@ -388,8 +388,10 @@ bool Kernel::StartCard() {
   // What the admin reads on core 0 while core 1's F12 menu rewrites the settings.
   prvsly_next_settle_card_root();
   SetUtcpOpen(m_Settings.On(PRVSLY_SETTING_UTCP, PRVSLY_SETTING_UTCP_DEFAULT));
-  SetFanMode(FanModeFromSetting(m_Settings.Text(PRVSLY_SETTING_FAN, PRVSLY_SETTING_FAN_DEFAULT)));
-  SetFanOnTemp(m_Settings.Integer(PRVSLY_SETTING_FAN_ON_TEMP, PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT));
+  StoreFanSetting(ReadFanSetting({.mode = m_Settings.Text(PRVSLY_SETTING_FAN, nullptr),
+                                  .target = m_Settings.Text(PRVSLY_SETTING_FAN_TARGET, nullptr),
+                                  .on = m_Settings.Text(PRVSLY_SETTING_FAN_ON_TEMP, nullptr),
+                                  .off = m_Settings.Text(PRVSLY_SETTING_FAN_OFF_TEMP, nullptr)}));
   const int configured = m_Settings.Integer(PRVSLY_SETTING_SCSI_LED_GPIO, PRVSLY_SETTING_SCSI_LED_GPIO_DEFAULT);
   if (const std::optional<unsigned> pin = ScsiLedPin(configured, FanPin{m_KernelOptions.GetGPIOFanPin()})) {
     static_cast<void>(m_ScsiActivity.Start(*pin));
@@ -404,10 +406,10 @@ void Kernel::StartFans() {
   const unsigned throttle_fan = m_KernelOptions.GetGPIOFanPin();
   m_bThrottleSwitchesFan = throttle_fan != kNoFanPin;
 #if RASPPI >= 5
-  if (m_Fan.Start()) {
-    // The settings are stored, so the first look runs by them.
-    m_Fan.Update(m_CpuThrottle, ClockNow());
-  }
+  // The settings are stored, so the fan starts at their mode's start level;
+  // its first look waits for core 3's first temperature, once `Run()` launched
+  // the cores.
+  static_cast<void>(m_Fan.Start());
   // The fan connector's pin is the PWM's once it starts, whatever Circle's
   // CPU throttle set it to as it was constructed.
   m_bThrottleSwitchesFan = m_bThrottleSwitchesFan && !m_Fan.Drives(throttle_fan);
@@ -460,7 +462,7 @@ void Kernel::Run() {
       // The person at the Pi pressed it, and answers NeXTSTEP's Power panel.
       prvsly_next_press_power();
     }
-    m_Fan.Update(m_CpuThrottle, now);
+    m_Fan.Update(m_LiveBoard.TemperatureCelsius(), now);
 #endif
     if (m_bThrottleSwitchesFan) {
       // With a fan of its own, every 4 s it switches the fan on above

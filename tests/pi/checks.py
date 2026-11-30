@@ -45,8 +45,8 @@ the Pi up to four times and leaves its admin off for five minutes.
     menu       the cores' load with the F12 menu open, and after it closed;
                then its Cooling panel, which only a board with a fan
                connector shows, by the model /api/status names: there Fan
-               and the switch-on temperature turned one step and back, each
-               read back from the settings file; on any other board the
+               and that mode's first temperature turned one step and back,
+               each read back from the settings file; on any other board the
                same keys leave fan as it was; the Pi's own settings file is
                then put back, also where a step failed
     tone       the F12 menu's Sound panel's Play NeXT Tone and Play Test Tone,
@@ -540,21 +540,31 @@ ANSWERS_FILE = "answers.txt"
 CUT_SOURCE_FILE = os.path.join("interface", "admin-frame", "request_log.cpp")
 CUT_MARK_CONSTANT = "kCutBefore"
 # The fan's settings the menu check turns in the F12 menu's Cooling panel (core/settings/settings.h): how the fan
-# runs, PRVSLY_SETTING_FAN, with its two values PRVSLY_FAN_INTERVAL, the default, and PRVSLY_FAN_CONTINUOUS; any other
-# value runs it as FAN_INTERVAL does (FanModeFromSetting() in core/cooling/fan_policy.hpp).
+# runs, PRVSLY_SETTING_FAN, with its two values PRVSLY_FAN_HOLD, the default, and PRVSLY_FAN_ON_OFF. The older
+# PRVSLY_FAN_INTERVAL reads as FAN_ON_OFF, and PRVSLY_FAN_CONTINUOUS and any other value as FAN_HOLD (ReadFanSetting()
+# in core/cooling/fan_policy.cpp).
 FAN_SETTING = "fan"
+FAN_HOLD = "hold"
+FAN_ON_OFF = "onoff"
 FAN_INTERVAL = "interval"
 FAN_CONTINUOUS = "continuous"
-# The temperature in whole degrees Celsius above which the fan runs at full speed, PRVSLY_SETTING_FAN_ON_TEMP: from
-# PRVSLY_FAN_ON_TEMP_MIN, `40`, to PRVSLY_FAN_ON_TEMP_MAX, `80`, in steps of PRVSLY_FAN_ON_TEMP_STEP, `5`, and
-# PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT, `60`, for none or any other value (FanOnTempFromSetting() there). The panel's
-# slider shows a value between two steps at the nearer one, the higher where it lies halfway (FanOnTempChoice() in
-# interface/f12/menu_settings.cpp).
+# The temperature FAN_HOLD holds, PRVSLY_SETTING_FAN_TARGET, and the one FAN_ON_OFF switches the fan on at,
+# PRVSLY_SETTING_FAN_ON_TEMP, each in whole degrees Celsius from PRVSLY_FAN_TEMP_MIN, `40`, to PRVSLY_FAN_TEMP_MAX,
+# `80`, in steps of PRVSLY_FAN_TEMP_STEP, `5`. For none or any other value the target is
+# PRVSLY_SETTING_FAN_TARGET_DEFAULT, `55`, or the switch-on temperature where the fan is FAN_CONTINUOUS, and the
+# switch-on temperature PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT, `60` (ReadFanSetting() there). Each slider shows a value
+# between two steps at the nearer one (FanTempChoice() in interface/f12/menu_settings.cpp).
+FAN_TARGET_SETTING = "fan_target"
 FAN_ON_TEMP_SETTING = "fan_on_temp"
-FAN_ON_TEMP_MIN = 40
-FAN_ON_TEMP_MAX = 80
-FAN_ON_TEMP_STEP = 5
+FAN_TEMP_MIN = 40
+FAN_TEMP_MAX = 80
+FAN_TEMP_STEP = 5
+FAN_TARGET_DEFAULT = 55
 FAN_ON_TEMP_DEFAULT = 60
+# The sliders each mode makes usable in the Cooling panel, which Tab passes through after the radio buttons Fan and
+# then wraps to them (kFan in interface/f12/menu_structure.cpp, FocusableOf() in interface/f12/menu_input.cpp): the
+# target for FAN_HOLD, On and Off for FAN_ON_OFF.
+FAN_SLIDERS = {FAN_HOLD: 1, FAN_ON_OFF: 2}
 # The kernel's object, and in it the yields, sleeps and waits for a set event Circle's scheduler took from a core other
 # than 0 since the Pi started (WriteSystemState() in interface/admin-utcp/system_state.cpp, from
 # CScheduler::GetSecondaryCoreCalls() in the Circle fork). The scheduler switches tasks for core 0 alone, so each of
@@ -1063,9 +1073,9 @@ BOOST_LINE_FORMAT = "arm_boost=%s"
 CPU_CLOCK_LINE = re.compile(r"CPU clock (\d+) MHz \((\d+) to (\d+) MHz\)")
 # The ARM's clock in MHz as the kernel logs it at a start: now, lowest and highest.
 Clock = collections.namedtuple("Clock", "now lowest highest")
-# The fan's settings as the Cooling panel shows them (shown_fan()): the mode, FAN_INTERVAL or FAN_CONTINUOUS, and the
-# switch-on temperature in whole degrees Celsius at one of the slider's steps.
-Fan = collections.namedtuple("Fan", "mode on_temp")
+# The fan's settings as the Cooling panel shows them (shown_fan()): the mode, FAN_HOLD or FAN_ON_OFF, the target and
+# the switch-on temperature, each in whole degrees Celsius at one of its slider's steps.
+Fan = collections.namedtuple("Fan", "mode target on_temp")
 # What the settings reader takes as a whole number (WholeNumber() in core/numbers/whole_number.hpp): decimal digits,
 # with a minus sign before them for one below zero.
 WHOLE_NUMBER = re.compile(r"-?[0-9]+")
@@ -2461,32 +2471,53 @@ def setting_value(text, key):
     return value
 
 
-def shown_fan(text):
-    """The fan's settings in TEXT, the bytes of the settings file, as the Cooling panel shows them, a Fan: FAN_CONTINUOUS
-    where FAN_SETTING says so and FAN_INTERVAL for any other value or none (FanChoice() in
-    interface/f12/menu_settings.cpp); and FAN_ON_TEMP_SETTING where it is a whole number (WHOLE_NUMBER) from
-    FAN_ON_TEMP_MIN to FAN_ON_TEMP_MAX, FAN_ON_TEMP_DEFAULT otherwise, at the nearer of the slider's steps
-    (FanOnTempChoice() there)."""
-    mode = FAN_CONTINUOUS if setting_value(text, FAN_SETTING) == FAN_CONTINUOUS else FAN_INTERVAL
-    written = setting_value(text, FAN_ON_TEMP_SETTING)
-    celsius = FAN_ON_TEMP_DEFAULT
-    if written is not None and WHOLE_NUMBER.fullmatch(written) and FAN_ON_TEMP_MIN <= int(written) <= FAN_ON_TEMP_MAX:
+def shown_temperature(text, name, default):
+    """The temperature NAME in TEXT, the bytes of the settings file, as its slider in the Cooling panel shows it: the
+    value where it is a whole number (WHOLE_NUMBER) from FAN_TEMP_MIN to FAN_TEMP_MAX and DEFAULT otherwise, at the
+    nearer of the slider's steps (FanTempChoice() in interface/f12/menu_settings.cpp)."""
+    written = setting_value(text, name)
+    celsius = default
+    if written is not None and WHOLE_NUMBER.fullmatch(written) and FAN_TEMP_MIN <= int(written) <= FAN_TEMP_MAX:
         celsius = int(written)
-    steps = (celsius - FAN_ON_TEMP_MIN + FAN_ON_TEMP_STEP // 2) // FAN_ON_TEMP_STEP
-    return Fan(mode, FAN_ON_TEMP_MIN + steps * FAN_ON_TEMP_STEP)
+    steps = (celsius - FAN_TEMP_MIN + FAN_TEMP_STEP // 2) // FAN_TEMP_STEP
+    return FAN_TEMP_MIN + steps * FAN_TEMP_STEP
+
+
+def shown_fan(text):
+    """The fan's settings in TEXT, the bytes of the settings file, as the Cooling panel shows them, a Fan (ReadFanSetting()
+    in core/cooling/fan_policy.cpp): FAN_ON_OFF where FAN_SETTING says it or FAN_INTERVAL and FAN_HOLD for any other
+    value or none; the target, FAN_TARGET_SETTING, with FAN_TARGET_DEFAULT where it is missing, or the switch-on
+    temperature where FAN_SETTING is FAN_CONTINUOUS; and the switch-on temperature, FAN_ON_TEMP_SETTING, with
+    FAN_ON_TEMP_DEFAULT (shown_temperature())."""
+    written = setting_value(text, FAN_SETTING)
+    mode = FAN_ON_OFF if written in (FAN_ON_OFF, FAN_INTERVAL) else FAN_HOLD
+    on_temp = shown_temperature(text, FAN_ON_TEMP_SETTING, FAN_ON_TEMP_DEFAULT)
+    target = shown_temperature(text, FAN_TARGET_SETTING, on_temp if written == FAN_CONTINUOUS else FAN_TARGET_DEFAULT)
+    return Fan(mode, target, on_temp)
+
+
+def mode_temperature(fan):
+    """The temperature of FAN, a Fan, that its mode's first slider sets: the target for FAN_HOLD and the switch-on
+    temperature for FAN_ON_OFF."""
+    return fan.target if fan.mode == FAN_HOLD else fan.on_temp
 
 
 def turned_fan(fan):
-    """The fan's settings one step from FAN, a Fan as the Cooling panel shows it: the other mode, and the switch-on
-    temperature one FAN_ON_TEMP_STEP higher, or one lower where it is FAN_ON_TEMP_MAX already."""
-    mode = FAN_INTERVAL if fan.mode == FAN_CONTINUOUS else FAN_CONTINUOUS
-    step = FAN_ON_TEMP_STEP if fan.on_temp < FAN_ON_TEMP_MAX else -FAN_ON_TEMP_STEP
-    return Fan(mode, fan.on_temp + step)
+    """The fan's settings one step from FAN, a Fan as the Cooling panel shows it: the other mode, and that mode's
+    temperature (mode_temperature()) one FAN_TEMP_STEP higher, or one lower where it is FAN_TEMP_MAX already."""
+    mode = FAN_ON_OFF if fan.mode == FAN_HOLD else FAN_HOLD
+    celsius = mode_temperature(fan._replace(mode=mode))
+    celsius += FAN_TEMP_STEP if celsius < FAN_TEMP_MAX else -FAN_TEMP_STEP
+    if mode == FAN_HOLD:
+        return fan._replace(mode=mode, target=celsius)
+    return fan._replace(mode=mode, on_temp=celsius)
 
 
 def fan_text(fan):
-    """FAN, a Fan, as the settings file says it and the menu check's line names it: `fan=continuous fan_on_temp=65`."""
-    return "%s=%s %s=%d" % (FAN_SETTING, fan.mode, FAN_ON_TEMP_SETTING, fan.on_temp)
+    """FAN, a Fan, as the settings file says it and the menu check's line names it, its mode and that mode's
+    temperature (mode_temperature()): `fan=hold fan_target=60` or `fan=onoff fan_on_temp=65`."""
+    name = FAN_TARGET_SETTING if fan.mode == FAN_HOLD else FAN_ON_TEMP_SETTING
+    return "%s=%s %s=%d" % (FAN_SETTING, fan.mode, name, mode_temperature(fan))
 
 
 def keys_to_cooling():
@@ -2500,19 +2531,33 @@ def keys_to_cooling():
 
 def mode_key(mode):
     """The key, a USB HID usage, that chooses MODE in the Cooling panel's radio buttons Fan with the focus on them,
-    whichever is chosen: Down for FAN_CONTINUOUS, the second button, and Up for FAN_INTERVAL, the first, as an arrow
-    steps through a choice's options and stops at either end (ChoiceStep() in interface/f12/menu_input.cpp). A switch
-    takes neither."""
-    return testloop.USAGE_DOWN if mode == FAN_CONTINUOUS else testloop.USAGE_UP
+    whichever is chosen: Down for FAN_ON_OFF, the second button, and Up for FAN_HOLD, the first, as an arrow steps
+    through a choice's options and stops at either end (ChoiceStep() in interface/f12/menu_input.cpp). A switch takes
+    neither."""
+    return testloop.USAGE_DOWN if mode == FAN_ON_OFF else testloop.USAGE_UP
+
+
+def slider_keys(start, end):
+    """The keys, as USB HID usages, that move a fan's temperature slider with the focus on it from START to END, in whole
+    degrees Celsius: a Right for each FAN_TEMP_STEP up or a Left for each down."""
+    steps = (end - start) // FAN_TEMP_STEP
+    return [testloop.USAGE_RIGHT if steps > 0 else testloop.USAGE_LEFT] * abs(steps)
 
 
 def keys_to_fan(fan, target):
     """The keys, as USB HID usages in the order they are pressed, that turn the Cooling panel's settings from FAN to
-    TARGET, both Fans, from the panel with the focus on its radio buttons Fan: the key of TARGET's mode (mode_key()),
-    Tab to the slider of the switch-on temperature, and a Right for each FAN_ON_TEMP_STEP up or a Left for each down."""
-    steps = (target.on_temp - fan.on_temp) // FAN_ON_TEMP_STEP
-    step_key = testloop.USAGE_RIGHT if steps > 0 else testloop.USAGE_LEFT
-    return [mode_key(target.mode), testloop.USAGE_TAB] + [step_key] * abs(steps)
+    TARGET, both Fans, from the panel with the focus on its radio buttons Fan. A slider takes keys only while its mode
+    is chosen (Enabled::FanHold and Enabled::FanOnOff in interface/f12/menu_structure.hpp), so the keys first move
+    FAN's mode's temperature (mode_temperature()) to TARGET's: Tab to its slider, the steps (slider_keys()), and Tab
+    past the mode's other sliders back to the radio buttons (FAN_SLIDERS). Then they choose TARGET's mode (mode_key())
+    and move its temperature the same way."""
+    if fan.mode == FAN_HOLD:
+        reached = fan._replace(target=target.target)
+    else:
+        reached = fan._replace(on_temp=target.on_temp)
+    keys = [testloop.USAGE_TAB] + slider_keys(mode_temperature(fan), mode_temperature(reached))
+    keys += [testloop.USAGE_TAB] * FAN_SLIDERS[fan.mode] + [mode_key(target.mode), testloop.USAGE_TAB]
+    return keys + slider_keys(mode_temperature(reached._replace(mode=target.mode)), mode_temperature(target))
 
 
 def turn_fan(host, usages):

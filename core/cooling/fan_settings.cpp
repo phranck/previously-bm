@@ -8,32 +8,46 @@
 
 #include "core/cooling/fan_settings.hpp"
 
-#include "core/settings/settings.h"
-
 #include <atomic>
 
 namespace {
 
-/// How the fan runs: `FanMode::Interval`, `PRVSLY_SETTING_FAN_DEFAULT`, until
-/// `prvsly::SetFanMode()` stores the setting. One core stores it while
-/// another loads it, so it is atomic.
-std::atomic<prvsly::FanMode> s_FanMode{prvsly::FanMode::Interval};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one setting every core shares, see above
-/// The switch-on temperature in whole degrees Celsius:
-/// `PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT`, `60`, until `prvsly::SetFanOnTemp()`
-/// stores the setting. One core stores it while another loads it, so it is
-/// atomic.
-std::atomic<int> s_FanOnTemp{PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one setting every core shares, see above
+/// The settings `prvsly::FanSetting` starts with, which the stored ones start
+/// with too.
+constexpr prvsly::FanSetting kStartSetting{};
+
+/// How the fan runs: `kStartSetting`'s until `prvsly::StoreFanSetting()`. One
+/// core stores it while another loads it, so it is atomic, as are the three
+/// below.
+std::atomic<prvsly::FanMode> s_FanMode{kStartSetting.mode};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the settings every core shares, see above
+/// The temperature `FanMode::Hold` holds, in whole degrees Celsius:
+/// `kStartSetting`'s until `prvsly::StoreFanSetting()`.
+std::atomic<int> s_FanTarget{kStartSetting.target_c};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the settings every core shares, see above
+/// The switch-on temperature, in whole degrees Celsius: `kStartSetting`'s
+/// until `prvsly::StoreFanSetting()`.
+std::atomic<int> s_FanOn{kStartSetting.on_c};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the settings every core shares, see above
+/// The switch-off temperature, in whole degrees Celsius: `kStartSetting`'s
+/// until `prvsly::StoreFanSetting()`.
+std::atomic<int> s_FanOff{kStartSetting.off_c};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the settings every core shares, see above
 
 }  // namespace
 
 namespace prvsly {
 
-void SetFanMode(FanMode mode) { s_FanMode.store(mode, std::memory_order_release); }
+void StoreFanSetting(const FanSetting &setting) {
+  s_FanTarget.store(setting.target_c, std::memory_order_release);
+  s_FanOn.store(setting.on_c, std::memory_order_release);
+  s_FanOff.store(setting.off_c, std::memory_order_release);
+  s_FanMode.store(setting.mode, std::memory_order_release);
+}
 
-FanMode StoredFanMode() { return s_FanMode.load(std::memory_order_acquire); }
-
-void SetFanOnTemp(int celsius) { s_FanOnTemp.store(FanOnTempFromSetting(celsius), std::memory_order_release); }
-
-int StoredFanOnTemp() { return s_FanOnTemp.load(std::memory_order_acquire); }
+FanSetting StoredFanSetting() {
+  FanSetting setting;
+  setting.mode = s_FanMode.load(std::memory_order_acquire);
+  setting.target_c = s_FanTarget.load(std::memory_order_acquire);
+  setting.on_c = s_FanOn.load(std::memory_order_acquire);
+  setting.off_c = s_FanOff.load(std::memory_order_acquire);
+  return setting;
+}
 
 }  // namespace prvsly

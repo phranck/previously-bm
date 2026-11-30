@@ -176,15 +176,24 @@ enum class Setting : std::uint8_t {
   /// entry that says how the request stands (`MenuTexts::notes`).
   AdminPassword,
   AdminPasswordAgain,    ///< The new admin password typed again, never saved.
-  Fan,                   ///< How the fan runs: at intervals, the default, or all the time (`PRVSLY_SETTING_FAN`).
-  /// The temperature the fan switches on or speeds up at, 40 to 80 degrees
-  /// Celsius in steps of 5 (`PRVSLY_SETTING_FAN_ON_TEMP`); the last.
+  /// How the fan runs: Hold Temperature, the default, or On/Off, its place in
+  /// `FanMode` (`PRVSLY_SETTING_FAN`).
+  Fan,
+  /// The temperature Hold Temperature holds, 40 to 80 degrees Celsius in
+  /// steps of 5 (`PRVSLY_SETTING_FAN_TARGET`).
+  FanTarget,
+  /// The temperature On/Off switches the fan on at, 40 to 80 degrees Celsius
+  /// in steps of 5 (`PRVSLY_SETTING_FAN_ON_TEMP`).
   FanOnTemp,
+  /// The temperature On/Off switches the fan off at, 35 to 75 degrees Celsius
+  /// in steps of 5 and always below `FanOnTemp` (`PRVSLY_SETTING_FAN_OFF_TEMP`);
+  /// the last.
+  FanOffTemp,
 };
 
 /// How many values `Setting` names, `None` included: one more than its last,
-/// `FanOnTemp`. A table of every value has this many rows.
-constexpr std::size_t kSettings = static_cast<std::size_t>(Setting::FanOnTemp) + 1;
+/// `FanOffTemp`. A table of every value has this many rows.
+constexpr std::size_t kSettings = static_cast<std::size_t>(Setting::FanOffTemp) + 1;
 
 /** @brief What a button or a menu entry does. */
 enum class Action : std::uint8_t {
@@ -244,6 +253,12 @@ enum class Enabled : std::uint8_t {
   /// While the Custom Boot-Screen switch is on (`Setting::BootScreen`): the
   /// Duration slider, which sets how long a boot screen that shows stands.
   BootScreenOn,
+  /// While the Cooling panel's fan holds a temperature (`FanMode::Hold`): the
+  /// Target slider.
+  FanHold,
+  /// While the Cooling panel's fan switches on and off (`FanMode::OnOff`):
+  /// the On and Off sliders.
+  FanOnOff,
 };
 
 /** @brief One control: a reading, a switch, a choice, an entry or a button. */
@@ -305,7 +320,8 @@ enum class PanelId : std::uint8_t {
   /// How the admin is reached, the web UI, its address at each start and
   /// UTCP, and its password.
   Administration,
-  /// How the fan runs and the temperature it speeds up at, only on a board
+  /// How the fan runs, the temperature it holds or the two it switches on and
+  /// off at, only on a board
   /// with a fan connector (`Shown::FanConnector`); the last.
   Cooling,
 };

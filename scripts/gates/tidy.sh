@@ -19,6 +19,14 @@
 # each check's findings come out together once it ends.
 # Needs clang-tidy from Homebrew's llvm.
 #
+# Where ctcache's clang-tidy-cache is installed (brew install ctcache), each
+# C++ source goes through it: a source whose check found nothing before is
+# not checked again while its preprocessed text with its comments, the
+# flags, the checks and the clang-tidy are the same, so a changed header
+# checks every source that includes it again. PRVSLY_TIDY_CACHE names
+# another clang-tidy-cache, and empty checks every source. The results stay
+# in the cache folder, one a clang-tidy version, which CTCACHE_DIR moves.
+#
 
 set -u
 
@@ -39,6 +47,17 @@ if [ ! -x "$CLANG_TIDY" ]; then
 fi
 
 bar_files || exit 2
+
+# ctcache, unless PRVSLY_TIDY_CACHE is set, and empty, to check without it.
+# It keys a result on what the compiler's preprocessor makes of the source,
+# so it is given the clang of the clang-tidy as the compiler; it keeps the
+# comments, which -Wdocumentation and NOLINT read, and it stores a result
+# only where clang-tidy found nothing.
+TIDY_CACHE=${PRVSLY_TIDY_CACHE-$(command -v clang-tidy-cache)}
+CLANG_CXX="${CLANG_TIDY%/*}/clang++"
+CTCACHE_KEEP_COMMENTS=1
+CTCACHE_DIR=${CTCACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/previously/ctcache}/$("$CLANG_TIDY" --version |
+    sed -n 's/.*LLVM version \([^ ]*\).*/\1/p')
 
 # A Pi's code is checked for its AArch64 target, the desktop's for the host.
 # The build's GCC brings headers of its own, among them an arm_neon.h made
@@ -98,9 +117,16 @@ check_source() {
     # defines carry escaped quotes), and the shell below reads them so.
     flags=$(printf '%s\n' "$command" |
         sed -E "s#^[^ ]+ ##; s# -c( |\$)# #; s# -o [^ ]+# #; s# $source( |\$)# #")
-    if ! output=$(bash -c "\"\$1\" --quiet --warnings-as-errors='*' --checks=\"\$2\" \
-            --header-filter=\"\$3\" \"\$4\" -- \$5 $flags -Wdocumentation" \
-            _ "$CLANG_TIDY" "$CXX_CHECKS" "$CXX_FILTER" "$source" "$TARGET" 2>&1); then
+    # Through the cache, clang-tidy's flags begin with a compiler and end
+    # with "-c <source>", as a build's line does, which ctcache turns into
+    # the preprocessor's; clang-tidy leaves both out of the flags it reads.
+    local launcher="" compiler="" compile=""
+    if [ -n "$TIDY_CACHE" ]; then
+        launcher=$TIDY_CACHE compiler=$CLANG_CXX compile="-c $source"
+    fi
+    if ! output=$(bash -c "\$6 \"\$1\" --quiet --warnings-as-errors='*' --checks=\"\$2\" \
+            --header-filter=\"\$3\" \"\$4\" -- \$7 \$5 $flags -Wdocumentation \$8" \
+            _ "$CLANG_TIDY" "$CXX_CHECKS" "$CXX_FILTER" "$source" "$TARGET" "$launcher" "$compiler" "$compile" 2>&1); then
         printf '%s\n' "$output"
         return 1
     fi
@@ -128,7 +154,8 @@ COMMANDS=$(mktemp -d /tmp/prvsly-tidy-commands.XXXXXX)
 trap 'command rm -rf "$COMMANDS"' EXIT
 
 export -f check_source check_c_header
-export BOARD ROOT CLANG_TIDY CXX_CHECKS C_CHECKS CXX_FILTER C_FILTER TARGET COMMANDS
+export BOARD ROOT CLANG_TIDY CXX_CHECKS C_CHECKS CXX_FILTER C_FILTER TARGET COMMANDS TIDY_CACHE CLANG_CXX \
+    CTCACHE_KEEP_COMMENTS CTCACHE_DIR
 
 failed=0
 if [ ${#bar_sources[@]} -gt 0 ]; then

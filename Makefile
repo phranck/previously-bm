@@ -11,14 +11,16 @@
 #   make check        the gates on both Pis and the desktop: the modules'
 #                     dependencies, the Python's lint, the interface's lint
 #                     and types, clang-tidy and Doxygen; and the host tests'
-#                     coverage
+#                     coverage; make check-static, check-pi4, check-pi5,
+#                     check-desktop and check-coverage run one part of it
 #   make submodules   the submodules the build uses, cloned at their pins, and
 #                     no others
 #   make kit, web     the generated interface files (scripts/build/admin_kit.mk)
 #   make docs         the modules' interfaces as HTML in build/docs
 #   make card         the card's boot partition in build/card, with both
 #                     kernels built for release, once the tests pass, and
-#                     checked as make card-check checks it
+#                     checked as make card-check checks it; make card-files
+#                     makes it without make test first
 #   make card-check   checks build/card as a release: complete, its kernels
 #                     built from this tree's last commit and no test builds,
 #                     and every file a release is built from committed
@@ -48,7 +50,7 @@ include scripts/build/jobs.mk
 export PATH := $(PRVSLY_TOOLCHAIN_BIN):$(PATH)
 
 .DEFAULT_GOAL := all
-.PHONY: all $(PRVSLY_BOARDS) desktop test check docs submodules card card-check clean distclean print-toolchain-bin \
+.PHONY: all $(PRVSLY_BOARDS) desktop test check docs submodules card card-files card-check clean distclean print-toolchain-bin \
         print-toolchain-nm print-card-sources print-stdlib-submodules
 
 all: $(PRVSLY_BOARDS)
@@ -72,19 +74,40 @@ test:
 	@if [ -n "$$PRVSLY_ROMS" ]; then tests/desktop/run.py; else \
 		echo "PRVSLY_ROMS is not set: the desktop simulator's tests are left out."; fi
 
-# The gates read the test builds' code, the endpoints included, as tidy.sh
-# and docs.sh run each source with the flags of a build, and the kit's
-# headers have to be there for the sources that include them.
-check: $(foreach board,$(PRVSLY_BOARDS),$(call prvsly_libraries,$(board))) $(PRVSLY_TOOLCHAIN_GCC) $(PRVSLY_KIT_HEADERS)
+# make check is its parts, one after the other; CI runs each part in a job
+# of its own (.github/workflows/ci.yml). check-static: the modules'
+# dependencies, the build's tests, the Python's lint and the interface's.
+# check-pi4, check-pi5 and check-desktop: clang-tidy and Doxygen for one
+# board. check-coverage: the host tests' coverage.
+PRVSLY_CHECK_BOARDS := $(PRVSLY_BOARDS) desktop
+PRVSLY_CHECKS := check-static $(addprefix check-,$(PRVSLY_CHECK_BOARDS)) check-coverage
+.PHONY: $(PRVSLY_CHECKS)
+check: $(PRVSLY_CHECKS)
+
+check-static:
 	@python3 scripts/gates/depends.py
-	@python3 scripts/build/kernel_dependencies_test.py
 	@python3 scripts/build/submodules_test.py
 	@scripts/gates/lint.sh
 	@$(MAKE) --no-print-directory kit-lint
-	@for board in $(PRVSLY_BOARDS) desktop; do \
-		scripts/gates/tidy.sh $$board || exit 1; \
-		scripts/gates/docs.sh $$board || exit 1; \
-	done
+
+# The gates read the test builds' code, the endpoints included, as tidy.sh
+# and docs.sh run each source with the flags of a build, so a Pi's libraries
+# have to be built, and the kit's headers have to be there for the sources
+# that include them. The kernel makefile's own test builds with the Pi 4's
+# libraries.
+define prvsly_check_rules
+check-$(1): $(call prvsly_libraries,$(1)) $(PRVSLY_TOOLCHAIN_GCC) $(PRVSLY_KIT_HEADERS)
+	$(if $(filter pi4,$(1)),@python3 scripts/build/kernel_dependencies_test.py)
+	@scripts/gates/tidy.sh $(1)
+	@scripts/gates/docs.sh $(1)
+endef
+$(foreach board,$(PRVSLY_BOARDS),$(eval $(call prvsly_check_rules,$(board))))
+
+check-desktop: $(PRVSLY_KIT_HEADERS)
+	@scripts/gates/tidy.sh desktop
+	@scripts/gates/docs.sh desktop
+
+check-coverage:
 	@python3 scripts/gates/coverage.py
 
 docs:
@@ -122,6 +145,11 @@ prvsly_card_source = $(firstword $(subst =, ,$(1)))
 prvsly_card_place = $(lastword $(subst =, ,$(1)))
 
 card: test
+	@$(MAKE) --no-print-directory card-files
+
+# The card without make test first, for CI, which runs make test in a job
+# of its own.
+card-files:
 	$(if $(filter 1,$(PRVSLY_TEST_API)),$(error A card never has a test build; run make card without PRVSLY_TEST_API=1))
 	@$(MAKE) --no-print-directory $(PRVSLY_SUBMAKE_JOBS) $(PRVSLY_BOARDS) PRVSLY_TEST_API=0
 	@echo "  CARD  $(PRVSLY_CARD)"

@@ -40,8 +40,12 @@ CXXFLAGS := -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_BAR_WARNINGS) -iquote .
 THREAD_SANITIZER_FLAGS := -O2 -fsanitize=thread -pthread
 # PRVSLY_COVERAGE tells a test that stops a child process on purpose to
 # write the child's profile first (core/memory/span_at_test.cpp).
+# A test's program is linked with LDFLAGS; the coverage build's needs the
+# profile's runtime.
+LDFLAGS := -g
 ifeq ($(COVERAGE),1)
 CXXFLAGS += -fprofile-instr-generate -fcoverage-mapping -DPRVSLY_COVERAGE
+LDFLAGS += -fprofile-instr-generate
 endif
 HOST_TESTS := 1
 # The linker's flag that leaves out every section nothing reaches, for a
@@ -58,16 +62,23 @@ include scripts/build/previous_flags.mk
 include scripts/build/previous_patches.mk
 include scripts/build/lzma_sdk.mk
 include scripts/build/modules.mk
+include scripts/build/compiler_cache.mk
 # The kit's headers, which interface/nextstep/'s tests include.
 include scripts/build/kit.mk
 CXXFLAGS += $(PRVSLY_GENERATED_INCLUDE)
 
 TESTS := $(foreach module,$(MODULES),$($(module).tests))
 PROGRAMS := $(addprefix $(OUT)/,$(TESTS)) $(addprefix $(OUT)/,$(CUSTOM_TESTS))
-# A test is built again when any header of a module changes: one call
-# compiles and links all of a test's sources, which leaves no reliable
-# per-source dependency file, and rebuilding every test is cheap.
+# Each source of a test compiles to an object of that test's own, through
+# ccache where there is one (scripts/build/compiler_cache.mk), so a source
+# compiled before with the same flags, for this test or another, comes from
+# the cache. Each object also waits for every header of a module, so the
+# kit's generated headers exist before the first compile, and is built
+# again when one changes; its dependency file (-MMD) adds the other headers
+# it includes, the stubs' and the vendored projects' quoted ones among them.
 HEADERS := $(foreach module,$(MODULES),$(wildcard $(module)/*.hpp $(module)/*.h)) $(PRVSLY_KIT_HEADERS)
+OBJECTS := $(OUT)/objects
+DEPENDENCY_FLAGS := -MMD -MP
 
 # The sanitizer flags TEST asks for: AddressSanitizer and
 # UndefinedBehaviorSanitizer unless it names others.
@@ -76,13 +87,32 @@ sanitizers = $(if $(filter thread,$($(1).sanitizers)),$(THREAD_SANITIZER_FLAGS),
 # The objects of the vendored C sources TEST links (<test>.c_sources).
 c_objects = $(addprefix $(OUT)/,$($(1).c_sources:.c=.o))
 
+# The objects TEST compiles from its C++ sources, and the objects it names
+# among its sources, which rules of their own make.
+test_objects = $(patsubst %.cpp,$(OBJECTS)/$(1)/%.o,$(filter %.cpp,$($(1).sources)))
+named_objects = $(filter-out %.cpp,$($(1).sources))
+
+# A test's flags (<test>.flags) that only its link reads, and those its
+# compiles read.
+link_flag_patterns := -l% -L% -Wl,%
+link_flags = $(filter $(link_flag_patterns),$($(1).flags))
+compile_flags = $(filter-out $(link_flag_patterns),$($(1).flags))
+
 define test_rule
-$(OUT)/$(1): $($(1).sources) $(call c_objects,$(1)) $$(HEADERS)
+$(call test_objects,$(1)): $(OBJECTS)/$(1)/%.o: %.cpp $$(HEADERS)
 	@mkdir -p $$(dir $$@)
 	@echo "  CXX   $$@"
-	@$$(CXX) $$(CXXFLAGS) $(call sanitizers,$(1)) $($(1).flags) -o $$@ $($(1).sources) $(call c_objects,$(1))
+	@$$(call prvsly_compile,$$(CXX)) $$(CXXFLAGS) $(call sanitizers,$(1)) $(call compile_flags,$(1)) $$(DEPENDENCY_FLAGS) -c -o $$@ $$<
+
+$(OUT)/$(1): $(call test_objects,$(1)) $(call named_objects,$(1)) $(call c_objects,$(1))
+	@mkdir -p $$(dir $$@)
+	@echo "  LD    $$@"
+	@$$(CXX) $$(LDFLAGS) $(call sanitizers,$(1)) -o $$@ $(call test_objects,$(1)) $(call named_objects,$(1)) \
+		$(call c_objects,$(1)) $(call link_flags,$(1))
 endef
 $(foreach test,$(TESTS),$(eval $(call test_rule,$(test))))
+# The objects' dependency files, from their last compile.
+-include $(shell find $(OBJECTS) -name '*.d' 2>/dev/null)
 
 # A vendored C source, kept as its project has it, so compiled without the
 # bar's warnings (LZMA_SDK_CFLAGS, scripts/build/lzma_sdk.mk) and with the

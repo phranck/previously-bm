@@ -6,7 +6,8 @@
  * Core 0 starts everything in `Kernel::Start()`, step by step.
  * `Kernel::Run()` then hands core 1 the emulator and keeps core 0 for USB
  * devices coming and going, for watching that core 1 keeps going, for the
- * fan and, on the Pi 5, for the power button. What the emulator asks of
+ * fan, for the sound once HDMI's display is gone and, on the Pi 5, for the
+ * power button. What the emulator asks of
  * the machine (`host/`) is done by the kernel's parts: the settings, the
  * picture and sound (`host_av.hpp`), the input devices, the SCSI activity
  * LED (`gpio/activity.hpp`) and the log (`host_entry.cpp`).
@@ -31,9 +32,13 @@
 #include "boards/raspberry-pi/storage/card_devices.hpp"
 #include "core/concurrency/core_task.hpp"
 #include "core/watch/core1_watch.hpp"
-#include "core/watch/power_button.hpp"
+#include "core/watch/held_signal.hpp"
 #include "interface/admin-board/cached_board.hpp"
 #include "prvsly_test_api.h"
+
+#if RASPPI >= 5
+#include "boards/raspberry-pi/kernel/pi5_power_button.hpp"
+#endif
 
 #include <SDCard/emmc.h>
 #include <circle/actled.h>
@@ -193,7 +198,8 @@ public:
    * Then, between interrupts, it takes new USB devices, updates the SCSI
    * activity LED, wakes core 3 while the log has text or a due sync for the
    * file (`LogDevice::HasWork()`) and while the F12 menu's slow readings are
-   * due (`admin::CachedBoard::Due()`), watches core 1's beat and, on the Pi 5, the power button, whose press of 50 ms or more
+   * due (`admin::CachedBoard::Due()`), watches core 1's beat, moves the sound off HDMI once its display is gone
+   * (`Pi4Sound::FollowDisplay()`) and, on the Pi 5, watches the power button, whose press of 50 ms or more
    * logs `"Power button: Shut Down"` and asks the emulator to switch off,
    * sets the speed of the fan on the fan connector every 2 s by the SoC's
    * temperature core 3 took last (`Pi5Fan::Update()`), lets the CPU throttle switch the fan
@@ -529,7 +535,9 @@ private:
   input::Keyboards m_Keyboards;             ///< The USB keyboards.
   input::Mouse m_Mouse;                     ///< The USB mouse.
 #if RASPPI >= 5
-  PowerButton m_PowerButton;                ///< The Pi 5's power button; core 0 only.
+  /// The Pi 5's power button, a press once held for `kPi5PowerButtonDebounce`;
+  /// core 0 only.
+  HeldSignal m_PowerButton{kPi5PowerButtonDebounce};
   /// The fan on the fan connector, started by `StartFans()` and updated on
   /// core 0 by `Run()`; on a board without the connector it drives nothing.
   Pi5Fan m_Fan;

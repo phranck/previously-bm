@@ -6,9 +6,9 @@
 // choice, with a USB sound device and without; a USB sound device asked for,
 // with one plugged in and without; HDMI alone; the headphone jack on a board
 // with one and on one without; and how the sound follows a USB sound device
-// plugged in later, removed, and plugged into another socket, and the state
-// of the output playing (core/sound/sound_state.hpp) that each of these
-// leaves.
+// plugged in later, removed, and plugged into another socket; where the sound
+// goes once HDMI's display is gone; and the state of the output playing
+// (core/sound/sound_state.hpp) that each of these leaves.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -190,6 +190,17 @@ void TestOtherSocket() {
         "usb tries a USB sound device plugged into another socket as the first is removed");
 }
 
+void TestDisplayGone() {
+  Check(Tries(prvsly::DisplayGoneOrder(SoundChoice::Auto, kPi4), {SoundPort::HeadphoneJack}), kName,
+        "auto moves on to the headphone jack once HDMI's display is gone");
+  Check(Tries(prvsly::DisplayGoneOrder(SoundChoice::Auto, kNoJack), {}), kName,
+        "auto tries nothing else without a headphone jack, so HDMI plays on");
+  Check(Tries(prvsly::DisplayGoneOrder(SoundChoice::Hdmi, kPi4), {}), kName, "hdmi stays on HDMI as its display goes");
+  Check(Tries(prvsly::DisplayGoneOrder(SoundChoice::Headphones, kNoJack), {}), kName,
+        "headphones on a board without a jack stay on HDMI as its display goes");
+  Check(Tries(prvsly::DisplayGoneOrder(SoundChoice::Usb, kPi4), {}), kName, "usb never plays HDMI, so it tries nothing");
+}
+
 void TestTheStateFollowsTheBox() {
   const SoundState hdmi = prvsly::HdmiSoundState(kDisplayHdmi);
   const SoundState box = After(hdmi, SoundSwitchOrder(SoundChoice::Auto, kPi4Usb, false), kBox);
@@ -219,6 +230,7 @@ int main() {
   TestAppear();
   TestRemove();
   TestOtherSocket();
+  TestDisplayGone();
   TestTheStateFollowsTheBox();
   return prvsly::test::Finish();
 }

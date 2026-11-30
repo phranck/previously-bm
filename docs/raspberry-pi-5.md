@@ -12,7 +12,7 @@ With `video_driver=firmware`, the Pi 5 shows the firmware's framebuffer, which `
 
 ## Sound
 
-Sound goes to a USB sound device, and otherwise out over HDMI, on the port the display is plugged into (HDMI0 if both are), as `audio_out` in [raspberry-pi-4.md](raspberry-pi-4.md) says. A USB sound device plugged in or removed while NeXTSTEP runs switches the sound without a restart. The Pi 5 and Pi 500 have no headphone jack. Over HDMI the sound runs about 24 ms later than on the Pi 4, which keeps it clean on the Pi 5.
+Sound goes to a USB sound device, and otherwise out over HDMI, on the port the display is plugged into (HDMI0 if both are), as `audio_out` in [raspberry-pi-4.md](raspberry-pi-4.md) says. A USB sound device plugged in or removed while NeXTSTEP runs switches the sound without a restart. The Pi 5 and Pi 500 have no headphone jack, so the sound stays on HDMI when its display goes, and the log says `HDMI0: the display is gone` (or `HDMI1`). Over HDMI the sound runs about 24 ms later than on the Pi 4, which keeps it clean on the Pi 5.
 
 ## Fan
 

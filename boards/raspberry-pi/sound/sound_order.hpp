@@ -7,7 +7,8 @@
  * `Pi4Sound::Initialize()` (`sound_output.cpp`) tries the outputs in this
  * order as the Pi starts and keeps the first that plays, and
  * `Pi4Sound::Attach()` switches them as USB's plug and play finds a change.
- * Knows nothing of Circle, so `sound_order_test.cpp` tests it on the host.
+ * `Pi4Sound::FollowDisplay()` moves the sound off HDMI once its display is
+ * gone. Knows nothing of Circle, so `sound_order_test.cpp` tests it on the host.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -17,6 +18,7 @@
 
 #include "core/sound/sound_port.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <span>
@@ -174,6 +176,30 @@ constexpr SoundSwitch SoundSwitchOrder(SoundChoice choice, SoundBoard board, boo
     change.order = SoundOutputOrder(SoundChoice::Usb, board);
   }
   return change;
+}
+
+/**
+ * @brief Where the sound playing on HDMI moves once HDMI's display is gone.
+ * @param choice What `audio_out` asks for; see `SoundChoice` for each.
+ * @param board The outputs the board has.
+ * @return For `Auto`, the outputs `SoundOutputOrder()` tries after HDMI: the
+ *         headphone jack where the board has one. Nothing for the rest:
+ *         `Hdmi` asks for HDMI alone, `Headphones` plays HDMI only on a board
+ *         without a jack, and `Usb` never plays HDMI. HDMI plays on where
+ *         nothing is tried or nothing tried starts.
+ */
+constexpr SoundOrder DisplayGoneOrder(SoundChoice choice, SoundBoard board) {
+  SoundOrder order{};
+  if (choice != SoundChoice::Auto) {
+    return order;
+  }
+  const SoundOrder all = SoundOutputOrder(choice, board);
+  const auto after_hdmi = std::ranges::find(all.Tried(), SoundPort::Hdmi) + 1;
+  for (const SoundPort port : std::span{after_hdmi, all.Tried().end()}) {
+    order.ports.at(order.count) = port;
+    ++order.count;
+  }
+  return order;
 }
 
 }  // namespace prvsly

@@ -41,6 +41,8 @@ The driver is written from what the Linux `vc4` driver and the BCM2711 device tr
 
 With `auto` and `usb` the sound follows a USB sound device while NeXTSTEP runs, without a restart. A device plugged in, on any socket, takes the sound over, and the log names it by its product name, as `<name> sound, 48000 Hz`. Once it is removed, the log says `<name> removed`, and `auto` goes back to HDMI, then the headphone jack, while `usb` plays nothing until a device is plugged in again. The device has to play 48000 Hz, and one that doesn't start is tried again once it is plugged in again. With `hdmi` and `headphones` a USB sound device changes nothing.
 
+With `auto`, sound playing over HDMI moves to the headphone jack once the display has been gone for a second, and the log says `HDMI0: the display is gone` (or `HDMI1`) before it names the jack. A display unplugged, switched off or switched to another input counts as gone where it drops HDMI's hotplug signal. The sound stays on the jack when the display comes back. With `hdmi`, and on the Pi 400, which has no jack, the sound stays on HDMI and the log says only that the display is gone.
+
 ## Shut Down
 
 *Shut Down* asks the NeXT first by pressing its power key. The F12 menu's Power Off recognizes NeXTSTEP's Power panel and answers Turn It Off. A keyboard's power key leaves that panel for you to answer. The ROM monitor's "really power down?" also needs your answer. Once NeXTSTEP has shut down and the NeXT has switched itself off, the Pi halts the way Linux powers it off, so NeXTSTEP's disks stay clean. A NeXT that isn't switched off within two minutes leaves the Pi on. The Pi 4 B halts; unplug it, or connect GPIO3 to ground, to start it again.

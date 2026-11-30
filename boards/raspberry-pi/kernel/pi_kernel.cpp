@@ -456,6 +456,7 @@ void Kernel::Run() {
     // The activity output extends or ends the LED's pulse on this clock.
     m_ScsiActivity.Update(now);
     ReportCore1(watch.Look(m_Core1Beat.Count(), now));
+    m_Av.Sound().FollowDisplay(now);
 #if RASPPI >= 5
     if (m_PowerButton.Update(Pi5PowerButtonDown(), now)) {
       LogLine(kKernelLogSource, LogNotice) << "Power button: Shut Down";

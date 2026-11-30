@@ -1,12 +1,12 @@
 <div align="center">
 
-[![license](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgit.layered.work%2Fapi%2Fv1%2Frepos%2Fphranck%2Fpreviously-bm&query=%24.licenses%5B0%5D&label=license&style=flat&color=b266e6)](LICENSE)
-[![last commit](https://img.shields.io/gitea/last-commit/phranck/previously-bm/main?gitea_url=https%3A%2F%2Fgit.layered.work&label=last%20commit&style=flat&color=6986ff)](https://git.layered.work/phranck/previously-bm/commits/branch/main)
-[![issues](https://img.shields.io/gitea/issues/open/phranck/previously-bm?gitea_url=https%3A%2F%2Fgit.layered.work&label=issues&style=flat&color=15c0ea)](https://git.layered.work/phranck/previously-bm/issues)
-[![pull requests](https://img.shields.io/gitea/pull-requests/open/phranck/previously-bm?gitea_url=https%3A%2F%2Fgit.layered.work&label=pull%20requests&style=flat&color=00dfc0)](https://git.layered.work/phranck/previously-bm/pulls)
-[![languages](https://img.shields.io/gitea/languages/count/phranck/previously-bm?gitea_url=https%3A%2F%2Fgit.layered.work&label=languages&style=flat&color=70e55a)](https://git.layered.work/phranck/previously-bm)
-[![stars](https://img.shields.io/gitea/stars/phranck/previously-bm?gitea_url=https%3A%2F%2Fgit.layered.work&label=stars&style=flat&color=c2e74f)](https://git.layered.work/phranck/previously-bm)
-[![forks](https://img.shields.io/gitea/forks/phranck/previously-bm?gitea_url=https%3A%2F%2Fgit.layered.work&label=forks&style=flat&color=f6c24c)](https://git.layered.work/phranck/previously-bm/forks)
+[![license](https://img.shields.io/github/license/phranck/previously-bm?label=license&style=flat&color=b266e6)](LICENSE)
+[![last commit](https://img.shields.io/github/last-commit/phranck/previously-bm/main?label=last%20commit&style=flat&color=6986ff)](https://github.com/phranck/previously-bm/commits/main)
+[![issues](https://img.shields.io/github/issues/phranck/previously-bm?label=issues&style=flat&color=15c0ea)](https://github.com/phranck/previously-bm/issues)
+[![pull requests](https://img.shields.io/github/issues-pr/phranck/previously-bm?label=pull%20requests&style=flat&color=00dfc0)](https://github.com/phranck/previously-bm/pulls)
+[![languages](https://img.shields.io/github/languages/count/phranck/previously-bm?label=languages&style=flat&color=70e55a)](https://github.com/phranck/previously-bm)
+[![stars](https://img.shields.io/github/stars/phranck/previously-bm?label=stars&style=flat&color=c2e74f)](https://github.com/phranck/previously-bm)
+[![forks](https://img.shields.io/github/forks/phranck/previously-bm?label=forks&style=flat&color=f6c24c)](https://github.com/phranck/previously-bm/forks)
 
 <img src="https://previous.li/site/shots/readme-hero.png" alt="A gray circuit board and the NeXT cube rushing at each other, each trailing a smear, with a pressed Merge button and the cursor that pressed it between them, over the name Previously and the line about a Raspberry Pi that boots directly into NeXTSTEP." width="860">
 

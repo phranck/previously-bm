@@ -46,7 +46,7 @@ Without a hard disk in SCSI Disk 0, the NeXT on a new card stays in its ROM moni
 
 The F12 menu's *Disks* panel lists the NeXT's drives, and the group beside the list shows the drive chosen: the disk in it, and what it is.
 
-- **SCSI Disk 0 to 6**: each a hard disk, a CD-ROM or a floppy drive, or none, as its radio buttons choose, with a disk image. NeXTSTEP and OPENSTEP are installed on a hard disk image (a raw image of the whole disk). On the Pi an image can be as large as a file on the card's FAT32, which is 4 GiB less one byte. The NeXT sees such an image with its whole size and reads and writes it beyond 2 GiB at the right place, on a Pi 4 as on a Pi 5 ([#157](https://git.layered.work/phranck/previously-bm/issues/157)). A hard disk put into SCSI Disk 0 of a NeXT that starts from its ROM monitor also makes it start from that disk (the Startup panel's *Start From* chooses otherwise).
+- **SCSI Disk 0 to 6**: each a hard disk, a CD-ROM or a floppy drive, or none, as its radio buttons choose, with a disk image. NeXTSTEP and OPENSTEP are installed on a hard disk image (a raw image of the whole disk). On the Pi an image can be as large as a file on the card's FAT32, which is 4 GiB less one byte. The NeXT sees such an image with its whole size and reads and writes it beyond 2 GiB at the right place, on a Pi 4 as on a Pi 5 ([#157](https://github.com/phranck/previously-bm/issues/157)). A hard disk put into SCSI Disk 0 of a NeXT that starts from its ROM monitor also makes it start from that disk (the Startup panel's *Start From* chooses otherwise).
 - **Optical Drive 0, 1**: the NeXT Computer's magneto-optical drives, with optical disk images, each connected or not (*Drive Connected*).
 - **Floppy Drive**: the 2.88 MB floppy drive of the 68040 machines, connected or not.
 
@@ -145,9 +145,9 @@ Not emulated: sound input and the laser printer. With the NeXTdimension switched
 
 These are the figures measured on the project's test Pis, a Raspberry Pi 4 Model B and a Raspberry Pi 5, with NeXTSTEP 3.3. Each names the issue that records it. On any Pi, the Info panel shows how fast the NeXT runs.
 
-- Without a NeXTdimension, NeXTSTEP waiting in its Workspace runs at the real machine's speed on the Pi 4, as a NeXTcube ([#209](https://git.layered.work/phranck/previously-bm/issues/209)), and on the Pi 5 ([#199](https://git.layered.work/phranck/previously-bm/issues/199)).
-- With a NeXTdimension, its i860 rests while it only waits, and NeXTSTEP then runs at the real machine's speed on both Pis. While the board draws, the NeXT's CPU keeps step with the emulated i860, so a window dragged to and fro runs at about 46 percent of the real machine's speed on the Pi 4 and at its full speed on the Pi 5 ([#207](https://git.layered.work/phranck/previously-bm/issues/207)).
-- Work that reads or writes the disk a lot, such as NeXTSTEP's file system check, runs slower than the real machine. [#20](https://git.layered.work/phranck/previously-bm/issues/20) holds the figures and the work on it.
+- Without a NeXTdimension, NeXTSTEP waiting in its Workspace runs at the real machine's speed on the Pi 4, as a NeXTcube ([#209](https://github.com/phranck/previously-bm/issues/209)), and on the Pi 5 ([#199](https://github.com/phranck/previously-bm/issues/199)).
+- With a NeXTdimension, its i860 rests while it only waits, and NeXTSTEP then runs at the real machine's speed on both Pis. While the board draws, the NeXT's CPU keeps step with the emulated i860, so a window dragged to and fro runs at about 46 percent of the real machine's speed on the Pi 4 and at its full speed on the Pi 5 ([#207](https://github.com/phranck/previously-bm/issues/207)).
+- Work that reads or writes the disk a lot, such as NeXTSTEP's file system check, runs slower than the real machine. [#20](https://github.com/phranck/previously-bm/issues/20) holds the figures and the work on it.
 
 ## Display
 
@@ -179,7 +179,7 @@ The NeXT can open connections to the outside, but no other computer can open one
 
 The web UI's *Terminal* is the one way in: it opens a shell on the NeXT in the browser. The admin connects to NeXTSTEP's Telnet server through SLiRP and passes on what is typed and what the NeXT answers. The Terminal is there only while the NeXT's Ethernet is plugged in, and only a browser signed in to the admin opens it. It asks for the user name first, and NeXTSTEP then asks for the password where the account has one. The shell is told the window's size, and again whenever the window is resized. One Terminal is open at a time. `logout` ends it, and so does signing out of the admin or setting a new admin password, within a second. It has no time limit, however long it stays quiet.
 
-On the test Pis, a Raspberry Pi 4 Model B and a Raspberry Pi 5, the NeXT reaches this network as NeXTSTEP starts: packets pass both ways through SLiRP, and Previous's NetInfo and NFS servers run ([#48](https://git.layered.work/phranck/previously-bm/issues/48)).
+On the test Pis, a Raspberry Pi 4 Model B and a Raspberry Pi 5, the NeXT reaches this network as NeXTSTEP starts: packets pass both ways through SLiRP, and Previous's NetInfo and NFS servers run ([#48](https://github.com/phranck/previously-bm/issues/48)).
 
 ## Networking and the web UI
 

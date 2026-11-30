@@ -6,7 +6,7 @@
  * A setting comes from `cmdline.txt` or from `PRVSLY_SETTINGS_FILE`, where
  * the F12 menu saves it (`interface/f12/front/menu_front.cpp`) and which wins over
  * `cmdline.txt` (`core/settings/settings_table.hpp` reads and writes both).
- * The kernel, the network's start, the emulator and the video layer read it.
+ * The kernel, the network's start, the emulator and the video layer read a setting.
  * A value holds at most `127` characters (`SettingsTable::kValueLengthMax`).
  * This header is C, so C and C++ share one definition of each.
  *

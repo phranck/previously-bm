@@ -183,8 +183,8 @@ void TestCooling() {
   };
   Check(slider(target, f12::Setting::FanTarget, "Target", f12::Enabled::FanHold, "40 °C", "80 °C"), kName,
         "the target, a slider from 40 °C to 80 °C in steps of 5 °C, usable while the fan holds a temperature");
-  Check(slider(on, f12::Setting::FanOnTemp, "On", f12::Enabled::FanOnOff, "40 °C", "80 °C") &&
-            slider(off, f12::Setting::FanOffTemp, "Off", f12::Enabled::FanOnOff, "35 °C", "75 °C"),
+  Check(slider(on, f12::Setting::FanOnTemp, "On at", f12::Enabled::FanOnOff, "40 °C", "80 °C") &&
+            slider(off, f12::Setting::FanOffTemp, "Off at", f12::Enabled::FanOnOff, "35 °C", "75 °C"),
         kName, "On from 40 °C to 80 °C and Off from 35 °C to 75 °C, usable while the fan switches on and off");
 }
 

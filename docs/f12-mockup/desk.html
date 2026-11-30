@@ -672,8 +672,8 @@ slider("fan-target", fanSteps(40), 55, "fan-target-figure");
 slider("fan-on-temp", fanSteps(40), 60, "fan-on-temp-figure");
 slider("fan-off-temp", fanSteps(35), 55, "fan-off-temp-figure");
 byId("fan-target").says = "Target";
-byId("fan-on-temp").says = "On";
-byId("fan-off-temp").says = "Off";
+byId("fan-on-temp").says = "On at";
+byId("fan-off-temp").says = "Off at";
 /* The target is usable while the fan holds a temperature and On and Off while
    it switches, each figure gray while its slider is disabled
    (Enabled::FanHold and Enabled::FanOnOff in interface/f12/menu_structure.hpp). */

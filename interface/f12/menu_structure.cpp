@@ -580,14 +580,14 @@ constexpr std::array kFan{
             .effect = Effect::AtOnce,
             .options = kFanTemps,
             .ticks = kFanTempTicks,
-            .unit = "On",
+            .unit = "On at",
             .enabled = Enabled::FanOnOff},
     Control{.kind = Kind::Slider,
             .setting = Setting::FanOffTemp,
             .effect = Effect::AtOnce,
             .options = kFanOffTemps,
             .ticks = kFanOffTempTicks,
-            .unit = "Off",
+            .unit = "Off at",
             .enabled = Enabled::FanOnOff},
 };
 /// The Cooling panel's one group, the fan.

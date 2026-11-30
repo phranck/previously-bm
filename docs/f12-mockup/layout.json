@@ -2201,7 +2201,7 @@
       30
      ],
      "key": "FanOnTemp",
-     "text": "On",
+     "text": "On at",
      "words": [
       "40 °C",
       "45 °C",
@@ -2244,7 +2244,7 @@
       30
      ],
      "key": "FanOffTemp",
-     "text": "Off",
+     "text": "Off at",
      "words": [
       "35 °C",
       "40 °C",

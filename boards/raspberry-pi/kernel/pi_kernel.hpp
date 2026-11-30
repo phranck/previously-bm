@@ -195,8 +195,8 @@ public:
    * file (`LogDevice::HasWork()`) and while the F12 menu's slow readings are
    * due (`admin::CachedBoard::Due()`), watches core 1's beat and, on the Pi 5, the power button, whose press of 50 ms or more
    * logs `"Power button: Shut Down"` and asks the emulator to switch off,
-   * sets the speed of the fan on the fan connector by the SoC's temperature
-   * every 4 s (`Pi5Fan::Update()`), lets the CPU throttle switch the fan
+   * sets the speed of the fan on the fan connector every 2 s by the SoC's
+   * temperature core 3 took last (`Pi5Fan::Update()`), lets the CPU throttle switch the fan
    * `gpiofanpin` names, where the fan connector does not drive that pin
    * (`CCPUThrottle::Update()`), and runs the jobs queued for the worker
    * cores (`Workers`).
@@ -349,7 +349,7 @@ private:
   /**
    * @brief Mounts the card from the medium the Pi started from, reads
    *        `/previously.cfg`, stores what core 0 reads of it once core 1
-   *        runs (`utcp`, `fan` and `fan_on_temp`) and starts the SCSI activity LED where
+   *        runs (`utcp`, and the fan's `fan`, `fan_target`, `fan_on_temp` and `fan_off_temp`) and starts the SCSI activity LED where
    *        `scsi_led_gpio` names a free header pin.
    *
    * The log hears `"Boot mode "` and the bootloader's `boot-mode`, or
@@ -415,7 +415,7 @@ private:
    *        stored the fan's settings.
    *
    * On a board with a fan connector (`prvsly_fan_connector()`) the fan's PWM
-   * starts and looks at the SoC's temperature once (`Pi5Fan`). The CPU
+   * starts, at the stored mode's start level (`Pi5Fan::Start()`). The CPU
    * throttle switches the fan where `gpiofanpin` names a pin and that pin is
    * not the one the fan connector's PWM drives. Without either, nothing
    * drives a fan.
@@ -492,8 +492,7 @@ private:
   /// Without an operating system asking for more, the firmware leaves the
   /// ARM at its lowest clock; this sets the highest when it is constructed,
   /// before the SD card and Wi-Fi take their clocks. The firmware still
-  /// slows it down if the chip gets too hot. It reads the SoC's temperature
-  /// for `m_Fan`. It has a fan only where `gpiofanpin` names one, and
+  /// slows it down if the chip gets too hot. It has a fan only where `gpiofanpin` names one, and
   /// `Run()` calls `Update()` only then (`m_bThrottleSwitchesFan`), which
   /// with a fan switches the fan and leaves the clock alone; without a fan
   /// it would slow the CPU down at `socmaxtemp`.

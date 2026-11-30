@@ -504,13 +504,41 @@ bool SetSetting(const char *name, const char *value) {
 }
 
 /**
+ * @brief Writes the fan's four settings as the Cooling panel chose them, and
+ *        stores them for the kernel once all four are set.
+ *
+ * All four are written on any change, because a change of one slider can move
+ * another (`FollowFanChange()`), and a `fan_target` or `fan_off_temp` the file
+ * doesn't hold yet would otherwise be read back from the older settings. The
+ * kernel drives the fan on its own core and reads what is stored
+ * (`core/cooling/fan_settings.hpp`), never the settings.
+ *
+ * @param setting The settings the panel chose (`ChosenFanSetting()`).
+ */
+void WriteFanSetting(const FanSetting &setting) {
+  TextLine target;
+  target << setting.target_c;
+  TextLine on;
+  on << setting.on_c;
+  TextLine off;
+  off << setting.off_c;
+  const bool written = SetSetting(PRVSLY_SETTING_FAN, FanModeValue(setting.mode)) &&
+                       SetSetting(PRVSLY_SETTING_FAN_TARGET, target.CString()) &&
+                       SetSetting(PRVSLY_SETTING_FAN_ON_TEMP, on.CString()) &&
+                       SetSetting(PRVSLY_SETTING_FAN_OFF_TEMP, off.CString());
+  if (written) {
+    StoreFanSetting(setting);
+  }
+}
+
+/**
  * @brief Puts a change of one of Previously's own settings into effect as
  *        it is made: the picture's size and the display's mode at once, the
  *        volume at once and kept by the emulator, the sound's output, the
  *        boot screen and how long it stands, the web UI (the `admin` setting), its address at each
- *        start (`admin_address`), UTCP (`utcp`), the fan's mode (`fan`) and
- *        switch-on temperature (`fan_on_temp`) at the kernel's next look at
- *        the temperature, and the time zone for the next start. A change of an admin password entry brings the password's
+ *        start (`admin_address`), UTCP (`utcp`), the fan's mode and
+ *        temperatures at the kernel's next look at the temperature
+ *        (`WriteFanSetting()`), and the time zone for the next start. A change of an admin password entry brings the password's
  *        rule back under New Password while no request runs, and is saved
  *        nowhere. The NeXT's settings, the connection and the Wi-Fi file wait
  *        for the menu to close (`Finish()`), as a network chosen from the
@@ -533,24 +561,12 @@ void ApplyChange(Setting changed) {
         SetUtcpOpen(values.On(changed));
       }
       break;
-    case Setting::Fan: {
-      // The kernel drives the fan on its own core and reads what is stored
-      // there (`core/cooling/fan_settings.hpp`), never the setting.
-      const char *mode = FanValue(values.Choice(changed));
-      if (SetSetting(PRVSLY_SETTING_FAN, mode)) {
-        SetFanMode(FanModeFromSetting(mode));
-      }
+    case Setting::Fan:
+    case Setting::FanTarget:
+    case Setting::FanOnTemp:
+    case Setting::FanOffTemp:
+      WriteFanSetting(ChosenFanSetting(values));
       break;
-    }
-    case Setting::FanOnTemp: {
-      const int celsius = FanOnTempValue(values.Choice(changed));
-      TextLine degrees;
-      degrees << celsius;
-      if (SetSetting(PRVSLY_SETTING_FAN_ON_TEMP, degrees.CString())) {
-        SetFanOnTemp(celsius);
-      }
-      break;
-    }
     case Setting::TimeZone: {
       TextLine minutes;
       minutes << TimeZoneMinutes(values.Choice(changed));
@@ -616,9 +632,11 @@ void ShowPreviouslySettings() {
   values.SetChoice(Setting::Output,
                    OutputChoice(prvsly_setting_text(PRVSLY_SETTING_AUDIO_OUT, PRVSLY_SETTING_AUDIO_OUT_DEFAULT)));
   values.SetChoice(Setting::Volume, VolumeChoice(prvsly_next_volume()));
-  values.SetChoice(Setting::Fan, FanChoice(prvsly_setting_text(PRVSLY_SETTING_FAN, PRVSLY_SETTING_FAN_DEFAULT)));
-  values.SetChoice(Setting::FanOnTemp,
-                   FanOnTempChoice(prvsly_setting_int(PRVSLY_SETTING_FAN_ON_TEMP, PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT)));
+  ShowFanSetting(ReadFanSetting({.mode = prvsly_setting_text(PRVSLY_SETTING_FAN, nullptr),
+                                 .target = prvsly_setting_text(PRVSLY_SETTING_FAN_TARGET, nullptr),
+                                 .on = prvsly_setting_text(PRVSLY_SETTING_FAN_ON_TEMP, nullptr),
+                                 .off = prvsly_setting_text(PRVSLY_SETTING_FAN_OFF_TEMP, nullptr)}),
+                 values);
 }
 
 /** @brief Fills the Machine panel's ARM switch from the card's `config.txt`
@@ -666,6 +684,7 @@ Next NextOf(const Outcome &outcome) {
         ShowRomInUse();
       }
       FollowDriveChange(outcome.setting, s_Menu.values, s_Menu.drives);
+      FollowFanChange(outcome.setting, s_Menu.values);
       s_Menu.network.Follow(outcome.setting, s_Menu.values);
       ApplyChange(outcome.setting);
       return Next::Draw;

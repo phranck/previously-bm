@@ -12,6 +12,7 @@
 
 #include "interface/f12/menu_structure.hpp"
 
+#include "core/cooling/fan_policy.hpp"
 #include "core/memory/span_at.hpp"
 #include "core/network/wifi_config.hpp"
 #include "core/network/wifi_scan.hpp"
@@ -537,31 +538,57 @@ constexpr std::array kAdministrationGroups{
 
 // --- Cooling ----------------------------------------------------------------
 
-/// How the fan runs, in the order `FanValue()` in `menu_settings.hpp` writes
-/// them: at intervals, full above the switch-on temperature and off below
-/// it, or all the time, slowly below it and full above it.
-constexpr std::array<std::string_view, 2> kFanModes{"Interval", "Continuous"};
-/// The temperatures the fan switches on or speeds up at, as the slider's
-/// figure says them: `PRVSLY_FAN_ON_TEMP_MIN` to `PRVSLY_FAN_ON_TEMP_MAX`
-/// degrees Celsius, a step each `PRVSLY_FAN_ON_TEMP_STEP`.
-constexpr std::array<std::string_view, 9> kFanOnTemps{"40 °C", "45 °C", "50 °C", "55 °C", "60 °C",
-                                                      "65 °C", "70 °C", "75 °C", "80 °C"};
-static_assert(static_cast<int>(kFanOnTemps.size()) ==
-                  ((PRVSLY_FAN_ON_TEMP_MAX - PRVSLY_FAN_ON_TEMP_MIN) / PRVSLY_FAN_ON_TEMP_STEP) + 1,
+/// How the fan runs, in `FanMode`'s order: always on, its speed holding the
+/// target temperature, or full at the switch-on temperature and off at the
+/// switch-off one.
+constexpr std::array<std::string_view, 2> kFanModes{"Hold Temperature", "On/Off"};
+static_assert(static_cast<int>(FanMode::Hold) == 0 && static_cast<int>(FanMode::OnOff) == 1,
+              "the radio buttons in FanMode's order");
+/// The temperatures the target and the switch-on temperature take, as their
+/// sliders' figures say them: `PRVSLY_FAN_TEMP_MIN` to `PRVSLY_FAN_TEMP_MAX`
+/// degrees Celsius, a step each `PRVSLY_FAN_TEMP_STEP`.
+constexpr std::array<std::string_view, 9> kFanTemps{"40 °C", "45 °C", "50 °C", "55 °C", "60 °C",
+                                                    "65 °C", "70 °C", "75 °C", "80 °C"};
+static_assert(static_cast<int>(kFanTemps.size()) == ((PRVSLY_FAN_TEMP_MAX - PRVSLY_FAN_TEMP_MIN) / PRVSLY_FAN_TEMP_STEP) + 1,
               "a step for each temperature the setting takes");
-/// Their tick marks: the lowest, the default and the highest.
-constexpr std::array<std::string_view, 9> kFanOnTempTicks{"40", "", "", "", "60", "", "", "", "80"};
+/// Their tick marks: the lowest, the middle and the highest.
+constexpr std::array<std::string_view, 9> kFanTempTicks{"40", "", "", "", "60", "", "", "", "80"};
+/// The temperatures the switch-off temperature takes, as its slider's figure
+/// says them: `PRVSLY_FAN_OFF_TEMP_MIN` to `PRVSLY_FAN_OFF_TEMP_MAX` degrees
+/// Celsius, a step each `PRVSLY_FAN_TEMP_STEP`.
+constexpr std::array<std::string_view, 9> kFanOffTemps{"35 °C", "40 °C", "45 °C", "50 °C", "55 °C",
+                                                       "60 °C", "65 °C", "70 °C", "75 °C"};
+static_assert(static_cast<int>(kFanOffTemps.size()) ==
+                  ((PRVSLY_FAN_OFF_TEMP_MAX - PRVSLY_FAN_OFF_TEMP_MIN) / PRVSLY_FAN_TEMP_STEP) + 1,
+              "a step for each temperature the setting takes");
+/// Their tick marks: the lowest, the middle and the highest.
+constexpr std::array<std::string_view, 9> kFanOffTempTicks{"35", "", "", "", "55", "", "", "", "75"};
 
-/// How the fan runs as radio buttons, and the temperature it speeds up at as
-/// a slider, both of which the Pi takes at once.
+/// How the fan runs as radio buttons, and its temperatures as sliders, each
+/// usable in the mode that reads it. The Pi takes every change at once.
 constexpr std::array kFan{
     Control{.kind = Kind::Radio, .setting = Setting::Fan, .effect = Effect::AtOnce, .options = kFanModes},
     Control{.kind = Kind::Slider,
+            .setting = Setting::FanTarget,
+            .effect = Effect::AtOnce,
+            .options = kFanTemps,
+            .ticks = kFanTempTicks,
+            .unit = "Target",
+            .enabled = Enabled::FanHold},
+    Control{.kind = Kind::Slider,
             .setting = Setting::FanOnTemp,
             .effect = Effect::AtOnce,
-            .options = kFanOnTemps,
-            .ticks = kFanOnTempTicks,
-            .unit = "°C"},
+            .options = kFanTemps,
+            .ticks = kFanTempTicks,
+            .unit = "On",
+            .enabled = Enabled::FanOnOff},
+    Control{.kind = Kind::Slider,
+            .setting = Setting::FanOffTemp,
+            .effect = Effect::AtOnce,
+            .options = kFanOffTemps,
+            .ticks = kFanOffTempTicks,
+            .unit = "Off",
+            .enabled = Enabled::FanOnOff},
 };
 /// The Cooling panel's one group, the fan.
 constexpr std::array kCoolingGroups{

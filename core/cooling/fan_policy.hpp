@@ -1,17 +1,16 @@
 /**
  * @file fan_policy.hpp
- * @brief How fast the fan on a board's fan connector runs, from the SoC's
- *        temperature and the `fan` and `fan_on_temp` settings.
+ * @brief The settings of the fan on a board's fan connector: how it runs and
+ *        at which temperatures, read from the `fan`, `fan_target`,
+ *        `fan_on_temp` and `fan_off_temp` settings.
  *
- * The Pi's kernel looks at the SoC's temperature every `4` s on a board with
- * a fan connector (`prvsly_fan_connector()` in `host/system.h`), asks
- * `NextFanLevel()` for the fan's level and drives the fan with
- * `FanDuty()` (`Pi5Fan::Update()` in
- * `boards/raspberry-pi/kernel/pi5_fan.cpp`). The levels and the duty
- * follow Raspberry Pi's Linux, whose device tree gives the Pi 5's fan the
- * cooling levels `0`, `75`, `125`, `175` and `250` of `255`
- * (`arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b.dts:390` to `:400` of
- * `rpi-6.12.y`, as issue #258 lists it).
+ * The Pi's kernel reads them as it starts (`Kernel::StartCard()` in
+ * `boards/raspberry-pi/kernel/pi_kernel.cpp`) and the F12 menu as it opens
+ * and on each change in its Cooling panel (`interface/f12/front/menu_front.cpp`).
+ * Both read through `ReadFanSetting()`, which also takes over the values the
+ * Cooling panel wrote before it had two modes, `PRVSLY_FAN_INTERVAL` and
+ * `PRVSLY_FAN_CONTINUOUS`. `core/cooling/fan_regulator.hpp` sets the fan's
+ * speed by what was read.
  *
  * Pure computation, so the host tests (`core/cooling/cooling_test.cpp`)
  * cover it.
@@ -24,115 +23,96 @@
 
 #include "core/settings/settings.h"
 
+#include <cstdint>
 #include <string_view>
 
 namespace prvsly {
 
 /** @brief How the fan runs, the `fan` setting (`PRVSLY_SETTING_FAN`). */
-enum class FanMode {
-  /// In bursts, `PRVSLY_FAN_INTERVAL`, the default: at full speed above the
-  /// switch-on temperature, stopped at or below it less
-  /// `PRVSLY_FAN_HYSTERESIS_C`, and as it was in between.
-  Interval,
-  /// All the time, `PRVSLY_FAN_CONTINUOUS`: at full speed above the
-  /// switch-on temperature, slowly at or below it less
-  /// `PRVSLY_FAN_HYSTERESIS_C`, and as it was in between.
-  Continuous,
+enum class FanMode : std::uint8_t {
+  /// Hold a temperature, `PRVSLY_FAN_HOLD`, the default: the fan always runs,
+  /// at the speed `FanRegulator` finds holds `FanSetting::target_c`.
+  Hold,
+  /// On and off, `PRVSLY_FAN_ON_OFF`: the fan runs at full speed from
+  /// `FanSetting::on_c`, stops at `FanSetting::off_c`, and stays as it was in
+  /// between.
+  OnOff,
 };
 
-/** @brief How fast the fan runs. */
-enum class FanLevel {
-  Off,   ///< Stopped: a duty of `0`.
-  Slow,  ///< Linux's lowest cooling level, `kFanSlowLevel` of `kFanLevelMax`.
-  Full,  ///< At full speed: the whole of the PWM's range.
-};
-
-/// The slow level's share of the range, in Linux's cooling levels: `75`,
-/// the lowest level above `0` that Raspberry Pi's Linux gives the Pi 5's fan
-/// (see above), about 29 % of the range.
-inline constexpr unsigned kFanSlowLevel = 75;
-/// The level that stands for the whole range: `255`, against which the
-/// device tree's cooling levels count.
-inline constexpr unsigned kFanLevelMax = 255;
-
 /**
- * @brief Reads the `fan` setting.
- * @param text The setting's value: `PRVSLY_FAN_CONTINUOUS`, `"continuous"`,
- *        gives `FanMode::Continuous`; every other text, `PRVSLY_FAN_INTERVAL`,
- *        an empty one and one the reader doesn't know among them, gives
- *        `FanMode::Interval`, `PRVSLY_SETTING_FAN_DEFAULT`.
- * @return The mode.
- */
-[[nodiscard]] FanMode FanModeFromSetting(std::string_view text);
-
-/**
- * @brief Reads the `fan_on_temp` setting.
- * @param celsius The setting as a whole number of degrees Celsius, as
- *        `SettingsStore::Integer()` reads it; any number.
- * @return @p celsius where it is from `PRVSLY_FAN_ON_TEMP_MIN`, `40`, to
- *         `PRVSLY_FAN_ON_TEMP_MAX`, `80`; `PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT`,
- *         `60`, for any other.
- */
-[[nodiscard]] int FanOnTempFromSetting(int celsius);
-
-/**
- * @brief The fan's level before the first look at the temperature.
- * @param mode How the fan runs.
- * @return `FanLevel::Off` for `FanMode::Interval`, `FanLevel::Slow` for
- *         `FanMode::Continuous`.
- */
-[[nodiscard]] FanLevel FanStartLevel(FanMode mode);
-
-/**
- * @brief The two settings a look at the temperature goes by, together, so
- *        the switch-on temperature and the SoC's temperature can't trade
- *        places in a call.
+ * @brief The fan's four settings, read and checked, together, so no
+ *        temperature can take another's place in a call.
+ *
+ * `ReadFanSetting()` makes one from the settings, and makes sure each
+ * temperature is in its range and `off_c` is below `on_c`.
  */
 struct FanSetting {
-  /// How the fan runs, the `fan` setting; `FanMode::Interval`,
-  /// `PRVSLY_SETTING_FAN_DEFAULT`, unless set.
-  FanMode mode = FanMode::Interval;
-  /// The `fan_on_temp` setting in whole degrees Celsius as
-  /// `SettingsStore::Integer()` reads it, any number, which
-  /// `FanOnTempFromSetting()` takes; `PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT`,
-  /// `60`, unless set.
-  int on_temp_c = PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT;
+  /// How the fan runs: `FanMode::Hold`, `PRVSLY_SETTING_FAN_DEFAULT`, unless set.
+  FanMode mode = FanMode::Hold;
+  /// The temperature `FanMode::Hold` holds, in whole degrees Celsius,
+  /// `PRVSLY_FAN_TEMP_MIN` to `PRVSLY_FAN_TEMP_MAX`:
+  /// `PRVSLY_SETTING_FAN_TARGET_DEFAULT`, `55`, unless set.
+  int target_c = PRVSLY_SETTING_FAN_TARGET_DEFAULT;
+  /// The temperature `FanMode::OnOff` switches the fan on at, in whole degrees
+  /// Celsius, `PRVSLY_FAN_TEMP_MIN` to `PRVSLY_FAN_TEMP_MAX`:
+  /// `PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT`, `60`, unless set.
+  int on_c = PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT;
+  /// The temperature `FanMode::OnOff` switches the fan off at, in whole
+  /// degrees Celsius, `PRVSLY_FAN_OFF_TEMP_MIN` to `PRVSLY_FAN_OFF_TEMP_MAX`
+  /// and below `on_c`: `on_c` less `PRVSLY_FAN_HYSTERESIS_C`, `55`, unless set.
+  int off_c = PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT - PRVSLY_FAN_HYSTERESIS_C;
+
+  /**
+   * @brief Whether two settings are the same in every field.
+   * @param other The other setting.
+   * @return `true` where mode and all three temperatures agree.
+   */
+  [[nodiscard]] constexpr bool operator==(const FanSetting &other) const = default;
 };
 
 /**
- * @brief The fan's level after one look at the SoC's temperature.
- *
- * Above the switch-on temperature the fan runs at full speed. At or below it
- * less `PRVSLY_FAN_HYSTERESIS_C`, `5` C, it runs at the mode's low level,
- * `FanStartLevel()`. In between it stays at full speed where it ran at full
- * speed, and at the mode's low level otherwise, so a fan that ran slowly in
- * `FanMode::Continuous` stops there once the mode becomes `FanMode::Interval`.
- *
- * @param setting How the fan runs and its switch-on temperature.
- * @param temperature_c The SoC's temperature in whole degrees Celsius, as
- *        `CCPUThrottle::GetTemperature()` gives it; any number.
- * @param previous The level before this look, `FanStartLevel()` at the
- *        first.
- * @return The new level.
+ * @brief The fan's settings as text, as a settings file or the command line
+ *        holds them, each `nullptr` where it isn't set.
  */
-[[nodiscard]] FanLevel NextFanLevel(const FanSetting &setting, int temperature_c, FanLevel previous);
+struct FanSettingTexts {
+  /// The `fan` setting (`PRVSLY_SETTING_FAN`); `nullptr` unless set.
+  const char *mode = nullptr;
+  /// The `fan_target` setting (`PRVSLY_SETTING_FAN_TARGET`); `nullptr` unless set.
+  const char *target = nullptr;
+  /// The `fan_on_temp` setting (`PRVSLY_SETTING_FAN_ON_TEMP`); `nullptr` unless set.
+  const char *on = nullptr;
+  /// The `fan_off_temp` setting (`PRVSLY_SETTING_FAN_OFF_TEMP`); `nullptr` unless set.
+  const char *off = nullptr;
+};
 
 /**
- * @brief The PWM's duty for a level.
- * @param level The fan's level.
- * @param range The PWM's range, the duty of a fan at full speed; any number.
- * @return `0` for `FanLevel::Off`; @p range for `FanLevel::Full`; for
- *         `FanLevel::Slow`, `kFanSlowLevel` of `kFanLevelMax` of @p range,
- *         rounded to the nearest whole number, `611` of a range of `2078`.
+ * @brief Reads the fan's settings, and takes over the older values.
+ *
+ * - `mode`: `PRVSLY_FAN_ON_OFF` and the older `PRVSLY_FAN_INTERVAL` give
+ *   `FanMode::OnOff`; every other text, `PRVSLY_FAN_HOLD` and the older
+ *   `PRVSLY_FAN_CONTINUOUS` among them, and none give `FanMode::Hold`.
+ * - `on`: a whole number from `PRVSLY_FAN_TEMP_MIN` to `PRVSLY_FAN_TEMP_MAX`
+ *   stays; anything else is `PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT`.
+ * - `target`: the same range; anything else is the switch-on temperature where
+ *   `mode` is `PRVSLY_FAN_CONTINUOUS`, which held it, and
+ *   `PRVSLY_SETTING_FAN_TARGET_DEFAULT` otherwise.
+ * - `off`: a whole number from `PRVSLY_FAN_OFF_TEMP_MIN` to
+ *   `PRVSLY_FAN_OFF_TEMP_MAX` below the switch-on temperature stays; anything
+ *   else is the switch-on temperature less `PRVSLY_FAN_HYSTERESIS_C`, where
+ *   the older `PRVSLY_FAN_INTERVAL` switched the fan off.
+ *
+ * @param texts The four settings as text, each `nullptr` where not set.
+ * @return The setting, every temperature in its range and `off_c` below `on_c`.
  */
-[[nodiscard]] unsigned FanDuty(FanLevel level, unsigned range);
+[[nodiscard]] FanSetting ReadFanSetting(const FanSettingTexts &texts);
 
 /**
- * @brief The level's name in the log.
- * @param level The fan's level.
- * @return `"off"`, `"slow"` or `"full"`.
+ * @brief The `fan` setting's value for a mode, as the Cooling panel writes it.
+ * @param mode How the fan runs.
+ * @return `PRVSLY_FAN_HOLD` for `FanMode::Hold`, `PRVSLY_FAN_ON_OFF` for
+ *         `FanMode::OnOff`.
  */
-[[nodiscard]] std::string_view FanLevelName(FanLevel level);
+[[nodiscard]] const char *FanModeValue(FanMode mode);
 
 }  // namespace prvsly
 

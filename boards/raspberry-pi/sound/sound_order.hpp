@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <span>
 
 namespace prvsly {
@@ -197,6 +198,40 @@ constexpr SoundOrder DisplayGoneOrder(SoundChoice choice, SoundBoard board) {
   const auto after_hdmi = std::ranges::find(all.Tried(), SoundPort::Hdmi) + 1;
   for (const SoundPort port : std::span{after_hdmi, all.Tried().end()}) {
     order.ports.at(order.count) = port;
+    ++order.count;
+  }
+  return order;
+}
+
+/** @brief What plays as a display comes. */
+struct SoundPlaying {
+  /// The output playing; `std::nullopt`, the default, where nothing plays.
+  std::optional<SoundPort> port;
+  /// `true` where HDMI plays on the port the display came into; `false`, the
+  /// default, where it plays on the other port or another output plays.
+  bool on_display = false;
+};
+
+/**
+ * @brief Where the sound moves as a display comes into an HDMI port.
+ * @param choice What `audio_out` asks for; see `SoundChoice` for each.
+ * @param board The outputs the board has.
+ * @param playing What plays now.
+ * @return HDMI, on the port the display came into, for `Auto` unless a USB
+ *         sound device plays, for `Hdmi`, and for `Headphones` on a board
+ *         without a jack; nothing where HDMI plays on that port already, and
+ *         nothing for the rest. The output playing plays on where nothing is
+ *         tried or HDMI doesn't start.
+ */
+constexpr SoundOrder DisplayCameOrder(SoundChoice choice, SoundBoard board, SoundPlaying playing) {
+  SoundOrder order{};
+  if (playing.port == SoundPort::Hdmi && playing.on_display) {
+    return order;
+  }
+  const bool follows = (choice == SoundChoice::Auto && playing.port != SoundPort::Usb) ||
+                       choice == SoundChoice::Hdmi || (choice == SoundChoice::Headphones && !board.jack);
+  if (follows) {
+    order.ports.at(order.count) = SoundPort::Hdmi;
     ++order.count;
   }
   return order;

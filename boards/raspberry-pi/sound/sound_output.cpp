@@ -20,6 +20,7 @@
 #include <chrono>
 #include <circle/machineinfo.h>
 #include <circle/multicore.h>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -179,7 +180,8 @@ std::unique_ptr<Pi4Sound::Playing> Pi4Sound::StartUsb(CUSBAudioStreamingDevice &
   return playing;
 }
 
-std::unique_ptr<Pi4Sound::Playing> Pi4Sound::StartPort(prvsly::SoundPort port, CUSBAudioStreamingDevice *usb) {
+std::unique_ptr<Pi4Sound::Playing> Pi4Sound::StartPort(prvsly::SoundPort port, CUSBAudioStreamingDevice *usb,
+                                                       std::optional<unsigned> hdmi_port) {
   switch (port) {
   case prvsly::SoundPort::Usb: {
     if (usb == nullptr) {
@@ -190,8 +192,8 @@ std::unique_ptr<Pi4Sound::Playing> Pi4Sound::StartPort(prvsly::SoundPort port, C
     return playing;
   }
   case prvsly::SoundPort::Hdmi: {
-    // The HDMI port with a display on it (HDMI0 if both, or neither).
-    const unsigned hdmi = Pi4HdmiSound::ConnectedPort().value_or(0);
+    // The port asked for, else the one with a display on it (HDMI0 if both, or neither).
+    const unsigned hdmi = hdmi_port ? *hdmi_port : Pi4HdmiSound::ConnectedPort().value_or(0);
     std::unique_ptr<Playing> playing =
         Start(std::make_unique<Pi4HdmiSound>(m_pInterrupt, hdmi,
                                              HdmiSoundFormat{.sample_rate = kSampleRate, .chunk_size = kTransferSamples}),
@@ -208,7 +210,8 @@ std::unique_ptr<Pi4Sound::Playing> Pi4Sound::StartPort(prvsly::SoundPort port, C
   return nullptr;
 }
 
-bool Pi4Sound::TryOutputs(const prvsly::SoundOrder &order, CUSBAudioStreamingDevice *usb) {
+bool Pi4Sound::TryOutputs(const prvsly::SoundOrder &order, CUSBAudioStreamingDevice *usb,
+                          std::optional<unsigned> hdmi) {
   if (order.usb_missing) {
     prvsly::LogLine(kLogSource, LogWarning) << "No USB sound device; no sound until one is plugged in";
   }
@@ -216,7 +219,7 @@ bool Pi4Sound::TryOutputs(const prvsly::SoundOrder &order, CUSBAudioStreamingDev
     prvsly::LogLine(kLogSource, LogWarning) << "No headphone jack; sound goes to HDMI";
   }
   for (const prvsly::SoundPort port : order.Tried()) {
-    std::unique_ptr<Playing> next = StartPort(port, usb);
+    std::unique_ptr<Playing> next = StartPort(port, usb, hdmi);
     if (next != nullptr) {
       Play(std::move(next));
       return true;
@@ -304,6 +307,13 @@ void Pi4Sound::FollowDisplay(ClockTicks now) {
   }
   prvsly::LogLine(kLogSource, LogNotice) << m_Playing->state.name.View() << ": the display is gone";
   TryOutputs(prvsly::DisplayGoneOrder(m_Choice, ThisBoard(false)), nullptr);
+}
+
+void Pi4Sound::DisplayCame(unsigned port) {
+  const bool hdmi_plays = m_Playing != nullptr && m_Playing->state.port == prvsly::SoundPort::Hdmi;
+  const prvsly::SoundPlaying playing{.port = m_Playing == nullptr ? std::nullopt : m_Playing->state.port,
+                                     .on_display = hdmi_plays && m_Playing->hdmi == port};
+  TryOutputs(prvsly::DisplayCameOrder(m_Choice, ThisBoard(false), playing), nullptr, port);
 }
 
 prvsly::SoundState Pi4Sound::State() {

@@ -7,7 +7,7 @@
 // with one plugged in and without; HDMI alone; the headphone jack on a board
 // with one and on one without; and how the sound follows a USB sound device
 // plugged in later, removed, and plugged into another socket; where the sound
-// goes once HDMI's display is gone; and the state of the output playing
+// goes once HDMI's display is gone, and once a display comes; and the state of the output playing
 // (core/sound/sound_state.hpp) that each of these leaves.
 //
 //   make -f scripts/build/host_tests.mk test
@@ -201,6 +201,36 @@ void TestDisplayGone() {
   Check(Tries(prvsly::DisplayGoneOrder(SoundChoice::Usb, kPi4), {}), kName, "usb never plays HDMI, so it tries nothing");
 }
 
+void TestDisplayCame() {
+  using prvsly::DisplayCameOrder;
+  using prvsly::SoundPlaying;
+  const SoundPlaying jack{.port = SoundPort::HeadphoneJack};
+  const SoundPlaying usb{.port = SoundPort::Usb};
+  const SoundPlaying hdmi_there{.port = SoundPort::Hdmi, .on_display = true};
+  const SoundPlaying hdmi_elsewhere{.port = SoundPort::Hdmi};
+  Check(Tries(DisplayCameOrder(SoundChoice::Auto, kPi4, jack), {SoundPort::Hdmi}), kName,
+        "auto moves from the headphone jack to HDMI as a display comes");
+  Check(Tries(DisplayCameOrder(SoundChoice::Auto, kNoJack, SoundPlaying{}), {SoundPort::Hdmi}), kName,
+        "auto starts HDMI as a display comes where nothing plays");
+  Check(Tries(DisplayCameOrder(SoundChoice::Auto, kPi4, usb), {}), kName,
+        "auto stays on the USB sound device as a display comes");
+  Check(Tries(DisplayCameOrder(SoundChoice::Auto, kPi4, hdmi_elsewhere), {SoundPort::Hdmi}), kName,
+        "auto moves HDMI to the port the display came into");
+  Check(Tries(DisplayCameOrder(SoundChoice::Auto, kPi4, hdmi_there), {}), kName,
+        "auto leaves HDMI playing on the port the display came into");
+  Check(Tries(DisplayCameOrder(SoundChoice::Hdmi, kPi4, hdmi_elsewhere), {SoundPort::Hdmi}), kName,
+        "hdmi moves to the port the display came into");
+  Check(Tries(DisplayCameOrder(SoundChoice::Hdmi, kPi4, hdmi_there), {}), kName,
+        "hdmi leaves HDMI playing on the port the display came into");
+  Check(Tries(DisplayCameOrder(SoundChoice::Headphones, kPi4, jack), {}), kName,
+        "headphones stay on the headphone jack as a display comes");
+  const prvsly::SoundOrder no_jack = DisplayCameOrder(SoundChoice::Headphones, kNoJack, hdmi_elsewhere);
+  Check(Tries(no_jack, {SoundPort::Hdmi}) && !no_jack.jack_missing, kName,
+        "headphones on a board without a jack follow the display on HDMI, without a second warning");
+  Check(Tries(DisplayCameOrder(SoundChoice::Usb, kPi4, SoundPlaying{}), {}), kName,
+        "usb tries nothing as a display comes");
+}
+
 void TestTheStateFollowsTheBox() {
   const SoundState hdmi = prvsly::HdmiSoundState(kDisplayHdmi);
   const SoundState box = After(hdmi, SoundSwitchOrder(SoundChoice::Auto, kPi4Usb, false), kBox);
@@ -231,6 +261,7 @@ int main() {
   TestRemove();
   TestOtherSocket();
   TestDisplayGone();
+  TestDisplayCame();
   TestTheStateFollowsTheBox();
   return prvsly::test::Finish();
 }

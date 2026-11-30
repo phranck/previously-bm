@@ -7,9 +7,11 @@
 
 #include "boards/raspberry-pi/display/pi5/hvs_output.hpp"
 
+#include "boards/raspberry-pi/display/board/plugged_ports.hpp"
 #include "boards/raspberry-pi/display/clock.hpp"
 #include "boards/raspberry-pi/display/mmio.hpp"
 #include "boards/raspberry-pi/display/pixel_valve.hpp"
+#include "boards/raspberry-pi/display/port_choice.hpp"
 
 #include <algorithm>
 #include <array>
@@ -108,19 +110,8 @@ bool Hvs::Attach(std::optional<unsigned> only) {
   if ((Read(Base() + hvs::Control) & hvs::ControlEnable) == 0) {
     return false;
   }
-  // The port asked for; else the port the firmware shows its picture on,
-  // with a display plugged in (the firmware may run the other port without
-  // one), else the first running port.
-  bool found = false;
-  if (only) {
-    found = *only < Ports.size() && FindChannel(*only);
-  }
-  for (unsigned port = 0; port < Ports.size() && !found && !only; port++) {
-    found = DisplayPlugged(Ports.at(port).wiring.hdmi) && FindChannel(port);
-  }
-  for (unsigned port = 0; port < Ports.size() && !found && !only; port++) {
-    found = FindChannel(port);
-  }
+  // The firmware may run the other port without a display.
+  const bool found = TakePort(only, PluggedPorts(), [this](unsigned port) { return FindChannel(port); });
   if (!found) {
     return false;
   }

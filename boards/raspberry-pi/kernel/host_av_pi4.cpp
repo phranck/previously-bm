@@ -7,15 +7,14 @@
 
 #include "boards/raspberry-pi/kernel/host_av.hpp"
 
-#include "boards/raspberry-pi/display/hdmi.hpp"
+#include "boards/raspberry-pi/display/board/plugged_ports.hpp"
 #include "boards/raspberry-pi/kernel/idle_wait.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/picture/log_source.hpp"
 #include "core/screenshot/screen_capture.hpp"
 #include "core/settings/settings.h"
 
-#include <array>
-#include <cstddef>
+#include <optional>
 #include <string_view>
 
 namespace {
@@ -145,11 +144,7 @@ void HostAv::SoundWrite(const std::int16_t *samples, unsigned frames) {
 void HostAv::Blank() { m_Video.Blank(); }
 
 void HostAv::WatchDisplays(ClockTicks now) {
-  std::array<bool, kms::Ports.size()> plugged{};
-  for (std::size_t port = 0; port < kms::Ports.size(); ++port) {
-    plugged.at(port) = kms::DisplayPlugged(kms::Ports.at(port).wiring.hdmi);
-  }
-  if (const std::optional<unsigned> came = m_Plugs.Update(plugged, now)) {
+  if (const std::optional<unsigned> came = m_Plugs.Update(kms::PluggedPorts(), now)) {
     prvsly::LogLine(av::kLogSource, LogNotice) << "HDMI" << *came << ": a display came";
     m_Video.DisplayCame(*came);
   }

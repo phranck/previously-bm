@@ -44,8 +44,8 @@ public:
 
   /**
    * @brief Takes over the running channel feeding a port: the one asked for,
-   *        or else the HDMI port with a display plugged in, else HDMI0, else
-   *        HDMI1.
+   *        or else a port with a display plugged in, else HDMI0, else HDMI1
+   *        (`TakePort()`).
    *
    * The firmware's lists on every enabled channel are read for the memory
    * they use; the kernel's region goes at the first of `ListRegion::kBases`

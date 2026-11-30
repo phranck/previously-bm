@@ -3,19 +3,23 @@
 //
 // Tests of the filter kernels both direct display drivers give the HVS
 // (scaler_kernels.hpp), against the words the HVS has always been given and the
-// shape each kernel must have.
+// shape each kernel must have, and of the order both try the HDMI ports in
+// (port_choice.hpp).
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
 
+#include "boards/raspberry-pi/display/port_choice.hpp"
 #include "boards/raspberry-pi/display/scaler_kernels.hpp"
 #include "core/testing/check.hpp"
 
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
 
 namespace {
 
@@ -110,9 +114,42 @@ void TestKernels() {
   Check(box, "kernel sharp", "one tap of 255 (and its neighbour 1) per phase");
 }
 
+/**
+ * @brief The order `kms::TakePort()` tries the ports in, and which it takes.
+ *
+ * Each case lists the ports a take was tried on; a port in `fed` is taken.
+ */
+void TestTakePort() {
+  const char *name = "take port";
+  std::array<unsigned, 4> tried{};
+  std::size_t count = 0;
+  std::array<bool, 2> fed{};
+  const auto take = [&](unsigned port) {
+    tried.at(count) = port;
+    ++count;
+    return fed.at(port);
+  };
+  const auto run = [&](std::optional<unsigned> only, std::array<bool, 2> plugged, std::array<bool, 2> feeding) {
+    count = 0;
+    fed = feeding;
+    return kms::TakePort(only, plugged, take);
+  };
+
+  Check(run(std::nullopt, {false, true}, {true, true}) && count == 1 && tried.at(0) == 1, name,
+        "both fed, a display on HDMI1: HDMI1, as with forced hotplug");
+  Check(run(std::nullopt, {false, false}, {true, true}) && count == 1 && tried.at(0) == 0, name,
+        "both fed, no display: HDMI0");
+  Check(run(std::nullopt, {true, false}, {false, true}) && count == 3 && tried.at(2) == 1, name,
+        "the plugged port not fed: any port fed after it");
+  Check(run(1U, {true, false}, {true, true}) && count == 1 && tried.at(0) == 1, name, "the port asked for alone");
+  Check(!run(1U, {true, true}, {true, false}) && count == 1, name, "the port asked for not fed: none, no other tried");
+  Check(!run(2U, {true, true}, {true, true}) && count == 0, name, "a port that doesn't exist: none");
+}
+
 }  // namespace
 
 int main() {
   TestKernels();
+  TestTakePort();
   return prvsly::test::Finish();
 }

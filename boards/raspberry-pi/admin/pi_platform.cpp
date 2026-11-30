@@ -8,8 +8,7 @@
 #include "boards/raspberry-pi/admin/pi_platform.hpp"
 
 #include "boards/raspberry-pi/circle/headers.hpp"
-#include "boards/raspberry-pi/display/board/regs.hpp"
-#include "boards/raspberry-pi/display/hdmi.hpp"
+#include "boards/raspberry-pi/display/board/plugged_ports.hpp"
 #include "boards/raspberry-pi/network/name.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
 #include "core/network/qualified_name.hpp"
@@ -23,6 +22,7 @@
 #include <circle/timer.h>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 
 namespace prvsly {
@@ -41,9 +41,10 @@ namespace {
  *         `0` for HDMI0, bit `1` for HDMI1; `0` without a display.
  */
 std::uint8_t HdmiDisplays() {
+  const std::array<bool, kms::Ports.size()> plugged = kms::PluggedPorts();
   std::uint8_t ports = 0;
-  for (unsigned port = 0; port < kms::Ports.size(); ++port) {
-    if (kms::DisplayPlugged(kms::Ports.at(port).wiring.hdmi)) {
+  for (unsigned port = 0; port < plugged.size(); ++port) {
+    if (plugged.at(port)) {
       ports = static_cast<std::uint8_t>(ports | (1U << port));
     }
   }

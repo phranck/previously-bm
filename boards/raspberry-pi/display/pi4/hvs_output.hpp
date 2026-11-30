@@ -2,7 +2,7 @@
  * @file hvs_output.hpp
  * @brief The Pi 4 direct display driver's use of the BCM2711's HVS.
  *
- * Finds the channel that feeds HDMI0 or, if none does, HDMI1, and shows
+ * Finds the channel that feeds the HDMI port with the display, and shows
  * planes on it through display lists of its own (`hvs_channel.hpp`), scaled
  * by the HVS with filter kernels of its own, in display list memory clear
  * of the firmware's list. The one plane's line buffer starts at word
@@ -37,7 +37,11 @@ public:
 
   /**
    * @brief Takes over the running channel feeding a port: the one asked for,
-   *        or else HDMI0, or else HDMI1.
+   *        or else a port with a display plugged in, else HDMI0, else HDMI1
+   *        (`TakePort()`).
+   *
+   * With `hdmi_force_hotplug` in `config.txt` the firmware feeds both ports,
+   * so the port with the display has to come first.
    *
    * The kernel's region goes at the first of `ListRegion::kBases` clear of
    * the firmware's list, which is kept for `Restore()`, and the channel's

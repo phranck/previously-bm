@@ -4929,6 +4929,36 @@ class WifiCheckTest(unittest.TestCase):
         self.assertIn(("POST", checks.REMOVE_WIFI_ROUTE), self.calls)
         self.assertNotIn(checks.WIFI_ROUTE, self.files)
 
+    def test_a_wifi_file_that_stays_on_a_card_that_had_none_fails_after_the_start(self):
+        del self.files[checks.WIFI_ROUTE]
+        request = testloop.request
+
+        def keeping(host, path, data=None, method="GET", **options):
+            if path == checks.REMOVE_WIFI_ROUTE:
+                return b"{}"
+            return request(host, path, data, method, **options)
+
+        with unittest.mock.patch.object(testloop, "request", keeping), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_wifi(LOCAL_PI, SESSION)
+        self.assertIn("still on the card", str(raised.exception))
+        self.assertNotIn(TEST_WIFI["password"], str(raised.exception))
+        self.assertEqual([call for call in self.calls if call[0] == "start"], [("start", KERNEL_COMMIT)] * 2)
+
+    def test_a_wifi_file_that_is_not_the_one_the_card_had_fails_after_the_start(self):
+        request = testloop.request
+
+        def altering(host, path, data=None, method="GET", **options):
+            if method == "POST" and path == checks.WIFI_ROUTE and data == OWN_WIFI_FILE:
+                return request(host, path, data + b"#", method, **options)
+            return request(host, path, data, method, **options)
+
+        with unittest.mock.patch.object(testloop, "request", altering), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_wifi(LOCAL_PI, SESSION)
+        self.assertIn("is not the one it had before", str(raised.exception))
+        self.assertEqual([call for call in self.calls if call[0] == "start"], [("start", KERNEL_COMMIT)] * 2)
+
     def test_a_host_other_than_the_local_name_is_refused_before_anything_changes(self):
         with self.assertRaises(checks.CheckFailed) as raised:
             checks.check_wifi(PI, SESSION)

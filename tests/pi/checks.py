@@ -150,7 +150,9 @@ the Pi up to four times and leaves its admin off for five minutes.
                and the settings read back, which have to hold them,
                and the Pi started again, whose network has to come up on
                Wi-Fi and whose Scan has to find a network; the Pi's own
-               settings and Wi-Fi file are then put back and the Pi started
+               settings and Wi-Fi file are then put back, the Wi-Fi file
+               read back, which has to be gone where the card had none and
+               the same bytes otherwise, and the Pi started
                again, also where a step failed; HOST has to be the Pi's .local
                name, and the password is never printed; every answer's
                timing, piece by piece, and the Pi's log lines for an answer
@@ -4470,16 +4472,32 @@ def keep_picture(host, folder, name):
     testloop.save(os.path.join(folder, name), settled_screenshot(host, folder))
 
 
+def wifi_restore_fault(text, wifi):
+    """What is wrong with TEXT, the bytes of HOST's Wi-Fi file after restore_wifi() put it back (wifi_file()), where
+    WIFI is the file the Pi had before, as a clause of a failure's message, or None where it is as it was: no file
+    where WIFI is None, and the same bytes where it is not. The clause never shows the file, which holds the password."""
+    if wifi is None:
+        return None if text is None else "the Wi-Fi file is still on the card, which had none before"
+    if text is None:
+        return "the Wi-Fi file is not on the card, which had one before"
+    return None if text == wifi else "the Wi-Fi file on the card is not the one it had before"
+
+
 def restore_wifi(host, who, commit, settings, wifi):
     """Puts HOST's own settings file SETTINGS back, and its own Wi-Fi file WIFI, or removes the file where WIFI is None
-    (REMOVE_WIFI_ROUTE), and starts the Pi again for WHO's lease into the kernel of COMMIT (restart_pi()), so it joins
-    its own network again. Says so as a clause of a message. Raises what testloop.request() and restart_pi() raise."""
+    (REMOVE_WIFI_ROUTE), reads the Wi-Fi file back (wifi_restore_fault()), and starts the Pi again for WHO's lease into
+    the kernel of COMMIT (restart_pi()), so it joins its own network again. Says so as a clause of a message. Raises
+    what testloop.request() and restart_pi() raise, and CheckFailed, after the start, where the file read back is not as
+    the Pi had it."""
     if wifi is None:
         testloop.request(host, REMOVE_WIFI_ROUTE, b"", "POST", repeatable=True)
     else:
         testloop.request(host, WIFI_ROUTE, wifi, "POST", repeatable=True)
     testloop.request(host, SETTINGS_ROUTE, settings, "POST", repeatable=True)
+    fault = wifi_restore_fault(wifi_file(host), wifi)
     restart_pi(host, who, commit, False)
+    if fault is not None:
+        raise CheckFailed(fault)
     return "the Pi's own settings and Wi-Fi file are back and it started on them again"
 
 
@@ -4548,8 +4566,9 @@ def check_wifi(host, who):
     closes the menu. The Wi-Fi file has to hold the network, and the settings network=wifi
     (require_wifi_written()). The Pi is started again (restart_pi()), and its network has to come up on Wi-Fi
     (require_wifi_joined()). The panel is opened again and its picture kept (WIFI_PICTURE_FILE), and Scan has to find
-    one network or more (scanned_networks()), whose picture is kept as well (SCANNED_PICTURE_FILE). The Pi's own settings and Wi-Fi file are put back and the Pi started again
-    (restore_wifi()), also where a step failed (wifi_restored()), after the menu is closed (menu_closed()).
+    one network or more (scanned_networks()), whose picture is kept as well (SCANNED_PICTURE_FILE). The Pi's own settings and Wi-Fi file are put back, which is a removal of the file where the card had none, and the
+    file is read back, which has to be gone or the same as before, and the Pi started again (restore_wifi()), also where a
+    step failed (wifi_restored()), after the menu is closed (menu_closed()).
 
     From the first step to the restore, every attempt of a request to the Pi goes into a record with the timing of its
     head and of each piece of its answer (testloop.RECORDS), so the steps on Ethernet stand beside those on Wi-Fi. Once

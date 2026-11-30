@@ -199,7 +199,8 @@ public:
    * activity LED, wakes core 3 while the log has text or a due sync for the
    * file (`LogDevice::HasWork()`) and while the F12 menu's slow readings are
    * due (`admin::CachedBoard::Due()`), watches core 1's beat, moves the sound off HDMI once its display is gone
-   * (`Pi4Sound::FollowDisplay()`) and, on the Pi 5, watches the power button, whose press of 50 ms or more
+   * (`Pi4Sound::FollowDisplay()`), hangs the picture onto a display plugged into an HDMI port
+   * (`HostAv::WatchDisplays()`) and, on the Pi 5, watches the power button, whose press of 50 ms or more
    * logs `"Power button: Shut Down"` and asks the emulator to switch off,
    * sets the speed of the fan on the fan connector every 2 s by the SoC's
    * temperature core 3 took last (`Pi5Fan::Update()`), lets the CPU throttle switch the fan

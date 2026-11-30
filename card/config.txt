@@ -17,6 +17,11 @@ arm_boost=1
 # The second HDMI port, HDMI1, starts in the same picture mode as HDMI0.
 hdmi_group:1=1
 hdmi_mode:1=16
+# Both HDMI ports run as if a display were plugged in, also when the Pi
+# starts without one. A display plugged in later then shows the picture,
+# because the kernel moves it onto the port the display came into.
+hdmi_force_hotplug=1
+hdmi_force_hotplug:1=1
 
 # The Pi 5, Pi 500 and Pi 500+ read the [pi5] section. They need no ARM
 # stub, and their firmware takes the framebuffer's 32 bits per pixel from

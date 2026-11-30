@@ -24,7 +24,9 @@
 #include "boards/raspberry-pi/circle/clock.hpp"
 #include "boards/raspberry-pi/circle/pi_cores.hpp"
 #include "core/picture/replacement.h"
+#include "boards/raspberry-pi/display/board/regs.hpp"
 #include "core/watch/core1_watch.hpp"
+#include "core/watch/plug_watch.hpp"
 #include "host/picture.h"
 #include "host/view.hpp"
 #include "boards/raspberry-pi/log/log_device.hpp"
@@ -32,6 +34,7 @@
 
 #include <circle/interrupt.h>
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
 
@@ -102,6 +105,25 @@ public:
    * @return It; it lives as long as the kernel.
    */
   [[nodiscard]] Pi4Sound &Sound() { return m_Sound; }
+
+  /// How long a port's `HOTPLUG` stays set before its display counts as
+  /// come: `1000` ms. No bounce was seen on the devices, and the display's
+  /// EDID read well a second after the edge.
+  static constexpr std::chrono::milliseconds kDisplayCameHold{1000};
+
+  /**
+   * @brief Hangs the picture onto a display plugged into an HDMI port;
+   *        core 0, each round of the kernel's loop (`Kernel::Run()`).
+   *
+   * Once a port's `HOTPLUG` (`kms::DisplayPlugged()`) has been set for
+   * `kDisplayCameHold`, after it was seen clear, the log hears `"HDMI1: a
+   * display came"` or HDMI0's, and the display takes the port at its next
+   * frame (`Pi4Video::DisplayCame()`). A display plugged in before the start
+   * counts only once it was unplugged and plugged in again.
+   *
+   * @param now The time, on the kernel's clock.
+   */
+  void WatchDisplays(ClockTicks now);
 
   /**
    * @brief Gives the emulator its frame buffer (`prvsly_picture_open()`);
@@ -267,6 +289,9 @@ private:
 
   Pi4Video m_Video;              ///< The display.
   Pi4Sound m_Sound;              ///< The sound.
+  /// The HDMI ports' `HOTPLUG` lines, held for `kDisplayCameHold`; none
+  /// counted at the start. Core 0 only (`WatchDisplays()`).
+  PlugWatch<kms::Ports.size()> m_Plugs{kDisplayCameHold};
 };
 
 #endif  // PRVSLY_BOARDS_RASPBERRY_PI_KERNEL_HOST_AV_HPP_

@@ -20,6 +20,7 @@
 #include "boards/raspberry-pi/display/board/display.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace av {
@@ -50,9 +51,13 @@ public:
    *        ARM's memory only through the framebuffer
    *        (`boards/raspberry-pi/display/pi5/display_driver.cpp`).
    * @param pitch_bytes Its bytes a line.
+   * @param only The HDMI port to take, `0` or `1`, as a display plugged into
+   *        it asks for; `std::nullopt`, the default, for the board's choice
+   *        at start up (`kms::DisplayCore::Attach()`).
    * @return `false` if the driver can't; the firmware's framebuffer stays.
    */
-  bool Attach(std::span<std::uint32_t> framebuffer, unsigned pitch_bytes);
+  bool Attach(std::span<std::uint32_t> framebuffer, unsigned pitch_bytes,
+              std::optional<unsigned> only = std::nullopt);
 
   /**
    * @brief The mode's size.

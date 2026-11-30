@@ -51,14 +51,37 @@ void Pi4Video::Initialize(Driver driver, prvsly::Workers &workers) {
   // The direct display driver takes over from the firmware's framebuffer,
   // which stays as the fall back if it can't.
   if (driver != Driver::Firmware) {
-    m_Kms = std::make_unique<av::KmsScreen>();
-    if (!m_Kms->Attach(m_Framebuffer.Memory(), m_Framebuffer.Pitch())) {
-      m_Kms.reset();
-    } else {
-      prvsly::LogLine(av::kLogSource, LogNotice) << "Picture by the kernel's display lists on the HVS";
-    }
+    m_Kms = AttachKms(std::nullopt);
   }
   FlushStartupLog();
+}
+
+std::unique_ptr<av::KmsScreen> Pi4Video::AttachKms(std::optional<unsigned> only) {
+  auto screen = std::make_unique<av::KmsScreen>();
+  if (!screen->Attach(m_Framebuffer.Memory(), m_Framebuffer.Pitch(), only)) {
+    return nullptr;
+  }
+  prvsly::LogLine(av::kLogSource, LogNotice) << "Picture by the kernel's display lists on the HVS";
+  return screen;
+}
+
+void Pi4Video::TakeDisplays() {
+  const unsigned came = m_nDisplayCame.exchange(0, std::memory_order_acquire);
+  if (came == 0 || !m_bHaveFramebuffer || m_Driver == Driver::Firmware) {
+    return;
+  }
+  AwaitPicture();
+  if (m_Kms) {
+    m_Kms->Release();
+    m_Kms.reset();
+  }
+  m_Kms = AttachKms(came - 1);
+  if (!m_Kms) {
+    m_Kms = AttachKms(std::nullopt);
+  }
+  static_cast<void>(SetMode());
+  m_bKmsResize = false;
+  LayOut();
 }
 
 av::SourcePicture Pi4Video::Source() const {
@@ -215,6 +238,7 @@ void Pi4Video::Present(bool wait_vsync) {
   if (m_Source.Empty()) {
     return;
   }
+  TakeDisplays();
   if (!m_bHaveFramebuffer) {
     return;
   }
@@ -294,10 +318,15 @@ kms::Size Pi4Video::DisplaySize() const {
 
 bool Pi4Video::MatchRate(double fps, unsigned audio_fs, unsigned lines) {
   AwaitPicture();
-  if (!m_Kms || m_Driver != Driver::Kms) {
+  m_Rate = kms::ModeRequest{.fps = fps, .audio_sample_rate = audio_fs, .lines = lines};
+  return SetMode();
+}
+
+bool Pi4Video::SetMode() {
+  if (!m_Kms || m_Driver != Driver::Kms || !m_Rate) {
     return false;
   }
-  const av::RateMatch match = m_Kms->MatchRate({.fps = fps, .audio_sample_rate = audio_fs, .lines = lines});
+  const av::RateMatch match = m_Kms->MatchRate(*m_Rate);
   if (match.resized) {
     // A new size: the picture is laid out again before the next frame.
     m_bKmsResize = true;

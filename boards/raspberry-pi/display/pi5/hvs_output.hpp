@@ -23,6 +23,7 @@
 #include "core/hdmi/video_modes.hpp"
 
 #include <cstdint>
+#include <optional>
 
 namespace kms {
 
@@ -42,20 +43,24 @@ public:
   ~Hvs() = default;
 
   /**
-   * @brief Takes over the running channel feeding the HDMI port with a
-   *        display plugged in, else HDMI0, else HDMI1.
+   * @brief Takes over the running channel feeding a port: the one asked for,
+   *        or else the HDMI port with a display plugged in, else HDMI0, else
+   *        HDMI1.
    *
    * The firmware's lists on every enabled channel are read for the memory
    * they use; the kernel's region goes at the first of `ListRegion::kBases`
    * clear of them, its plane takes the highest prefetch handle they leave,
    * and the channel's background is filled black.
    *
+   * @param only The port to take, `0` for HDMI0 or `1` for HDMI1, as a
+   *        display plugged into it asks for (`Pi4Video::TakeDisplays()`);
+   *        `std::nullopt`, the default, for whichever is fed, as at start up.
    * @return `false` for a stepping other than C or D, an HVS that doesn't
-   *         run, if neither port is being fed, or if there is no room clear
-   *         of the firmware's lists or no prefetch handle free; `true` once
-   *         taken over.
+   *         run, if the port asked for or, without one, either port is not
+   *         being fed, or if there is no room clear of the firmware's lists
+   *         or no prefetch handle free; `true` once taken over.
    */
-  bool Attach();
+  bool Attach(std::optional<unsigned> only = std::nullopt);
 
   /**
    * @brief The HVS's stepping.

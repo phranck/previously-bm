@@ -61,13 +61,17 @@ unsigned Hvs::FirmwareListEnd(unsigned start) const {
   return end;
 }
 
-bool Hvs::Attach() {
+bool Hvs::Attach(std::optional<unsigned> only) {
   if ((Read(Register(hvs::DispCtrl)) & hvs::DispCtrlEnable) == 0) {
     return false;
   }
-  // The port the firmware shows its picture on; HDMI0 if both.
+  // The port asked for; else the port the firmware shows its picture on,
+  // HDMI0 if both.
   bool found = false;
-  for (unsigned port = 0; port < Ports.size() && !found; port++) {
+  if (only) {
+    found = *only < Ports.size() && FindChannel(*only);
+  }
+  for (unsigned port = 0; port < Ports.size() && !found && !only; port++) {
     found = FindChannel(port);
   }
   if (!found) {

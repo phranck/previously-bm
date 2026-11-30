@@ -1,7 +1,8 @@
-# core/watch: Core 0's watch over core 1, and the power button's debouncing.
+# core/watch: Core 0's watch over core 1, the power button's debouncing, and
+# the ports a cable was plugged into.
 
 MODULES += core/watch
-core/watch.interface := core/watch/core1_watch.hpp core/watch/held_signal.hpp
+core/watch.interface := core/watch/core1_watch.hpp core/watch/held_signal.hpp core/watch/plug_watch.hpp
 core/watch.sources := 
 core/watch.depends := 
 core/watch.test_depends := core/testing

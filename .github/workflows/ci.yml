@@ -1,12 +1,19 @@
 # The gates of docs/building-and-testing.md on every pull request and every
-# push to main: make check in one job, and make card, which runs make test
-# first, in the other, side by side.
+# push to main, in five jobs side by side: make check's parts (the Makefile's
+# check-pi4, check-pi5, and check-static, check-desktop and check-coverage
+# together), make test, and make card-files, which is make card without the
+# make test the job beside it runs.
 #
 # The runner is macOS on Apple silicon, as the Macs the gates are written
 # for: the host tests build with Xcode's clang, coverage.py reads them with
 # Xcode's llvm tools through xcrun, and tidy.sh takes Homebrew's llvm.
 # PRVSLY_ROMS stays unset, so make test leaves the desktop simulator's tests
 # out, and no ROM of the NeXT's ever reaches the runner.
+#
+# What a run builds again from the same inputs comes from caches: the Arm
+# toolchain, each board's circle-stdlib, ccache's objects and ctcache's
+# clang-tidy results. A run of a pull request reads the caches of main and
+# of its own earlier runs.
 
 name: CI
 
@@ -26,12 +33,43 @@ permissions:
 
 jobs:
   gates:
-    name: ${{ matrix.target }}
+    name: ${{ matrix.name }}
     runs-on: macos-26
     strategy:
       fail-fast: false
       matrix:
-        target: [check, card]
+        # targets: what the job makes. tools: what it needs from Homebrew
+        # besides bash and GNU getopt, which circle-stdlib's configure asks
+        # of a Mac (docs/building-and-testing.md): clang-tidy from llvm and
+        # ctcache for tidy.sh, Doxygen for docs.sh, ruff for lint.sh,
+        # Subversion for scripts/build/fetch_previous_test.py, and ccache.
+        # boards: the Pis whose circle-stdlib it builds.
+        include:
+          - name: check-pi4
+            targets: check-pi4
+            tools: llvm ctcache doxygen ccache
+            boards: pi4
+          - name: check-pi5
+            targets: check-pi5
+            tools: llvm ctcache doxygen
+            boards: pi5
+          - name: check-coverage
+            targets: check-static check-desktop check-coverage
+            tools: llvm ctcache doxygen ruff ccache
+            boards: ""
+          - name: test
+            targets: test
+            tools: subversion ccache
+            boards: ""
+          - name: card
+            targets: card-files
+            tools: ccache
+            boards: pi4 pi5
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      # ccache keeps the newest objects up to this size.
+      CCACHE_MAXSIZE: 500M
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -44,15 +82,11 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      # Both: bash 4 and GNU getopt for circle-stdlib's configure, as
-      # docs/building-and-testing.md asks of a Mac. make check: clang-tidy
-      # from llvm, ruff and Doxygen. make test: Subversion for
-      # scripts/build/fetch_previous_test.py.
       - name: Tools
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
-        run: brew install bash gnu-getopt ${{ matrix.target == 'check' && 'llvm ruff doxygen' || 'subversion' }}
+        run: |
+          brew install bash gnu-getopt ${{ matrix.tools }}
+          echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
+          echo "LLVM_VERSION=$(brew list --versions llvm | cut -d ' ' -f 2)" >> "$GITHUB_ENV"
 
       # The Arm toolchain, under the path scripts/build/toolchain.mk fetches
       # it into, kept for as long as that file pins the same release.
@@ -62,4 +96,60 @@ jobs:
           key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build/toolchain.mk') }}
 
       - run: make submodules
-      - run: make ${{ matrix.target }}
+
+      # A board's circle-stdlib is kept for as long as what it is made from
+      # stays the same: the revisions and Circle's options that
+      # build/<board>/stdlib-inputs lists, the patches and mbed TLS's
+      # configuration that scripts/build/libraries.mk copies in, the rules
+      # themselves and the toolchain.
+      - name: circle-stdlib's inputs
+        if: matrix.boards != ''
+        id: stdlib
+        run: |
+          make -s build/pi4/stdlib-inputs
+          echo "inputs=$(shasum -a 256 build/pi4/stdlib-inputs | cut -c 1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6.1.0
+        if: contains(matrix.boards, 'pi4')
+        with:
+          path: |
+            build/pi4/circle-stdlib
+            build/pi4/stdlib-inputs
+          key: stdlib-pi4-${{ runner.os }}-${{ runner.arch }}-${{ steps.stdlib.outputs.inputs }}-${{ hashFiles('patches/circle-newlib/**', 'scripts/build/libraries.mk', 'scripts/build/mbedtls.mk', 'scripts/build/toolchain.mk', 'boards/raspberry-pi/https/include/prvsly_mbedtls_*.h') }}
+      - uses: actions/cache@v6.1.0
+        if: contains(matrix.boards, 'pi5')
+        with:
+          path: |
+            build/pi5/circle-stdlib
+            build/pi5/stdlib-inputs
+          key: stdlib-pi5-${{ runner.os }}-${{ runner.arch }}-${{ steps.stdlib.outputs.inputs }}-${{ hashFiles('patches/circle-newlib/**', 'scripts/build/libraries.mk', 'scripts/build/mbedtls.mk', 'scripts/build/toolchain.mk', 'boards/raspberry-pi/https/include/prvsly_mbedtls_*.h') }}
+      # The checkout is newer than a restored copy, so make would build it
+      # again; the cache's key says its inputs are the same, so its steps
+      # are marked done after them.
+      - name: circle-stdlib restored as built
+        if: matrix.boards != ''
+        run: |
+          for board in ${{ matrix.boards }}; do
+            stdlib=build/$board/circle-stdlib
+            if [ -f "$stdlib/.built" ]; then
+              touch "$stdlib/.copied" "$stdlib/.configured" "$stdlib/.built"
+              echo "circle-stdlib for the $board restored"
+            fi
+          done
+
+      # ccache's objects and ctcache's results, each job's own, from its
+      # latest run; each run saves them anew.
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cache/ccache
+            ~/.cache/previously/ctcache
+          key: results-${{ matrix.name }}-${{ runner.os }}-${{ runner.arch }}-llvm-${{ env.LLVM_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: results-${{ matrix.name }}-${{ runner.os }}-${{ runner.arch }}-llvm-${{ env.LLVM_VERSION }}-
+
+      - run: make ${{ matrix.targets }}
+
+      - name: Cache statistics
+        if: always()
+        run: |
+          command -v ccache > /dev/null && ccache --show-stats || true
+          find ~/.cache/previously/ctcache -type f 2> /dev/null | wc -l | xargs echo "ctcache results:"

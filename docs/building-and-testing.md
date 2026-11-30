@@ -62,7 +62,7 @@ python3 scripts/gates/scheduler_callers.py --print build/pi4/previously-pi4.lst
 
 prints the functions a kernel's chains start at, in the form of the list.
 
-If `ccache` is on `PATH`, single-source compilations use it for the Arm kernels, Previous and zlib, and the desktop simulator. `make pi4 PRVSLY_CCACHE=/path/to/ccache` selects another executable; `PRVSLY_CCACHE=` disables it. Nothing is downloaded or installed for caching. A cold cache adds overhead, while repeated compilations can reuse identical objects. Header dependencies, including generated headers, still determine what must rebuild. Links, multi-source generators and the host test programs run their compiler directly. clang-tidy always runs every enabled check and does not use a result cache.
+If `ccache` is on `PATH`, single-source compilations use it for the Arm kernels, Previous and zlib, the desktop simulator, and the host tests, whose sources each compile to an object of their own test. `make pi4 PRVSLY_CCACHE=/path/to/ccache` selects another executable; `PRVSLY_CCACHE=` disables it. Nothing is downloaded or installed for caching. A cold cache adds overhead, while repeated compilations can reuse identical objects. Header dependencies, including generated headers, still determine what must rebuild. Links and multi-source generators run their compiler directly.
 
 | Command | What it does |
 |---|---|
@@ -71,9 +71,11 @@ If `ccache` is on `PATH`, single-source compilations use it for the Arm kernels,
 | `make desktop` | The desktop simulator, `build/desktop/previously-sim` (below) |
 | `make test` | The host tests and the desktop simulator's (below) |
 | `make check` | The gates on both Pis and the desktop: the modules' dependencies, the Python's lint, `clang-tidy` and Doxygen, and the host tests' coverage (below) |
+| `make check-static`, `check-pi4`, `check-pi5`, `check-desktop`, `check-coverage` | One part of `make check` (below) |
 | `make submodules` | The submodules the build uses, cloned at their pins, and no others (above) |
 | `make docs` | The modules' interfaces as HTML in `build/docs/` |
 | `make card` | The SD card's boot partition in `build/card/` (below) |
+| `make card-files` | The same card without `make test` first |
 | `make card-check` | Checks `build/card/` as a release (below) |
 | `make clean` | The kernels and their objects |
 | `make distclean` | All of `build/`, the boards' libraries included |
@@ -222,7 +224,7 @@ C and C++ are held to the SEI CERT C and C++ coding standards and, for C++, the 
 
 `scripts/gates/bar.mk` holds the bar's flags, for the kernel and the host tests alike. Everything C++ builds as C++20, the listed files with `-Wall -Wextra -Werror -Wshadow -Wconversion -Wsign-conversion`, and the host tests also with AddressSanitizer and UndefinedBehaviorSanitizer, which stop a test at their first report.
 
-`scripts/gates/tidy.sh` runs `clang-tidy` over the listed files with the flags of a board's test build, failing on any finding: `cert-*`, `bugprone-*` and `clang-analyzer-*`, for C++ also `cppcoreguidelines-*`, for C `readability-magic-numbers`, and for both `-Wdocumentation`, so a comment naming a parameter the function doesn't have fails. A module's `.h` headers, `host/`'s among them, are C, shared between C and C++, and are checked as C. A module's `.hpp` headers are C++. `tidy.sh` needs Homebrew's `llvm` and the board's libraries built.
+`scripts/gates/tidy.sh` runs `clang-tidy` over the listed files with the flags of a board's test build, failing on any finding: `cert-*`, `bugprone-*` and `clang-analyzer-*`, for C++ also `cppcoreguidelines-*`, for C `readability-magic-numbers`, and for both `-Wdocumentation`, so a comment naming a parameter the function doesn't have fails. A module's `.h` headers, `host/`'s among them, are C, shared between C and C++, and are checked as C. A module's `.hpp` headers are C++. `tidy.sh` needs Homebrew's `llvm` and the board's libraries built. Where [ctcache](https://github.com/matus-chochlik/ctcache)'s `clang-tidy-cache` is installed (`brew install ctcache`), each C++ source goes through it. A source whose check found nothing is not checked again while its preprocessed text with its comments, its flags, the checks and the clang-tidy stay the same, so a changed header checks every source that includes it again. The results stay in `~/.cache/previously/ctcache/`, one folder a clang-tidy version, and `CTCACHE_DIR` moves them. `PRVSLY_TIDY_CACHE=` checks every source without it.
 
 Every listed file is documented with Doxygen: the file itself, and every type, function, member, constant, enumerator and parameter in it. `scripts/gates/docs.sh` runs Doxygen over them with `scripts/gates/Doxyfile` and fails on anything undocumented, as `tidy.sh` does on a finding. Doxygen warns about no undocumented enumerator, anonymous enum or member of an anonymous struct or union, so `scripts/gates/undocumented_values.py` reads the XML Doxygen writes and fails on each of them, naming its file and line. `docs.sh` reads the shared files with the board's own driver, since both drivers declare the same names, and with that board's `RASPPI` and the test build's endpoints, as the build compiles them. It needs Doxygen (`brew install doxygen`) and the board's libraries built.
 
@@ -235,11 +237,11 @@ scripts/gates/docs.sh pi5
 scripts/gates/coverage.py
 ```
 
-`make check` runs the dependency gate, the Python's lint (below), `tidy.sh` and `docs.sh` for both Pis and the desktop, and the coverage gate. It builds the boards' libraries first where they aren't. `tidy.sh` and `docs.sh` also run on their own for one board.
+`make check` runs the dependency gate, the Python's lint (below), `tidy.sh` and `docs.sh` for both Pis and the desktop, and the coverage gate. It builds the boards' libraries first where they aren't. Its parts also run on their own: `make check-static` runs the dependency gate, the build's tests and both lints, `make check-pi4`, `check-pi5` and `check-desktop` run `tidy.sh` and `docs.sh` for one board, the Pi 4's also the kernel makefile's own test, and `make check-coverage` runs the coverage gate. `tidy.sh` and `docs.sh` also run on their own for one board.
 
 ## CI
 
-`.github/workflows/ci.yml` runs the gates on GitHub Actions for every pull request and every push to `main`. One job runs `make check`, and the other runs `make card`, which runs `make test` first. Both run side by side on a macOS runner on Apple silicon, the machine the gates are written for: the host tests build with Xcode's clang, and `tidy.sh` takes Homebrew's `llvm`. Python comes from `.python-version` and Node from `.nvmrc`. The Arm toolchain is cached under `~/.cache/previously/toolchains` for as long as `scripts/build/toolchain.mk` pins the same release. `PRVSLY_ROMS` is not set there, so the desktop simulator's tests are left out, and no ROM of the NeXT's ever reaches the runner. Those tests and the tests on the Pi still run on a Mac with the ROMs and on the test Pis. A newer commit of a pull request cancels the run of the one before.
+`.github/workflows/ci.yml` runs the gates on GitHub Actions for every pull request and every push to `main`. Five jobs run side by side: `make check-pi4`, `make check-pi5`, `make check-static check-desktop check-coverage`, `make test`, and `make card-files`, which is `make card` without the `make test` beside it. They run on a macOS runner on Apple silicon, the machine the gates are written for: the host tests build with Xcode's clang, and `tidy.sh` takes Homebrew's `llvm`. Python comes from `.python-version` and Node from `.nvmrc`. The Arm toolchain is cached under `~/.cache/previously/toolchains` for as long as `scripts/build/toolchain.mk` pins the same release. Each Pi's circle-stdlib is cached for as long as `build/<board>/stdlib-inputs`, the newlib patches, mbed TLS's configuration and the makefiles that build it stay the same, and is marked as built after the checkout. Each job keeps its ccache objects and its ctcache results from its last run, so a pull request reads those of `main` and of its own earlier runs. `PRVSLY_ROMS` is not set there, so the desktop simulator's tests are left out, and no ROM of the NeXT's ever reaches the runner. Those tests and the tests on the Pi still run on a Mac with the ROMs and on the test Pis. A newer commit of a pull request cancels the run of the one before.
 
 ## Python
 

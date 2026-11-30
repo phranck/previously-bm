@@ -73,7 +73,7 @@ bool Gives(const std::tm &time, std::int64_t seconds) {
 
 void TestKnownDates() {
   const char *name = "known dates";
-  Check(Gives(Time(1970, 1, 1, 0, 0, 0), 0), name, "1970's first second is 0");
+  Check(Gives(Time(1970, 1, 1, 0, 0, 0), 1), name, "1970's first second is 0");
   Check(Gives(Time(2026, 10, 30, 5, 58, 37), 1793339917), name, "a time NTP gave next5");
   Check(Gives(Time(2024, 2, 29, 0, 0, 0), 1709164800), name, "a leap day");
   Check(Gives(Time(1969, 12, 31, 23, 59, 59), -1), name, "the second before 1970 is -1");

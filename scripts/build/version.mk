@@ -7,8 +7,14 @@
 # told apart.
 #
 
-PRVSLY_VERSION ?= $(shell python3 scripts/build/version.py --release)
-PRVSLY_COMMIT ?= $(shell python3 scripts/build/version.py --commit)
+# Each is worked out once, as the makefiles are read: every compile's flags
+# hold them, and "?=" would run version.py again for each.
+ifeq ($(origin PRVSLY_VERSION),undefined)
+PRVSLY_VERSION := $(shell python3 scripts/build/version.py --release)
+endif
+ifeq ($(origin PRVSLY_COMMIT),undefined)
+PRVSLY_COMMIT := $(shell python3 scripts/build/version.py --commit)
+endif
 # "r1858": the Subversion revision of Previous in third_party/previous.
 PRVSLY_PREVIOUS_REVISION := r$(shell python3 scripts/build/fetch_previous.py --pinned)
 

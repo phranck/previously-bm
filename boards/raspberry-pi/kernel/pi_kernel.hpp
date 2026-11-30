@@ -32,6 +32,7 @@
 #include "core/concurrency/core_task.hpp"
 #include "core/watch/core1_watch.hpp"
 #include "core/watch/power_button.hpp"
+#include "interface/admin-board/cached_board.hpp"
 #include "prvsly_test_api.h"
 
 #include <SDCard/emmc.h>
@@ -67,7 +68,7 @@ struct CoreTasks {
   CoreTask *card = nullptr;   ///< The card call core 0 gives the card's core, `kCardCore` (`Kernel::RunCardCall()`); `nullptr` by default, which `EmulatorCores` never takes.
 };
 
-/** @brief The cores besides core 0: core 1 runs the emulator, core 2 the function the emulator gives the spare core, core 3 core 0's card calls and the log file, and the others take jobs from the work queue. */
+/** @brief The cores besides core 0: core 1 runs the emulator, core 2 the function the emulator gives the spare core, core 3 core 0's card calls, the F12 menu's slow readings and the log file, and the others take jobs from the work queue. */
 class EmulatorCores : public CMultiCoreSupport {
 public:
   /**
@@ -78,9 +79,11 @@ public:
    * @param workers The work queue the other cores take jobs from.
    * @param tasks The spare core's and the card's core's tasks, neither `nullptr`; both live as long as the cores.
    * @param log The log, whose file core 3 writes once the emulator runs; it lives as long as the cores.
+   * @param live_board The board the F12 menu reads, whose slow readings core 3 takes once the emulator runs; it
+   *        lives as long as the cores.
    */
   EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers, const CoreTasks &tasks,
-                LogDevice &log);
+                LogDevice &log, admin::CachedBoard &live_board);
 
   /**
    * @brief Each core's work, from Circle once the cores are started
@@ -94,9 +97,12 @@ public:
    *        the function the emulator gave it, if any, until that returns,
    *        while `3`, `kCardCore`, first runs core 0's card call, if any, and
    *        wakes core 0 with an IPI once it returned, and once core 1 runs
-   *        the emulator writes the log file after the jobs, a piece at a
-   *        time with a look for a card call between (`LogDevice::Drain()`),
-   *        until nothing is due. Every wait is told to the meters.
+   *        the emulator, after the jobs, takes the F12 menu's slow readings
+   *        while they are due (`admin::CachedBoard::Take()`), so core 1
+   *        never waits for the firmware or the card for them, and writes the
+   *        log file, a piece at a time with a look for a card call between
+   *        (`LogDevice::Drain()`), until nothing is due. Every wait is told
+   *        to the meters.
    */
   void Run(unsigned nCore) override;
 
@@ -127,8 +133,10 @@ private:
   Workers *m_pWorkers;                 ///< The work queue, from the constructor; never null.
   CoreTasks m_Tasks;                   ///< The spare core's function and core 0's card call, from the constructor; neither null.
   LogDevice *m_pLog;                   ///< The log, from the constructor; never null.
+  admin::CachedBoard *m_pLiveBoard;    ///< The F12 menu's board, whose slow readings core 3 takes, from the constructor; never null.
   /// Whether core 1 may start: `false` at the start, `true` from `Launch()`
-  /// on, and from then on core 3 writes the log file.
+  /// on, and from then on core 3 takes the F12 menu's slow readings and
+  /// writes the log file.
   std::atomic<bool> m_bLaunch{false};
 };
 
@@ -184,7 +192,8 @@ public:
    * from then on gives core 0's card calls to core 3 (`RunCardCall()`).
    * Then, between interrupts, it takes new USB devices, updates the SCSI
    * activity LED, wakes core 3 while the log has text or a due sync for the
-   * file (`LogDevice::HasWork()`), watches core 1's beat and, on the Pi 5, the power button, whose press of 50 ms or more
+   * file (`LogDevice::HasWork()`) and while the F12 menu's slow readings are
+   * due (`admin::CachedBoard::Due()`), watches core 1's beat and, on the Pi 5, the power button, whose press of 50 ms or more
    * logs `"Power button: Shut Down"` and asks the emulator to switch off,
    * sets the speed of the fan on the fan connector by the SoC's temperature
    * every 4 s (`Pi5Fan::Update()`), lets the CPU throttle switch the fan
@@ -260,6 +269,15 @@ public:
    *         interrupt), and the admin reads them (`PiBoardSource`).
    */
   PiCoreMeters &GetMeters() { return m_Meters; }
+
+  /**
+   * @brief The board the F12 menu reads.
+   * @return It; its ARM clock, temperature, power bits and card are those
+   *         core 3 took last (`EmulatorCores::Run()`), so any core reads them
+   *         without waiting, as `prvsly_cpu_status()` and the F12 live
+   *         readings do on core 1.
+   */
+  const admin::CachedBoard &GetLiveBoard() const { return m_LiveBoard; }
 
   /**
    * @brief The external LED that shows the NeXT's SCSI disk activity.
@@ -502,9 +520,13 @@ private:
   CoreTask m_CardTask;                      ///< Core 0's card call, which core 3 runs; none at the start.
   EmulatorCores m_Cores;                    ///< The other cores.
   HostAv m_Av;                              ///< The picture and sound.
-  /// The real board behind the F12 live readings, registered before the
-  /// emulator starts. The admin has its own source over the same hardware.
+  /// The real board behind the F12 live readings, which `m_LiveBoard` asks.
+  /// The admin has its own source over the same hardware.
   PiBoardSource m_BoardSource;
+  /// The board the F12 live readings read, registered before the emulator
+  /// starts: `m_BoardSource` with its slow readings taken on core 3 every
+  /// `f12::kLiveReadingSeconds`, which is how often the F12 menu reads them.
+  admin::CachedBoard m_LiveBoard;
   input::Keyboards m_Keyboards;             ///< The USB keyboards.
   input::Mouse m_Mouse;                     ///< The USB mouse.
 #if RASPPI >= 5

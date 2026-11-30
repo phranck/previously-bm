@@ -15,6 +15,7 @@
 #include "interface/admin-board/supply_voltage.hpp"
 
 #include <circle/bcmpropertytags.h>
+#include <circle/cputhrottle.h>
 #include <circle/memory.h>
 
 #include <algorithm>
@@ -66,6 +67,19 @@ double TicksToSeconds(std::uint64_t ticks) { return Seconds(ClockTicks{ticks}); 
 }  // namespace
 
 prvsly_board PiBoardSource::Board() const { return prvsly_which_board(); }
+
+std::optional<std::uint32_t> PiBoardSource::ArmMegahertz() const {
+  CCPUThrottle *throttle = CCPUThrottle::Get();
+  if (throttle == nullptr) {
+    return std::nullopt;
+  }
+  // Circle answers 0 Hz where the firmware does not answer.
+  const unsigned megahertz = throttle->GetClockRate() / kHzPerMHz;
+  if (megahertz == 0) {
+    return std::nullopt;
+  }
+  return megahertz;
+}
 
 std::optional<double> PiBoardSource::TemperatureCelsius() const {
   CBcmPropertyTags tags;

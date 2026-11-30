@@ -1,14 +1,18 @@
 /**
  * @file pi_board_source.hpp
- * @brief The Pi as the board under the admin: its firmware's temperature, power bits and supply voltage, its memory, its card, how busy its cores are, what the emulator costs and which sound output plays.
+ * @brief The Pi as the board under the admin: its firmware's ARM clock, temperature, power bits and supply voltage, its memory, its card, how busy its cores are, what the emulator costs and which sound output plays.
  *
  * Every reading comes from the hardware when it is asked for: the firmware's
- * mailbox for the temperature, the power bits and the supply voltage, Circle's memory system for
+ * mailbox for the ARM clock, the temperature, the power bits and the supply voltage, Circle's memory system for
  * the memory, FatFs for the card, the cores' meters
  * (`core/idle/core_meters.hpp`), which the cores keep as they wait, and the
  * emulator for the NeXT's RAM (`emulator/previous/machine/next_machine.h`).
  * The sound output playing is the state the kernel's sound keeps
  * (`Pi4Sound::State()`).
+ *
+ * The mailbox and FatFs wait, so the F12 menu reads this board through an
+ * `admin::CachedBoard` that the card core keeps current
+ * (`boards/raspberry-pi/kernel/pi_kernel.hpp`); the admin asks it on core 0.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -43,6 +47,12 @@ public:
    * @return `prvsly_which_board()`: the Pi 4 B, the Pi 5, the Compute Module 4 or 5, or `PRVSLY_BOARD_OTHER`.
    */
   [[nodiscard]] prvsly_board Board() const override;
+
+  /**
+   * @brief The ARM's clock now, which Circle's CPU throttle asks the firmware's mailbox for (`CCPUThrottle::GetClockRate()`).
+   * @return Whole megahertz; none without the throttle and where the firmware does not answer.
+   */
+  [[nodiscard]] std::optional<std::uint32_t> ArmMegahertz() const override;
 
   /**
    * @brief The chip's temperature, from the firmware.

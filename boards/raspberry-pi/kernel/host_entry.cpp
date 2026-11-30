@@ -48,11 +48,11 @@
 #include "boards/raspberry-pi/storage/card_hold.hpp"
 #endif
 
-#include <circle/cputhrottle.h>
 #include <circle/machineinfo.h>
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <optional>
 #include <span>
@@ -380,9 +380,12 @@ int prvsly_fan_connector(void) {
 }
 
 void prvsly_cpu_status(unsigned *mhz, unsigned *celsius) {
-  CCPUThrottle *throttle = CCPUThrottle::Get();
-  *mhz = throttle != nullptr ? throttle->GetClockRate() / kHzPerMHz : 0;
-  *celsius = throttle != nullptr ? throttle->GetTemperature() : 0;
+  // Core 3 asked the firmware for both (`EmulatorCores::Run()`), so core 1 does not wait for it here.
+  const prvsly::admin::CachedBoard &board = RunningKernel().GetLiveBoard();
+  *mhz = board.ArmMegahertz().value_or(0);
+  const std::optional<double> temperature = board.TemperatureCelsius();
+  // Whole degrees, half up, as Circle's CPU throttle rounds them (`CCPUThrottle::GetTemperature()`).
+  *celsius = temperature && *temperature > 0.0 ? static_cast<unsigned>(std::lround(*temperature)) : 0;
 }
 
 void prvsly_live_readings_tick(void) { prvsly::f12::UpdateLiveReadings(prvsly_time()); }

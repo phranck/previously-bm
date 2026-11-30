@@ -131,6 +131,15 @@ public:
    */
   static std::optional<unsigned> ConnectedPort();
 
+  /**
+   * @brief Whether a display is plugged into a port, as its hot plug line
+   *        says; any core, a read of one register.
+   * @param port `0` for HDMI0, `1` for HDMI1; no other.
+   * @return `true` while a display is plugged in and switched on; `false`
+   *         without one.
+   */
+  static bool DisplayOn(unsigned port);
+
 private:
   /** @brief Where the device is. */
   enum class State {

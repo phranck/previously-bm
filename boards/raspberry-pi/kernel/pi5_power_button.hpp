@@ -3,8 +3,9 @@
  * @brief Reading the Pi 5's power button, and the Pi 500's power key.
  *
  * Both are GPIO 20 of the BCM2712's own GPIO block (`"gio"`, Circle's
- * `ARM_GPIO1_BASE`), low while pressed. `power_button.hpp` debounces it, and
- * the kernel reads it on core 0 between interrupts (`Kernel::Run`).
+ * `ARM_GPIO1_BASE`), low while pressed. `HeldSignal`
+ * (`core/watch/held_signal.hpp`) debounces it for `kPi5PowerButtonDebounce`,
+ * and the kernel reads it on core 0 between interrupts (`Kernel::Run`).
  *
  * Sources: Raspberry Pi Linux device trees, `bcm2712-rpi-5-b.dts`
  * (`pwr_button`: `gpio-keys`, `KEY_POWER`, `<&gio 20 GPIO_ACTIVE_LOW>`,
@@ -20,6 +21,13 @@
 
 #include <circle/bcm2712.h>
 #include <circle/memio.h>
+
+#include <chrono>
+
+/// How long the button has to be held before it counts as a press: `50` ms,
+/// the device tree's `debounce-interval`. A shorter time lets the contacts'
+/// bounce count as a press; a longer one ignores a quick press.
+constexpr std::chrono::milliseconds kPi5PowerButtonDebounce{50};
 
 /// The button's line in the first bank of the BCM2712's own GPIO block:
 /// `20`, the bit of `ARM_GPIO1_DATA0` that `Pi5PowerButtonDown()` reads.

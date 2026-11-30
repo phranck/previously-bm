@@ -114,9 +114,11 @@ Pi4HdmiSound::Pi4HdmiSound(CInterruptSystem *interrupt, unsigned port, const Hdm
 
 Pi4HdmiSound::~Pi4HdmiSound() { ResetHdmi(); }
 
+bool Pi4HdmiSound::DisplayOn(unsigned port) { return kms::DisplayPlugged(Wiring(port).hdmi); }
+
 std::optional<unsigned> Pi4HdmiSound::ConnectedPort() {
   for (unsigned port = 0; port < kms::Ports.size(); port++) {
-    if (kms::DisplayPlugged(Wiring(port).hdmi)) {
+    if (DisplayOn(port)) {
       return port;
     }
   }

@@ -1,7 +1,7 @@
 # core/watch: Core 0's watch over core 1, and the power button's debouncing.
 
 MODULES += core/watch
-core/watch.interface := core/watch/core1_watch.hpp core/watch/power_button.hpp
+core/watch.interface := core/watch/core1_watch.hpp core/watch/held_signal.hpp
 core/watch.sources := 
 core/watch.depends := 
 core/watch.test_depends := core/testing

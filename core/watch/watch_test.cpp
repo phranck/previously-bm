@@ -1,16 +1,17 @@
 //
 // watch_test.cpp
 //
-// Tests of core/watch: the power button's debouncing (power_button.hpp)
-// and core 0's watch over core 1 with the beat core 1 gives it
-// (core1_watch.hpp); against times worked out by hand.
+// Tests of core/watch: a signal held for a time, as the power button's
+// debouncing and a display gone for a second use it (held_signal.hpp), and
+// core 0's watch over core 1 with the beat core 1 gives it (core1_watch.hpp);
+// against times worked out by hand.
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
 
 #include "core/testing/check.hpp"
 #include "core/watch/core1_watch.hpp"
-#include "core/watch/power_button.hpp"
+#include "core/watch/held_signal.hpp"
 
 #include <chrono>
 
@@ -19,9 +20,14 @@ namespace {
 using prvsly::test::Check;
 using std::chrono::milliseconds;
 
+/// The power button's hold in the test: `50` ms, the Pi 5's debounce time.
+constexpr milliseconds kButtonHold{50};
+/// The display's hold in the test: `1000` ms, a second without a display.
+constexpr milliseconds kDisplayHold{1000};
+
 void TestPowerButton() {
   const char *name = "power button";
-  PowerButton button;
+  HeldSignal button{kButtonHold};
   Check(!button.Update(true, milliseconds{0}) && !button.Update(true, milliseconds{100}), name,
         "held since start up: doesn't count");
   Check(!button.Update(false, milliseconds{110}) && !button.Update(true, milliseconds{120}) &&
@@ -32,6 +38,21 @@ void TestPowerButton() {
   Check(!button.Update(false, milliseconds{410}) && !button.Update(true, milliseconds{420}) &&
             button.Update(true, milliseconds{480}),
         name, "released and pressed again: another");
+}
+
+void TestDisplayGone() {
+  const char *name = "display gone";
+  HeldSignal gone{kDisplayHold};
+  Check(!gone.Update(true, milliseconds{0}) && !gone.Update(true, milliseconds{5000}), name,
+        "no display since start up: doesn't count");
+  Check(!gone.Update(false, milliseconds{6000}) && !gone.Update(true, milliseconds{6100}) &&
+            !gone.Update(true, milliseconds{7099}),
+        name, "plugged in, then gone for 999 ms: not yet");
+  Check(!gone.Update(false, milliseconds{7099}) && !gone.Update(true, milliseconds{7200}) &&
+            !gone.Update(true, milliseconds{8199}),
+        name, "back for a moment: the second starts again");
+  Check(gone.Update(true, milliseconds{8200}), name, "gone for a second: counts");
+  Check(!gone.Update(true, milliseconds{20000}), name, "gone on: counts once");
 }
 
 void TestWatch() {
@@ -60,6 +81,7 @@ void TestWatch() {
 
 int main() {
   TestPowerButton();
+  TestDisplayGone();
   TestWatch();
   return prvsly::test::Finish();
 }

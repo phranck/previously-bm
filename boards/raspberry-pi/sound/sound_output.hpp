@@ -11,7 +11,8 @@
  * (`boards/raspberry-pi/circle/workers.hpp`) applies the gain and writes them
  * into the driver's queue, so core 1 only copies them. With `audio_out=auto`
  * or `usb` the sound follows a USB sound device plugged in or removed while
- * the emulator runs (`Attach()`).
+ * the emulator runs (`Attach()`), and with `audio_out=auto` the sound leaves
+ * HDMI for the headphone jack once HDMI's display is gone (`FollowDisplay()`).
  *
  * Sources:
  *  - Circle, `include/circle/sound/usbsoundbasedevice.h` and
@@ -60,6 +61,7 @@
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_SOUND_SOUND_OUTPUT_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_SOUND_SOUND_OUTPUT_HPP_
 
+#include "boards/raspberry-pi/circle/clock.hpp"
 #include "boards/raspberry-pi/circle/headers.hpp"
 #include "boards/raspberry-pi/circle/workers.hpp"
 #include "boards/raspberry-pi/sound/sound_latency.hpp"
@@ -69,10 +71,12 @@
 #include "core/concurrency/spsc_queue.hpp"
 #include "core/concurrency/work_queue.hpp"
 #include "core/sound/sound_state.hpp"
+#include "core/watch/held_signal.hpp"
 
 #include <circle/devicenameservice.h>
 #include <circle/interrupt.h>
 #include <bit>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -158,6 +162,28 @@ public:
    * @param names Circle's device names, where the USB sound devices are.
    */
   void Attach(CDeviceNameService &names);
+
+  /// How long HDMI's display has to be gone before the sound leaves it:
+  /// `1000` ms. A display switched off, or switched to another input, drops
+  /// its hot plug line for good; a shorter time would also follow a bounce
+  /// of the line as the cable is plugged.
+  static constexpr std::chrono::milliseconds kDisplayGoneHold{1000};
+
+  /**
+   * @brief Moves the sound off HDMI once its display is gone; core 0, each
+   *        round of the kernel's loop (`Kernel::Run()`).
+   *
+   * Does nothing unless HDMI plays. Once the display of the port it plays on
+   * has been gone for `kDisplayGoneHold`, after it was seen there, the log
+   * hears `"HDMI0: the display is gone"` or HDMI1's, and the outputs
+   * `prvsly::DisplayGoneOrder()` gives are tried: with `audio_out=auto` the
+   * headphone jack where the board has one. HDMI plays on where none is
+   * tried or none starts, so the emulator's sound never stops for it. A Pi
+   * started without a display moves nothing.
+   *
+   * @param now The time, on the kernel's clock.
+   */
+  void FollowDisplay(ClockTicks now);
 
   /** @brief How the emulator writes its sound. */
   struct Opening {
@@ -283,6 +309,10 @@ private:
     /// the headphone jack, `prvsly::UsbSoundQueue()` for a USB sound device;
     /// empty, `{}`, until it is set.
     prvsly::SoundQueue queue{};
+    /// The HDMI port it plays on, for `prvsly::SoundPort::Hdmi`: `0` for
+    /// HDMI0, `1` for HDMI1; `0` by default, and for the other outputs.
+    /// `FollowDisplay()` watches this port's display.
+    unsigned hdmi = 0;
     /// Which output it is and its name (`core/sound/sound_state.hpp`):
     /// the state of the sound while it plays, which `State()` gives. Set
     /// before core 1 can find it, and never changed after; no output and no
@@ -424,6 +454,9 @@ private:
   /// the start, without one, and once its removed handler ran. Core 0 at
   /// task level only.
   CUSBAudioStreamingDevice *m_pUsb = nullptr;
+  /// Whether HDMI's display has been gone for `kDisplayGoneHold`, after it
+  /// was seen there; core 0 only, read by `FollowDisplay()` while HDMI plays.
+  HeldSignal m_DisplayGone{kDisplayGoneHold};
   /// What the emulator writes: `1` or `2` channels, from `Open()`; `1` at
   /// the start.
   unsigned m_nChannels = 1;

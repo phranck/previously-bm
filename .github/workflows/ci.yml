@@ -1,0 +1,65 @@
+# The gates of docs/building-and-testing.md on every pull request and every
+# push to main: make check in one job, and make card, which runs make test
+# first, in the other, side by side.
+#
+# The runner is macOS on Apple silicon, as the Macs the gates are written
+# for: the host tests build with Xcode's clang, coverage.py reads them with
+# Xcode's llvm tools through xcrun, and tidy.sh takes Homebrew's llvm.
+# PRVSLY_ROMS stays unset, so make test leaves the desktop simulator's tests
+# out, and no ROM of the NeXT's ever reaches the runner.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A newer commit of a pull request makes its older run worthless; a run of
+# main is never cut short.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    name: ${{ matrix.target }}
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [check, card]
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      # The Python the Pi runs, which the admin's checks insist on, and the
+      # Node the interface is developed with.
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version-file: .python-version
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      # Both: bash 4 and GNU getopt for circle-stdlib's configure, as
+      # docs/building-and-testing.md asks of a Mac. make check: clang-tidy
+      # from llvm, ruff and Doxygen. make test: Subversion for
+      # scripts/build/fetch_previous_test.py.
+      - name: Tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: brew install bash gnu-getopt ${{ matrix.target == 'check' && 'llvm ruff doxygen' || 'subversion' }}
+
+      # The Arm toolchain, under the path scripts/build/toolchain.mk fetches
+      # it into, kept for as long as that file pins the same release.
+      - uses: actions/cache@v6.1.0
+        with:
+          path: ~/.cache/previously/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build/toolchain.mk') }}
+
+      - run: make submodules
+      - run: make ${{ matrix.target }}

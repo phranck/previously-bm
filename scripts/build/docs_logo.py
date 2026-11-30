@@ -32,7 +32,7 @@ HERO_COMMIT = "978bf2460bc568157fbf107275b12ad3e7293883"
 # The SHA-256 of site/hero.svg in HERO_COMMIT; a hero with any other is refused.
 HERO_SHA256 = "ffebbd41a57dbef12c0a0fc458d5c4c770c432296b9d7ccf1c4ac9057ff9b1b6"
 # Where the website keeps its hero in a commit.
-HERO_URL = "https://git.layered.work/phranck/previous.li/raw/commit/{commit}/site/hero.svg"
+HERO_URL = "https://raw.githubusercontent.com/phranck/previous.li/{commit}/site/hero.svg"
 
 SVG = "http://www.w3.org/2000/svg"
 XLINK = "http://www.w3.org/1999/xlink"

@@ -6,7 +6,7 @@ The interface runs in the user's browser. Its backend is C++ code in `interface/
 
 ## Source and generated files
 
-The interface, its kit and their tests are developed in [phranck/previously](https://git.layered.work/phranck/previously). This tree holds a copy that `make sync-interface` takes from previously's newest `main`, and `interface-source.txt` records its commit and the digest of every copied file. A copied file is never edited here, because the host test fails on it. `docs/building-and-testing.md` describes the sync.
+The interface, its kit and their tests are developed in [phranck/previously](https://github.com/phranck/previously). This tree holds a copy that `make sync-interface` takes from previously's newest `main`, and `interface-source.txt` records its commit and the digest of every copied file. A copied file is never edited here, because the host test fails on it. `docs/building-and-testing.md` describes the sync.
 
 `interface/` holds the handwritten JavaScript, HTML, CSS, type declarations, and language catalogs. `design/kit/` holds the source of the shared NeXTSTEP elements. The kit and the interface must be built in this order:
 

@@ -27,7 +27,7 @@ On **macOS**, Xcode's command line tools (`xcode-select --install`) bring `clang
 Clone the source and fetch zlib, which is a git submodule. Previous needs no fetching, because it lives in the repository in `third_party/previous`.
 
 ```bash
-git clone https://git.layered.work/phranck/previously-bm.git
+git clone https://github.com/phranck/previously-bm.git
 cd previously-bm
 git submodule update --init third_party/zlib
 ```

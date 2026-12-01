@@ -7,6 +7,7 @@
 
 #include "boards/raspberry-pi/display/pi5/mode_setting.hpp"
 
+#include "boards/raspberry-pi/display/pi5/ddc.hpp"
 #include "boards/raspberry-pi/display/pi5/phy_settings.hpp"
 #include "boards/raspberry-pi/display/mmio.hpp"
 
@@ -46,6 +47,8 @@ HdmiModeSetter::VideoStop ModeSetter::StopVideoBits() const {
   // instead.
   return {.set = hdmi::VidClearRgb | hdmi::VidBlankPixels, .clear_after = 0};
 }
+
+std::optional<DisplayEdid> ModeSetter::ReadEdidOverDdc() { return ReadDdcEdid(Ports.at(PortNumber()).ddc); }
 
 void ModeSetter::PowerDownPhy() {
   const Mmio phy = Wiring().phy;

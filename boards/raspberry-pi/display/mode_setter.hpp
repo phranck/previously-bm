@@ -127,9 +127,13 @@ public:
   [[nodiscard]] bool CanRun(const Timing &timing) const;
 
   /**
-   * @brief The display's EDID on the port, read through the firmware once;
-   *        for HDMI0 with the older tag too if the newer one gives nothing
-   *        usable.
+   * @brief The display's EDID on the port, read once and logged.
+   *
+   * Through the firmware first, for HDMI0 with the older tag too if the
+   * newer one gives nothing usable. If that isn't valid, the board may read
+   * it over DDC (`ReadEdidOverDdc()`), which is logged as well and taken if
+   * it is valid.
+   *
    * @return What the display says it takes: its modes, which the resolution
    *         is chosen from, and whether it is an HDMI sink, which decides
    *         HDMI or DVI and the colour range.
@@ -279,6 +283,14 @@ protected:
    * @return `VID_CTL`'s bits set and cleared.
    */
   [[nodiscard]] virtual VideoStop StopVideoBits() const = 0;
+
+  /**
+   * @brief Reads the display's EDID over the port's DDC bus, without the
+   *        firmware; `GetEdid()` asks when the firmware's isn't valid.
+   * @return The EDID read; `std::nullopt`, unless the board reads DDC
+   *         itself.
+   */
+  [[nodiscard]] virtual std::optional<DisplayEdid> ReadEdidOverDdc();
 
 private:
   /**

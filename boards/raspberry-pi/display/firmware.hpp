@@ -30,7 +30,6 @@ namespace kms {
 
 /** @brief Which display, and where to ask for its EDID. */
 struct EdidSource {
-  unsigned port;                 ///< HDMI0 (`0`) or HDMI1 (`1`), for the log.
   /// The firmware's display ID, from the port table
   /// (`PortWiring::display_id`).
   std::uint32_t display_id;
@@ -41,12 +40,9 @@ struct EdidSource {
 };
 
 /**
- * @brief Reads a display's EDID, and logs what it holds, each detailed
- *        timing on a line of its own.
+ * @brief Reads a display's EDID through the firmware.
  *
- * The log hears `"EDID (HDMI"`, the port, the blocks, `"HDMI"`, `"DVI"` or
- * `"not valid"`, the video modes and the detailed timings, then
- * `"EDID timing "` for each, the first marked `", preferred"` if it is.
+ * The mode setter logs it (`HdmiModeSetter::GetEdid`).
  *
  * @param source The display, and which of the firmware's tags to ask.
  * @return The base block and as many extensions as it announces and the

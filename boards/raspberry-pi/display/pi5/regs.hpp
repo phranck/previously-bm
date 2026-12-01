@@ -32,14 +32,14 @@
 
 namespace kms {
 
-/// The ARM sees the display blocks' bus addresses (`0x7Cxxxxxx`) at
-/// `0x10_7Cxxxxxx`: `0x1000000000` added.
+/// The ARM sees the display blocks' bus addresses (`0x7Cxxxxxx`, and the
+/// DDC controllers' `0x7Dxxxxxx`) at `0x10_7xxxxxxx`: `0x1000000000` added.
 constexpr std::uint64_t kPeripherals = 0x1000000000ULL;
 
 /**
  * @brief The ARM's address of a display register.
- * @param bus The register's bus address, `0x7Cxxxxxx`.
- * @return Where the ARM reaches it: `0x10_7Cxxxxxx`.
+ * @param bus The register's bus address, `0x7Cxxxxxx` or `0x7Dxxxxxx`.
+ * @return Where the ARM reaches it: `0x10_7Cxxxxxx` or `0x10_7Dxxxxxx`.
  */
 constexpr Mmio FromBus(std::uint32_t bus) { return static_cast<Mmio>(kPeripherals + bus); }
 
@@ -274,11 +274,15 @@ struct Port {
   /// The HVS channel that feeds it: `0` for HDMI0, `1` for HDMI1; `0` by
   /// default.
   unsigned channel = 0;
+  /// Its DDC bus's I2C controller, which `ReadDdcEdid()` reads the display's
+  /// EDID through; `Mmio{}` by default.
+  Mmio ddc{};
 };
 
 /// HDMI0 (HVS channel 0, pixel valve 0) and HDMI1 (HVS channel 1, pixel
 /// valve 1), by their bus addresses, their DMA requests `10` and `17`, or `12`
-/// and `13` on the D0 stepping, and the firmware's display IDs `2` and `7`.
+/// and `13` on the D0 stepping, the firmware's display IDs `2` and `7`, and
+/// their DDC controllers at `0x7D508200` and `0x7D508280`.
 /// The HVS, the mode setter and the HDMI sound find a port's registers here.
 constexpr std::array<Port, 2> Ports = {{
     {.wiring = {.hdmi = {.core = FromBus(0x7C701400),
@@ -294,7 +298,8 @@ constexpr std::array<Port, 2> Ports = {{
                 .audio_dreq = 10,
                 .audio_dreq_d0 = 12,
                 .display_id = 2},
-     .channel = 0},
+     .channel = 0,
+     .ddc = FromBus(0x7D508200)},
     {.wiring = {.hdmi = {.core = FromBus(0x7C706400),
                          .dvp = FromBus(0x7C706000),
                          .ram = FromBus(0x7C708800),
@@ -308,7 +313,8 @@ constexpr std::array<Port, 2> Ports = {{
                 .audio_dreq = 17,
                 .audio_dreq_d0 = 13,
                 .display_id = 7},
-     .channel = 1},
+     .channel = 1,
+     .ddc = FromBus(0x7D508280)},
 }};
 
 }  // namespace kms

@@ -12,6 +12,8 @@ The Pi 5 reads the display's EDID itself, over the HDMI port's DDC bus, and the 
 
 A Pi 5 started without a display gets no framebuffer from its firmware, and NeXTSTEP runs without a picture. When a display is plugged in, Previously starts that HDMI port itself, in the mode *Resolution* asks for if the display lists it, else in the display's preferred mode, else in 1080p at 60 Hz. The log then shows `HDMI0, HVS channel` with the channel and the size, as at a normal start. With `video_driver=firmware` the picture stays away until the Pi restarts.
 
+A NeXTcube with its NeXTdimension switched on has two displays, the board's and the cube's own. With a display on each HDMI port, the Pi 5 shows the board's picture, with the F12 menu, on one and the cube's own display on the other, and the log says `video: Cube display on HDMI1` (or `HDMI0`). The picture with the F12 menu stays on the display that shows it when the other display is plugged in, and the cube's display takes the other port. With one display plugged in, that display shows the board's picture on either port. How NeXTSTEP is told to use the second display is in [guide.md](guide.md), under the NeXTdimension. This needs Previously's own display driver, so with `video_driver=firmware` the Pi 5 shows the board's picture alone. The Pi 4 shows the board's picture alone as well.
+
 With `video_driver=firmware`, the Pi 5 shows the firmware's framebuffer, which `framebuffer_depth` in `config.txt` makes 32-bit. That framebuffer has only one page, so fast movement can tear.
 
 ## Sound

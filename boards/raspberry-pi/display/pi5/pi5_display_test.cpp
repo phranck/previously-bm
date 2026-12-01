@@ -14,6 +14,7 @@
 // This file is part of Previously. See LICENSE for licensing details.
 //
 
+#include "boards/raspberry-pi/display/pi5/ddc_plan.hpp"
 #include "boards/raspberry-pi/display/pi5/list_entry.hpp"
 #include "boards/raspberry-pi/display/pi5/memory_areas.hpp"
 #include "boards/raspberry-pi/display/pi5/phy_settings.hpp"
@@ -193,6 +194,55 @@ void TestMemoryAreas() {
   Check(middle.FindFree(36) == 988U, name, "of two free stretches, the higher");
 }
 
+// True if CHUNK is a write of BYTE to the 8-bit address CHIP under
+// CONDITIONS.
+bool IsWrite(const kms::ddc::Chunk &chunk, std::uint8_t chip, std::uint8_t byte, std::uint32_t conditions) {
+  return !chunk.read && chunk.send_address && chunk.chip == chip && chunk.write_byte == byte && chunk.bytes == 1 &&
+         chunk.conditions == conditions;
+}
+
+// True if CHUNK reads 32 bytes from the EDID's read address into the block
+// at OFFSET under CONDITIONS, sending the address first if ADDRESS.
+bool IsRead(const kms::ddc::Chunk &chunk, std::size_t offset, bool address, std::uint32_t conditions) {
+  return chunk.read && chunk.send_address == address && chunk.chip == 0xA1 && chunk.offset == offset &&
+         chunk.bytes == 32 && chunk.conditions == conditions;
+}
+
+void TestDdcPlan() {
+  const char *name = "pi5 ddc plan";
+  using kms::ddc::CondNoStart;
+  using kms::ddc::CondNoStop;
+  using kms::ddc::CondRestart;
+  // Linux's brcmstb_i2c_xfer() for drm_do_probe_ddc_edid(): the offset
+  // written with a restart and no stop, then 128 bytes in four transfers of
+  // 32, the first with no stop, the middle two with neither start nor stop,
+  // the last with a stop.
+  const kms::ddc::Plan base = kms::ddc::PlanEdidBlockRead(0);
+  Check(base.count == 5 && IsWrite(base.chunks.at(0), 0xA0, 0x00, CondRestart | CondNoStop), name,
+        "block 0: offset 0 written to 0xA0, restart, no stop");
+  Check(IsRead(base.chunks.at(1), 0, true, CondNoStop) && IsRead(base.chunks.at(2), 32, false, CondNoStart | CondNoStop) &&
+            IsRead(base.chunks.at(3), 64, false, CondNoStart | CondNoStop) &&
+            IsRead(base.chunks.at(4), 96, false, CondNoStart),
+        name, "then four reads of 32 bytes from 0xA1, the stop after the last");
+  const kms::ddc::Plan first = kms::ddc::PlanEdidBlockRead(1);
+  Check(first.count == 5 && IsWrite(first.chunks.at(0), 0xA0, 0x80, CondRestart | CondNoStop), name,
+        "block 1: offset 128 in segment 0");
+  // Blocks 2 and 3 are in segment 1, which is written to 0x30 (0x60) first.
+  const kms::ddc::Plan third = kms::ddc::PlanEdidBlockRead(3);
+  Check(third.count == 6 && IsWrite(third.chunks.at(0), 0x60, 0x01, CondRestart | CondNoStop) &&
+            IsWrite(third.chunks.at(1), 0xA0, 0x80, CondRestart | CondNoStop) &&
+            IsRead(third.chunks.at(2), 0, true, CondNoStop) && IsRead(third.chunks.at(5), 96, false, CondNoStart),
+        name, "block 3: segment 1 written to 0x60, then offset 128");
+
+  // Four bytes a data register, the first in the low byte.
+  std::array<std::uint8_t, 6> bytes{};
+  kms::ddc::Unpack(0x44332211, std::span(bytes).subspan(1));
+  Check(bytes == std::array<std::uint8_t, 6>{0, 0x11, 0x22, 0x33, 0x44, 0}, name, "a data register's bytes, low first");
+  bytes.fill(0);
+  kms::ddc::Unpack(0x44332211, std::span(bytes).first(2));
+  Check(bytes == std::array<std::uint8_t, 6>{0x11, 0x22, 0, 0, 0, 0}, name, "only as many as there is room for");
+}
+
 void TestRegisters() {
   const char *name = "pi5 registers";
   // The register tables are worked out while compiling; these are the same
@@ -213,5 +263,6 @@ int main() {
   TestScaled();
   TestUnscaled();
   TestSizes();
+  TestDdcPlan();
   return prvsly::test::Finish();
 }

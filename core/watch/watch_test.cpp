@@ -114,6 +114,11 @@ void TestPlanConsole() {
   Check(plan.take == kHdmi0, name, "HDMI0's display plugged in again: HDMI0 is taken anew, for its own mode");
   plan = PlanConsole<2>(kHdmi0, {.came = kHdmi1, .went = std::nullopt}, kHdmi1Only);
   Check(plan.take == kHdmi1, name, "the cable moved from HDMI0 to HDMI1: HDMI1 is taken");
+  plan = PlanConsole<2>(kHdmi1, {.came = kHdmi0, .went = std::nullopt}, kHdmi0Only);
+  Check(plan.take == kHdmi0, name, "the cable moved from HDMI1 to HDMI0: HDMI0 is taken");
+  plan = PlanConsole<2>(kHdmi1, {.came = kHdmi0, .went = std::nullopt}, kBoth);
+  Check(!plan.take && plan.kept == kHdmi1, name,
+        "the console on HDMI1, a second display came into HDMI0: the console stays on HDMI1");
   plan = PlanConsole<2>(kHdmi0, {.came = kHdmi1, .went = std::nullopt}, kBoth);
   Check(!plan.take && plan.kept == kHdmi0, name, "a second display came into HDMI1: the console stays on HDMI0");
   plan = PlanConsole<2>(kHdmi0, {.came = std::nullopt, .went = kHdmi0}, kHdmi1Only);

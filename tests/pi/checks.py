@@ -6,7 +6,7 @@ after each start of a series where one is asked for.
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
 order. network, usb, tone, admin-password, menu-keys, card-hold, log-hold, listed-files,
-machine-roms, restart, restart-sign-in, address, panel-place, utcp, wifi, arm-boost, terminal,
+machine-roms, restart, restart-sign-in, address, panel-place, utcp, wifi, arm-boost, cpu-clock, terminal,
 software-download, system-fetch, held-restore, admin-client, kiosk-stop, poweroff and start-guard
 run only where they are named:
 network and usb are for a start (--starts), tone plays two tones through the Pi's sound,
@@ -20,7 +20,8 @@ minutes, restart-sign-in starts the Pi three times, address changes the settings
 panel-place moves the F12 menu's Startup panel and starts the Pi twice, utcp
 turns the admin's UTCP routes off for a while and puts the settings file back,
 wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice,
-arm-boost changes config.txt and starts the Pi twice, terminal turns the NeXT's
+arm-boost changes config.txt and starts the Pi twice, cpu-clock starts the NeXT
+two or three times at other clocks, terminal turns the NeXT's
 Ethernet in previous.cfg and starts the Pi twice, software-download fetches
 a CD image from archive.org, several hundred MB, and deletes it again,
 system-fetch fetches and unpacks a disk system from archive.org, starts the NeXT
@@ -163,6 +164,14 @@ the Pi up to four times and leaves its admin off for five minutes.
                again; the ARM's clock logged at each start, whose highest has
                to lie lower with arm_boost=0; config.txt is put back where a
                step failed; it needs a board that boosts
+    cpu-clock  the F12 menu's Machine panel's CPU Clock slider taken with the
+               keyboard to Original, to its highest step and back to
+               Original, with Variable Speed switched off in previous.cfg
+               first where it is on; each change starts the NeXT again, and
+               nCpuFreq in previous.cfg and the m68k's clock in the state
+               have to be the same, the machine's own at Original and higher
+               at the highest step; previous.cfg is then put back byte for
+               byte and the Pi started with it, also where a step failed
     terminal   the admin's Terminal, a Telnet session to the NeXT over SLiRP,
                with the NeXT's Ethernet as previous.cfg has it and then turned
                the other way: with it on, another page's Terminal and a
@@ -357,11 +366,11 @@ import client_test  # noqa: E402 - importable only once the line above has put t
 # its count holds what every check before it caused, a restart included.
 ALL_CHECKS = ("network", "usb", "cores", "menu", "tone", "admin-password", "menu-keys", "drag", "load", "window", "card-hold",
               "log-hold", "listed-files", "machine-roms", "restart", "restart-sign-in", "address", "panel-place", "utcp",
-              "wifi", "arm-boost", "terminal",
+              "wifi", "arm-boost", "cpu-clock", "terminal",
               "software-download", "system-fetch", "held-restore", "admin-client", "kiosk-stop", "poweroff", "start-guard",
               "scheduler")
 # The checks that run where none is named: all but network, usb, tone, admin-password, menu-keys, card-hold, log-hold, listed-files,
-# machine-roms, restart, restart-sign-in, address, panel-place, utcp, wifi, arm-boost, terminal, software-download,
+# machine-roms, restart, restart-sign-in, address, panel-place, utcp, wifi, arm-boost, cpu-clock, terminal, software-download,
 # system-fetch, held-restore,
 # admin-client, kiosk-stop, poweroff and start-guard. tone plays sound on the Pi, admin-password changes the admin's password for a while,
 # menu-keys changes and saves a value of each panel of the F12 menu for a while, card-hold has the emulator's core hold
@@ -370,7 +379,7 @@ ALL_CHECKS = ("network", "usb", "cores", "menu", "tone", "admin-password", "menu
 # machine-roms changes the machine in previous.cfg and puts the file back, restart-sign-in starts the Pi three times,
 # address changes the settings file and starts
 # the Pi three times, panel-place moves the F12 menu's Startup panel and starts the Pi twice, utcp turns the UTCP routes off for a while, wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice, arm-boost changes config.txt and starts the Pi twice,
-# terminal turns the NeXT's Ethernet in previous.cfg and starts the Pi twice, software-download fetches a CD image of
+# cpu-clock starts the NeXT two or three times at other clocks, terminal turns the NeXT's Ethernet in previous.cfg and starts the Pi twice, software-download fetches a CD image of
 # several hundred MB from archive.org, system-fetch fetches a disk system from there and starts the NeXT from it,
 # held-restore writes a test disk, copies it and puts it into a drive, admin-client removes the admin's password, starts the NeXT again and locks this Mac out of the admin for five
 # minutes, kiosk-stop starts the NeXT twice, poweroff switches the Pi off until its power is restored by hand, and
@@ -840,8 +849,25 @@ TABS_TO_WRITE_PROTECTED = 2
 # MHz shows, and to the memory slider before it where the switch does not: `5`, past the ARM's switch where it shows,
 # Variable Speed, Ethernet Connected and the mouse's speed (kMachineGroups there). Space, Tab, Space then turns Swap
 # Command and Alternate on either board: Space turns it and lands its Tab on the mouse's slider, where Space does
-# nothing; or Space does nothing on the memory slider and Tab and Space turn it.
+# nothing; or Space does nothing on the memory slider and Tab and Space turn it. The CPU Clock slider between Variable
+# Speed and the ARM's switch takes one more where Variable Speed is off (with_cpu_clock()).
 SHIFT_TABS_TO_SWAP = 5
+# previous.cfg's Variable Speed. Off, it enables the Machine panel's CPU Clock slider (Enabled::FixedSpeed in
+# interface/f12/menu_structure.hpp), which then takes the focus on the way back to Swap Command and Alternate.
+VARIABLE_SPEED = ("System", "bRealtime")
+# Variable Speed's line in previous.cfg, as Previous writes it: `bRealtime = TRUE`. Group 1 is what comes before the
+# value, group 2 the value. The cpu-clock check writes CONFIG_FALSE there (with_fixed_speed()).
+VARIABLE_SPEED_LINE = re.compile(rb"^(%s\s*=\s*)(\w+)[ \t]*$" % VARIABLE_SPEED[1].encode("ascii"), re.MULTILINE)
+# How previous.cfg writes a switch that is off.
+CONFIG_FALSE = "FALSE"
+# previous.cfg's clock of the NeXT's CPU in MHz, which the Machine panel's CPU Clock slider writes, the machine's own
+# clock at Original (MegahertzAt() in core/next/next_choices.hpp, ComposeNextSettings() in
+# emulator/previous/machine/next_settings.cpp): `nCpuFreq` in `[System]`.
+CPU_CLOCK = ("System", "nCpuFreq")
+# The arrows that take the CPU Clock slider from either end to the other: `4`, one fewer than the steps of kCpuClocks
+# in core/next/next_choices.hpp. An arrow past an end, or past the highest step the Pi offers (CpuClocksFor() there),
+# changes nothing, so these reach the end on every Pi.
+CPU_CLOCK_ARROWS = 4
 # The Tabs from the Network panel's first control, its connection, to its Time Zone: `1`, as the address above them is
 # a reading (kNetworkGroups there).
 TABS_TO_TIME_ZONE = 1
@@ -2892,11 +2918,21 @@ def check_switch_shows(host, value):
         value.panel, value_name(value.section, value.key), value_name(*value.kept_with), CONFIG_TRUE)
 
 
+def with_cpu_clock(value, config):
+    """VALUE, a MenuValue, with one more Shift-Tab before its keys where it is the Machine panel's and CONFIG, the
+    values of previous.cfg (file_values()), leaves VARIABLE_SPEED off, as the CPU Clock slider then lies on the way back
+    to Swap Command and Alternate (SHIFT_TABS_TO_SWAP); VALUE as it is otherwise."""
+    if value.entry != testloop.ENTRY_MACHINE or config.get(VARIABLE_SPEED) == CONFIG_TRUE:
+        return value
+    return value._replace(keys=(SHIFT_TAB,) + value.keys)
+
+
 def check_menu_value(host, value, config):
     """VALUE, a MenuValue, changed and turned back with the keyboard alone on HOST: read back from its file
     (check_value()) where CONFIG, the values of previous.cfg before (file_values()), keeps it, and in the picture
-    (check_switch_shows()) where its MenuValue.kept_with is not CONFIG_TRUE there. Returns that part of the menu-keys
-    line."""
+    (check_switch_shows()) where its MenuValue.kept_with is not CONFIG_TRUE there. The Machine panel's keys pass the CPU
+    Clock slider where it is enabled (with_cpu_clock()). Returns that part of the menu-keys line."""
+    value = with_cpu_clock(value, config)
     if value.kept_with is not None and config.get(value.kept_with) != CONFIG_TRUE:
         return check_switch_shows(host, value)
     return check_value(host, value)
@@ -5231,6 +5267,105 @@ def check_arm_boost(host, who):
     return text
 
 
+def with_fixed_speed(text):
+    """TEXT, the bytes of previous.cfg, with Variable Speed's one line (VARIABLE_SPEED_LINE) saying CONFIG_FALSE, which
+    enables the Machine panel's CPU Clock slider (Enabled::FixedSpeed in interface/f12/menu_structure.hpp), and every
+    other byte as it stood. Raises CheckFailed where TEXT has no such line or more than one."""
+    found = VARIABLE_SPEED_LINE.findall(text)
+    if len(found) != 1:
+        raise CheckFailed("previous.cfg has %d lines %s rather than one" % (len(found), VARIABLE_SPEED[1]))
+    return VARIABLE_SPEED_LINE.sub(lambda line: line.group(1) + CONFIG_FALSE.encode("ascii"), text, count=1)
+
+
+def cpu_clock_keys(arrow):
+    """The keys that open the Machine panel (testloop.keys_to_open(), testloop.ENTRY_MACHINE) and take its CPU Clock
+    slider to the end ARROW leads to, testloop.USAGE_DOWN for its highest step and testloop.USAGE_UP for Original.
+
+    The panel opens with the focus on its first control, and Shift-Tab takes it back to its last. That is the switch
+    ARM at 1800 MHz on a board that boosts and the slider on any other, as the slider comes before the switch (kRunning
+    in interface/f12/menu_structure.cpp). So Shift-Tab and CPU_CLOCK_ARROWS of ARROW come twice: one of the two lands on
+    the slider, and the other on the ARM's switch or on Variable Speed, a switch, which an arrow does not turn
+    (MenuInput::ControlKey() in interface/f12/menu_input.cpp)."""
+    stepped = [SHIFT_TAB] + [arrow] * CPU_CLOCK_ARROWS
+    return testloop.keys_to_open(testloop.ENTRY_MACHINE) + stepped + stepped
+
+
+def next_starts(state):
+    """How often STATE, the structured state or a state event's, says the NeXT started (testloop.STARTS_MEMBER)."""
+    return state.get(testloop.PREVIOUS_MEMBER, {}).get(testloop.STARTS_MEMBER)
+
+
+def m68k_megahertz(host):
+    """The clock HOST's m68k runs at in MHz, as the latest speed reading of its structured state gives it
+    (SPEED_MEMBER, M68K_MEMBER, MEGAHERTZ_MEMBER). Raises CheckFailed where the state has no reading yet."""
+    reading = testloop.system_state(host).get(SPEED_MEMBER) or {}
+    megahertz = reading.get(M68K_MEMBER, {}).get(MEGAHERTZ_MEMBER)
+    if megahertz is None:
+        raise CheckFailed("the state gives no clock of the m68k")
+    return megahertz
+
+
+def step_cpu_clock(host, who, arrow, before):
+    """Takes the Machine panel's CPU Clock slider on HOST to the end ARROW leads to with the keyboard alone
+    (cpu_clock_keys()) and closes the F12 menu, which saves previous.cfg. BEFORE is the file's CPU_CLOCK from before.
+
+    The NeXT has to run in NeXTSTEP with no dialog of Previous's and no menu showing (require_nextstep_without_menu()).
+    Where the file's CPU_CLOCK changes (settled_file()), Previous starts the NeXT again for it (Effect::RestartsNext in
+    interface/f12/menu_structure.hpp), and the step waits for WHO's lease until the NeXT has started once more and shows
+    its Workspace (wait_on_state_stream()). Returns the file's CPU_CLOCK after and the clock the m68k runs at
+    (m68k_megahertz()), both as text, and whether the NeXT started again."""
+    require_nextstep_without_menu(host)
+    starts = next_starts(testloop.system_state(host))
+    open_menu_alone(host)
+    press_keys(host, cpu_clock_keys(arrow))
+    close_menu(host)
+    text = settled_file(host, EMULATOR_CONFIG_ROUTE, lambda saved: file_values(saved).get(CPU_CLOCK) != before)
+    if text is None:
+        return before, str(m68k_megahertz(host)), False
+    wait_on_state_stream(host, who, lambda state: next_starts(state) != starts and workspace_shown(state),
+                         START_WAIT_SECONDS, "the NeXT did not start again with its Workspace shown")
+    return file_values(text).get(CPU_CLOCK), str(m68k_megahertz(host)), True
+
+
+def check_cpu_clock(host, who):
+    """The Machine panel's CPU Clock slider sets the clock the NeXT's CPU runs at, and Original its own.
+
+    The check waits for the Workspace (wait_for_workspace()) and keeps previous.cfg. Where Variable Speed is on there,
+    the Pi is started with it off first (with_fixed_speed(), config_started()), as only then the slider is enabled. The
+    slider is taken to Original (step_cpu_clock()), which starts the NeXT again only where the file held another step,
+    then to its highest step, and then back to Original. At Original, the file's CPU_CLOCK and the m68k's clock have to
+    be the same; at the highest step, both have to be the same and above it. The line names the three. previous.cfg is
+    then put back where it differs and the Pi started with it (config_started()), also where a step failed, and it has
+    to read back byte for byte. Raises CheckFailed where a step does not hold, and what the steps raise."""
+    wait_for_workspace(host, who)
+    commit = testloop.status(host).get("commit")
+    original = testloop.request(host, EMULATOR_CONFIG_ROUTE)
+    fixed = with_fixed_speed(original)
+    try:
+        if fixed != original:
+            note("Variable Speed switched off in previous.cfg of %s" % host)
+            config_started(host, who, commit, fixed)
+        clocks = []
+        clock = file_values(fixed).get(CPU_CLOCK)
+        for arrow in (testloop.USAGE_UP, testloop.USAGE_DOWN, testloop.USAGE_UP):
+            clock, m68k, started = step_cpu_clock(host, who, arrow, clock)
+            clocks.append((clock, m68k, started))
+    finally:
+        if testloop.request(host, EMULATOR_CONFIG_ROUTE) != original:
+            note("previous.cfg of %s goes back" % host)
+            config_started(host, who, commit, original)
+        if testloop.request(host, EMULATOR_CONFIG_ROUTE) != original:
+            raise CheckFailed("previous.cfg reads back otherwise than before the check")
+    (own, own_m68k, _), (top, top_m68k, top_started), (back, back_m68k, back_started) = clocks
+    text = "Original: nCpuFreq %s, m68k %s MHz; highest step: nCpuFreq %s, m68k %s MHz; back at Original: nCpuFreq " \
+           "%s, m68k %s MHz; previous.cfg put back" % (own, own_m68k, top, top_m68k, back, back_m68k)
+    if own != own_m68k or back != own or back_m68k != own:
+        raise CheckFailed("Original does not run the m68k at its own clock: %s" % text)
+    if not top_started or not back_started or top != top_m68k or int(top) <= int(own):
+        raise CheckFailed("the highest step does not run the m68k faster than Original: %s" % text)
+    return text
+
+
 def software_listing(host):
     """HOST's software catalog as GET SOFTWARE_ROUTE answers it, a dict: the entries, the shipped entries removed, the
     download running or last run, and the room left for images."""
@@ -6385,7 +6520,7 @@ CHECKS = {"network": check_network, "usb": check_usb, "cores": check_cores, "men
 # where they fail (run_check()).
 SESSION_CHECKS = {"restart": check_restart, "restart-sign-in": check_restart_sign_in, "address": check_address,
                   "panel-place": check_panel_place, "utcp": check_utcp, "wifi": check_wifi,
-                  "arm-boost": check_arm_boost, "terminal": check_terminal, "software-download": check_software_download,
+                  "arm-boost": check_arm_boost, "cpu-clock": check_cpu_clock, "terminal": check_terminal, "software-download": check_software_download,
                   "system-fetch": check_system_fetch, "held-restore": check_held_restore,
                   "admin-client": check_admin_client,
                   "kiosk-stop": check_kiosk_stop, "poweroff": check_poweroff, "start-guard": check_start_guard}

@@ -108,8 +108,9 @@ public:
    *
    * @return The mode last set here, or else the firmware's with its nominal
    *         pixel clock; `std::nullopt` if the pixel valve isn't running, or
-   *         runs a firmware mode that isn't a CTA mode the kernel knows, and
-   *         no mode can then be set.
+   *         runs a mode that isn't a CTA mode the kernel knows, which
+   *         `Set()` then refuses and `DisplayCore::MatchRate` starts the
+   *         port anew with `Start()`.
    */
   std::optional<Timing> Current();
 

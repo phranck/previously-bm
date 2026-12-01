@@ -149,6 +149,26 @@ public:
   /** @brief Gives the screen back to the firmware. */
   void Release() { m_Display.Release(); }
 
+  /**
+   * @brief Whether a second screen may show a picture on the other HDMI
+   *        output beside this one's (`kms::Display::CanShowSecond()`).
+   * @return `true` on a Pi 5 whose pictures go in memory, once attached;
+   *         `false` otherwise.
+   */
+  [[nodiscard]] bool CanShowSecond() const { return m_Display.CanShowSecond(); }
+
+  /**
+   * @brief Pairs it with the screen on the other HDMI output, so each keeps
+   *        the HVS memory it uses clear of the other's
+   *        (`kms::DisplayCore::PairHvs()`).
+   *
+   * Called before the other attaches.
+   *
+   * @param other The other screen, not this one; it outlives the pairing or
+   *        unpairs as it goes.
+   */
+  void PairWith(KmsScreen &other) { m_Display.PairHvs(other.m_Display); }
+
 private:
   kms::Display m_Display;        ///< The board's driver.
   /// What each buffer was last given of the view; nothing at the start.

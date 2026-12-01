@@ -252,6 +252,22 @@ public:
     }
   }
 
+  /**
+   * @brief Pairs its HVS with the other HDMI output's, so each keeps its
+   *        memory clear of the other's (`Hvs::Pair`, the Pi 5's).
+   *
+   * Called before the other output attaches; nothing on a board whose HVS
+   * shows one output only.
+   *
+   * @param other The other output's display, not this one; it outlives the
+   *        pairing or unpairs as it goes.
+   */
+  void PairHvs(DisplayCore &other) {
+    if constexpr (requires(Hvs &hvs) { hvs.Pair(hvs); }) {
+      m_Hvs.Pair(other.m_Hvs);
+    }
+  }
+
 protected:
   /// The board's double buffering.
   using BoardFrames = Frames<Hvs, Plane>;

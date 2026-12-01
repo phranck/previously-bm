@@ -38,6 +38,7 @@ void Display::Attached() {
   const bool known = firmware != 0 && arm != 0 && hvs.FirmwarePitch() == FramebufferPitch();
   m_bPool = known && firmware != arm;
   m_nPoolAddress = firmware;
+  m_bAttachedOnce = true;
   prvsly::LogLine(kLogSource, LogNotice)
       << "HVS stepping " << (hvs.SteppingD() ? 'D' : 'C') << ", framebuffer at "
       << prvsly::Hex{.value = arm, .digits = kAddressDigits} << " (pitch " << FramebufferPitch()

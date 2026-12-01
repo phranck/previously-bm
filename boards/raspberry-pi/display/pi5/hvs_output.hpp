@@ -10,6 +10,13 @@
  * its own display list words, prefetch buffer and line buffer stay clear
  * of the memory they use.
  *
+ * With a picture on each HDMI output there are two, one for each channel,
+ * paired (`Pair()`): each keeps its list region, prefetch handle, prefetch
+ * buffer and line buffer clear of the other's, so the planes never overlap.
+ * Host tests in `pi5/pi5_display_test.cpp` cover the split
+ * (`MemoryAreas::FindFree()`, `MemoryAreas::FirstClear()`,
+ * `HighestFreeHandle()`).
+ *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
@@ -40,7 +47,22 @@ public:
   Hvs &operator=(const Hvs &) = delete;
   Hvs(Hvs &&) = delete;
   Hvs &operator=(Hvs &&) = delete;
-  ~Hvs() = default;
+  /** @brief Unpairs it from the other output's, if paired (`Pair()`). */
+  ~Hvs();
+
+  /**
+   * @brief Pairs it with the HVS of the other HDMI output, both ways.
+   *
+   * From then on each takes its list region and prefetch handle clear of the
+   * other's as it is taken over (`Attach()`, `AttachCold()`), and its
+   * prefetch buffer and line buffer clear of the other's plane as it shows
+   * one (`Show()`). Called before either is taken over
+   * (`DisplayCore::PairHvs()`); a later pairing replaces an earlier one.
+   *
+   * @param other The other output's, not this one; it outlives the pairing
+   *        or unpairs as it goes (`~Hvs()`).
+   */
+  void Pair(Hvs &other);
 
   /**
    * @brief Takes over the running channel feeding a port: the one asked for,
@@ -49,8 +71,9 @@ public:
    *
    * The firmware's lists on every enabled channel are read for the memory
    * they use; the kernel's region goes at the first of `ListRegion::kBases`
-   * clear of them, its plane takes the highest prefetch handle they leave,
-   * and the channel's background is filled black.
+   * clear of them and of the paired output's region (`Pair()`), its plane
+   * takes the highest prefetch handle they and the paired output leave, and
+   * the channel's background is filled black.
    *
    * @param only The port to take, `0` for HDMI0 or `1` for HDMI1, as a
    *        display plugged into it asks for (`Pi4Video::TakeDisplays()`);
@@ -106,7 +129,8 @@ public:
    * @brief Shows a plane from the next frame on.
    *
    * Its prefetch buffer and line buffer go at the highest free stretch clear
-   * of the firmware's lists (`MemoryAreas::FindFree()`).
+   * of the firmware's lists and of the paired output's plane
+   * (`MemoryAreas::FindFree()`).
    *
    * @param plane The plane.
    * @return `false` if it can't be shown, before `Attach()`, or there is no
@@ -141,9 +165,9 @@ private:
 
   /**
    * @brief Takes the kernel's memory clear of the firmware's lists on every
-   *        enabled channel: its region at the first of `ListRegion::kBases`
-   *        clear of them, the highest prefetch handle they leave; and fills
-   *        the channel's background black.
+   *        enabled channel and of the paired output's: its region at the
+   *        first of `ListRegion::kBases` clear of them, the highest prefetch
+   *        handle they leave; and fills the channel's background black.
    * @param firmware_list The firmware's list on the channel taken over, its
    *        first word, for `Restore()`; `std::nullopt` if it runs none.
    * @return `false` if there is no room or no prefetch handle free; `true`
@@ -194,6 +218,16 @@ private:
   /// The handle of its prefetch buffer, `0` to `31`, the highest free; `0` at
   /// the start.
   unsigned m_nUpmHandle = 0;
+  /// The other HDMI output's HVS, whose memory this one keeps clear of
+  /// (`Pair()`); `nullptr` at the start and while there is none.
+  Hvs *m_pOther = nullptr;
+  /// The prefetch units of the plane shown last (`Show()`); none, size `0`,
+  /// at the start and after a takeover. The paired output keeps clear of
+  /// them.
+  Area m_PlaneUpm;
+  /// Its line buffer blocks; none at the start, after a takeover and for a
+  /// plane that isn't scaled. The paired output keeps clear of them.
+  Area m_PlaneLbm;
 };
 
 }  // namespace kms

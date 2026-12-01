@@ -84,6 +84,51 @@ int prvsly_next_screen_copy(int force);
  */
 void prvsly_next_screen_redraw_rows(int first, int count);
 
+/**
+ * @brief Gives the frame buffer the cube's own display is copied into while a
+ *        NeXTdimension's picture is the console, and has all of it copied
+ *        next time.
+ *
+ * NeXTSTEP 3.3 uses the cube's MegaPixel Display as a second screen beside
+ * the NeXTdimension's once its Preferences switch it on. The front end gives
+ * the board's second frame buffer the first time a NeXTdimension's picture
+ * is shown (`prvsly_next_dimension_shown()`), where the board has one
+ * (`prvsly_picture_open_second()` in `host/picture.h`).
+ *
+ * @param pixels The frame buffer, RGB565, `PRVSLY_NEXT_SCREEN_HEIGHT` lines;
+ *        `NULL` leaves the copies without one, and they copy nothing.
+ * @param pitch The pixels from one line's start to the next's, at least
+ *        `PRVSLY_NEXT_SCREEN_WIDTH`; a smaller one leaves the copies without
+ *        a frame buffer, as `NULL` does.
+ */
+void prvsly_next_cube_screen_attach(uint16_t *pixels, int pitch);
+
+/**
+ * @brief Copies what changed of the cube's own display to its frame buffer
+ *        while a NeXTdimension's picture is the console, or blanks it once
+ *        while it is not.
+ *
+ * While the shown slot (Previous's `nSingleModeSlot`) is a NeXTdimension's,
+ * the cube's video memory is copied as `prvsly_next_screen_copy()` copies it
+ * for slot `0`. While the cube's display is the console itself, or the cube
+ * shows nothing, a frame buffer the copies filled is blanked once, and
+ * nothing more is copied; one they never filled stays as it was given.
+ *
+ * @param force `0` to copy the lines that changed; any other value to copy
+ *        all of them, and to blank again while there is nothing to show.
+ * @return `1` if anything was copied or blanked, `0` if not, and `0`
+ *         without a frame buffer.
+ */
+int prvsly_next_cube_screen_copy(int force);
+
+/**
+ * @brief Whether a NeXTdimension's picture is the console.
+ * @return `1` while the shown slot (Previous's `nSingleModeSlot`) is a
+ *         NeXTdimension's, `2`, `4` or `6`; `0` while it is the cube's own,
+ *         `0`.
+ */
+int prvsly_next_dimension_shown(void);
+
 #ifdef __cplusplus
 }
 #endif

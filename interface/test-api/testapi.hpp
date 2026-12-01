@@ -88,11 +88,11 @@ unsigned TestApiKeyModifiers();
 input::MouseMotion TestApiMouseTake();
 
 /**
- * @brief The NeXT's screen as a binary PPM; the answer to `GET /api/test/screen`
+ * @brief A NeXT screen as a binary PPM; the answer to `GET /api/test/screen`
  *        without the socket.
  *
- * The picture is the machine's one capture of its display
- * (`TheScreenCapture()` in `core/screenshot/screen_capture.hpp`), which
+ * The picture is one of the machine's captures
+ * (`core/screenshot/screen_capture.hpp`), which
  * waits up to 2 s for the emulator to copy the next frame
  * (`kCaptureWaitMs`), looking every 10 ms, while the caller's wait lets
  * Circle's other tasks and the emulator run. The reply is `200` with the PPM
@@ -105,11 +105,12 @@ input::MouseMotion TestApiMouseTake();
  * writes over, so the admin's route sends a copy of its own (`TestRoutes` in
  * `interface/admin-test/test_routes.hpp`).
  *
+ * @param capture The capture: `TheScreenCapture()` for what the console's display shows, `TheCubeCapture()` for the cube's own display beside a NeXTdimension's picture, which answers `"no picture yet"` until the emulator copies it.
  * @param wait How the caller waits `kCapturePollMs` at a time while the emulator runs; on the Pi a sleep as a Circle
  *        task (`SleepAsATask()` in `boards/raspberry-pi/circle/task_sleep.hpp`). No default.
  * @return The reply, and the PPM with a `200`.
  */
-TestApiScreenshot TestApiTakeScreen(CaptureWait wait);
+TestApiScreenshot TestApiTakeScreen(ScreenCapture &capture, CaptureWait wait);
 
 /**
  * @brief `POST /api/test/key?usage=<USB HID usage>&pressed=<0|1|2>[&id=<n>]`

@@ -69,7 +69,9 @@ std::array<profiler::CoreFigures, kPiCores> FiguresOfEveryCore() {
 
 }  // namespace
 
-TestApiScreenshot PiTestMachine::Screen() { return TestApiTakeScreen(SleepAsATask); }
+TestApiScreenshot PiTestMachine::Screen() { return TestApiTakeScreen(TheScreenCapture(), SleepAsATask); }
+
+TestApiScreenshot PiTestMachine::CubeScreen() { return TestApiTakeScreen(TheCubeCapture(), SleepAsATask); }
 
 TestApiReply PiTestMachine::Key(std::string_view query) { return TestApiKey(query); }
 

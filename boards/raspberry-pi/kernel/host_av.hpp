@@ -110,6 +110,11 @@ public:
   /// come: `1000` ms. No bounce was seen on the devices, and the display's
   /// EDID read well a second after the edge.
   static constexpr std::chrono::milliseconds kDisplayCameHold{1000};
+  /// How long a port's `HOTPLUG` stays clear before its display counts as
+  /// gone: `1000` ms, as long as a display takes to count as come, so a
+  /// display that drops the line for a moment as it changes its mode keeps
+  /// its picture.
+  static constexpr std::chrono::milliseconds kDisplayWentHold{1000};
 
   /**
    * @brief Hangs the picture and the sound onto a display plugged into an
@@ -123,6 +128,11 @@ public:
    * (`Pi4Video::TakeDisplayTaken()`), the sound follows it as the `audio_out`
    * setting says (`Pi4Sound::DisplayCame()`). A display plugged in before the start
    * counts only once it was unplugged and plugged in again.
+   *
+   * Once a port's `HOTPLUG` has been clear for `kDisplayWentHold`, after it
+   * was seen set, the log hears `"HDMI1: a display went"` or HDMI0's, and
+   * the next frame moves the picture off it to a display still plugged in
+   * (`Pi4Video::DisplayWent()`), the sound following as above.
    *
    * @param now The time, on the kernel's clock.
    */
@@ -140,6 +150,28 @@ public:
    *         the buffer all the same.
    */
   int VideoInit(int width, int height, std::uint16_t **pixels, int *pitch);
+
+  /**
+   * @brief Gives the emulator the buffer the cube's own display is copied
+   *        into beside a NeXTdimension's picture
+   *        (`prvsly_picture_open_second()`, `Pi4Video::OpenSecond()`); core
+   *        0's watch hears `SettingUpPicture` meanwhile, and the cube's
+   *        capture (`TheCubeCapture()`) learns the buffer, all of it shown.
+   * @param width Its pixels a row, more than `0`: the NeXT's `1120`.
+   * @param height Its rows, more than `0`: `832`.
+   * @param pixels Where the buffer's address goes.
+   * @param pitch Where its bytes a row go.
+   * @return `0` once the buffer is there; `-1` where the board can't show a
+   *         second picture or without the memory.
+   */
+  int VideoOpenSecond(int width, int height, std::uint16_t **pixels, int *pitch);
+
+  /**
+   * @brief Whether the cube's own display is shown on the other HDMI output
+   *        (`prvsly_picture_second_shown()`, `Pi4Video::SecondShown()`).
+   * @return `true` while it is; `false` otherwise.
+   */
+  [[nodiscard]] bool VideoSecondShown() const { return m_Video.SecondShown(); }
 
   /**
    * @brief Shows a part of the frame buffer (`prvsly_picture_view()`), as
@@ -295,6 +327,11 @@ private:
   /// The HDMI ports' `HOTPLUG` lines, held for `kDisplayCameHold`; none
   /// counted at the start. Core 0 only (`WatchDisplays()`).
   PlugWatch<kms::Ports.size()> m_Plugs{kDisplayCameHold};
+  /// The same lines inverted, held clear for `kDisplayWentHold`, so a port
+  /// counts as its display goes; none counted at the start, and a port
+  /// without a display at the start counts only once one came and went.
+  /// Core 0 only (`WatchDisplays()`).
+  PlugWatch<kms::Ports.size()> m_Unplugs{kDisplayWentHold};
 };
 
 #endif  // PRVSLY_BOARDS_RASPBERRY_PI_KERNEL_HOST_AV_HPP_

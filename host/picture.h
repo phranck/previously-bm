@@ -110,6 +110,46 @@ void prvsly_picture_view(int x, int y, int w, int h, double aspect);
 void prvsly_picture_replace(const uint16_t *pixels, int width, int height, uint16_t border);
 
 /**
+ * @brief Allocates the RGB565 buffer the cube's own display is copied into
+ *        while a NeXTdimension's picture is the one shown.
+ *
+ * NeXTSTEP 3.3 uses the cube's MegaPixel Display as a second screen beside
+ * the NeXTdimension's once its Preferences switch it on. The emulator asks
+ * for this buffer while a NeXTdimension's picture is shown
+ * (`emulator/previous/machine/front_end.cpp`) and copies the cube's display
+ * into it while `prvsly_picture_second_shown()` answers `1`. On the Pi 5
+ * with its pictures in memory the buffer is shown on the HDMI output the
+ * NeXTdimension's picture is not on, while a display is plugged in there,
+ * scaled as that picture is (`av::SecondScreen` in
+ * `boards/raspberry-pi/picture/second_screen.hpp`); core 0's watch hears
+ * `SettingUpPicture` meanwhile. A second call gives the same buffer.
+ *
+ * @param width Its pixels a row, more than `0`: the NeXT screen's `1120`.
+ * @param height Its rows, more than `0`: `832`.
+ * @param pixels Where the address of its first pixel goes. The buffer is
+ *        black, its rows one after another.
+ * @param pitch Where its bytes a row go: @p width times `2`.
+ * @return `0` once the buffer is there. `-1` on the Pi where the board can't
+ *         show a second picture, a side isn't more than `0` or the memory is
+ *         missing, and `1` always in the desktop simulator; @p pixels and
+ *         @p pitch are then left as they were.
+ */
+int prvsly_picture_open_second(int width, int height, uint16_t **pixels, int *pitch);
+
+/**
+ * @brief Whether the cube's own display is shown on a display of its own.
+ *
+ * The emulator copies the cube's display into the buffer from
+ * `prvsly_picture_open_second()` only then, so a cube without a second
+ * display costs nothing.
+ *
+ * @return `1` on the Pi while the buffer is shown on the other HDMI output
+ *         (`Pi4Video::SecondShown()`); `0` otherwise, and always in the
+ *         desktop simulator.
+ */
+int prvsly_picture_second_shown(void);
+
+/**
  * @brief Shows the frame buffer.
  *
  * On the Pi it first copies the frame for a screenshot a test build's web

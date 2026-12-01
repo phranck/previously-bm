@@ -38,6 +38,13 @@ public:
   Display &operator=(Display &&) = delete;
   ~Display() = default;
 
+  /**
+   * @brief Whether a second display may show a picture beside this one's,
+   *        on the other HDMI output.
+   * @return `false`: the Pi 4's HVS shows one output only here.
+   */
+  [[nodiscard]] static bool CanShowSecond() { return false; }
+
 private:
   std::optional<Buffers> Allocate(std::size_t words) override;
   [[nodiscard]] bool Fits(const Plane &plane) const override;

@@ -110,4 +110,9 @@ ScreenCapture &TheScreenCapture() {
   return capture;
 }
 
+ScreenCapture &TheCubeCapture() {
+  static ScreenCapture capture;
+  return capture;
+}
+
 }  // namespace prvsly

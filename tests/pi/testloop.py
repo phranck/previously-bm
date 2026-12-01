@@ -1075,7 +1075,23 @@ def require_test_build(host):
 
 def screenshot(host):
     """The NeXT's screen on HOST as a binary PPM."""
-    return request(host, "/api/test/screen")
+    return request(host, SCREEN_ROUTE)
+
+
+# The admin's screenshot route: without a query the NeXT's screen, with
+# CUBE_SCREEN_QUERY the cube's own display beside a NeXTdimension
+# (interface/admin-test/test_routes.hpp).
+SCREEN_ROUTE = "/api/test/screen"
+
+# The query that asks SCREEN_ROUTE for the cube's own display, slot 0.
+CUBE_SCREEN_QUERY = "?slot=0"
+
+
+def cube_screenshot(host):
+    """The cube's own display on HOST as a binary PPM, while a NeXTdimension
+    shows its picture and the board copies the cube's display beside it;
+    the admin answers 503 until the copy has a picture."""
+    return request(host, SCREEN_ROUTE + CUBE_SCREEN_QUERY)
 
 
 def shows(host, name):

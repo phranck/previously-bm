@@ -194,6 +194,38 @@ void TestMemoryAreas() {
   Check(middle.FindFree(36) == 988U, name, "of two free stretches, the higher");
 }
 
+// What the other output's plane takes is kept clear of, as the firmware's
+// allocations are.
+void TestAreasTakenByTheOtherOutput() {
+  const char *name = "pi5 memory beside the other output";
+  kms::MemoryAreas memory(1024);
+  const std::array<kms::Area, 1> other_upm = {{{.base = 988, .size = 36}}};
+  Check(memory.FindFree(36, other_upm) == 952U, name, "the other output's prefetch buffer at the top: just below it");
+  memory.Add({.base = 900, .size = 60});
+  Check(memory.FindFree(36, other_upm) == 864U, name, "below both the firmware's and the other output's");
+  const std::array<kms::Area, 3> nothing_left = {
+      {{.base = 0, .size = 864}, {.base = 864, .size = 36}, {.base = 960, .size = 64}}};
+  Check(!memory.FindFree(36, nothing_left), name, "no room left between them");
+  const std::array<kms::Area, 1> empty = {{{.base = 500, .size = 0}}};
+  Check(memory.FindFree(36, empty) == 988U, name, "an area of no size takes nothing");
+
+  kms::MemoryAreas lists(4096);
+  constexpr std::array<unsigned, 3> kBases = {3072, 2048, 1024};
+  constexpr unsigned kRegionWords = 88;
+  Check(lists.FirstClear(kBases, kRegionWords, {}) == 3072U, name, "the first base without anything in the way");
+  const std::array<kms::Area, 1> other_region = {{{.base = 3072, .size = kRegionWords}}};
+  Check(lists.FirstClear(kBases, kRegionWords, other_region) == 2048U, name,
+        "the other output's region at the first base: the next");
+  lists.Add({.base = 2000, .size = 100});
+  Check(lists.FirstClear(kBases, kRegionWords, other_region) == 1024U, name, "past the firmware's list too");
+  lists.Add({.base = 1000, .size = 100});
+  Check(!lists.FirstClear(kBases, kRegionWords, other_region), name, "none clear of both");
+
+  Check(kms::HighestFreeHandle(0) == 31U, name, "no handle used: the highest");
+  Check(kms::HighestFreeHandle(0xC0000000U) == 29U, name, "the two highest used: the next");
+  Check(!kms::HighestFreeHandle(0xFFFFFFFFU), name, "every handle used: none");
+}
+
 // True if CHUNK is a write of BYTE to the 8-bit address CHIP under
 // CONDITIONS.
 bool IsWrite(const kms::ddc::Chunk &chunk, std::uint8_t chip, std::uint8_t byte, std::uint32_t conditions) {
@@ -260,6 +292,7 @@ int main() {
   TestRegisters();
   TestPhy();
   TestMemoryAreas();
+  TestAreasTakenByTheOtherOutput();
   TestScaled();
   TestUnscaled();
   TestSizes();

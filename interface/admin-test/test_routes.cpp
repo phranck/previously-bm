@@ -49,6 +49,8 @@ constexpr std::string_view kPathFirmwareConfig = "/api/test/firmware-config";  /
 constexpr std::string_view kPathCardHold = "/api/test/card-hold";          ///< `POST`: has the emulator's core hold the card.
 constexpr std::string_view kPathLogHold = "/api/test/log-hold";            ///< `POST`: has the core that writes the log file wait before its next piece.
 constexpr std::string_view kPathRestartKeepingStarts = "/api/test/restart-keeping-starts";  ///< `POST`: restarts the machine with the admin's start counter kept.
+constexpr std::string_view kKeySlot = "slot";                 ///< The key of the NeXT's slot whose display a screenshot shows, in its query.
+constexpr std::string_view kCubeSlot = "0";                   ///< The one `slot` a screenshot takes: `0`, the cube's own display beside a NeXTdimension's picture.
 constexpr std::string_view kKeyCode = "code";                 ///< The key of the claim code in its answer.
 constexpr std::string_view kKeyStarts = "starts";             ///< The key of the count of starts without proof, in the answer of a restart that keeps it.
 constexpr std::string_view kKeyName = "name";                 ///< The key of what a removal removes, or a test disk is made for, in its query: the image's file name for a disc or a copy, the system's identifier for a system and a test disk.
@@ -77,6 +79,8 @@ constexpr std::size_t kHoldDigitsMax = 4;
 /// The places after the point of `seconds_held`: `3`, down to a millisecond.
 constexpr unsigned kSecondsHeldPlaces = 3;
 
+/// The reason of a screenshot whose query is anything but one `slot=0`: answered `400`.
+constexpr std::string_view kReasonScreenQuery = "test.screen-query";
 /// The reason of a machine that shows no claim code: answered `404`.
 constexpr std::string_view kReasonNoClaimCode = "test.no-claim-code";
 /// The reason of a log that cannot be read: answered `503`.
@@ -360,8 +364,13 @@ void TestRoutes::Respond(const TestApiReply &reply, Answer &answer) {
   }
 }
 
-void TestRoutes::ShowScreen(Answer &answer) {
-  const TestApiScreenshot screenshot = m_pMachine->Screen();
+void TestRoutes::ShowScreen(std::string_view query, Answer &answer) {
+  const bool cube = !query.empty();
+  if (cube && OnlyValue(query, kKeySlot) != kCubeSlot) {
+    answer.Refuse(http::kStatusBadRequest, kReasonScreenQuery);
+    return;
+  }
+  const TestApiScreenshot screenshot = cube ? m_pMachine->CubeScreen() : m_pMachine->Screen();
   if (screenshot.reply.status != kTestReplyOk) {
     Respond(screenshot.reply, answer);
     return;
@@ -670,7 +679,7 @@ void TestRoutes::Handle(const Request &request, Answer &answer) {
   if (path == kPathClaimCode) {
     ShowClaimCode(answer);
   } else if (path == kPathScreen) {
-    ShowScreen(answer);
+    ShowScreen(query, answer);
   } else if (path == kPathKey) {
     Respond(m_pMachine->Key(query), answer);
   } else if (path == kPathMouse) {

@@ -54,6 +54,12 @@ public:
   [[nodiscard]] TestApiScreenshot Screen() override;
 
   /**
+   * @brief The cube's own display beside a NeXTdimension's picture.
+   * @return What `TestApiTakeScreen()` gives for `TheCubeCapture()`, waiting as `Screen()` does.
+   */
+  [[nodiscard]] TestApiScreenshot CubeScreen() override;
+
+  /**
    * @brief Presses or lets go of a key.
    * @param query The request's query.
    * @return What `TestApiKey()` gives.

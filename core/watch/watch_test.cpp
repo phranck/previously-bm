@@ -4,7 +4,8 @@
 // Tests of core/watch: a signal held for a time, as the power button's
 // debouncing and a display gone for a second use it (held_signal.hpp), and
 // the port a display came into (plug_watch.hpp), whether the picture moves
-// to it (port_to_show.hpp), and core 0's watch over core 1 with the beat
+// to it, and where the console and the cube's own display go as displays
+// come and go (display_plan.hpp), and core 0's watch over core 1 with the beat
 // core 1 gives it (core1_watch.hpp);
 // against times worked out by hand.
 //
@@ -14,9 +15,10 @@
 #include "core/testing/check.hpp"
 #include "core/watch/core1_watch.hpp"
 #include "core/watch/held_signal.hpp"
+#include "core/watch/display_plan.hpp"
 #include "core/watch/plug_watch.hpp"
-#include "core/watch/port_to_show.hpp"
 
+#include <array>
 #include <chrono>
 #include <optional>
 
@@ -86,6 +88,66 @@ void TestPortToShow() {
         "HDMI1 shows it and stays plugged: a display on HDMI0 doesn't take it");
 }
 
+/// HDMI0, the first port.
+constexpr unsigned kHdmi0 = 0;
+/// HDMI1, the second port.
+constexpr unsigned kHdmi1 = 1;
+/// Both ports with a display.
+constexpr std::array<bool, 2> kBoth{true, true};
+/// A display on HDMI0 alone.
+constexpr std::array<bool, 2> kHdmi0Only{true, false};
+/// A display on HDMI1 alone.
+constexpr std::array<bool, 2> kHdmi1Only{false, true};
+/// No display on either port.
+constexpr std::array<bool, 2> kNone{false, false};
+
+/** @brief The console's port, for each case of plugging seen on next4 and next5. */
+void TestPlanConsole() {
+  const char *name = "plan console";
+  ConsolePlan plan = PlanConsole<2>(std::nullopt, {.came = kHdmi0, .went = std::nullopt}, kHdmi0Only);
+  Check(plan.take == kHdmi0, name, "started without a display, one plugged into HDMI0: HDMI0 is taken");
+  plan = PlanConsole<2>(std::nullopt, {.came = kHdmi1, .went = std::nullopt}, kHdmi1Only);
+  Check(plan.take == kHdmi1, name, "started without a display, one plugged into HDMI1: HDMI1 is taken");
+  plan = PlanConsole<2>(kHdmi0, {.came = std::nullopt, .went = kHdmi0}, kNone);
+  Check(!plan.take && !plan.left, name, "HDMI0's display unplugged, no other: the console stays, nothing is taken");
+  plan = PlanConsole<2>(kHdmi0, {.came = kHdmi0, .went = std::nullopt}, kHdmi0Only);
+  Check(plan.take == kHdmi0, name, "HDMI0's display plugged in again: HDMI0 is taken anew, for its own mode");
+  plan = PlanConsole<2>(kHdmi0, {.came = kHdmi1, .went = std::nullopt}, kHdmi1Only);
+  Check(plan.take == kHdmi1, name, "the cable moved from HDMI0 to HDMI1: HDMI1 is taken");
+  plan = PlanConsole<2>(kHdmi0, {.came = kHdmi1, .went = std::nullopt}, kBoth);
+  Check(!plan.take && plan.kept == kHdmi0, name, "a second display came into HDMI1: the console stays on HDMI0");
+  plan = PlanConsole<2>(kHdmi0, {.came = std::nullopt, .went = kHdmi0}, kHdmi1Only);
+  Check(plan.take == kHdmi1 && plan.left == kHdmi0, name,
+        "HDMI0's display unplugged while HDMI1 has one: the console moves to HDMI1");
+  plan = PlanConsole<2>(kHdmi0, {.came = std::nullopt, .went = kHdmi1}, kHdmi0Only);
+  Check(!plan.take && !plan.left, name, "the second display unplugged: the console stays on HDMI0");
+}
+
+/** @brief The cube's own display, for each case seen on next5. */
+void TestPlanSecond() {
+  const char *name = "plan second";
+  SecondPlan plan = PlanSecond<2>({.console = kHdmi0, .opened = true, .two_screens = true, .plugged = kBoth});
+  Check(plan.step == SecondStep::Show && plan.port == kHdmi1, name,
+        "both outputs, the cube's display opened: it goes on HDMI1");
+  plan = PlanSecond<2>({.console = kHdmi1, .opened = true, .two_screens = true, .plugged = kBoth});
+  Check(plan.step == SecondStep::Show && plan.port == kHdmi0, name,
+        "the console on HDMI1, a display on HDMI0: the cube's display goes on HDMI0");
+  plan = PlanSecond<2>(
+      {.console = kHdmi0, .shown = kHdmi1, .came = kHdmi1, .opened = true, .two_screens = true, .plugged = kBoth});
+  Check(plan.step == SecondStep::Show && plan.port == kHdmi1, name,
+        "the second display plugged in again: HDMI1 is taken anew, for its own mode");
+  plan = PlanSecond<2>({.console = kHdmi0, .shown = kHdmi1, .opened = true, .two_screens = true, .plugged = kBoth});
+  Check(plan.step == SecondStep::Keep, name, "nothing changed on HDMI1: the cube's display stays");
+  plan = PlanSecond<2>({.console = kHdmi0, .shown = kHdmi1, .opened = true, .two_screens = true, .plugged = kHdmi0Only});
+  Check(plan.step == SecondStep::Release, name, "the second display unplugged: the cube's display goes");
+  plan = PlanSecond<2>({.console = kHdmi1, .shown = std::nullopt, .opened = true, .two_screens = true, .plugged = kHdmi1Only});
+  Check(plan.step == SecondStep::Release, name, "the console moved to the only display: no cube's display");
+  plan = PlanSecond<2>({.console = kHdmi0, .opened = false, .two_screens = true, .plugged = kBoth});
+  Check(plan.step == SecondStep::Release, name, "a NeXT without a NeXTdimension: none");
+  plan = PlanSecond<2>({.console = kHdmi0, .opened = true, .two_screens = false, .plugged = kBoth});
+  Check(plan.step == SecondStep::Release, name, "a Pi 4: none");
+}
+
 void TestWatch() {
   const char *name = "core 1 watch";
   Core1Watch watch;
@@ -115,6 +177,8 @@ int main() {
   TestDisplayGone();
   TestDisplayCame();
   TestPortToShow();
+  TestPlanConsole();
+  TestPlanSecond();
   TestWatch();
   return prvsly::test::Finish();
 }

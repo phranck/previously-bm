@@ -67,21 +67,24 @@ std::unique_ptr<av::KmsScreen> Pi4Video::AttachKms(std::optional<unsigned> only)
 
 void Pi4Video::TakeDisplays() {
   const unsigned came = m_nDisplayCame.exchange(0, std::memory_order_acquire);
-  if (came == 0 || m_Driver == Driver::Firmware) {
+  if (came == 0) {
     return;
   }
-  AwaitPicture();
-  if (m_Kms) {
-    m_Kms->Release();
-    m_Kms.reset();
+  if (m_Driver != Driver::Firmware) {
+    AwaitPicture();
+    if (m_Kms) {
+      m_Kms->Release();
+      m_Kms.reset();
+    }
+    m_Kms = AttachKms(came - 1);
+    if (!m_Kms) {
+      m_Kms = AttachKms(std::nullopt);
+    }
+    static_cast<void>(SetMode());
+    m_bKmsResize = false;
+    LayOut();
   }
-  m_Kms = AttachKms(came - 1);
-  if (!m_Kms) {
-    m_Kms = AttachKms(std::nullopt);
-  }
-  static_cast<void>(SetMode());
-  m_bKmsResize = false;
-  LayOut();
+  m_nDisplayTaken.store(came, std::memory_order_release);
 }
 
 av::SourcePicture Pi4Video::Source() const {

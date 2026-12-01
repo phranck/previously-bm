@@ -119,7 +119,8 @@ public:
    * Once a port's `HOTPLUG` (`kms::PluggedPorts()`) has been set for
    * `kDisplayCameHold`, after it was seen clear, the log hears `"HDMI1: a
    * display came"` or HDMI0's, the display takes the port at its next frame
-   * (`Pi4Video::DisplayCame()`), and the sound follows it as the `audio_out`
+   * (`Pi4Video::DisplayCame()`), and once that frame took it
+   * (`Pi4Video::TakeDisplayTaken()`), the sound follows it as the `audio_out`
    * setting says (`Pi4Sound::DisplayCame()`). A display plugged in before the start
    * counts only once it was unplugged and plugged in again.
    *

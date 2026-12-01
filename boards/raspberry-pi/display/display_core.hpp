@@ -185,25 +185,32 @@ public:
    * the size running stays, at the frame rate if the display lists a mode
    * for it (see `mode_setter.hpp`). The mode running already is logged as
    * `", already running"` and keeps it, with the sound's clock set for it. A
-   * new size shows the background until the picture is laid out for it
-   * again.
+   * port running a mode the mode setter doesn't know starts as a cold one
+   * (`StartingMode()`, from the EDID read now). A new size shows the
+   * background until the picture is laid out for it again.
    *
    * @param request The frame rate, the sound's sample rate and the size
    *        asked for: `0` lines for the display's preferred mode, `1080`,
    *        `720` or `768`.
-   * @return `true` if the mode was changed, or a failed change undone;
-   *         `false` before `Attach()`, without a known current mode, and
-   *         when the mode stayed.
+   * @return `true` if the mode was changed or started, or a failed change
+   *         undone; `false` before `Attach()`, when the mode stayed, and when
+   *         a port running an unknown mode runs none of the starting modes.
    */
   bool MatchRate(const ModeRequest &request) {
     if (!m_bAttached) {
       return false;
     }
+    const auto reinstall = [this] { m_Frames.Reinstall(); };
     const std::optional<Timing> current = m_ModeSetter.Current();
     if (!current) {
-      return false;
+      // A mode the kernel set from a display's EDID is unknown to the mode
+      // setter `Pi4Video::TakeDisplays` makes anew for a display plugged in
+      // later, which may be another display: the port starts as a cold one.
+      const std::optional<Timing> mode = ModeToStart(m_Hvs.Port(), request);
+      return mode && SwitchMode(*mode, [&] {
+               return m_ModeSetter.Start(m_Hvs, *mode, request.audio_sample_rate, reinstall);
+             });
     }
-    const auto reinstall = [this] { m_Frames.Reinstall(); };
     const std::optional<Timing> wanted = RequestedMode(request, m_ModeSetter.GetEdid());
     if (!wanted || !m_ModeSetter.CanRun(*wanted)) {
       LogNotRequested(request, wanted, *current);
@@ -214,20 +221,7 @@ public:
       m_ModeSetter.SetAudioClock(*current, request.audio_sample_rate);
       return false;
     }
-    if (wanted->h_active == current->h_active && wanted->v_active == current->v_active) {
-      m_ModeSetter.Set(m_Hvs, *wanted, request.audio_sample_rate, reinstall);
-      return true;
-    }
-    // The picture is laid out for the old size: the background until
-    // SetPicture().
-    const bool had = m_Frames.HavePicture();
-    m_Frames.SetHavePicture(false);
-    if (!m_ModeSetter.Set(m_Hvs, *wanted, request.audio_sample_rate, reinstall)) {
-      // Back at the old size (or as near as it got): the picture as it was.
-      m_Frames.SetHavePicture(had);
-      m_Frames.Reinstall();
-    }
-    return true;
+    return SwitchMode(*wanted, [&] { return m_ModeSetter.Set(m_Hvs, *wanted, request.audio_sample_rate, reinstall); });
   }
 
   /**
@@ -360,17 +354,62 @@ private:
         return false;
       }
       m_ModeSetter.SetPort(port);
-      const std::optional<Timing> mode = StartingMode(request, m_ModeSetter.GetEdid(), [this](const Timing &timing) {
-        return m_ModeSetter.CanRun(timing);
-      });
-      if (!mode) {
-        prvsly::LogLine(kLogSource, LogWarning) << "HDMI" << port << " runs none of the modes the kernel starts";
-        return false;
-      }
-      return m_ModeSetter.Start(m_Hvs, *mode, request.audio_sample_rate, [this] { m_Frames.Reinstall(); });
+      const std::optional<Timing> mode = ModeToStart(port, request);
+      return mode && m_ModeSetter.Start(m_Hvs, *mode, request.audio_sample_rate, [this] { m_Frames.Reinstall(); });
     } else {
       return false;
     }
+  }
+
+  /**
+   * @brief The mode a port the kernel starts runs: the first the port runs
+   *        of the one asked for, the display's preferred one and 1080p60
+   *        (`StartingMode()`), from the display's EDID (`GetEdid()`).
+   * @param port The port, `0` for HDMI0 or `1` for HDMI1, for the log.
+   * @param request The mode asked for.
+   * @return The mode; `std::nullopt` if the port runs none of them, and the
+   *         log hears `"HDMI"`, the port and `" runs none of the modes the
+   *         kernel starts"`.
+   */
+  std::optional<Timing> ModeToStart(unsigned port, const ModeRequest &request) {
+    const std::optional<Timing> mode = StartingMode(request, m_ModeSetter.GetEdid(), [this](const Timing &timing) {
+      return m_ModeSetter.CanRun(timing);
+    });
+    if (!mode) {
+      prvsly::LogLine(kLogSource, LogWarning) << "HDMI" << port << " runs none of the modes the kernel starts";
+    }
+    return mode;
+  }
+
+  /**
+   * @brief Switches the port to a mode, with the picture hidden while its
+   *        size changes.
+   *
+   * A mode of the HVS's size keeps the picture. A mode of another size shows
+   * the background until `SetPicture()` lays the picture out for it, since
+   * the picture is laid out for the old size; if the switch fails, the port
+   * is back at the old size, or as near as it got, and the picture is shown
+   * as it was.
+   *
+   * @tparam Change A callable taking nothing and returning `bool`.
+   * @param wanted The mode switched to.
+   * @param change Switches the mode: `HdmiModeSetter::Set()` or `Start()`;
+   *        `false` if it failed.
+   * @return `true`, since the mode was changed or a failed change undone.
+   */
+  template <typename Change>
+  bool SwitchMode(const Timing &wanted, const Change &change) {
+    if (wanted.h_active == m_Hvs.Width() && wanted.v_active == m_Hvs.Height()) {
+      static_cast<void>(change());
+      return true;
+    }
+    const bool had = m_Frames.HavePicture();
+    m_Frames.SetHavePicture(false);
+    if (!change()) {
+      m_Frames.SetHavePicture(had);
+      m_Frames.Reinstall();
+    }
+    return true;
   }
 
   /**

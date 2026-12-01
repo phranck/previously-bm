@@ -147,6 +147,8 @@ void HostAv::WatchDisplays(ClockTicks now) {
   if (const std::optional<unsigned> came = m_Plugs.Update(kms::PluggedPorts(), now)) {
     prvsly::LogLine(prvsly::kKernelLogSource, LogNotice) << "HDMI" << *came << ": a display came";
     m_Video.DisplayCame(*came);
-    m_Sound.DisplayCame(*came);
+  }
+  if (const std::optional<unsigned> taken = m_Video.TakeDisplayTaken()) {
+    m_Sound.DisplayCame(*taken);
   }
 }

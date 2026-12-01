@@ -260,6 +260,23 @@ public:
    */
   void DisplayCame(unsigned port) { m_nDisplayCame.store(port + 1, std::memory_order_release); }
 
+  /**
+   * @brief The port of a display `TakeDisplays()` has taken since the last
+   *        call, which forgets it; core 0, each round of
+   *        `HostAv::WatchDisplays()`.
+   *
+   * HDMI sound starts only on a port that sends its packets, which a port
+   * the kernel starts does only once its mode runs (`kms::HdmiModeSetter`),
+   * so the sound follows a display from here, not from `DisplayCame()`.
+   *
+   * @return The port `DisplayCame()` named, `0` or `1`, once the frame after
+   *         it took the display, with any driver; `std::nullopt` otherwise.
+   */
+  [[nodiscard]] std::optional<unsigned> TakeDisplayTaken() {
+    const unsigned taken = m_nDisplayTaken.exchange(0, std::memory_order_acquire);
+    return taken == 0 ? std::nullopt : std::optional<unsigned>{taken - 1};
+  }
+
 private:
   /**
    * @brief Takes the HVS channel feeding the port a display came into, where
@@ -274,7 +291,8 @@ private:
    * firmware's framebuffer shows the picture, if there is one. The display's
    * EDID is read anew and the last `MatchRate()` set again, so another
    * display gets its own mode, and the view is laid out again. Nothing with
-   * `Driver::Firmware`.
+   * `Driver::Firmware`. With either driver, `TakeDisplayTaken()` names the
+   * port from then on.
    */
   void TakeDisplays();
 
@@ -418,6 +436,10 @@ private:
   /// core 0 and `TakeDisplays()` takes it on core 1; `0`, none, at the start
   /// and once taken.
   std::atomic<unsigned> m_nDisplayCame{0};
+  /// The port `TakeDisplays()` took on core 1, plus one, which
+  /// `TakeDisplayTaken()` takes on core 0; `0`, none, at the start and once
+  /// taken.
+  std::atomic<unsigned> m_nDisplayTaken{0};
 
   /// The picture in place of the emulator's, from `SetReplacement()`; none,
   /// all zeroed, at the start.

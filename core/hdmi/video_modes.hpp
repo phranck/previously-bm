@@ -191,6 +191,14 @@ std::optional<Timing> RequestedMode(const ModeRequest &request, const Edid &edid
 std::optional<Timing> StartingMode(const ModeRequest &request, const Edid &edid,
                                    const std::function<bool(const Timing &)> &can_run);
 
+/// What a port the kernel starts runs before the emulator asked for a frame
+/// rate: the display's preferred mode (`PRVSLY_RESOLUTION_AUTO_LINES`) at
+/// `60.0` frames a second, the rate Previous asks for
+/// (`PRVSLY_NEXT_DISPLAY_HZ` in `emulator/previous/machine/next_machine.h`),
+/// and no sound clock (`0`). `DisplayCore::Attach` and `Pi4Video` take it.
+inline constexpr ModeRequest kStartingRequest{.fps = 60.0, .audio_sample_rate = 0,
+                                              .lines = PRVSLY_RESOLUTION_AUTO_LINES};
+
 }  // namespace kms
 
 #endif  // PRVSLY_CORE_HDMI_VIDEO_MODES_HPP_

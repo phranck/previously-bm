@@ -67,17 +67,21 @@ public:
    * @brief Takes over the HVS channel feeding an HDMI port.
    *
    * Which port: the one asked for, or else as the board's `hvs_output.hpp`
-   * chooses. The log hears `"HDMI"` with the port, the channel and the mode's
-   * size, or a warning that the port asked for, or neither port, is fed by
-   * the HVS.
+   * chooses. A port asked for that nothing feeds, the kernel starts itself
+   * where the board's HVS can (`StartCold()`). The log hears `"HDMI"` with
+   * the port, the channel and the mode's size, or a warning that the port
+   * asked for, or neither port, is fed by the HVS.
    *
    * @param only The port to take, `0` for HDMI0 or `1` for HDMI1;
    *        `std::nullopt`, the default, for the board's choice.
+   * @param request The mode a port the kernel starts runs, as for
+   *        `StartingMode()`; `kStartingRequest` by default.
    * @return `false` if it can't; the firmware's framebuffer stays. `true`
    *         once the channel is the kernel's.
    */
-  bool Attach(std::optional<unsigned> only = std::nullopt) {
-    if (!m_Hvs.Attach(only)) {
+  bool Attach(std::optional<unsigned> only = std::nullopt, const ModeRequest &request = kStartingRequest) {
+    const bool taken = m_Hvs.Attach(only) || (only && StartCold(*only, request));
+    if (!taken) {
       if (only) {
         prvsly::LogLine(kLogSource, LogWarning) << "HDMI" << *only << " is not fed by the HVS";
       } else {
@@ -334,6 +338,41 @@ protected:
   [[nodiscard]] const Hvs &BoardHvs() const { return m_Hvs; }
 
 private:
+  /**
+   * @brief Starts a port nothing feeds, where the board's HVS can take over
+   *        a stopped channel (`Hvs::AttachCold`, the Pi 5's).
+   *
+   * The firmware starts no port without a display at boot on the Pi 5, so
+   * a display plugged in later finds it stopped. The mode is the first the
+   * port runs of the one asked for, the display's preferred one and 1080p60
+   * (`StartingMode()`), from the EDID read over DDC.
+   *
+   * @param port `0` for HDMI0, `1` for HDMI1.
+   * @param request The mode asked for, and the sound's sample rate.
+   * @return `false` on a board whose HVS can't, if the HVS can't take the
+   *         channel, the port runs none of the modes, which is logged, or
+   *         starting it failed; `true` once the port runs, with the HVS's
+   *         size that of the mode.
+   */
+  bool StartCold(unsigned port, const ModeRequest &request) {
+    if constexpr (requires(Hvs &hvs, unsigned number) { hvs.AttachCold(number); }) {
+      if (!m_Hvs.AttachCold(port)) {
+        return false;
+      }
+      m_ModeSetter.SetPort(port);
+      const std::optional<Timing> mode = StartingMode(request, m_ModeSetter.GetEdid(), [this](const Timing &timing) {
+        return m_ModeSetter.CanRun(timing);
+      });
+      if (!mode) {
+        prvsly::LogLine(kLogSource, LogWarning) << "HDMI" << port << " runs none of the modes the kernel starts";
+        return false;
+      }
+      return m_ModeSetter.Start(m_Hvs, *mode, request.audio_sample_rate, [this] { m_Frames.Reinstall(); });
+    } else {
+      return false;
+    }
+  }
+
   /**
    * @brief Logs why the mode a request asks for isn't set: the port can't
    *        run it, the display names no preferred mode, or it lists no mode

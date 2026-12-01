@@ -23,6 +23,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace kms {
@@ -91,8 +92,9 @@ public:
 
   /**
    * @brief Hands the channel back to the firmware's list, when the picture
-   *        falls back to the framebuffer (`Pi4Video::SetViewKms`). Nothing
-   *        before the channel is taken over.
+   *        falls back to the framebuffer (`Pi4Video::SetViewKms`); shows the
+   *        background if the firmware ran none on it. Nothing before the
+   *        channel is taken over.
    */
   void Restore();
 
@@ -134,9 +136,10 @@ protected:
    * @brief Takes its display list memory and puts the filter kernels in it.
    * @param region The region, clear of the firmware's lists.
    * @param firmware_list The firmware's list on the channel, its first
-   *        word, for `Restore()`.
+   *        word, for `Restore()`; `std::nullopt` if the firmware runs none
+   *        on it (`Hvs::AttachCold` on the Pi 5).
    */
-  void UseRegion(const ListRegion &region, std::uint32_t firmware_list);
+  void UseRegion(const ListRegion &region, std::optional<std::uint32_t> firmware_list);
 
   /**
    * @brief Whether the channel was taken over.
@@ -168,9 +171,9 @@ private:
   unsigned m_nPort = 0;                  ///< The HDMI port fed, `0` or `1`; `0` at the start.
   unsigned m_nChannel = 0;               ///< The channel taken over; `0` at the start.
   Size m_Size;                           ///< Its mode's size; none at the start.
-  /// The firmware's list on it, its first word, to restore; `0` at the
-  /// start.
-  std::uint32_t m_nFirmwareList = 0;
+  /// The firmware's list on it, its first word, to restore; none at the
+  /// start and on a channel the firmware doesn't run.
+  std::optional<std::uint32_t> m_FirmwareList;
   ListRegion m_Region;                   ///< The display list memory it uses.
   bool m_bAttached = false;              ///< Whether the channel was taken over; `false` at the start.
 };

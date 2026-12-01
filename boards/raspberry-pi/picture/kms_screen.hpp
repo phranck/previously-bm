@@ -54,10 +54,12 @@ public:
    * @param only The HDMI port to take, `0` or `1`, as a display plugged into
    *        it asks for; `std::nullopt`, the default, for the board's choice
    *        at start up (`kms::DisplayCore::Attach()`).
+   * @param request The mode a port the kernel starts itself runs, where no
+   *        firmware mode runs on it; `kms::kStartingRequest` by default.
    * @return `false` if the driver can't; the firmware's framebuffer stays.
    */
   bool Attach(std::span<std::uint32_t> framebuffer, unsigned pitch_bytes,
-              std::optional<unsigned> only = std::nullopt);
+              std::optional<unsigned> only = std::nullopt, const kms::ModeRequest &request = kms::kStartingRequest);
 
   /**
    * @brief The mode's size.

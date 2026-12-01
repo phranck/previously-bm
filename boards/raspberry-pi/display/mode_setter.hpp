@@ -158,6 +158,23 @@ public:
            const std::function<void()> &reinstall);
 
   /**
+   * @brief Starts a port nothing runs, and logs `"Video mode "` and the mode,
+   *        or `"Starting the video mode failed"`.
+   *
+   * For a port the firmware didn't start, which `Set()` refuses since no
+   * mode runs to go back to (`DisplayCore::Attach` in `display_core.hpp`).
+   *
+   * @param channel The HVS channel feeding the port.
+   * @param timing The mode.
+   * @param audio_sample_rate As for `Set()`.
+   * @param reinstall As for `Set()`.
+   * @return `false` if the port can't run the mode (nothing changes) or it
+   *         failed; `true` once the mode runs.
+   */
+  bool Start(ScanoutChannel &channel, const Timing &timing, unsigned audio_sample_rate,
+             const std::function<void()> &reinstall);
+
+  /**
    * @brief Runs the current mode's size at a frame rate.
    *
    * Switches to the mode of @p current's size that runs at the frame rate

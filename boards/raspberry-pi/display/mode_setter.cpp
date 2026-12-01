@@ -202,6 +202,20 @@ bool HdmiModeSetter::Set(ScanoutChannel &channel, const Timing &timing, unsigned
   return false;
 }
 
+bool HdmiModeSetter::Start(ScanoutChannel &channel, const Timing &timing, unsigned audio_sample_rate,
+                           const std::function<void()> &reinstall) {
+  if (!CanRun(timing)) {
+    return false;
+  }
+  if (!Apply(channel, timing, audio_sample_rate, reinstall)) {
+    prvsly::LogLine(kLogSource, LogError) << "Starting the video mode failed";
+    return false;
+  }
+  m_Set = timing;
+  prvsly::LogLine(kLogSource, LogNotice) << "Video mode " << ModeText(timing).View();
+  return true;
+}
+
 void HdmiModeSetter::Disable(ScanoutChannel &channel) {
   const HdmiPort &hdmi = m_Wiring.hdmi;
   const Mmio pv = m_Wiring.pv;

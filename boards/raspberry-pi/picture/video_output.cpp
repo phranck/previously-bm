@@ -58,7 +58,7 @@ void Pi4Video::Initialize(Driver driver, prvsly::Workers &workers) {
 
 std::unique_ptr<av::KmsScreen> Pi4Video::AttachKms(std::optional<unsigned> only) {
   auto screen = std::make_unique<av::KmsScreen>();
-  if (!screen->Attach(m_Framebuffer.Memory(), m_Framebuffer.Pitch(), only)) {
+  if (!screen->Attach(m_Framebuffer.Memory(), m_Framebuffer.Pitch(), only, m_Rate.value_or(kms::kStartingRequest))) {
     return nullptr;
   }
   prvsly::LogLine(av::kLogSource, LogNotice) << "Picture by the kernel's display lists on the HVS";
@@ -67,7 +67,7 @@ std::unique_ptr<av::KmsScreen> Pi4Video::AttachKms(std::optional<unsigned> only)
 
 void Pi4Video::TakeDisplays() {
   const unsigned came = m_nDisplayCame.exchange(0, std::memory_order_acquire);
-  if (came == 0 || !m_bHaveFramebuffer || m_Driver == Driver::Firmware) {
+  if (came == 0 || m_Driver == Driver::Firmware) {
     return;
   }
   AwaitPicture();
@@ -148,7 +148,7 @@ av::ViewRequest Pi4Video::Request(av::PictureFit fit) const {
 }
 
 void Pi4Video::LayOut() {
-  if (!m_bHaveFramebuffer) {
+  if (!m_bHaveFramebuffer && !m_Kms) {
     return;
   }
   FitBorder();
@@ -171,7 +171,7 @@ void Pi4Video::SetReplacement(const prvsly_replacement &replacement) {
   const av::ViewRect after = Source().view;
   // Only another picture or another size is laid out again: new pixels of
   // the same size are read with the next frame.
-  if (m_bHaveFramebuffer && (was != Replaced() || before.width != after.width || before.height != after.height)) {
+  if ((m_bHaveFramebuffer || m_Kms) && (was != Replaced() || before.width != after.width || before.height != after.height)) {
     LayOut();
   }
 }
@@ -239,7 +239,7 @@ void Pi4Video::Present(bool wait_vsync) {
     return;
   }
   TakeDisplays();
-  if (!m_bHaveFramebuffer) {
+  if (!m_bHaveFramebuffer && !m_Kms) {
     return;
   }
   AwaitPicture();
@@ -256,15 +256,13 @@ void Pi4Video::AwaitRefresh() {
   if (m_Source.Empty()) {
     return;
   }
-  if (!m_bHaveFramebuffer) {
-    WaitForClockRefresh();
-    return;
-  }
   // The job may drop m_Kms as it falls back to the framebuffer, so m_Kms is
   // read once it is done.
   AwaitPicture();
   if (m_Kms) {
     static_cast<void>(m_Kms->WaitForRefresh(m_nRefreshFrom));
+  } else if (!m_bHaveFramebuffer) {
+    WaitForClockRefresh();
   }
 }
 
@@ -285,13 +283,16 @@ void Pi4Video::PresentOnWorker() {
       FitBorder();
       SetViewKms();
     }
-    // SetViewKms() may have fallen back to the framebuffer.
+    // SetViewKms() may have fallen back to the framebuffer, or to nothing
+    // without one.
     if (m_Kms) {
       PresentKms();
       return;
     }
   }
-  PresentFramebuffer(m_bWaitVsync);
+  if (m_bHaveFramebuffer) {
+    PresentFramebuffer(m_bWaitVsync);
+  }
 }
 
 void Pi4Video::PresentFramebuffer(bool wait_vsync) {

@@ -13,7 +13,9 @@
  * headless: the emulator draws into its buffer as before, the admin's
  * screenshots and the screen look read it, and nothing goes to a screen. A
  * wait for a frame's refresh then waits for a refresh on the clock
- * (`core/picture/clock_refresh.hpp`).
+ * (`core/picture/clock_refresh.hpp`). A display plugged in later is taken
+ * by the kernel's display driver where the board's HVS can start its port
+ * (`kms::DisplayCore::Attach`), and the picture goes to it from then on.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -78,9 +80,9 @@ public:
    * port over, and the log hears `"Picture by the kernel's display lists on
    * the HVS"`; if it can't, the framebuffer shows the picture. Where the
    * firmware gives no framebuffer, as without a display, the log hears
-   * `"No framebuffer: the NeXT runs without a display"`, there is no HVS
-   * either, and the Pi runs headless. The log is written to the card after
-   * each step (`FlushStartupLog()`).
+   * `"No framebuffer: the NeXT runs without a display"`, and the Pi runs
+   * headless until a display plugged in is taken (`TakeDisplays()`). The log
+   * is written to the card after each step (`FlushStartupLog()`).
    *
    * @param driver The `video_driver` option.
    * @param workers The work queue that converts and shows each frame.
@@ -151,7 +153,7 @@ public:
    * once it is posted.
    * On the HVS a frame the screen already shows is left as it is, and after
    * a mode of another size the view is laid out again first. Without a
-   * framebuffer nothing is shown.
+   * framebuffer or the HVS nothing is shown.
    *
    * @param wait_vsync `true` for a frame `AwaitRefresh()` waits for: on the
    *        HVS core 1 waits for it there, in the firmware's framebuffer the
@@ -168,7 +170,7 @@ public:
    * frame was posted and the buffer drawn next is off the screen
    * (`av::KmsScreen::WaitForRefresh()`), up to 100 ms, also when nothing
    * was drawn. In the firmware's framebuffer it ends once the worker is done.
-   * Without a framebuffer it waits for a refresh on the clock
+   * Without either it waits for a refresh on the clock
    * (`WaitForClockRefresh()`). Nothing before `Allocate()`.
    *
    * Every part of it polls; `HostAv` counts it as core 1's idle time.
@@ -266,11 +268,13 @@ private:
    *
    * The kernel's display lists leave the channel they were on, the firmware's
    * list goes back there, and the channel of the port the display came into
-   * is taken; if it isn't fed, whichever port is, else the firmware's
-   * framebuffer shows the picture. The display's EDID is read anew and the
-   * last `MatchRate()` set again, so another display gets its own mode, and
-   * the view is laid out again. Nothing with `Driver::Firmware` and without a
-   * framebuffer.
+   * is taken; if nothing feeds it, the kernel starts it where the board can,
+   * in the mode the last `MatchRate()` asked for or else
+   * `kms::kStartingRequest`; failing that, whichever port is fed, else the
+   * firmware's framebuffer shows the picture, if there is one. The display's
+   * EDID is read anew and the last `MatchRate()` set again, so another
+   * display gets its own mode, and the view is laid out again. Nothing with
+   * `Driver::Firmware`.
    */
   void TakeDisplays();
 
@@ -385,7 +389,8 @@ private:
 
   av::FramebufferScreen m_Framebuffer;   ///< The firmware's framebuffer.
   /// Whether `Initialize()` took it; `false` at the start and without a
-  /// display, and the picture is then laid out and shown nowhere.
+  /// display, and the picture is then laid out and shown only on the HVS,
+  /// once a display plugged in is taken.
   bool m_bHaveFramebuffer = false;
   /// When the last refresh on the clock was due, in ticks of Circle's
   /// clock (`WaitForClockRefresh()`); `0`, none yet, at the start.

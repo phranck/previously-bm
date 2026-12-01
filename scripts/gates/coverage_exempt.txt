@@ -85,6 +85,7 @@ boards/raspberry-pi/network/responder.cpp               pi   deploy      the mDN
 boards/raspberry-pi/network/sockets.cpp                 pi   workspace   the emulator's sockets on Circle's network
 boards/raspberry-pi/picture/device_memory.cpp           pi   workspace   the frame buffer's memory on the Pi
 boards/raspberry-pi/picture/kms_screen.cpp              pi   workspace   the picture on the direct display driver
+boards/raspberry-pi/picture/second_screen.cpp           pi5  dimension   the cube's own display on the Pi 5's other HDMI output
 boards/raspberry-pi/picture/video_output.cpp            pi   workspace   the video output the Pi chooses
 boards/raspberry-pi/posix/posix.cpp                     pi   deploy      what the Pi's C library lacks of what Previous calls, stat() of the card's root
 boards/raspberry-pi/profiler/sampler.cpp                pi   profile     a test build's profiler, which only tests/pi/profiler.py runs, and which writes no artifact

@@ -20,8 +20,9 @@ void HostAv::Present(bool wait_vsync) {
     SetReplacement(*change);
   }
 #endif
-  // The admin's and the test build's pictures of the screen, copied between two frames.
+  // The admin's and the test build's pictures of the screen and of the cube's own display, copied between two frames.
   prvsly::TheScreenCapture().Present();
+  prvsly::TheCubeCapture().Present();
   m_pBeat->Beat(Core1Stage::RunningTasks);
   const ClockTicks captured = ClockNow();
   m_pBeat->Beat(Core1Stage::ShowingFrame);

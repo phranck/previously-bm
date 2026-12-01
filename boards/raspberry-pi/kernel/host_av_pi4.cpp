@@ -14,6 +14,8 @@
 #include "core/screenshot/screen_capture.hpp"
 #include "core/settings/settings.h"
 
+#include <algorithm>
+#include <functional>
 #include <optional>
 #include <string_view>
 
@@ -89,6 +91,18 @@ int HostAv::VideoInit(int width, int height, std::uint16_t **pixels, int *pitch)
   return result;
 }
 
+int HostAv::VideoOpenSecond(int width, int height, std::uint16_t **pixels, int *pitch) {
+  m_pBeat->Beat(Core1Stage::SettingUpPicture);
+  const int result = m_Video.OpenSecond(width, height, pixels, pitch);
+  if (result == 0) {
+    prvsly::ScreenCapture &cube = prvsly::TheCubeCapture();
+    cube.SetFrameBuffer({.pixels = *pixels, .pitch_bytes = *pitch, .rows = height});
+    cube.SetView({.left = 0, .top = 0, .width = width, .height = height});
+  }
+  m_pBeat->Beat(Core1Stage::Emulating);
+  return result;
+}
+
 void HostAv::SetView(const HostView &view) {
   m_pBeat->Beat(Core1Stage::LayingOutPicture);
   m_Video.SetView(view, m_pSettings->Real(PRVSLY_SETTING_SCALE, PRVSLY_SETTING_SCALE_DEFAULT));
@@ -144,9 +158,16 @@ void HostAv::SoundWrite(const std::int16_t *samples, unsigned frames) {
 void HostAv::Blank() { m_Video.Blank(); }
 
 void HostAv::WatchDisplays(ClockTicks now) {
-  if (const std::optional<unsigned> came = m_Plugs.Update(kms::PluggedPorts(), now)) {
+  const auto plugged = kms::PluggedPorts();
+  if (const std::optional<unsigned> came = m_Plugs.Update(plugged, now)) {
     prvsly::LogLine(prvsly::kKernelLogSource, LogNotice) << "HDMI" << *came << ": a display came";
     m_Video.DisplayCame(*came);
+  }
+  auto clear = plugged;
+  std::ranges::transform(plugged, clear.begin(), std::logical_not<>{});
+  if (const std::optional<unsigned> went = m_Unplugs.Update(clear, now)) {
+    prvsly::LogLine(prvsly::kKernelLogSource, LogNotice) << "HDMI" << *went << ": a display went";
+    m_Video.DisplayWent(*went);
   }
   if (const std::optional<unsigned> taken = m_Video.TakeDisplayTaken()) {
     m_Sound.DisplayCame(*taken);

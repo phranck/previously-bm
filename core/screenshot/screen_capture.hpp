@@ -175,6 +175,12 @@ private:
  */
 ScreenCapture &TheScreenCapture();
 
+/**
+ * @brief The one capture of the cube's own display beside a NeXTdimension's picture.
+ * @return It, made at the first call. The board gives it the buffer the emulator copies the cube's display into once it opens one (`prvsly_picture_open_second()` in `host/picture.h`), and until then a picture asked of it is refused with `CaptureResult::kNoFrameBuffer`. The test build's `GET /api/test/screen?slot=0` reads it.
+ */
+ScreenCapture &TheCubeCapture();
+
 }  // namespace prvsly
 
 #endif  // PRVSLY_CORE_SCREENSHOT_SCREEN_CAPTURE_HPP_

@@ -91,8 +91,9 @@ void prvsly_next_screen_redraw_rows(int first, int count);
  *
  * NeXTSTEP 3.3 uses the cube's MegaPixel Display as a second screen beside
  * the NeXTdimension's once its Preferences switch it on. The front end gives
- * the board's second frame buffer as the emulator starts, where the board
- * has one (`prvsly_picture_open_second()` in `host/picture.h`).
+ * the board's second frame buffer the first time a NeXTdimension's picture
+ * is shown (`prvsly_next_dimension_shown()`), where the board has one
+ * (`prvsly_picture_open_second()` in `host/picture.h`).
  *
  * @param pixels The frame buffer, RGB565, `PRVSLY_NEXT_SCREEN_HEIGHT` lines;
  *        `NULL` leaves the copies without one, and they copy nothing.
@@ -119,6 +120,14 @@ void prvsly_next_cube_screen_attach(uint16_t *pixels, int pitch);
  *         without a frame buffer.
  */
 int prvsly_next_cube_screen_copy(int force);
+
+/**
+ * @brief Whether a NeXTdimension's picture is the console.
+ * @return `1` while the shown slot (Previous's `nSingleModeSlot`) is a
+ *         NeXTdimension's, `2`, `4` or `6`; `0` while it is the cube's own,
+ *         `0`.
+ */
+int prvsly_next_dimension_shown(void);
 
 #ifdef __cplusplus
 }

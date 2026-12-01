@@ -210,4 +210,6 @@ int prvsly_next_cube_screen_copy(int force) {
   return s_CubeCopy.Copy(video, format, force != 0) ? 1 : 0;
 }
 
+int prvsly_next_dimension_shown(void) { return ConfigureParams.Screen.nSingleModeSlot > 0 ? 1 : 0; }
+
 }  // extern "C"

@@ -189,6 +189,12 @@ int prvsly_picture_open(int width, int height, uint16_t **pixels, int *pitch) {
   return RunningKernel().GetAv().VideoInit(width, height, pixels, pitch);
 }
 
+int prvsly_picture_open_second(int width, int height, uint16_t **pixels, int *pitch) {
+  return RunningKernel().GetAv().VideoOpenSecond(width, height, pixels, pitch);
+}
+
+int prvsly_picture_second_shown(void) { return RunningKernel().GetAv().VideoSecondShown() ? 1 : 0; }
+
 void prvsly_picture_view(int x, int y, int w, int h, double aspect) {
   RunningKernel().GetAv().SetView({.left = x, .top = y, .width = w, .height = h, .aspect = aspect});
 }

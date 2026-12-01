@@ -17,6 +17,10 @@
  * by the kernel's display driver where the board's HVS can start its port
  * (`kms::DisplayCore::Attach`), and the picture goes to it from then on.
  *
+ * While a NeXTdimension's picture is the console, the cube's own display can
+ * be shown on the other HDMI output (`second_screen.hpp`), where the board
+ * can and a display is plugged in there.
+ *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
@@ -25,6 +29,7 @@
 
 #include "boards/raspberry-pi/picture/framebuffer_screen.hpp"
 #include "boards/raspberry-pi/picture/kms_screen.hpp"
+#include "boards/raspberry-pi/picture/second_screen.hpp"
 #include "boards/raspberry-pi/circle/workers.hpp"
 #include "core/concurrency/function_job.hpp"
 #include "core/picture/replacement.h"
@@ -277,6 +282,51 @@ public:
     return taken == 0 ? std::nullopt : std::optional<unsigned>{taken - 1};
   }
 
+  /**
+   * @brief Hands core 1 a display unplugged from a port; core 0, as
+   *        `HostAv::WatchDisplays()` sees it go.
+   *
+   * The next `Present()` moves the console's picture to the display still
+   * plugged in, if it was on that port, or gives up the cube's display there
+   * (`TakeDisplays()`). Where two go before it, the later one counts.
+   *
+   * @param port `0` for HDMI0, `1` for HDMI1.
+   */
+  void DisplayWent(unsigned port) { m_nDisplayWent.store(port + 1, std::memory_order_release); }
+
+  /**
+   * @brief Gives the emulator the buffer the cube's own display is copied
+   *        into beside a NeXTdimension's picture
+   *        (`prvsly_picture_open_second()`); core 1.
+   *
+   * Only where the console's picture is on the kernel's display driver and
+   * the board can show a second picture (`av::KmsScreen::CanShowSecond()`):
+   * the Pi 5 with its pictures in memory. The cube's display is then shown
+   * on the other HDMI output from the next frame on while a display is
+   * plugged in there (`TakeDisplays()`). A second call gives the same buffer.
+   *
+   * @param width Its pixels a line, more than `0`: the NeXT's `1120`.
+   * @param height Its lines, more than `0`: `832`.
+   * @param pixels Where the buffer's address goes.
+   * @param pitch Where its bytes a line go: @p width times `2`.
+   * @return `0` once the buffer is there; `-1` where the board can't show
+   *         it, with a side of `0` or less, or without the memory, and
+   *         @p pixels and @p pitch are then left as they were.
+   */
+  int OpenSecond(int width, int height, uint16_t **pixels, int *pitch);
+
+  /**
+   * @brief Whether the cube's own display is shown on the other output;
+   *        core 1.
+   * @return `true` while it is; `false` otherwise, and before
+   *         `OpenSecond()`. The front end copies the cube's display only
+   *         then (`prvsly_picture_second_shown()`).
+   */
+  [[nodiscard]] bool SecondShown() const {
+    AwaitPicture();
+    return m_Second.Port().has_value();
+  }
+
 private:
   /**
    * @brief Takes the HVS channel feeding the port a display came into, where
@@ -297,9 +347,59 @@ private:
    * A display that shows the kernel's picture keeps it while it stays
    * plugged in (`PortToShow()`): a display that comes into the other port
    * is then left as it is, the log says so, and `TakeDisplayTaken()` names
-   * nothing, so the sound stays too.
+   * nothing, so the sound stays too. That display shows the cube's own
+   * display where there is one (`FollowSecond()`).
+   *
+   * A display unplugged from the console's port, named by `DisplayWent()`,
+   * moves the console's picture to a display still plugged into another
+   * port, and the sound follows it (`LeaveDisplay()`).
    */
   void TakeDisplays();
+
+  /**
+   * @brief Shows the console's picture on the port a display came into, or
+   *        leaves it where its display is still plugged in; core 1, from
+   *        `TakeDisplays()`, while no worker shows a frame.
+   * @param port The port, `0` or `1`.
+   */
+  void TakeDisplay(unsigned port);
+
+  /**
+   * @brief Moves the console's picture off the port a display was unplugged
+   *        from, to the first other port a display is plugged into; nothing
+   *        if it wasn't on that port or no other has one. Core 1, from
+   *        `TakeDisplays()`, while no worker shows a frame.
+   * @param port The port, `0` or `1`.
+   */
+  void LeaveDisplay(unsigned port);
+
+  /**
+   * @brief Shows the cube's own display on the first port other than the
+   *        console's a display is plugged into, or gives its output back
+   *        where there is none, the board can't, or the emulator has no
+   *        buffer for it; core 1, from `TakeDisplays()`, while no worker
+   *        shows a frame.
+   * @param renew The port a display just came into, taken anew if it is the
+   *        one the cube's display is on, so another display gets its own
+   *        mode; `std::nullopt` for none.
+   */
+  void FollowSecond(std::optional<unsigned> renew);
+
+  /**
+   * @brief Moves the console's picture to a port, the cube's display given
+   *        up first so the console's memory goes clear of nothing it holds;
+   *        the last `MatchRate()` set again, the view laid out, and
+   *        `TakeDisplayTaken()` names the port it went to.
+   * @param port The port, `0` or `1`; failing it, whichever port is fed.
+   */
+  void MoveConsole(unsigned port);
+
+  /**
+   * @brief The first port other than one a display is plugged into.
+   * @param console The port left out, the console's.
+   * @return The port, from HDMI0 on; `std::nullopt` if no other has one.
+   */
+  [[nodiscard]] static std::optional<unsigned> OtherPluggedPort(unsigned console);
 
   /**
    * @brief The kernel's display driver on the HVS, taken over.
@@ -445,6 +545,18 @@ private:
   /// `TakeDisplayTaken()` takes on core 0; `0`, none, at the start and once
   /// taken.
   std::atomic<unsigned> m_nDisplayTaken{0};
+  /// The port a display was unplugged from, plus one, as `DisplayWent()`
+  /// gives it on core 0 and `TakeDisplays()` takes it on core 1; `0`, none,
+  /// at the start and once taken.
+  std::atomic<unsigned> m_nDisplayWent{0};
+  /// Whether the next `TakeDisplays()` looks for a display for the cube's
+  /// own display: `true` once `OpenSecond()` gave its buffer, `false` at the
+  /// start and once it looked. Core 1 only.
+  bool m_bSecondCheck = false;
+  /// The cube's own display on the other output; not shown at the start.
+  /// Core 1 shows it and gives it back while no worker shows a frame, and
+  /// the picture's worker draws it after the console's frame.
+  av::SecondScreen m_Second;
 
   /// The picture in place of the emulator's, from `SetReplacement()`; none,
   /// all zeroed, at the start.

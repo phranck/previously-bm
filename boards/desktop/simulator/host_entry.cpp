@@ -120,6 +120,12 @@ int prvsly_picture_open(int width, int height, uint16_t **pixels, int *pitch) {
   return 0;
 }
 
+// The simulator has one display, with the cube's or the NeXTdimension's
+// picture on it.
+int prvsly_picture_open_second(int /*width*/, int /*height*/, uint16_t ** /*pixels*/, int * /*pitch*/) { return 1; }
+
+int prvsly_picture_second_shown(void) { return 0; }
+
 void prvsly_picture_view(int x, int y, int w, int h, double aspect) {
   Simulator::Get().SetView({.left = x, .top = y, .width = w, .height = h}, aspect);
 }

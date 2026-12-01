@@ -179,6 +179,14 @@ struct Front {
   /// wait Previous's model gives (`host_scsi_time_modeled()`); all `0` at
   /// the start.
   prvsly::machine::DiskTally disk{};
+  /// Whether the board was asked for the buffer the cube's own display is
+  /// copied into (`OpenCubeScreen()`), which happens once a run; `false` at
+  /// the start.
+  bool cube_asked = false;
+  /// Whether the board showed the cube's own display at the last frame
+  /// (`prvsly_picture_second_shown()`); `false` at the start. A frame that
+  /// finds it shown anew copies all of it.
+  bool cube_shown = false;
 };
 
 /// The front end.
@@ -303,6 +311,44 @@ void MeasureRefreshRate() {
   prvsly_log(line.CString());
 }
 
+/**
+ * @brief Asks the board for the buffer the cube's own display is copied into
+ *        and hands it to the copies (`prvsly_next_cube_screen_attach()`),
+ *        once a run, the first time a NeXTdimension's picture is the
+ *        console (`prvsly_next_dimension_shown()`).
+ *
+ * Where the board can't show a second picture
+ * (`prvsly_picture_open_second()` answers other than `0`), nothing is asked
+ * again, and the cube's display is copied nowhere.
+ */
+void OpenCubeScreen() {
+  if (s_Front.cube_asked || prvsly_next_dimension_shown() == 0) {
+    return;
+  }
+  s_Front.cube_asked = true;
+  std::uint16_t *pixels = nullptr;
+  int pitch_bytes = 0;
+  if (prvsly_picture_open_second(PRVSLY_NEXT_SCREEN_WIDTH, PRVSLY_NEXT_SCREEN_HEIGHT, &pixels, &pitch_bytes) != 0) {
+    return;
+  }
+  prvsly_next_cube_screen_attach(pixels, pitch_bytes / kBytesPerPixel);
+}
+
+/**
+ * @brief Copies what changed of the cube's own display while the board shows
+ *        it on a display of its own (`prvsly_picture_second_shown()`), all of
+ *        it where the board shows it anew; nothing while it doesn't, so a
+ *        cube without a second display costs nothing.
+ */
+void CopyCubeScreen() {
+  OpenCubeScreen();
+  const bool shown = prvsly_picture_second_shown() != 0;
+  if (shown) {
+    static_cast<void>(prvsly_next_cube_screen_copy(s_Front.cube_shown ? 0 : 1));
+  }
+  s_Front.cube_shown = shown;
+}
+
 /** @brief Shows the NeXT's picture again after a panel of the front end took
  *         its place while the NeXT ran, as the menu or a message: its view,
  *         all of it copied anew, and a frame due from now. */
@@ -312,8 +358,9 @@ void ShowNextAgain() {
   s_Front.frames.Start(prvsly_time());
 }
 
-/** @brief Shows the NeXT's display: what changed of it, the notifications
- *         over it, and while the NeXT starts the boot screen in its place
+/** @brief Shows the NeXT's display: what changed of it, and of the cube's
+ *         own display beside a NeXTdimension's (`CopyCubeScreen()`), the
+ *         notifications over it, and while the NeXT starts the boot screen in its place
  *         (`prvsly_front_boot_frame()`). Where the notifications were drawn,
  *         their rows are copied again next time. The copy's time and the
  *         time of the front end's own drawing are added to the frame's parts
@@ -324,6 +371,7 @@ void ShowFrame() {
   const prvsly::profiler::Step frame{prvsly::profiler::Mark::NextFrame};
   const double start = prvsly_time();
   prvsly_next_screen_copy(0);
+  CopyCubeScreen();
   const double copied = prvsly_time();
   if (prvsly_front_draw_notification(s_Front.pixels, s_Front.pitch, PRVSLY_NEXT_SCREEN_WIDTH,
                                      PRVSLY_NEXT_SCREEN_HEIGHT) != 0) {
@@ -781,6 +829,8 @@ void prvsly_next_video_settings_changed() {
   ApplyView();
   ClearFrameBuffer();
   prvsly_next_screen_copy(1);
+  // The next frame copies the cube's display whole again.
+  s_Front.cube_shown = false;
 }
 
 void prvsly_next_display_mode_changed() {

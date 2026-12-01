@@ -48,6 +48,10 @@ constexpr std::array<Timing, 4> kModes = {{
      .h_positive = true, .v_positive = true},
 }};
 
+/// The mode a port the kernel starts falls back to when the display names
+/// none the port runs: VIC `16`, 1080p at 60 Hz (`StartingMode()`).
+constexpr unsigned kStartingVic = 16;
+
 /// The width of 1024x768, the 4:3 size VESA calls XGA: `1024` pixels a line.
 constexpr unsigned kXgaWidth = 1024;
 
@@ -175,6 +179,23 @@ std::optional<Timing> RequestedMode(const ModeRequest &request, const Edid &edid
   sized.h_active = size->width;
   sized.v_active = size->height;
   return ChooseMode(sized, request.fps, edid);
+}
+
+std::optional<Timing> StartingMode(const ModeRequest &request, const Edid &edid,
+                                   const std::function<bool(const Timing &)> &can_run) {
+  ModeRequest preferred = request;
+  preferred.lines = PRVSLY_RESOLUTION_AUTO_LINES;
+  const std::array<std::optional<Timing>, 3> candidates = {
+      RequestedMode(request, edid),
+      RequestedMode(preferred, edid),
+      *CtaMode(kStartingVic),
+  };
+  for (const std::optional<Timing> &candidate : candidates) {
+    if (candidate && can_run(*candidate)) {
+      return candidate;
+    }
+  }
+  return std::nullopt;
 }
 
 }  // namespace kms

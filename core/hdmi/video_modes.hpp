@@ -25,6 +25,7 @@
 #include "core/settings/settings.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 
 namespace kms {
@@ -171,6 +172,24 @@ std::optional<Timing> ChooseMode(const Timing &current, double fps, const Edid &
  *         size or names no preferred mode, or the lines are another number.
  */
 std::optional<Timing> RequestedMode(const ModeRequest &request, const Edid &edid);
+
+/**
+ * @brief The mode a port the kernel starts itself runs first.
+ *
+ * The Pi 5's firmware starts no port without a display at boot, so a display
+ * plugged in later gets its mode from the kernel (`DisplayCore::Attach` in
+ * `boards/raspberry-pi/display/display_core.hpp`). Of the mode @p request
+ * asks for (`RequestedMode()`), the display's preferred mode at its frame
+ * rate, and 1080p60, the first the port can run.
+ *
+ * @param request The lines and the frame rate asked for.
+ * @param edid What the display takes; without a valid one only 1080p60 is
+ *        left.
+ * @param can_run Whether the port runs a mode: `true` if it does.
+ * @return The mode; `std::nullopt` if the port runs none of them.
+ */
+std::optional<Timing> StartingMode(const ModeRequest &request, const Edid &edid,
+                                   const std::function<bool(const Timing &)> &can_run);
 
 }  // namespace kms
 

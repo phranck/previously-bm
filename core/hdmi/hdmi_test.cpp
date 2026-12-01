@@ -487,6 +487,38 @@ void TestAudio() {
 
 }  // namespace
 
+// The mode a port the kernel starts runs first: what the request asks for,
+// else the display's preferred mode, else 1080p60, the first the port runs.
+void TestStartingMode() {
+  constexpr const char *kName = "starting";
+  constexpr unsigned kAuto = PRVSLY_RESOLUTION_AUTO_LINES;
+  const auto any = [](const kms::Timing &) { return true; };
+  kms::Edid edid;
+  edid.valid = true;
+  edid.vic_count = 2;
+  edid.vics.at(0) = 16;
+  edid.vics.at(1) = 4;
+  edid.detailed_count = 1;
+  edid.detailed.at(0) = kms::ParseEdid(BaseBlock(4, 0, {&kDmt1024x768, nullptr, nullptr, nullptr}), 1).detailed.at(0);
+  edid.first_is_preferred = true;
+
+  std::optional<kms::Timing> mode = kms::StartingMode({.fps = kDisplayHz, .lines = kAuto}, edid, any);
+  Check(mode && IsDmt1024x768(*mode), kName, "Auto: the display's preferred mode");
+  mode = kms::StartingMode({.fps = kDisplayHz, .lines = PRVSLY_RESOLUTION_720_LINES}, edid, any);
+  Check(mode && mode->vic == 4, kName, "720 lines: 720p60");
+  mode = kms::StartingMode({.fps = kFiftyHz, .lines = PRVSLY_RESOLUTION_1080_LINES}, edid, any);
+  Check(mode && IsDmt1024x768(*mode), kName, "1080p50 not listed: the preferred mode");
+  mode = kms::StartingMode({.fps = kDisplayHz, .lines = kAuto}, edid,
+                           [](const kms::Timing &timing) { return timing.vic != 0; });
+  Check(mode && mode->vic == 16, kName, "the preferred mode not runnable: 1080p60");
+
+  const kms::Edid none;
+  mode = kms::StartingMode({.fps = kDisplayHz, .lines = kAuto}, none, any);
+  Check(mode && mode->vic == 16, kName, "no EDID: 1080p60");
+  Check(!kms::StartingMode({.fps = kDisplayHz, .lines = kAuto}, none, [](const kms::Timing &) { return false; }),
+        kName, "nothing runnable: none");
+}
+
 int main() {
   TestChecksum();
   TestEdid();
@@ -496,6 +528,7 @@ int main() {
   TestTimings();
   TestChooseMode();
   TestRequestedMode();
+  TestStartingMode();
   TestInfoFrame();
   TestAudio();
   return prvsly::test::Finish();

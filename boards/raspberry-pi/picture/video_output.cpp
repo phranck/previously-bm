@@ -11,6 +11,8 @@
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/log/log_device.hpp"
 #include "core/picture/clock_refresh.hpp"
+#include "core/watch/port_to_show.hpp"
+#include "boards/raspberry-pi/display/board/plugged_ports.hpp"
 
 #include <circle/timer.h>
 
@@ -72,6 +74,12 @@ void Pi4Video::TakeDisplays() {
   }
   if (m_Driver != Driver::Firmware) {
     AwaitPicture();
+    const std::optional<unsigned> shown = m_Kms ? std::optional<unsigned>{m_Kms->Port()} : std::nullopt;
+    if (shown && !PortToShow(shown, came - 1, kms::PluggedPorts())) {
+      prvsly::LogLine(av::kLogSource, LogNotice)
+          << "HDMI" << (came - 1) << ": the picture stays on HDMI" << *shown << ", whose display is still plugged in";
+      return;
+    }
     if (m_Kms) {
       m_Kms->Release();
       m_Kms.reset();

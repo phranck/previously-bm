@@ -111,6 +111,13 @@ public:
   [[nodiscard]] unsigned Height() const { return m_Hvs.Height(); }
 
   /**
+   * @brief The HDMI port the picture is shown on.
+   * @return `0` for HDMI0 or `1` for HDMI1, the port `Attach()` took;
+   *         meaningless before it.
+   */
+  [[nodiscard]] unsigned Port() const { return m_Hvs.Port(); }
+
+  /**
    * @brief Shows each frame as a layout says.
    * @param layout The source's size and where and how it is shown.
    * @return `false` before `Attach()`, if out of memory or if the HVS can't

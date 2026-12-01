@@ -3,7 +3,9 @@
 //
 // Tests of core/watch: a signal held for a time, as the power button's
 // debouncing and a display gone for a second use it (held_signal.hpp), and
-// core 0's watch over core 1 with the beat core 1 gives it (core1_watch.hpp);
+// the port a display came into (plug_watch.hpp), whether the picture moves
+// to it (port_to_show.hpp), and core 0's watch over core 1 with the beat
+// core 1 gives it (core1_watch.hpp);
 // against times worked out by hand.
 //
 // This file is part of Previously. See LICENSE for licensing details.
@@ -13,8 +15,10 @@
 #include "core/watch/core1_watch.hpp"
 #include "core/watch/held_signal.hpp"
 #include "core/watch/plug_watch.hpp"
+#include "core/watch/port_to_show.hpp"
 
 #include <chrono>
+#include <optional>
 
 namespace {
 
@@ -71,6 +75,17 @@ void TestDisplayCame() {
   Check(!plugs.Update({true, true}, milliseconds{22200}), name, "and neither counts again while both stay");
 }
 
+void TestPortToShow() {
+  const char *name = "port to show";
+  Check(PortToShow<2>(0U, 1U, {true, true}) == std::nullopt, name,
+        "HDMI0 shows the picture and stays plugged: a display on HDMI1 doesn't take it");
+  Check(PortToShow<2>(0U, 1U, {false, true}) == 1U, name, "HDMI0's display is gone: HDMI1 takes the picture");
+  Check(PortToShow<2>(0U, 0U, {true, false}) == 0U, name, "HDMI0 plugged in again: it takes the picture anew");
+  Check(PortToShow<2>(std::nullopt, 1U, {true, true}) == 1U, name, "the picture on no port: HDMI1 takes it");
+  Check(PortToShow<2>(1U, 0U, {true, true}) == std::nullopt, name,
+        "HDMI1 shows it and stays plugged: a display on HDMI0 doesn't take it");
+}
+
 void TestWatch() {
   const char *name = "core 1 watch";
   Core1Watch watch;
@@ -99,6 +114,7 @@ int main() {
   TestPowerButton();
   TestDisplayGone();
   TestDisplayCame();
+  TestPortToShow();
   TestWatch();
   return prvsly::test::Finish();
 }

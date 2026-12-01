@@ -69,6 +69,12 @@ public:
   [[nodiscard]] kms::Size Size() const { return {.width = m_Display.Width(), .height = m_Display.Height()}; }
 
   /**
+   * @brief The HDMI port the picture is shown on.
+   * @return `0` for HDMI0 or `1` for HDMI1, the port `Attach()` took.
+   */
+  [[nodiscard]] unsigned Port() const { return m_Display.Port(); }
+
+  /**
    * @brief Shows each frame as a layout says, drawn whole next.
    * @param layout The picture's size and where and how it is shown.
    * @return `false` if the HVS can't show it so, and `Pi4Video` then falls

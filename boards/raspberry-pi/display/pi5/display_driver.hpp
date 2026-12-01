@@ -39,6 +39,18 @@ public:
   Display &operator=(Display &&) = delete;
   ~Display() = default;
 
+  /**
+   * @brief Whether a second display may show a picture beside this one's,
+   *        on the other HDMI output.
+   *
+   * Only with the pictures in memory: in the framebuffer, both would carve
+   * their buffers out of the same one.
+   *
+   * @return `true` once `Attach()` found the pictures go in memory; `false`
+   *         with them in the framebuffer, and before `Attach()`.
+   */
+  [[nodiscard]] bool CanShowSecond() const { return m_bAttachedOnce && !m_bPool; }
+
 private:
   void Attached() override;
   std::optional<Buffers> Allocate(std::size_t words) override;
@@ -51,6 +63,9 @@ private:
   bool m_bPool = false;
   /// The framebuffer's start, as the HVS reads it; `0` at the start.
   std::uint64_t m_nPoolAddress = 0;
+  /// Whether `Attached()` ran, so `m_bPool` says where the pictures go;
+  /// `false` at the start.
+  bool m_bAttachedOnce = false;
 };
 
 }  // namespace kms

@@ -35,6 +35,26 @@ Hvs::Hvs()
     : HvsChannel(FromBus(hvs::Bus)), m_ListAreas(hvs::DlistWords), m_UpmAreas(hvs::UpmUnits),
       m_LbmAreas(hvs::LbmBlocks) {}
 
+Hvs::~Hvs() {
+  if (m_pOther != nullptr) {
+    m_pOther->m_pOther = nullptr;
+  }
+}
+
+void Hvs::Pair(Hvs &other) {
+  if (&other == this) {
+    return;
+  }
+  if (m_pOther != nullptr) {
+    m_pOther->m_pOther = nullptr;
+  }
+  if (other.m_pOther != nullptr) {
+    other.m_pOther->m_pOther = nullptr;
+  }
+  m_pOther = &other;
+  other.m_pOther = this;
+}
+
 Mmio Hvs::ChannelBase(unsigned channel) const { return Base() + (Layout().first + Layout().stride * channel); }
 
 bool Hvs::ChannelRunning(unsigned channel) const {
@@ -147,21 +167,22 @@ bool Hvs::ClaimMemory(std::optional<std::uint32_t> firmware_list) {
       NoteFirmwareList(channel);
     }
   }
-  const auto *base = std::ranges::find_if(ListRegion::kBases, [this](unsigned candidate) {
-    return !m_ListAreas.Overlaps({.base = candidate, .size = ListRegion::kWords});
-  });
-  if (base == ListRegion::kBases.end()) {
+  // The paired output's region and handle, while it has them.
+  const bool paired = m_pOther != nullptr && m_pOther->Attached();
+  const std::array<Area, 1> other_region = {
+      {{.base = paired ? m_pOther->Region().SmoothKernel() : 0, .size = paired ? ListRegion::kWords : 0}}};
+  const std::optional<unsigned> base = m_ListAreas.FirstClear(ListRegion::kBases, ListRegion::kWords, other_region);
+  if (!base) {
     return false;
   }
-  // A prefetch handle the firmware isn't using, from the top.
-  unsigned handle = hvs::UpmHandles;
-  while (handle > 0 && (m_nUpmHandlesUsed & Bit(handle - 1)) != 0) {
-    handle--;
-  }
-  if (handle == 0) {
+  const std::optional<unsigned> handle =
+      HighestFreeHandle(m_nUpmHandlesUsed | (paired ? Bit(m_pOther->m_nUpmHandle) : 0U), hvs::UpmHandles);
+  if (!handle) {
     return false;
   }
-  m_nUpmHandle = handle - 1;
+  m_nUpmHandle = *handle;
+  m_PlaneUpm = {};
+  m_PlaneLbm = {};
   UseRegion(ListRegion(*base), firmware_list);
   SetBits(ChannelBase(Channel()) + hvs::Ctrl1, hvs::Ctrl1BackgroundFill);
   return true;
@@ -171,7 +192,12 @@ bool Hvs::Show(const Plane &plane) {
   if (!Attached()) {
     return false;
   }
-  const std::optional<unsigned> upm = m_UpmAreas.FindFree(UpmUnitsFor(plane.pitch));
+  // The paired output's plane, while it shows one.
+  const bool paired = m_pOther != nullptr && m_pOther->Attached();
+  const std::array<Area, 1> other_upm = {paired ? m_pOther->m_PlaneUpm : Area{}};
+  const std::array<Area, 1> other_lbm = {paired ? m_pOther->m_PlaneLbm : Area{}};
+  const unsigned upm_units = UpmUnitsFor(plane.pitch);
+  const std::optional<unsigned> upm = m_UpmAreas.FindFree(upm_units, other_upm);
   if (!upm) {
     return false;
   }
@@ -180,7 +206,7 @@ bool Hvs::Show(const Plane &plane) {
                      .scaling = {.lbm = 0, .kernel = Region().Kernel(plane.nearest)}};
   const unsigned lbm = LbmBlocksFor(plane);
   if (lbm != 0) {
-    const std::optional<unsigned> blocks = m_LbmAreas.FindFree(lbm);
+    const std::optional<unsigned> blocks = m_LbmAreas.FindFree(lbm, other_lbm);
     if (!blocks) {
       return false;
     }
@@ -191,6 +217,8 @@ bool Hvs::Show(const Plane &plane) {
     return false;
   }
   ShowList(std::span(list->words).first(list->count));
+  m_PlaneUpm = {.base = *upm, .size = upm_units};
+  m_PlaneLbm = {.base = memory.scaling.lbm, .size = lbm};
   return true;
 }
 

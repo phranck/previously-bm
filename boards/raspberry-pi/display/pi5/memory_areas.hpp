@@ -4,7 +4,8 @@
  *        firmware's lists use, and a free stretch clear of them.
  *
  * The memories are display list words, prefetch units and line buffer
- * blocks; the kernel's own plane takes what the firmware's lists leave.
+ * blocks; the kernel's own plane takes what the firmware's lists leave, and,
+ * with a picture on each HDMI output, what the other output's plane leaves.
  * The Pi 5's `Hvs` keeps one of each (`hvs_output.hpp`).
  *
  * Pure computation, the host tests (`scripts/build/host_tests.mk`) cover it.
@@ -17,7 +18,9 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
+#include <span>
 
 namespace kms {
 
@@ -61,16 +64,41 @@ public:
   /**
    * @brief The highest free stretch of a size.
    *
-   * At the top of the memory, or just below one of the areas in use: the
-   * firmware's allocations start at the bottom, and not all may be noted.
+   * At the top of the memory, or just below one of the areas in use or
+   * taken: the firmware's allocations start at the bottom, and not all may
+   * be noted.
    *
    * @param size The stretch's units.
+   * @param taken Areas kept clear of as well, beside those noted: what the
+   *        other HDMI output's plane uses (`Hvs::KernelUse()`); none by
+   *        default. An area of size `0` takes nothing.
    * @return Its first unit, or `std::nullopt` if there is no room, and the
    *         plane then isn't shown.
    */
-  [[nodiscard]] std::optional<unsigned> FindFree(unsigned size) const;
+  [[nodiscard]] std::optional<unsigned> FindFree(unsigned size, std::span<const Area> taken = {}) const;
+
+  /**
+   * @brief The first of several places a stretch of a size may start that
+   *        is clear of the areas noted and of those taken.
+   * @param bases Where it may start, tried in order: `ListRegion::kBases`.
+   * @param size The stretch's units: `ListRegion::kWords`.
+   * @param taken Areas kept clear of as well: the other HDMI output's list
+   *        region; none when there is no other output.
+   * @return The base, or `std::nullopt` if none is clear, and the HVS
+   *         channel then isn't taken over.
+   */
+  [[nodiscard]] std::optional<unsigned> FirstClear(std::span<const unsigned> bases, unsigned size,
+                                                   std::span<const Area> taken) const;
 
 private:
+  /**
+   * @brief Whether an area overlaps one noted or one taken.
+   * @param area The area.
+   * @param taken The areas taken beside those noted.
+   * @return `true` if it shares a unit with either; `false` otherwise.
+   */
+  [[nodiscard]] bool OverlapsAny(const Area &area, std::span<const Area> taken) const;
+
   /// The most areas noted: `8`. An area past them is left out, which
   /// `FindFree()` allows for by taking the highest stretch.
   static constexpr std::size_t kMaxAreas = 8;
@@ -79,6 +107,16 @@ private:
   std::array<Area, kMaxAreas> m_Areas{}; ///< The areas noted; none at the start.
   std::size_t m_nCount = 0;              ///< How many, `0` to `8`; `0` at the start.
 };
+
+/**
+ * @brief The highest prefetch handle not in use.
+ * @param used The handles in use, one bit each, bit `n` for handle `n`: the
+ *        firmware's lists' and the other HDMI output's.
+ * @param handles How many handles there are: `hvs::UpmHandles`, `32`.
+ * @return The handle, from `0` to @p handles less one; `std::nullopt` if all
+ *         are in use, and the HVS channel then isn't taken over.
+ */
+[[nodiscard]] std::optional<unsigned> HighestFreeHandle(std::uint32_t used, unsigned handles);
 
 }  // namespace kms
 

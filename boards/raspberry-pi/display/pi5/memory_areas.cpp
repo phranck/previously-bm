@@ -21,9 +21,6 @@ void MemoryAreas::Add(const Area &area) {
 
 namespace {
 
-/// The handles one 32-bit mask of handles in use can hold: `32`.
-constexpr unsigned kMaskHandles = 32;
-
 /**
  * @brief Whether two areas share a unit; touching is not sharing, and an area
  *        of size `0` shares none.
@@ -86,8 +83,8 @@ std::optional<unsigned> MemoryAreas::FirstClear(std::span<const unsigned> bases,
   return std::nullopt;
 }
 
-std::optional<unsigned> HighestFreeHandle(std::uint32_t used, unsigned handles) {
-  for (unsigned handle = handles < kMaskHandles ? handles : kMaskHandles; handle-- > 0;) {
+std::optional<unsigned> HighestFreeHandle(std::uint32_t used) {
+  for (unsigned handle = kHandleMaskHandles; handle-- > 0;) {
     if ((used & (std::uint32_t{1} << handle)) == 0) {
       return handle;
     }

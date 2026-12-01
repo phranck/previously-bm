@@ -175,8 +175,9 @@ bool Hvs::ClaimMemory(std::optional<std::uint32_t> firmware_list) {
   if (!base) {
     return false;
   }
+  static_assert(hvs::UpmHandles == kHandleMaskHandles, "one bit of the mask for each prefetch handle");
   const std::optional<unsigned> handle =
-      HighestFreeHandle(m_nUpmHandlesUsed | (paired ? Bit(m_pOther->m_nUpmHandle) : 0U), hvs::UpmHandles);
+      HighestFreeHandle(m_nUpmHandlesUsed | (paired ? Bit(m_pOther->m_nUpmHandle) : 0U));
   if (!handle) {
     return false;
   }

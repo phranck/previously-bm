@@ -108,15 +108,19 @@ private:
   std::size_t m_nCount = 0;              ///< How many, `0` to `8`; `0` at the start.
 };
 
+/// The prefetch handles a mask of handles in use holds, one bit each: `32`,
+/// as many as the HVS has (`hvs::UpmHandles`, which `Hvs` checks against it).
+inline constexpr unsigned kHandleMaskHandles = 32;
+
 /**
  * @brief The highest prefetch handle not in use.
  * @param used The handles in use, one bit each, bit `n` for handle `n`: the
  *        firmware's lists' and the other HDMI output's.
- * @param handles How many handles there are: `hvs::UpmHandles`, `32`.
- * @return The handle, from `0` to @p handles less one; `std::nullopt` if all
- *         are in use, and the HVS channel then isn't taken over.
+ * @return The handle, from `0` to `kHandleMaskHandles` less one;
+ *         `std::nullopt` if all are in use, and the HVS channel then isn't
+ *         taken over.
  */
-[[nodiscard]] std::optional<unsigned> HighestFreeHandle(std::uint32_t used, unsigned handles);
+[[nodiscard]] std::optional<unsigned> HighestFreeHandle(std::uint32_t used);
 
 }  // namespace kms
 

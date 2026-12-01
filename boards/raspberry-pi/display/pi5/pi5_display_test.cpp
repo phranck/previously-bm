@@ -221,9 +221,9 @@ void TestAreasTakenByTheOtherOutput() {
   lists.Add({.base = 1000, .size = 100});
   Check(!lists.FirstClear(kBases, kRegionWords, other_region), name, "none clear of both");
 
-  Check(kms::HighestFreeHandle(0, 32) == 31U, name, "no handle used: the highest");
-  Check(kms::HighestFreeHandle(0xC0000000U, 32) == 29U, name, "the two highest used: the next");
-  Check(!kms::HighestFreeHandle(0xFFFFFFFFU, 32), name, "every handle used: none");
+  Check(kms::HighestFreeHandle(0) == 31U, name, "no handle used: the highest");
+  Check(kms::HighestFreeHandle(0xC0000000U) == 29U, name, "the two highest used: the next");
+  Check(!kms::HighestFreeHandle(0xFFFFFFFFU), name, "every handle used: none");
 }
 
 // True if CHUNK is a write of BYTE to the 8-bit address CHIP under

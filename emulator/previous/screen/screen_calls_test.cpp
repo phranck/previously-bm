@@ -36,6 +36,8 @@ std::vector<std::uint8_t> s_Cpu(kCpuBytes, 0);
 std::vector<std::uint8_t> s_Dimension2(kDimensionBytes, 0);
 std::vector<std::uint8_t> s_Dimension4(kDimensionBytes, 0);
 std::vector<std::uint16_t> s_Frame(kStride * prvsly::kNextScreenHeight, kMarker);
+/// The frame buffer of the cube's own display, `kStride` pixels a line.
+std::vector<std::uint16_t> s_CubeFrame(kStride * prvsly::kNextScreenHeight, kMarker);
 bool s_CpuEnabled = true;
 bool s_DimensionEnabled = true;
 std::string s_StatusMessage;
@@ -53,13 +55,17 @@ void Pixel(std::vector<std::uint8_t> &source, std::size_t row, std::size_t pixel
 /** @brief A frame-buffer pixel. */
 std::uint16_t Shown(std::size_t row, std::size_t column) { return s_Frame.at((row * kStride) + column); }
 
-/** @brief Resets the sources, settings and attached frame buffer. */
+/** @brief A pixel of the cube's own display's frame buffer. */
+std::uint16_t CubeShown(std::size_t row, std::size_t column) { return s_CubeFrame.at((row * kStride) + column); }
+
+/** @brief Resets the sources, settings and attached frame buffers. */
 void Prepare() {
   ConfigureParams = CNF_PARAMS{};
   std::ranges::fill(s_Cpu, 0);
   std::ranges::fill(s_Dimension2, 0);
   std::ranges::fill(s_Dimension4, 0);
   std::ranges::fill(s_Frame, kMarker);
+  std::ranges::fill(s_CubeFrame, kMarker);
   s_CpuEnabled = true;
   s_DimensionEnabled = true;
   s_StatusMessage.clear();
@@ -67,6 +73,7 @@ void Prepare() {
   NEXTVideo = s_Cpu.data();
   Screen_Reset();
   prvsly_next_screen_attach(s_Frame.data(), static_cast<int>(kStride));
+  prvsly_next_cube_screen_attach(s_CubeFrame.data(), static_cast<int>(kStride));
 }
 
 }  // namespace
@@ -174,11 +181,55 @@ void TestSlotSelectionAndChanges() {
   Check(prvsly_next_screen_copy(0) == 1 && Shown(0, 0) == 0, kName, "a slot with no board blanks rather than keeping the previous monitor");
 }
 
+/** @brief Checks the cube's own display beside a NeXTdimension's picture. */
+void TestCubeScreenBesideDimension() {
+  Prepare();
+  ConfigureParams.Dimension.nConsoleSlot = 2;
+  ConfigureParams.Screen.nSingleModeSlot = 2;
+  ConfigureParams.System.bColor = true;
+  Pixel(s_Dimension2, 0, 0, 255, 0, 0);
+  s_Cpu.at(0) = 0x00;
+  s_Cpu.at(1) = 0xF0;
+  Check(prvsly_next_screen_copy(0) == 1 && Shown(0, 0) == 0xF800, kName, "the console picture shows the NeXTdimension's pixels");
+  Check(prvsly_next_cube_screen_copy(0) == 1 && CubeShown(0, 0) == 0x001F, kName,
+        "the cube's own display is copied beside a NeXTdimension's picture");
+  Check(CubeShown(0, prvsly::kNextScreenWidth) == kMarker, kName, "only the cube display's visible pixels are copied");
+
+  s_Cpu.at(2) = 0xF0;
+  Check(prvsly_next_screen_copy(0) == 0, kName, "a change of the cube's display leaves the console picture alone");
+  Check(prvsly_next_cube_screen_copy(0) == 1 && CubeShown(0, 1) == 0xF800, kName, "the changed line is copied to the cube's picture");
+  Check(prvsly_next_cube_screen_copy(0) == 0, kName, "an unchanged cube display copies nothing more");
+
+  s_CubeFrame.at(0) = kMarker;
+  Screen_Reset();
+  Check(prvsly_next_cube_screen_copy(0) == 1 && CubeShown(0, 0) == 0x001F, kName, "a reset copies the cube's display whole again");
+  s_CubeFrame.at(0) = kMarker;
+  Check(prvsly_next_cube_screen_copy(1) == 1 && CubeShown(0, 0) == 0x001F, kName, "a forced copy copies the cube's display whole");
+}
+
+/** @brief Checks that the cube's own picture is black while the cube's display is the console. */
+void TestCubeScreenWithoutDimension() {
+  Prepare();
+  ConfigureParams.Screen.nSingleModeSlot = 2;
+  ConfigureParams.System.bColor = true;
+  s_Cpu.at(0) = 0xF0;
+  Check(prvsly_next_cube_screen_copy(0) == 1 && CubeShown(0, 0) == 0xF800, kName, "the cube's display is copied while slot 2 is shown");
+  ConfigureParams.Screen.nSingleModeSlot = 0;
+  Check(prvsly_next_screen_copy(0) == 1 && Shown(0, 0) == 0xF800, kName, "the console picture is the cube's display");
+  Check(prvsly_next_cube_screen_copy(0) == 1 && CubeShown(0, 0) == 0, kName,
+        "the second picture is blanked once the cube's display is the console");
+  Check(prvsly_next_cube_screen_copy(0) == 0, kName, "the blank second picture copies nothing more");
+  prvsly_next_cube_screen_attach(nullptr, static_cast<int>(kStride));
+  Check(prvsly_next_cube_screen_copy(1) == 0, kName, "without its frame buffer the cube's picture is not copied to");
+}
+
 }  // namespace
 
 int main() {
   TestPreviousCalls();
   TestCpuSourceAndRedraw();
   TestSlotSelectionAndChanges();
+  TestCubeScreenBesideDimension();
+  TestCubeScreenWithoutDimension();
   return prvsly::test::Finish();
 }

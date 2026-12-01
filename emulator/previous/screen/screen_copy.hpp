@@ -14,8 +14,9 @@
  * that have none.
  *
  * Knows nothing of Previous, so `screen_copy_test.cpp` tests it on the
- * host; `screen_calls.cpp` hands it Previous's video memory and keeps the
- * one copy there is.
+ * host; `screen_calls.cpp` hands it Previous's video memory and keeps one
+ * copy for the console's picture and one for the cube's own display beside
+ * a NeXTdimension's.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

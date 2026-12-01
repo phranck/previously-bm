@@ -7,6 +7,8 @@
  * converts it on a thread; here the front end has it copied once each
  * display refresh, and the display is the NeXT's alone: there is no window
  * to enter or leave, no title, and the mouse always belongs to the NeXT.
+ * While a NeXTdimension's picture is the console, the cube's own display is
+ * copied beside it into a second frame buffer, for a second screen.
  * Only the calls something that is built makes are here. Previous's
  * status bar is not shown either (`status_bar.cpp`).
  *
@@ -47,10 +49,48 @@ constexpr std::size_t kColorVideoBytes = 0x200000;
 
 /// The copies to the frame buffer; only the emulator's thread makes them.
 prvsly::ScreenCopy s_Copy;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one display, see above
+/// The copies of the cube's own display to the second frame buffer while a
+/// NeXTdimension's picture is the console; only the emulator's thread makes
+/// them.
+prvsly::ScreenCopy s_CubeCopy;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the cube's display, see above
 /// The slot last copied from, so a monitor change never reuses its pixels.
 int s_LastSlot = -1;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): only the emulator's thread changes it
 /// The video memory of one NeXTdimension: `0x400000` bytes, 4 MiB.
 constexpr std::size_t kDimensionVideoBytes = 0x400000;
+
+/**
+ * @brief The cube's own video memory, as the NeXT shows it now.
+ * @param format Where its format goes: colour and Turbo from Previous's
+ *        `bColor` and `bTurbo`.
+ * @return `NEXTVideo`, `kColorVideoBytes` or `kGreyVideoBytes` of it; empty
+ *         before Previous allocates it and while its video is off
+ *         (`Video_Enabled()`).
+ */
+std::span<const std::uint8_t> CubeVideo(prvsly::VideoFormat &format) {
+  const bool color = ConfigureParams.System.bColor;
+  format.color = color;
+  format.turbo = ConfigureParams.System.bTurbo;
+  if (NEXTVideo == nullptr || !Video_Enabled()) {
+    return {};
+  }
+  return std::span{NEXTVideo, color ? kColorVideoBytes : kGreyVideoBytes};
+}
+
+/**
+ * @brief Gives a copy its frame buffer.
+ * @param copy The copy.
+ * @param pixels The frame buffer, `nullptr` for none.
+ * @param pitch Its pixels a line; less than `PRVSLY_NEXT_SCREEN_WIDTH` for
+ *        none.
+ */
+void AttachCopy(prvsly::ScreenCopy &copy, std::uint16_t *pixels, int pitch) {
+  if (pixels == nullptr || pitch < PRVSLY_NEXT_SCREEN_WIDTH) {
+    copy.Attach({}, 0);
+    return;
+  }
+  const auto pitch_pixels = static_cast<std::size_t>(pitch);
+  copy.Attach(std::span{pixels, pitch_pixels * prvsly::kNextScreenHeight}, pitch_pixels);
+}
 
 }  // namespace
 
@@ -124,16 +164,12 @@ void Screen_StatusbarUpdate() {}
 void Screen_Reset() {
   s_LastSlot = -1;
   s_Copy.Invalidate();
+  s_CubeCopy.Invalidate();
 }
 
 void prvsly_next_screen_attach(uint16_t *pixels, int pitch) {
   s_LastSlot = -1;
-  if (pixels == nullptr || pitch < PRVSLY_NEXT_SCREEN_WIDTH) {
-    s_Copy.Attach({}, 0);
-    return;
-  }
-  const auto pitch_pixels = static_cast<std::size_t>(pitch);
-  s_Copy.Attach(std::span{pixels, pitch_pixels * prvsly::kNextScreenHeight}, pitch_pixels);
+  AttachCopy(s_Copy, pixels, pitch);
 }
 
 int prvsly_next_screen_copy(int force) {
@@ -149,12 +185,7 @@ int prvsly_next_screen_copy(int force) {
     }
     format.dimension = true;
   } else {
-    const bool color = ConfigureParams.System.bColor;
-    if (NEXTVideo != nullptr && Video_Enabled()) {
-      video = std::span{NEXTVideo, color ? kColorVideoBytes : kGreyVideoBytes};
-    }
-    format.color = color;
-    format.turbo = ConfigureParams.System.bTurbo;
+    video = CubeVideo(format);
   }
   // A NeXTdimension's rows are converted where they were stored into; the
   // NeXT's own display is compared line by line.
@@ -166,6 +197,17 @@ int prvsly_next_screen_copy(int force) {
 
 void prvsly_next_screen_redraw_rows(int first, int count) {
   s_Copy.RedrawRows(first > 0 ? static_cast<std::size_t>(first) : 0, count > 0 ? static_cast<std::size_t>(count) : 0);
+}
+
+void prvsly_next_cube_screen_attach(uint16_t *pixels, int pitch) { AttachCopy(s_CubeCopy, pixels, pitch); }
+
+int prvsly_next_cube_screen_copy(int force) {
+  prvsly::VideoFormat format{};
+  // While slot 0 is shown, the cube's display is the console picture itself,
+  // and the second picture stays black.
+  const std::span<const std::uint8_t> video =
+      ConfigureParams.Screen.nSingleModeSlot > 0 ? CubeVideo(format) : std::span<const std::uint8_t>{};
+  return s_CubeCopy.Copy(video, format, force != 0) ? 1 : 0;
 }
 
 }  // extern "C"

@@ -37,20 +37,18 @@
 
 namespace kms {
 
-/// The bytes of one EDID block: `128`. The firmware reader asks for one
-/// block at a time (`ReadEdidBlock` in
-/// `boards/raspberry-pi/display/firmware.cpp`), and `EdidBytes` and
-/// `ParseEdid()` find each block at a multiple of it.
+/// The bytes of one EDID block: `128`. `ReadEdid()` asks its reader for one
+/// block at a time, and `EdidBytes` and `ParseEdid()` find each block at a
+/// multiple of it.
 constexpr std::size_t kEdidBlockBytes = 128;
 /// The blocks the drivers read: `4`, the base block and up to three
-/// extensions. The firmware reader stops after it (`ReadBlocks` in
-/// `firmware.cpp`), `ParseEdid()` reads no further, and `EdidBytes` and
-/// `Edid::kDetailedMax` make room for that many. A display's further
-/// extensions, and their modes and timings, are left out.
+/// extensions. `ReadEdid()` stops after it, `ParseEdid()` reads no further,
+/// and `EdidBytes` and `Edid::kDetailedMax` make room for that many. A
+/// display's further extensions, and their modes and timings, are left out.
 constexpr std::size_t kEdidBlocksMax = 4;
 /// The base block's byte that counts the extensions after it: byte `126`.
-/// The firmware reader reads as many extensions as it counts, up to three,
-/// and `ParseEdid()` as many as it counts and were read.
+/// `ReadEdid()` reads as many extensions as it counts, up to three, and
+/// `ParseEdid()` as many as it counts and were read.
 constexpr std::size_t kEdidExtensionsByte = 126;
 /// The base block's 18-byte descriptors, each a detailed timing or not:
 /// `4`, from byte `54`. `ParseEdid()` reads that many, and
@@ -62,9 +60,8 @@ constexpr std::size_t kEdidBaseDescriptors = 4;
 constexpr std::size_t kEdidCtaTimingsMax = 6;
 
 /// An EDID as the drivers read it, block after block, base block first:
-/// `512` bytes, room for `kEdidBlocksMax` blocks. The firmware reader keeps
-/// one (`DisplayEdid::bytes` in `firmware.hpp`); bytes past the blocks read
-/// stay `0`.
+/// `512` bytes, room for `kEdidBlocksMax` blocks. `ReadEdid()` fills one in
+/// (`DisplayEdid::bytes`); bytes past the blocks read stay `0`.
 using EdidBytes = std::array<std::uint8_t, kEdidBlockBytes * kEdidBlocksMax>;
 
 /**
@@ -151,8 +148,7 @@ struct Edid {
 /**
  * @brief Reads what an EDID says.
  *
- * The firmware reader calls it with the blocks it read (`ReadBlocks` in
- * `boards/raspberry-pi/display/firmware.cpp`).
+ * `ReadEdid()` calls it with the blocks its reader gave.
  *
  * @param edid The EDID's bytes, base block first.
  * @param blocks How many of its blocks were read, from `0`. `0` gives an
@@ -164,6 +160,53 @@ struct Edid {
  *         are left out.
  */
 Edid ParseEdid(const EdidBytes &edid, std::size_t blocks);
+
+/// One block of an EDID as a reader fills it in: `kEdidBlockBytes` bytes
+/// inside `DisplayEdid::bytes`.
+using EdidBlockSpan = std::span<std::uint8_t, kEdidBlockBytes>;
+
+/** @brief The EDID read from a display, and what it says. */
+struct DisplayEdid {
+  EdidBytes bytes{};             ///< The blocks read, base block first; all `0` by default.
+  /// How many were read, from `0` to `kEdidBlocksMax`; `0` by default.
+  std::size_t blocks = 0;
+  /// What they say; not valid without blocks. The mode setter chooses modes
+  /// from it, and HDMI or DVI by it.
+  Edid edid;
+};
+
+/**
+ * @brief Reads a display's EDID block by block, and what it says.
+ *
+ * The base block first, then as many extensions as its
+ * `kEdidExtensionsByte` announces, up to `kEdidBlocksMax` blocks in all.
+ * The first block the reader doesn't give ends the reading. The firmware
+ * reader (`ReadDisplayEdid` in `boards/raspberry-pi/display/firmware.cpp`)
+ * and the DDC reader of the Pi 5 both read through it.
+ *
+ * @tparam ReadBlock A callable `bool(std::size_t number, EdidBlockSpan
+ *         block)`, which fills in block `number`, from `0`, and returns
+ *         `true`, or returns `false` if it has no such block.
+ * @param read_block The reader.
+ * @return The blocks read and what they say; `0` blocks and not valid if
+ *         the reader gives no base block.
+ */
+template <typename ReadBlock>
+DisplayEdid ReadEdid(ReadBlock &&read_block) {
+  DisplayEdid read;
+  const std::span<std::uint8_t> bytes{read.bytes};
+  for (std::size_t block = 0; block < kEdidBlocksMax; block++) {
+    if (block != 0 && block > read.bytes.at(kEdidExtensionsByte)) {
+      break;
+    }
+    if (!read_block(block, bytes.subspan(block * kEdidBlockBytes).template first<kEdidBlockBytes>())) {
+      break;
+    }
+    read.blocks = block + 1;
+  }
+  read.edid = ParseEdid(read.bytes, read.blocks);
+  return read;
+}
 
 }  // namespace kms
 

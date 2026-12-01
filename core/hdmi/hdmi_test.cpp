@@ -237,6 +237,41 @@ void TestDetailedTimings() {
   Check(kms::ParseEdid(two, 0).detailed_count == 0, kName, "no blocks, none");
 }
 
+// Reads an EDID from SOURCE block by block, as a driver does, failing at
+// block FAIL_AT; counts the blocks asked for in ASKED.
+kms::DisplayEdid ReadFrom(const kms::EdidBytes &source, std::size_t fail_at, std::size_t &asked) {
+  asked = 0;
+  return kms::ReadEdid([&](std::size_t number, kms::EdidBlockSpan block) {
+    asked++;
+    if (number >= fail_at) {
+      return false;
+    }
+    std::copy_n(std::next(source.begin(), static_cast<std::ptrdiff_t>(number * kBlock)), kBlock, block.begin());
+    return true;
+  });
+}
+
+void TestReadEdid() {
+  constexpr const char *kName = "read edid";
+  constexpr std::size_t kNever = kms::kEdidBlocksMax;
+  kms::EdidBytes two = BaseBlock(4, 0, {&kDmt1024x768, nullptr, nullptr, nullptr}, 1);
+  CtaExtension(two, 1, kDmt1366x768);
+  std::size_t asked = 0;
+  kms::DisplayEdid read = ReadFrom(two, kNever, asked);
+  Check(read.blocks == 2 && asked == 2 && read.edid.valid && read.edid.detailed_count == 2 && read.bytes == two,
+        kName, "the base block and the extension it announces, and what they say");
+  read = ReadFrom(two, 1, asked);
+  Check(read.blocks == 1 && read.edid.valid && read.edid.detailed_count == 1, kName,
+        "an extension the reader doesn't give: the base block alone");
+  read = ReadFrom(two, 0, asked);
+  Check(read.blocks == 0 && asked == 1 && !read.edid.valid, kName, "no base block: nothing, not valid");
+
+  kms::EdidBytes many = BaseBlock(4, 0, {&kDmt1024x768, nullptr, nullptr, nullptr}, 7);
+  read = ReadFrom(many, kNever, asked);
+  Check(read.blocks == kms::kEdidBlocksMax && asked == kms::kEdidBlocksMax, kName,
+        "seven extensions announced: four blocks read");
+}
+
 void TestCtaLimits() {
   constexpr const char *kName = "cta";
   kms::EdidBytes bytes = BaseBlock(4, 0, {&kDmt1024x768, nullptr, nullptr, nullptr}, 1);
@@ -456,6 +491,7 @@ int main() {
   TestChecksum();
   TestEdid();
   TestDetailedTimings();
+  TestReadEdid();
   TestCtaLimits();
   TestTimings();
   TestChooseMode();

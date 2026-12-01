@@ -28,15 +28,6 @@
 
 namespace kms {
 
-/** @brief The EDID read from a display, and what it says. */
-struct DisplayEdid {
-  EdidBytes bytes{};             ///< The blocks read, base block first; all `0` by default.
-  std::size_t blocks = 0;        ///< How many were read, `0` to `4`; `0` by default.
-  /// What they say; not valid without blocks. The mode setter chooses modes
-  /// from it, and HDMI or DVI by it.
-  Edid edid;
-};
-
 /** @brief Which display, and where to ask for its EDID. */
 struct EdidSource {
   unsigned port;                 ///< HDMI0 (`0`) or HDMI1 (`1`), for the log.

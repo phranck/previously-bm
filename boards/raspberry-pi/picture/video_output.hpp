@@ -37,6 +37,7 @@
 #include "core/picture/view_layout.hpp"
 #include "host/view.hpp"
 #include "core/memory/heap_array.hpp"
+#include "core/picture/mode_order.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -83,16 +84,22 @@ public:
    * The framebuffer is the display's size (`QueryDisplaySize()`) and stays
    * as the fall back. With `Hvs` or `Kms` the direct driver takes the HDMI
    * port over, and the log hears `"Picture by the kernel's display lists on
-   * the HVS"`; if it can't, the framebuffer shows the picture. Where the
+   * the HVS"`; if it can't, the framebuffer shows the picture. With `Kms`
+   * the port then runs the mode @p lines asks for at 60 Hz, set from the
+   * display's EDID before the emulator places its picture, since the
+   * firmware's mode may be one the picture can't be shown in. Where the
    * firmware gives no framebuffer, as without a display, the log hears
    * `"No framebuffer: the NeXT runs without a display"`, and the Pi runs
    * headless until a display plugged in is taken (`TakeDisplays()`). The log
    * is written to the card after each step (`FlushStartupLog()`).
    *
    * @param driver The `video_driver` option.
+   * @param lines The `resolution` setting's lines, as `MatchRate()` takes
+   *        them, for the mode set with `Kms` until the emulator asks for its
+   *        frame rate; unused with the other drivers.
    * @param workers The work queue that converts and shows each frame.
    */
-  void Initialize(Driver driver, prvsly::Workers &workers);
+  void Initialize(Driver driver, unsigned lines, prvsly::Workers &workers);
 
   /**
    * @brief Gives the emulator a buffer to draw into; core 1 (see
@@ -411,7 +418,13 @@ private:
   [[nodiscard]] std::unique_ptr<av::KmsScreen> AttachKms(std::optional<unsigned> only);
 
   /**
-   * @brief Sets the mode the last `MatchRate()` asked for.
+   * @brief Sets the mode the last `MatchRate()` asked for, or at the start
+   *        the one `Initialize()` asked for.
+   *
+   * After it no mode is due on the port (`prvsly::ModeOrder::ModeSet()`),
+   * and a mode of another size, or a picture that waited for the mode, is
+   * laid out again before the next frame.
+   *
    * @return As `MatchRate()`: `true` if the mode changed, or a failed change
    *         was undone; `false` without the HVS, with another driver than
    *         `Driver::Kms`, before any `MatchRate()`, or if the mode stayed.
@@ -469,8 +482,12 @@ private:
    *
    * The picture fills the screen as far as the aspect and the scale allow,
    * scaled sharply at a whole multiple of the view's height and smoothly at
-   * any other. Falls back to the framebuffer if the HVS can't show it, and
-   * logs `"Can't show the picture on the HVS; using the framebuffer"`.
+   * any other. If the HVS can't show it while the port's own mode is still
+   * to be set (`prvsly::ModeOrder`), the driver keeps the port without a
+   * picture, the log hears `"HDMI"`, the port and `": the picture waits for
+   * the display's mode"`, and `SetMode()` places it again. Otherwise it
+   * falls back to the framebuffer, and logs `"Can't show the picture on the
+   * HVS; using the framebuffer"`.
    */
   void SetViewKms();
 
@@ -534,8 +551,16 @@ private:
   /// Whether `SetViewKms()` runs again at the next frame: `true` after a
   /// mode of another size, `false` at the start and once it ran.
   bool m_bKmsResize = false;
+  /// Whether the port's mode is still to be set before its picture; with
+  /// no port taken at the start, for `Driver::Firmware` until `Initialize()`.
+  prvsly::ModeOrder m_ModeOrder{false};
+  /// Whether the picture waits for the port's mode (`SetViewKms()`): `true`
+  /// from a picture the HVS couldn't show until it is placed again, `false`
+  /// at the start.
+  bool m_bPictureWaits = false;
   /// The last `MatchRate()`'s request, which `TakeDisplays()` sets again on
-  /// the display that came; none at the start.
+  /// the display that came; with `Driver::Kms` the resolution setting's at
+  /// 60 Hz from `Initialize()` on, none with the other drivers.
   std::optional<kms::ModeRequest> m_Rate;
   /// The port a display came into, plus one, as `DisplayCame()` gives it on
   /// core 0 and `TakeDisplays()` takes it on core 1; `0`, none, at the start

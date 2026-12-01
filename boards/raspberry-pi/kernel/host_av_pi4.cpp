@@ -65,6 +65,17 @@ Pi4Sound::Output SoundOutput(const prvsly::CardSettings &settings) {
   return Pi4Sound::Output::Auto;
 }
 
+/**
+ * @brief The `resolution` setting's lines.
+ * @param settings The settings.
+ * @return `1080`, `720` or `768` for that size; `PRVSLY_RESOLUTION_AUTO_LINES`,
+ *         `0`, for the display's preferred mode, the default
+ *         (`prvsly_resolution_lines()`).
+ */
+unsigned ResolutionLines(const prvsly::CardSettings &settings) {
+  return prvsly_resolution_lines(settings.Text(PRVSLY_SETTING_RESOLUTION, PRVSLY_SETTING_RESOLUTION_DEFAULT));
+}
+
 }  // namespace
 
 HostAv::HostAv(const prvsly::CardSettings &settings, prvsly::LogDevice &log, Core1Beat &beat, prvsly::Workers &workers,
@@ -75,7 +86,7 @@ void HostAv::Initialize(CInterruptSystem &interrupt) {
   // Display and sound are set up here, on core 0, where Circle's sound
   // drivers have to start (boards/raspberry-pi/sound/sound_output.hpp).
   // Without a display, and without sound, the emulator still runs.
-  m_Video.Initialize(VideoDriver(*m_pSettings), *m_pWorkers);
+  m_Video.Initialize(VideoDriver(*m_pSettings), ResolutionLines(*m_pSettings), *m_pWorkers);
   m_pLog->Flush();
   m_Sound.Initialize(&interrupt, kFullVolume, SoundOutput(*m_pSettings), *m_pWorkers);
   m_pLog->Flush();
@@ -124,9 +135,7 @@ bool HostAv::MatchRate(double fps) {
   m_pBeat->Beat(Core1Stage::SettingVideoMode);
   // The firmware starts in config.txt's hdmi_mode, or on the Pi 5 in a mode
   // of its own choosing: the mode the setting asks for is set here.
-  const unsigned lines =
-      prvsly_resolution_lines(m_pSettings->Text(PRVSLY_SETTING_RESOLUTION, PRVSLY_SETTING_RESOLUTION_DEFAULT));
-  const bool changed = m_Video.MatchRate(fps, Pi4Sound::kSampleRate, lines);
+  const bool changed = m_Video.MatchRate(fps, Pi4Sound::kSampleRate, ResolutionLines(*m_pSettings));
   m_pBeat->Beat(Core1Stage::Emulating);
   return changed;
 }

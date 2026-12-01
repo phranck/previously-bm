@@ -11,6 +11,7 @@
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/log/log_device.hpp"
 #include "core/picture/clock_refresh.hpp"
+#include "core/picture/mode_order.hpp"
 #include "core/watch/port_to_show.hpp"
 #include "boards/raspberry-pi/display/board/plugged_ports.hpp"
 
@@ -35,9 +36,17 @@ constexpr std::uint64_t kClockRefreshTicks = CLOCKHZ / prvsly::kClockRefreshHz;
 
 }  // namespace
 
-void Pi4Video::Initialize(Driver driver, prvsly::Workers &workers) {
+void Pi4Video::Initialize(Driver driver, unsigned lines, prvsly::Workers &workers) {
   m_pWorkers = &workers;
   m_Driver = driver;
+  m_ModeOrder = prvsly::ModeOrder{driver == Driver::Kms};
+  if (driver == Driver::Kms) {
+    // The mode the resolution setting asks for, until the emulator asks for
+    // its frame rate (MatchRate()); a display plugged in before that gets it.
+    m_Rate = kms::ModeRequest{.fps = kms::kStartingRequest.fps,
+                              .audio_sample_rate = kms::kStartingRequest.audio_sample_rate,
+                              .lines = lines};
+  }
   const kms::Size display = av::QueryDisplaySize();
   if (!m_Framebuffer.Initialize(display)) {
     // Without a display the firmware may give no framebuffer. The NeXT runs
@@ -55,6 +64,9 @@ void Pi4Video::Initialize(Driver driver, prvsly::Workers &workers) {
   // which stays as the fall back if it can't.
   if (driver != Driver::Firmware) {
     m_Kms = AttachKms(std::nullopt);
+    // The firmware's mode may be one the picture can't be shown in, so the
+    // port's own mode comes before the emulator places its picture.
+    static_cast<void>(SetMode());
   }
   FlushStartupLog();
 }
@@ -65,6 +77,7 @@ std::unique_ptr<av::KmsScreen> Pi4Video::AttachKms(std::optional<unsigned> only)
     return nullptr;
   }
   prvsly::LogLine(av::kLogSource, LogNotice) << "Picture by the kernel's display lists on the HVS";
+  m_ModeOrder.PortTaken();
   return screen;
 }
 
@@ -305,18 +318,26 @@ void Pi4Video::SetViewKms() {
   // multiple of the view's height, smoothly at any other size, where
   // nearest neighbour would show some lines more often than others or
   // leave some out.
-  if (!m_Kms->ShowPicture({.source = {.width = view.width, .height = view.height},
-                           .left = placement.left,
-                           .top = placement.top,
-                           .shown = {.width = placement.width, .height = placement.height},
-                           .nearest = placement.whole_multiple})) {
-    // Back to the firmware's framebuffer.
-    prvsly::LogLine(av::kLogSource, LogWarning) << "Can't show the picture on the HVS; using the framebuffer";
-    m_Second.Release();
-    m_Kms->Release();
-    m_Kms.reset();
-    LayOut();
+  const bool shown = m_Kms->ShowPicture({.source = {.width = view.width, .height = view.height},
+                                         .left = placement.left,
+                                         .top = placement.top,
+                                         .shown = {.width = placement.width, .height = placement.height},
+                                         .nearest = placement.whole_multiple});
+  m_bPictureWaits = !shown && m_ModeOrder.Miss() == prvsly::PictureMiss::WaitForMode;
+  if (shown) {
+    return;
   }
+  if (m_bPictureWaits) {
+    // SetMode() places it again once the port runs its own mode.
+    prvsly::LogLine(av::kLogSource, LogNotice) << "HDMI" << m_Kms->Port() << ": the picture waits for the display's mode";
+    return;
+  }
+  // Back to the firmware's framebuffer.
+  prvsly::LogLine(av::kLogSource, LogWarning) << "Can't show the picture on the HVS; using the framebuffer";
+  m_Second.Release();
+  m_Kms->Release();
+  m_Kms.reset();
+  LayOut();
 }
 
 void Pi4Video::Present(bool wait_vsync) {
@@ -416,8 +437,10 @@ bool Pi4Video::SetMode() {
     return false;
   }
   const av::RateMatch match = m_Kms->MatchRate(*m_Rate);
-  if (match.resized) {
-    // A new size: the picture is laid out again before the next frame.
+  m_ModeOrder.ModeSet();
+  if (match.resized || m_bPictureWaits) {
+    // A new size, or a picture that waited for this mode: the picture is
+    // laid out again before the next frame.
     m_bKmsResize = true;
   }
   m_Second.MatchRate(*m_Rate, m_fScale);

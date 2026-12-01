@@ -81,9 +81,10 @@ Plan PlanEdidBlockRead(std::size_t block) {
 }
 
 void Unpack(std::uint32_t word, std::span<std::uint8_t> bytes) {
-  const std::size_t count = std::min(bytes.size(), kRegisterBytes);
-  for (std::size_t index = 0; index < count; index++) {
-    bytes[index] = static_cast<std::uint8_t>((word >> (index * kBitsPerByte)) & kByteMask);
+  unsigned shift = 0;
+  for (std::uint8_t &byte : bytes.first(std::min(bytes.size(), kRegisterBytes))) {
+    byte = static_cast<std::uint8_t>((word >> shift) & kByteMask);
+    shift += kBitsPerByte;
   }
 }
 

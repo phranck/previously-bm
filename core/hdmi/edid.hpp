@@ -192,7 +192,7 @@ struct DisplayEdid {
  *         the reader gives no base block.
  */
 template <typename ReadBlock>
-DisplayEdid ReadEdid(ReadBlock &&read_block) {
+DisplayEdid ReadEdid(ReadBlock read_block) {
   DisplayEdid read;
   const std::span<std::uint8_t> bytes{read.bytes};
   for (std::size_t block = 0; block < kEdidBlocksMax; block++) {

@@ -5,7 +5,8 @@
 // the machine Previous's settings describe, the models each board comes in
 // and the processor and clock each machine has, the memory each machine takes
 // and how it lies in the banks as Previous's own dialog lays it out, the
-// mouse's speed nearest a scale, and the device the NeXT starts from.
+// mouse's speed nearest a scale, the device the NeXT starts from, and the
+// CPU clock's steps with those a Pi's ARM keeps up with.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -100,6 +101,30 @@ void TestMouseAndStart() {
   Check(next::kDrives == 10, kName, "seven SCSI targets, two optical drives and a floppy drive");
 }
 
+void TestCpuClocks() {
+  Check(next::MegahertzAt(next::kMachines[kCube], next::kOriginalCpuClock) == 25 &&
+            next::MegahertzAt(next::kMachines[kCubeTurbo], next::kOriginalCpuClock) == 33 &&
+            next::MegahertzAt(next::kMachines[kCube], next::kCpuClocks.size()) == 25,
+        kName, "Original, and a place past the steps, is the machine's own clock");
+  bool every = true;
+  for (const next::Machine &machine : next::kMachines) {
+    for (std::size_t clock = 1; clock < next::kCpuClocks.size(); ++clock) {
+      every = every && next::MegahertzAt(machine, clock) == next::kCpuClocks[clock].megahertz &&
+              next::CpuClockOf(machine, next::kCpuClocks[clock].megahertz) == clock;
+    }
+    every = every && next::CpuClockOf(machine, next::MegahertzOf(machine)) == next::kOriginalCpuClock;
+  }
+  Check(every, kName, "each step is its clock on every machine and back, the machine's own clock Original");
+  Check(!next::CpuClockOf(next::kMachines[kCube], 33) && !next::CpuClockOf(next::kMachines[kCubeTurbo], 25) &&
+            !next::CpuClockOf(next::kMachines[kCube], 20),
+        kName, "a clock that is neither the machine's own nor a step is none");
+  Check(next::IsCpuClockStep(80) && next::IsCpuClockStep(40) && !next::IsCpuClockStep(33) && !next::IsCpuClockStep(0), kName,
+        "only the steps above Original are steps");
+  Check(next::CpuClocksFor(2400) == next::kCpuClocks.size() && next::CpuClocksFor(1800) == 2 && next::CpuClocksFor(1500) == 1 &&
+            next::CpuClocksFor(0) == 1,
+        kName, "a Pi 5 keeps up with every step, a Pi 4 at 1800 MHz with 40 MHz, one at 1500 MHz with Original alone");
+}
+
 }  // namespace
 
 int main() {
@@ -107,5 +132,6 @@ int main() {
   TestModelsAndVariants();
   TestMemory();
   TestMouseAndStart();
+  TestCpuClocks();
   return prvsly::test::Finish();
 }

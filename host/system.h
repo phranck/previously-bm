@@ -39,6 +39,26 @@ extern "C" {
 void prvsly_cpu_status(unsigned *mhz, unsigned *celsius);
 
 /**
+ * @brief The ARM's highest clock since the Pi started, which decides how many
+ *        of the NeXT's clocks the F12 menu offers (`next::CpuClocksFor()` in
+ *        `core/next/next_choices.hpp`).
+ *
+ * The firmware fixes it as the Pi starts, a Pi 4's by `config.txt`'s boost
+ * line (`prvsly_arm_boost()`), so it stays the same until the next start.
+ *
+ * @return On the Pi the highest clock Circle's CPU throttle read from the
+ *         firmware as it started (`CCPUThrottle::GetMaxClockRate()`), in whole
+ *         MHz: `1500` or `1800` on a Pi 4, `2400` on a Pi 5 and a Pi 500;
+ *         `0` without the throttle. `PRVSLY_DESKTOP_ARM_MEGAHERTZ` in the
+ *         desktop simulator.
+ */
+unsigned prvsly_arm_megahertz_max(void);
+
+/** @brief What `prvsly_arm_megahertz_max()` answers in the desktop simulator:
+ *         `2400`, a Pi 5's, as a Mac keeps up with every clock the menu offers. */
+#define PRVSLY_DESKTOP_ARM_MEGAHERTZ 2400U
+
+/**
  * @brief Gives the F12 live readings their once-a-second turn.
  *
  * The board's host entry point calls `f12::UpdateLiveReadings()` with the

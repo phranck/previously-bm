@@ -687,7 +687,7 @@
     126,
     8,
     628,
-    414.594
+    449.594
    ],
    "title": "Machine",
    "parts": [
@@ -999,7 +999,7 @@
       135,
       285.594,
       610,
-      88
+      123
      ],
      "text": "Running",
      "key": "",
@@ -1057,15 +1057,50 @@
      "off": "The NeXT is keeping its exact clock, as the real machine does."
     },
     {
+     "kind": "slider",
+     "box": [
+      446,
+      366.594,
+      215,
+      30
+     ],
+     "key": "CpuClock",
+     "text": "CPU Clock",
+     "words": [
+      "Original",
+      "40 MHz",
+      "50 MHz",
+      "60 MHz",
+      "80 MHz"
+     ],
+     "ticks": [
+      "Orig",
+      "40",
+      "50",
+      "60",
+      "80"
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      669,
+      380.594,
+      64,
+      16
+     ],
+     "key": "CpuClock"
+    },
+    {
      "kind": "note",
      "box": [
       135,
-      381.594,
+      416.594,
       610,
       32
      ],
      "key": "",
-     "text": "A change of machine, NeXTdimension, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
+     "text": "A change of machine, NeXTdimension, ROM, memory, Variable Speed or CPU clock restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
     }
    ]
   },
@@ -2490,7 +2525,7 @@
     126,
     8,
     628,
-    414.594
+    449.594
    ],
    "title": "Machine",
    "parts": [
@@ -2791,7 +2826,7 @@
       135,
       285.594,
       610,
-      88
+      123
      ],
      "text": "Running",
      "key": "",
@@ -2849,15 +2884,50 @@
      "off": "The NeXT is keeping its exact clock, as the real machine does."
     },
     {
+     "kind": "slider",
+     "box": [
+      446,
+      366.594,
+      215,
+      30
+     ],
+     "key": "CpuClock",
+     "text": "CPU Clock",
+     "words": [
+      "Original",
+      "40 MHz",
+      "50 MHz",
+      "60 MHz",
+      "80 MHz"
+     ],
+     "ticks": [
+      "Orig",
+      "40",
+      "50",
+      "60",
+      "80"
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      669,
+      380.594,
+      64,
+      16
+     ],
+     "key": "CpuClock"
+    },
+    {
      "kind": "note",
      "box": [
       135,
-      381.594,
+      416.594,
       610,
       32
      ],
      "key": "",
-     "text": "A change of machine, NeXTdimension, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
+     "text": "A change of machine, NeXTdimension, ROM, memory, Variable Speed or CPU clock restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
     }
    ]
   },
@@ -2866,7 +2936,7 @@
     126,
     8,
     628,
-    505.594
+    540.594
    ],
    "title": "Machine",
    "parts": [
@@ -3271,7 +3341,7 @@
       135,
       376.594,
       610,
-      88
+      123
      ],
      "text": "Running",
      "key": "",
@@ -3329,15 +3399,50 @@
      "off": "The NeXT is keeping its exact clock, as the real machine does."
     },
     {
+     "kind": "slider",
+     "box": [
+      446,
+      457.594,
+      215,
+      30
+     ],
+     "key": "CpuClock",
+     "text": "CPU Clock",
+     "words": [
+      "Original",
+      "40 MHz",
+      "50 MHz",
+      "60 MHz",
+      "80 MHz"
+     ],
+     "ticks": [
+      "Orig",
+      "40",
+      "50",
+      "60",
+      "80"
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      669,
+      471.594,
+      64,
+      16
+     ],
+     "key": "CpuClock"
+    },
+    {
      "kind": "note",
      "box": [
       135,
-      472.594,
+      507.594,
       610,
       32
      ],
      "key": "",
-     "text": "A change of machine, NeXTdimension, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
+     "text": "A change of machine, NeXTdimension, ROM, memory, Variable Speed or CPU clock restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
     }
    ]
   },
@@ -3832,6 +3937,41 @@
      "off": "The ARM runs at up to 1500 MHz. A change takes effect after Previously restarts."
     },
     {
+     "kind": "slider",
+     "box": [
+      446,
+      457.594,
+      215,
+      30
+     ],
+     "key": "CpuClock",
+     "text": "CPU Clock",
+     "words": [
+      "Original",
+      "40 MHz",
+      "50 MHz",
+      "60 MHz",
+      "80 MHz"
+     ],
+     "ticks": [
+      "Orig",
+      "40",
+      "50",
+      "60",
+      "80"
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      669,
+      471.594,
+      64,
+      16
+     ],
+     "key": "CpuClock"
+    },
+    {
      "kind": "note",
      "box": [
       135,
@@ -3840,7 +3980,7 @@
       32
      ],
      "key": "",
-     "text": "A change of machine, NeXTdimension, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
+     "text": "A change of machine, NeXTdimension, ROM, memory, Variable Speed or CPU clock restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
     }
    ]
   },
@@ -4242,6 +4382,41 @@
      "off": "The ARM runs at up to 1500 MHz. A change takes effect after Previously restarts."
     },
     {
+     "kind": "slider",
+     "box": [
+      446,
+      366.594,
+      215,
+      30
+     ],
+     "key": "CpuClock",
+     "text": "CPU Clock",
+     "words": [
+      "Original",
+      "40 MHz",
+      "50 MHz",
+      "60 MHz",
+      "80 MHz"
+     ],
+     "ticks": [
+      "Orig",
+      "40",
+      "50",
+      "60",
+      "80"
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      669,
+      380.594,
+      64,
+      16
+     ],
+     "key": "CpuClock"
+    },
+    {
      "kind": "note",
      "box": [
       135,
@@ -4250,7 +4425,7 @@
       32
      ],
      "key": "",
-     "text": "A change of machine, NeXTdimension, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
+     "text": "A change of machine, NeXTdimension, ROM, memory, Variable Speed or CPU clock restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
     }
    ]
   },
@@ -4641,6 +4816,41 @@
      "off": "The ARM runs at up to 1500 MHz. A change takes effect after Previously restarts."
     },
     {
+     "kind": "slider",
+     "box": [
+      446,
+      366.594,
+      215,
+      30
+     ],
+     "key": "CpuClock",
+     "text": "CPU Clock",
+     "words": [
+      "Original",
+      "40 MHz",
+      "50 MHz",
+      "60 MHz",
+      "80 MHz"
+     ],
+     "ticks": [
+      "Orig",
+      "40",
+      "50",
+      "60",
+      "80"
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      669,
+      380.594,
+      64,
+      16
+     ],
+     "key": "CpuClock"
+    },
+    {
      "kind": "note",
      "box": [
       135,
@@ -4649,7 +4859,7 @@
       32
      ],
      "key": "",
-     "text": "A change of machine, NeXTdimension, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
+     "text": "A change of machine, NeXTdimension, ROM, memory, Variable Speed or CPU clock restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
     }
    ]
   }

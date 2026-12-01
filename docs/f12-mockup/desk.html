@@ -247,10 +247,17 @@
              data-on="The ARM runs at up to 1800 MHz. A change takes effect after Previously restarts."
              data-off="The ARM runs at up to 1500 MHz. A change takes effect after Previously restarts."></p>
         </div>
+        <!-- The NeXT's CPU clock, which the menu enables while Variable Speed
+             is off and offers up to the step the Pi keeps up with. It stands
+             under Variable Speed in the second column, beside the ARM switch,
+             so the cube's panel with a NeXTdimension stays inside 600. -->
+        <div style="grid-column: 2">
+          <div class="slid"><nx-slider id="cpu-clock" data-f12="CpuClock"></nx-slider><span class="figure" id="cpu-clock-figure" data-f12="CpuClock">Original</span></div>
+        </div>
       </div>
     </fieldset>
   </div>
-  <p class="note">A change of machine, NeXTdimension, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x.</p>
+  <p class="note">A change of machine, NeXTdimension, ROM, memory, Variable Speed or CPU clock restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x.</p>
 </nx-window>
 
 <!-- Startup: what the NeXT starts from, what it tests first, and the boot
@@ -657,6 +664,10 @@ byId("dimension-memory").says = "MB";
 byId("size").says = "%";
 byId("volume").says = "%";
 byId("mouse").says = "Mouse";
+/* The NeXT's CPU clocks, kCpuClocks in core/next/next_choices.hpp. */
+slider("cpu-clock", [["Original", "Orig"], ["40 MHz", "40"], ["50 MHz", "50"], ["60 MHz", "60"], ["80 MHz", "80"]]
+  .map(([name, tick]) => ({ value: name, label: name, tick })), "Original", "cpu-clock-figure");
+byId("cpu-clock").says = "CPU Clock";
 /* How long the boot screen's photo stands, 1 to 10 s (PRVSLY_BOOT_SCREEN_SECONDS_MIN
    and _MAX in core/settings/settings.h), ticks at 1, 5 and 10. */
 slider("boot-seconds", Array.from({ length: 10 }, (_, at) => at + 1).map((seconds) => ({

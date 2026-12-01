@@ -125,6 +125,10 @@ enum class Setting : std::uint8_t {
   DimensionRom,          ///< The ROM file the NeXTdimension starts from.
   EthernetConnected,     ///< The NeXT's Ethernet.
   VariableSpeed,         ///< Previous's variable speed.
+  /// The processor's clock, Original or one of the faster steps, its place in
+  /// `next::kCpuClocks`; as many as the Pi keeps up with can be chosen
+  /// (`next::CpuClocksFor()`).
+  CpuClock,
   ArmBoost,              ///< Whether the ARM runs at 1800 MHz from the next start, `config.txt`'s boost line (`prvsly_arm_boost()`).
   Speed,                 ///< How fast the NeXT runs against the real one, a reading.
   Display,               ///< The display's size and refresh rate, a reading.
@@ -253,6 +257,11 @@ enum class Enabled : std::uint8_t {
   /// While the Custom Boot-Screen switch is on (`Setting::BootScreen`): the
   /// Duration slider, which sets how long a boot screen that shows stands.
   BootScreenOn,
+  /// While the Variable Speed switch is off (`Setting::VariableSpeed`): the
+  /// CPU Clock slider. At variable speed the NeXT's clock follows the Pi's
+  /// time, so Previous's own System dialog names it `variable` then
+  /// (`dlgSystem.c`) and no clock is chosen.
+  FixedSpeed,
   /// While the Cooling panel's fan holds a temperature (`FanMode::Hold`): the
   /// Target slider.
   FanHold,

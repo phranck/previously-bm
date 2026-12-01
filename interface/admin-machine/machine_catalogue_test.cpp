@@ -14,6 +14,7 @@
 
 #include "interface/admin-machine/machine_catalogue.hpp"
 #include "interface/admin-machine/machine_rules.hpp"
+#include "core/next/next_choices.hpp"
 #include "core/testing/check.hpp"
 
 #include <algorithm>
@@ -179,6 +180,13 @@ void TestClocks() {
   };
   Check(clock(false, admin::kNitroMhz) == admin::kPlainMhz && clock(true, admin::kNitroMhz) == admin::kNitroMhz, kName,
         "a Nitro's clock without a turbo board is not a Nitro's");
+  bool steps = true;
+  for (const prvsly::next::CpuClock &step : std::span{prvsly::next::kCpuClocks}.subspan(1)) {
+    if (step.megahertz != admin::kNitroMhz) {
+      steps = steps && clock(false, step.megahertz) == step.megahertz && clock(true, step.megahertz) == step.megahertz;
+    }
+  }
+  Check(steps, kName, "each faster step of the F12 menu's CPU clock stays, with a turbo board or without");
   Check(clock(true, 0) == admin::kTurboMhz && clock(false, 0) == admin::kPlainMhz && clock(false, 99) == admin::kPlainMhz, kName,
         "a clock the machine cannot have becomes the one its boards give it");
   bool kept = true;

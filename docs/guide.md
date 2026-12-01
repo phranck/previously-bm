@@ -74,7 +74,7 @@ The keyboard reaches everything. The up and down arrows light an entry, and **Re
 |--------------------|-------------|
 | Info...            | The version under a drawing of the board, the machine, its ROM, how fast the NeXT runs, the display, the network and the board |
 | Disks...           | The SCSI disks, the optical drives and the floppy drive, with Insert Disk..., New Blank Disk... and Eject (see Disks) |
-| Machine...         | The machine, its ROM (Choose ROM...) and memory, the NeXTdimension's settings on a cube, Swap Command and Alternate, the mouse's speed, the NeXT's Ethernet, Variable Speed, the ARM's clock on a board that boosts |
+| Machine...         | The machine, its ROM (Choose ROM...) and memory, the NeXTdimension's settings on a cube, Swap Command and Alternate, the mouse's speed, the NeXT's Ethernet, Variable Speed, the NeXT's CPU clock, the ARM's clock on a board that boosts |
 | Startup...         | What the NeXT starts from, its tests at power-on, the boot screen and how long it stands (see Startup) |
 | Display...         | The picture's size and the resolution (see Display) |
 | Sound...           | The volume, the output (automatic, USB, HDMI or the headphone jack), the output playing now, and two test tones |
@@ -136,6 +136,8 @@ The Machine panel shows the three NeXTs as icons, the NeXT Computer, the NeXTcub
 The NeXT Computer and NeXTcube also have a *NeXTdimension* switch. It opens the board's group with its fixed i860XR processor at 33 MHz, 4, 16, 32 or 64 MB of memory and its own *Choose ROM...*. Each cube keeps its switch while you look at another machine. A NeXTstation has no switch because it has no NeXTbus for the board. Enabling the board or changing its memory restarts the NeXT.
 
 Previous normally keeps the NeXT's time by its CPU: a busy NeXT on a Pi that can't keep up runs slow, clock and all. *Variable Speed* runs the NeXT's clock in real time instead while programs run, as Previous's own option does, so it keeps time whatever the Pi manages. A change of it restarts the NeXT. The panel says under the switch what it does as it stands: off, the NeXT keeps its exact clock; on, it runs as fast as the Pi can.
+
+While Variable Speed is off, the *CPU Clock* slider under it sets the clock of the NeXT's CPU. *Original* keeps the machine's own clock, and the steps above it are 40, 50, 60 and 80 MHz. The slider offers only the steps the Pi keeps up with, as its ARM runs: up to 80 MHz from 2400 MHz on, as on a Pi 5, up to 40 MHz from 1800 MHz on, as on a Pi 4 at its boost, and none above Original below that. A change restarts the NeXT. The admin's Config Editor shows the same clock, and both write Previous's `nCpuFreq`. The NeXTdimension's i860 stays at its 33 MHz whatever the NeXT's CPU runs at.
 
 A Pi 4 B of revision 1.4 or later and a Pi 400 run their ARM at up to 1800 MHz, while an older Pi 4 B runs it at up to 1500 MHz. On a board that can, the Machine panel's *ARM at 1800 MHz* switch sets which. It turns the `arm_boost=1` line under `[pi4]` in the card's `config.txt` to `arm_boost=0` and back, and the release's `config.txt` has it on. The Pi's firmware reads that line as it starts, so a change takes effect after Previously restarts. The Info panel's ARM line shows the clock the ARM runs at. Other boards show no switch, and neither does a `config.txt` without the line.
 

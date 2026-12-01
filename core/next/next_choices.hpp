@@ -159,6 +159,79 @@ inline constexpr int kTurboMegahertz = 33;
  */
 [[nodiscard]] constexpr std::string_view ProcessorOf(Model model) { return model == Model::Cube030 ? "68030" : "68040"; }
 
+/// A `CpuClock::megahertz` that stands for the machine's own clock,
+/// `MegahertzOf()`: `0`.
+inline constexpr int kOriginalMegahertz = 0;
+
+/** @brief One of the processor clocks the menu offers. */
+struct CpuClock {
+  std::string_view name{};  ///< What the menu calls it, as `"60 MHz"`; empty by default.
+  std::string_view tick{};  ///< Its figure on the slider, as `"60"`; empty by default.
+  /// The clock in megahertz, Previous's `nCpuFreq`; `kOriginalMegahertz`, the
+  /// default, for the machine's own (`MegahertzOf()`).
+  int megahertz = kOriginalMegahertz;
+};
+
+/// The clocks, slowest to fastest: the machine's own, Original, and then
+/// fixed steps above every machine's own. A Turbo at 40 MHz is a Nitro, as
+/// Previous maps the Nitro's cache controller for it (`memory.c`). How many
+/// of them a Pi offers depends on its ARM clock (`CpuClocksFor()`).
+inline constexpr std::array<CpuClock, 5> kCpuClocks{{
+    {.name = "Original", .tick = "Orig"},
+    {.name = "40 MHz", .tick = "40", .megahertz = 40},
+    {.name = "50 MHz", .tick = "50", .megahertz = 50},
+    {.name = "60 MHz", .tick = "60", .megahertz = 60},
+    {.name = "80 MHz", .tick = "80", .megahertz = 80},
+}};
+
+/// The clock the menu shows for a NeXT whose clock is the machine's own:
+/// Original, `0`, the first of `kCpuClocks`.
+inline constexpr std::size_t kOriginalCpuClock = 0;
+
+/**
+ * @brief The clock a machine runs at at one of the clocks the menu offers.
+ * @param machine The machine.
+ * @param clock The clock's place in `kCpuClocks`, any; one out of range is
+ *        Original.
+ * @return `MegahertzOf()` @p machine for Original, the step's megahertz for
+ *         the others.
+ */
+[[nodiscard]] int MegahertzAt(const Machine &machine, std::size_t clock);
+
+/**
+ * @brief The clock the menu shows for a machine running at a clock.
+ * @param machine The machine.
+ * @param megahertz Previous's `nCpuFreq`, any.
+ * @return `kOriginalCpuClock` where it is the machine's own clock, the place
+ *         of the step in `kCpuClocks` where it is one of them; none for
+ *         another clock, as the admin's 16 or 20 MHz.
+ */
+[[nodiscard]] std::optional<std::size_t> CpuClockOf(const Machine &machine, int megahertz);
+
+/**
+ * @brief Whether a clock is one of the fixed steps above every machine's own.
+ * @param megahertz A clock in megahertz, any, as Previous's `nCpuFreq` or
+ *        the admin's machine holds it.
+ * @return `true` for the megahertz of every step of `kCpuClocks` but
+ *         Original; `false` for every other.
+ */
+[[nodiscard]] bool IsCpuClockStep(std::int64_t megahertz);
+
+/**
+ * @brief How many of the clocks a Pi keeps up with, by its ARM's highest
+ *        clock.
+ *
+ * NeXTSTEP measured at each step on a Pi 4, a Pi 5 and a Pi 500 (#723):
+ * a Pi whose ARM runs to 2400 MHz keeps up with every step to 80 MHz, a Pi
+ * 4 at 1800 MHz with those to 40 MHz, and one at 1500 MHz with none above
+ * the machine's own.
+ *
+ * @param arm_megahertz The ARM's highest clock in megahertz, any; `0` where
+ *        it is not known.
+ * @return From `1`, Original alone, to `kCpuClocks.size()`, every step.
+ */
+[[nodiscard]] std::size_t CpuClocksFor(unsigned arm_megahertz);
+
 /// The memory in one of the four banks, in megabytes, as Previous's
 /// `nMemoryBankSize` has it; `0` for an empty bank.
 using Banks = std::array<int, 4>;

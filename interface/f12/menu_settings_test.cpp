@@ -77,6 +77,7 @@ constexpr NextSettings kSome{.machine = kCube,
                              .swap_command_alternate = true,
                              .ethernet_connected = true,
                              .variable_speed = true,
+                             .cpu_clock = 3,
                              .start_from = 1,
                              .tests = {.memory_test = true, .loop_until_key = true, .verbose = true}};
 
@@ -85,8 +86,8 @@ void TestShown() {
   f12::ShowNextSettings(kSome, values);
   Check(values.Choice(f12::Setting::Machine) == static_cast<int>(kCube) && values.Choice(f12::Setting::Memory) == 2 &&
             values.Rows(f12::Setting::Memory) == 4 && values.Choice(f12::Setting::MouseSpeed) == 4 &&
-            values.Choice(f12::Setting::StartFrom) == 1,
-        kName, "the machine, its memory of the four sizes a cube takes, the mouse and the start device");
+            values.Choice(f12::Setting::StartFrom) == 1 && values.Choice(f12::Setting::CpuClock) == 3,
+        kName, "the machine, its memory of the four sizes a cube takes, the mouse, the start device and the CPU clock");
   Check(values.Choice(f12::Setting::Model) == static_cast<int>(kCubePlace) && values.Choice(f12::Setting::Variant) == kStandard &&
             values.Rows(f12::Setting::Variant) == 2,
         kName, "the machine as its board on the shelf and its model, of the two a NeXTcube comes in");
@@ -170,6 +171,22 @@ void TestCustomMemory() {
         "banks laid out otherwise show the largest size, and stay as they are while nothing changes them");
   values.SetChoice(f12::Setting::Memory, 1);
   Check(f12::ChosenNextSettings(values, custom).memory == 1, kName, "a size chosen replaces them");
+}
+
+void TestCpuClock() {
+  NextSettings other = kSome;
+  other.cpu_clock.reset();
+  f12::MenuValues values;
+  f12::ShowNextSettings(other, values);
+  Check(values.Choice(f12::Setting::CpuClock) == static_cast<int>(prvsly::next::kOriginalCpuClock) &&
+            !f12::ChosenNextSettings(values, other).cpu_clock,
+        kName, "a clock that is none of the steps shows Original and stays as it is while nothing changes it");
+  values.SetChoice(f12::Setting::CpuClock, 1);
+  Check(f12::ChosenNextSettings(values, other).cpu_clock == 1, kName, "a step chosen replaces it");
+  values.SetChoice(f12::Setting::CpuClock, static_cast<int>(prvsly::next::kOriginalCpuClock));
+  Choose(values, f12::Setting::Model, static_cast<int>(kStationPlace));
+  Check(f12::ChosenNextSettings(values, other).cpu_clock == prvsly::next::kOriginalCpuClock, kName,
+        "another machine takes its own clock");
 }
 
 /**
@@ -767,6 +784,7 @@ int main() {
   TestFileMachine();
   TestDimension();
   TestCustomMemory();
+  TestCpuClock();
   TestNewMachine();
   TestDrives();
   TestInsert();

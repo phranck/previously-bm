@@ -368,6 +368,7 @@ void ShowNextSettings(const machine::NextSettings &settings, MenuValues &values)
   values.SetChoice(Setting::Memory, static_cast<int>(ShownMemory(settings)));
   values.SetOn(Setting::Dimension, settings.dimension && At(std::span{next::kMachines}, settings.machine).model != next::Model::Station);
   values.SetChoice(Setting::DimensionMemory, static_cast<int>(ShownDimensionMemory(settings)));
+  values.SetChoice(Setting::CpuClock, static_cast<int>(settings.cpu_clock.value_or(next::kOriginalCpuClock)));
   for (const SwitchField &on : kSwitches) {
     values.SetOn(on.setting, settings.*on.field);
   }
@@ -391,6 +392,10 @@ machine::NextSettings ChosenNextSettings(const MenuValues &values, const machine
   if (shown.dimension_memory || (chosen.dimension && (chosen.dimension != shown.dimension || chosen.machine != shown.machine)) ||
       dimension_memory != ShownDimensionMemory(shown)) {
     chosen.dimension_memory = dimension_memory;
+  }
+  const auto cpu_clock = static_cast<std::size_t>(values.Choice(Setting::CpuClock));
+  if (shown.cpu_clock || chosen.machine != shown.machine || cpu_clock != next::kOriginalCpuClock) {
+    chosen.cpu_clock = cpu_clock;
   }
   for (const SwitchField &on : kSwitches) {
     chosen.*on.field = values.On(on.setting);

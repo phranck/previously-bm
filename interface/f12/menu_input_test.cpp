@@ -222,6 +222,8 @@ void TestMachinePanel() {
   Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::CpuClock, kName, "the CPU clock comes after Variable Speed");
+  Press(input, PRVSLY_USAGE_TAB);
   Check(input.Focused()->setting == f12::Setting::Model, kName, "and Tab wraps from the last control to the first");
 }
 
@@ -263,8 +265,11 @@ void TestShownControls() {
   values.SetOn(f12::Setting::Dimension, false);
   const std::size_t cube_without = f12::FocusableOf(machine, values).count;
   values.SetOn(f12::Setting::Dimension, true);
-  Check(cube_without == 9 && f12::FocusableOf(machine, values).count == cube_without + 2, kName,
+  Check(cube_without == 10 && f12::FocusableOf(machine, values).count == cube_without + 2, kName,
         "a cube's NeXTdimension adds its ROM button and memory slider to the tab order while enabled");
+  values.SetOn(f12::Setting::VariableSpeed, true);
+  Check(f12::FocusableOf(machine, values).count == cube_without + 1, kName, "Variable Speed takes the CPU clock out of the tab order");
+  values.SetOn(f12::Setting::VariableSpeed, false);
   values.SetChoice(f12::Setting::Model, 2);
   Check(!values.On(f12::Setting::Dimension) && f12::FocusableOf(machine, values).count == cube_without - 1, kName,
         "a station offers neither the switch nor the board's controls");

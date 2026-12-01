@@ -48,6 +48,7 @@
 #include "boards/raspberry-pi/storage/card_hold.hpp"
 #endif
 
+#include <circle/cputhrottle.h>
 #include <circle/machineinfo.h>
 #include <algorithm>
 #include <array>
@@ -392,6 +393,12 @@ void prvsly_cpu_status(unsigned *mhz, unsigned *celsius) {
   const std::optional<double> temperature = board.TemperatureCelsius();
   // Whole degrees, half up, as Circle's CPU throttle rounds them (`CCPUThrottle::GetTemperature()`).
   *celsius = temperature && *temperature > 0.0 ? static_cast<unsigned>(std::lround(*temperature)) : 0;
+}
+
+unsigned prvsly_arm_megahertz_max(void) {
+  // The throttle reads the highest clock once, as the kernel constructs it, so core 1 reads a fixed member here.
+  const CCPUThrottle *throttle = CCPUThrottle::Get();
+  return throttle != nullptr ? throttle->GetMaxClockRate() / kHzPerMHz : 0;
 }
 
 void prvsly_live_readings_tick(void) { prvsly::f12::UpdateLiveReadings(prvsly_time()); }

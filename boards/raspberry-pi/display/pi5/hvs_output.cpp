@@ -7,8 +7,8 @@
 
 #include "boards/raspberry-pi/display/pi5/hvs_output.hpp"
 
-#include "boards/raspberry-pi/display/board/plugged_ports.hpp"
 #include "boards/raspberry-pi/display/clock.hpp"
+#include "boards/raspberry-pi/display/hdmi.hpp"
 #include "boards/raspberry-pi/display/mmio.hpp"
 #include "boards/raspberry-pi/display/pixel_valve.hpp"
 #include "boards/raspberry-pi/display/port_choice.hpp"
@@ -111,7 +111,7 @@ bool Hvs::Attach(std::optional<unsigned> only) {
     return false;
   }
   // The firmware may run the other port without a display.
-  const bool found = TakePort(only, PluggedPorts(), [this](unsigned port) { return FindChannel(port); });
+  const bool found = TakePort(only, PluggedPorts(Ports), [this](unsigned port) { return FindChannel(port); });
   if (!found) {
     return false;
   }

@@ -9,8 +9,8 @@
 
 #include "boards/raspberry-pi/display/board/plugged_ports.hpp"
 #include "boards/raspberry-pi/kernel/idle_wait.hpp"
+#include "boards/raspberry-pi/kernel/log_source.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
-#include "boards/raspberry-pi/picture/log_source.hpp"
 #include "core/screenshot/screen_capture.hpp"
 #include "core/settings/settings.h"
 
@@ -145,7 +145,7 @@ void HostAv::Blank() { m_Video.Blank(); }
 
 void HostAv::WatchDisplays(ClockTicks now) {
   if (const std::optional<unsigned> came = m_Plugs.Update(kms::PluggedPorts(), now)) {
-    prvsly::LogLine(av::kLogSource, LogNotice) << "HDMI" << *came << ": a display came";
+    prvsly::LogLine(prvsly::kKernelLogSource, LogNotice) << "HDMI" << *came << ": a display came";
     m_Video.DisplayCame(*came);
     m_Sound.DisplayCame(*came);
   }

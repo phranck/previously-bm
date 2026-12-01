@@ -7,7 +7,7 @@
 
 #include "boards/raspberry-pi/display/pi4/hvs_output.hpp"
 
-#include "boards/raspberry-pi/display/board/plugged_ports.hpp"
+#include "boards/raspberry-pi/display/hdmi.hpp"
 #include "boards/raspberry-pi/display/mmio.hpp"
 #include "boards/raspberry-pi/display/pixel_valve.hpp"
 #include "boards/raspberry-pi/display/port_choice.hpp"
@@ -67,7 +67,7 @@ bool Hvs::Attach(std::optional<unsigned> only) {
   if ((Read(Register(hvs::DispCtrl)) & hvs::DispCtrlEnable) == 0) {
     return false;
   }
-  if (!TakePort(only, PluggedPorts(), [this](unsigned port) { return FindChannel(port); })) {
+  if (!TakePort(only, PluggedPorts(Ports), [this](unsigned port) { return FindChannel(port); })) {
     return false;
   }
   const std::uint32_t firmware_list = Read(Register(hvs::Of(hvs::DispList, Channel())));

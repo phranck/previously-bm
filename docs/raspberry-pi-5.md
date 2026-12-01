@@ -8,6 +8,10 @@ The Pi 5 keeps its firmware in its EEPROM. The card therefore adds only the Pi 5
 
 Previously shows the picture through the Pi 5's HVS with its own display driver (`boards/raspberry-pi/display/pi5/`), and sets the display's mode itself as on the Pi 4: the one *Resolution* in the F12 menu's Display panel asks for, *Automatic* being the display's own preferred mode (see `video_driver` in [raspberry-pi-4.md](raspberry-pi-4.md)). The Pi 5's firmware ignores `hdmi_mode` and starts in a mode of its own choosing. `video_driver=firmware` uses the firmware's framebuffer instead, and it is the fall back if the driver can't take over.
 
+The Pi 5 reads the display's EDID itself, over the HDMI port's DDC bus, and the log shows it as `EDID (HDMI0, DDC): ` followed by its blocks and modes. The firmware reads a display's EDID only as the Pi starts, so its copy is used only when the DDC bus gives nothing valid, and the log then shows it without `DDC`.
+
+A Pi 5 started without a display gets no framebuffer from its firmware, and NeXTSTEP runs without a picture. When a display is plugged in, Previously starts that HDMI port itself, in the mode *Resolution* asks for if the display lists it, else in the display's preferred mode, else in 1080p at 60 Hz. The log then shows `HDMI0, HVS channel` with the channel and the size, as at a normal start. With `video_driver=firmware` the picture stays away until the Pi restarts.
+
 With `video_driver=firmware`, the Pi 5 shows the firmware's framebuffer, which `framebuffer_depth` in `config.txt` makes 32-bit. That framebuffer has only one page, so fast movement can tear.
 
 ## Sound

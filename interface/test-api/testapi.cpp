@@ -196,11 +196,11 @@ unsigned TestApiKeyModifiers() { return TheState().held.Modifiers(); }
 
 input::MouseMotion TestApiMouseTake() { return TheState().mouse.Take(); }
 
-TestApiScreenshot TestApiTakeScreen(CaptureWait wait) {
-  const Capture capture = TheScreenCapture().Take(wait);
-  switch (capture.result) {
+TestApiScreenshot TestApiTakeScreen(ScreenCapture &capture, CaptureWait wait) {
+  const Capture taken = capture.Take(wait);
+  switch (taken.result) {
     case CaptureResult::kTaken:
-      return {.reply = {}, .ppm = capture.ppm};
+      return {.reply = {}, .ppm = taken.ppm};
     case CaptureResult::kNoFrameBuffer:
       return {.reply = {.status = kHttpUnavailable, .text = "no picture yet\n"}, .ppm = {}};
     case CaptureResult::kNoSize:

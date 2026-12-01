@@ -201,6 +201,9 @@ public:
   /** @brief Takes no picture. @return A `200` reply and no picture, the defaults of `TestApiScreenshot`. */
   [[nodiscard]] prvsly::TestApiScreenshot Screen() override { return {}; }
 
+  /** @brief Takes no picture of the cube's display. @return A `200` reply and no picture, as `Screen()`. */
+  [[nodiscard]] prvsly::TestApiScreenshot CubeScreen() override { return {}; }
+
   /** @brief Presses no key. @param query The query, which it does not read. @return A `200` reply. */
   [[nodiscard]] prvsly::TestApiReply Key(std::string_view query) override {
     static_cast<void>(query);

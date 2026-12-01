@@ -5,7 +5,7 @@
 // emulator and held once it took them, a repeated request id carried out once, a full queue refused; the mouse's
 // movement added up and refused past its limit; the test card shown and the NeXT's picture shown again; and a
 // screenshot refused without a frame buffer, without a size, without a frame, and taken where the emulator copies
-// one while the request waits.
+// one while the request waits; and the cube's display refused while it has no buffer of its own.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -202,7 +202,7 @@ void TestCard() {
 }
 
 void TestScreen() {
-  const prvsly::TestApiScreenshot before = prvsly::TestApiTakeScreen(WaitWithAFrame);
+  const prvsly::TestApiScreenshot before = prvsly::TestApiTakeScreen(prvsly::TheScreenCapture(), WaitWithAFrame);
   Check(before.reply.status == kUnavailable && std::string(before.reply.Reason()) == "no picture yet" &&
             before.ppm.empty(),
         kScreen, "no screenshot before the frame buffer is there");
@@ -211,24 +211,28 @@ void TestScreen() {
                                              .pitch_bytes = kFrameColumns * static_cast<int>(sizeof(std::uint16_t)),
                                              .rows = kFrameRows});
   prvsly::TheScreenCapture().SetView({.left = 0, .top = 0, .width = 0, .height = kFrameRows});
-  const prvsly::TestApiScreenshot no_size = prvsly::TestApiTakeScreen(WaitWithAFrame);
+  const prvsly::TestApiScreenshot no_size = prvsly::TestApiTakeScreen(prvsly::TheScreenCapture(), WaitWithAFrame);
   Check(no_size.reply.status == kInternalError && std::string(no_size.reply.Reason()) == "no picture of a size to send",
         kScreen, "no screenshot of a part without a size");
 
   prvsly::TheScreenCapture().SetView({.left = 0, .top = 0, .width = kFrameColumns, .height = kFrameRows + 1});
-  const prvsly::TestApiScreenshot past = prvsly::TestApiTakeScreen(WaitWithAFrame);
+  const prvsly::TestApiScreenshot past = prvsly::TestApiTakeScreen(prvsly::TheScreenCapture(), WaitWithAFrame);
   Check(past.reply.status == kUnavailable && std::string(past.reply.Reason()) == "the emulator showed no frame", kScreen,
         "no screenshot of a part past the frame buffer's rows");
 
   prvsly::TheScreenCapture().SetView({.left = 0, .top = 0, .width = kFrameColumns, .height = kFrameRows});
-  const prvsly::TestApiScreenshot taken = prvsly::TestApiTakeScreen(WaitWithAFrame);
+  const prvsly::TestApiScreenshot taken = prvsly::TestApiTakeScreen(prvsly::TheScreenCapture(), WaitWithAFrame);
   const std::string header(kFramePpmHeader);
   Check(taken.reply.status == kOk && taken.ppm.size() == header.size() + (static_cast<std::size_t>(kFrameColumns) *
                                                                           kFrameRows * kPpmBytesPerPixel) &&
             std::string(taken.ppm.begin(), taken.ppm.begin() + static_cast<std::ptrdiff_t>(header.size())) == header,
         kScreen, "the frame copied while the request waits is answered as a PPM");
 
-  const prvsly::TestApiScreenshot late = prvsly::TestApiTakeScreen(WaitWithoutAFrame);
+  const prvsly::TestApiScreenshot cube = prvsly::TestApiTakeScreen(prvsly::TheCubeCapture(), WaitWithAFrame);
+  Check(cube.reply.status == kUnavailable && std::string(cube.reply.Reason()) == "no picture yet" && cube.ppm.empty(),
+        kScreen, "the cube's display has no picture while the emulator copies none, whatever the console's shows");
+
+  const prvsly::TestApiScreenshot late = prvsly::TestApiTakeScreen(prvsly::TheScreenCapture(), WaitWithoutAFrame);
   Check(late.reply.status == kUnavailable && std::string(late.reply.Reason()) == "the emulator showed no frame", kScreen,
         "no screenshot where the emulator shows no frame in time");
 }

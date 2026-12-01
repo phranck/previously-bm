@@ -12,6 +12,7 @@
  * | Route                                 | What it does                                           |
  * |---------------------------------------|--------------------------------------------------------|
  * | `GET /api/test/screen`                | The screen as a binary PPM (`TestMachine::Screen()`).  |
+ * | `GET /api/test/screen?slot=0`         | The cube's own display beside a NeXTdimension's picture, as a binary PPM (`TestMachine::CubeScreen()`); any other query is refused `400` with `test.screen-query`. |
  * | `POST /api/test/key?usage&pressed`    | A key (`TestMachine::Key()`).                          |
  * | `POST /api/test/mouse?dx&dy&buttons`  | The mouse (`TestMachine::Mouse()`).                    |
  * | `POST /api/test/card?show`            | The test card (`TestMachine::Card()`).                 |
@@ -271,10 +272,11 @@ private:
   void MakeDisk(const Request &request, Answer &answer);
 
   /**
-   * @brief Answers `GET /api/test/screen`.
-   * @param answer Where the answer goes.
+   * @brief Answers `GET /api/test/screen[?slot=0]`.
+   * @param query The request's query: empty for the screen the console shows, `slot=0` for the cube's own display.
+   * @param answer Where the answer goes: the picture as a body, `400` with `test.screen-query` for any other query, or the machine's refusal.
    */
-  void ShowScreen(Answer &answer);
+  void ShowScreen(std::string_view query, Answer &answer);
 
   /**
    * @brief Answers `GET /api/test/claim-code`: `{"code":"..."}`, or `404` with `test.no-claim-code` while the machine shows none.

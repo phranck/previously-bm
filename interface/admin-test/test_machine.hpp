@@ -92,6 +92,12 @@ public:
   [[nodiscard]] virtual TestApiScreenshot Screen() = 0;
 
   /**
+   * @brief The cube's own display, slot `0`, beside a NeXTdimension's picture.
+   * @return A PPM with a `200` reply, valid until the next screenshot of it; otherwise the refusal and no picture, `503` with `"no picture yet"` while the emulator copies the cube's display nowhere (`TestApiTakeScreen()` with `TheCubeCapture()`).
+   */
+  [[nodiscard]] virtual TestApiScreenshot CubeScreen() = 0;
+
+  /**
    * @brief Presses or lets go of a key (`TestApiKey()`).
    * @param query The request's query: `usage`, `pressed` and optionally `id`.
    * @return The reply.

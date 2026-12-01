@@ -57,6 +57,8 @@ constexpr std::size_t kBodyBytes = 256;
 constexpr std::size_t kHeadBytes = 2048;
 constexpr std::array<std::uint8_t, 5> kLogBytes{'l', 'o', 'g', '\n', '!'};
 constexpr std::array<unsigned char, 4> kPpmBytes{'P', '6', 0x00, 0xFF};
+/// What the fake machine's picture of the cube's display holds, other bytes than `kPpmBytes`, so an answer shows which of the two it sent.
+constexpr std::array<unsigned char, 4> kCubePpmBytes{'P', '6', 0x11, 0x22};
 /// What the fake machine's firmware settings hold.
 constexpr std::string_view kConfigBytes = "[all]\n#os_prefix=kernel\n";
 /// A new `config.txt` with the layout a kernel install needs: one prefix line, turned off as `card/config.txt` ships it.
@@ -66,6 +68,7 @@ constexpr std::string_view kReadyConfig = "[pi4]\narm_boost=1\n[all]\n#os_prefix
 class FakeMachine final : public TestMachine {
 public:
   TestApiScreenshot screenshot{.reply = {}, .ppm = kPpmBytes};  ///< What `Screen()` gives; a PPM of `kPpmBytes` by default.
+  TestApiScreenshot cube_screenshot{.reply = {}, .ppm = kCubePpmBytes};  ///< What `CubeScreen()` gives; a PPM of `kCubePpmBytes` by default.
   TestApiReply key_reply{};                                     ///< What `Key()` gives; `200` by default.
   TestApiReply mouse_reply{};                                   ///< What `Mouse()` gives; `200` by default.
   TestApiReply card_reply{};                                    ///< What `Card()` gives; `200` by default.
@@ -109,6 +112,15 @@ public:
       return {.reply = {}, .ppm = m_Capture};
     }
     return screenshot;
+  }
+
+  /**
+   * @brief The cube's own display.
+   * @return `cube_screenshot`.
+   */
+  TestApiScreenshot CubeScreen() override {
+    asked = "cube-screen";
+    return cube_screenshot;
   }
 
   /** @brief A key. @param query The query. @return `key_reply`. */
@@ -508,6 +520,23 @@ bool RefusedUnasked(Rig &rig, Method method, std::string_view target, std::strin
   Served served;
   Serve(rig.routes, method, target, piece, served);
   return served.answer.Status() == status && served.answer.Reason() == reason && served.answer.Source() == nullptr && rig.machine.asked.empty();
+}
+
+void TestTheCubeScreen() {
+  Rig rig;
+  Served shown;
+  Serve(rig.routes, Method::kGet, "/api/test/screen?slot=0", {}, shown);
+  std::array<char, 8> piece{};
+  Check(shown.answer.Status() == 200 && rig.machine.asked == "cube-screen" && shown.answer.Source() != nullptr &&
+            shown.answer.Source()->Read(0, piece) == kCubePpmBytes.size() && static_cast<unsigned char>(piece.at(3)) == kCubePpmBytes.at(3),
+        kName, "slot 0 is answered with the picture of the cube's own display");
+  rig.machine.cube_screenshot = {.reply = {.status = 503, .text = "no picture yet\n"}, .ppm = {}};
+  Served refused;
+  Serve(rig.routes, Method::kGet, "/api/test/screen?slot=0", {}, refused);
+  Check(refused.answer.Status() == 503 && refused.answer.Reason() == "no picture yet", kName, "a cube's display the machine has no picture of is refused with its reason");
+  for (const std::string_view target : {"/api/test/screen?slot=1", "/api/test/screen?slot=", "/api/test/screen?slot=0&slot=0", "/api/test/screen?side=0"}) {
+    Check(RefusedUnasked(rig, Method::kGet, target, {}, 400, "test.screen-query"), kName, "a query other than slot=0 is refused before the machine is asked");
+  }
 }
 
 /**
@@ -950,6 +979,7 @@ int main() {
   TestDownloadingAProfile();
   TestOneDownloadOfAProfileAtOnce();
   TestTheScreen();
+  TestTheCubeScreen();
   TestKeysTheMouseAndTheCard();
   TestRemovingWifi();
   TestRemovingThePassword();

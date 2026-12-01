@@ -66,17 +66,24 @@ public:
   /**
    * @brief Takes over the HVS channel feeding an HDMI port.
    *
-   * Which port: the board's `hvs_output.hpp`. The log hears `"HDMI"` with the
-   * port, the channel and the mode's size, or a warning that neither port is
-   * fed by the HVS.
+   * Which port: the one asked for, or else as the board's `hvs_output.hpp`
+   * chooses. The log hears `"HDMI"` with the port, the channel and the mode's
+   * size, or a warning that the port asked for, or neither port, is fed by
+   * the HVS.
    *
+   * @param only The port to take, `0` for HDMI0 or `1` for HDMI1;
+   *        `std::nullopt`, the default, for the board's choice.
    * @return `false` if it can't; the firmware's framebuffer stays. `true`
    *         once the channel is the kernel's.
    */
-  bool Attach() {
-    if (!m_Hvs.Attach()) {
-      prvsly::LogLine(kLogSource, LogWarning)
-          << "Neither HDMI port is fed by the HVS; using the firmware's framebuffer";
+  bool Attach(std::optional<unsigned> only = std::nullopt) {
+    if (!m_Hvs.Attach(only)) {
+      if (only) {
+        prvsly::LogLine(kLogSource, LogWarning) << "HDMI" << *only << " is not fed by the HVS";
+      } else {
+        prvsly::LogLine(kLogSource, LogWarning)
+            << "Neither HDMI port is fed by the HVS; using the firmware's framebuffer";
+      }
       return false;
     }
     m_ModeSetter.SetPort(m_Hvs.Port());

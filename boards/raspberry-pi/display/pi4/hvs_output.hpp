@@ -2,7 +2,7 @@
  * @file hvs_output.hpp
  * @brief The Pi 4 direct display driver's use of the BCM2711's HVS.
  *
- * Finds the channel that feeds HDMI0 or, if none does, HDMI1, and shows
+ * Finds the channel that feeds the HDMI port with the display, and shows
  * planes on it through display lists of its own (`hvs_channel.hpp`), scaled
  * by the HVS with filter kernels of its own, in display list memory clear
  * of the firmware's list. The one plane's line buffer starts at word
@@ -20,6 +20,7 @@
 #include "core/hdmi/video_modes.hpp"
 
 #include <cstdint>
+#include <optional>
 
 namespace kms {
 
@@ -35,17 +36,26 @@ public:
   ~Hvs() = default;
 
   /**
-   * @brief Takes over the running channel feeding HDMI0, or else HDMI1.
+   * @brief Takes over the running channel feeding a port: the one asked for,
+   *        or else a port with a display plugged in, else HDMI0, else HDMI1
+   *        (`TakePort()`).
+   *
+   * With `hdmi_force_hotplug` in `config.txt` the firmware feeds both ports,
+   * so the port with the display has to come first.
    *
    * The kernel's region goes at the first of `ListRegion::kBases` clear of
    * the firmware's list, which is kept for `Restore()`, and the channel's
    * background is filled black.
    *
-   * @return `false` if the HVS doesn't run, neither port is being fed, the
-   *         firmware's list lies outside display list memory, or there is no
-   *         room in display list memory; `true` once taken over.
+   * @param only The port to take, `0` for HDMI0 or `1` for HDMI1, as a
+   *        display plugged into it asks for (`Pi4Video::TakeDisplays()`);
+   *        `std::nullopt`, the default, for whichever is fed, as at start up.
+   * @return `false` if the HVS doesn't run, the port asked for or, without
+   *         one, either port is not being fed, the firmware's list lies
+   *         outside display list memory, or there is no room in display list
+   *         memory; `true` once taken over.
    */
-  bool Attach();
+  bool Attach(std::optional<unsigned> only = std::nullopt);
 
   /**
    * @brief Shows a plane from the next frame on.

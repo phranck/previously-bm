@@ -31,6 +31,7 @@
 #include "host/view.hpp"
 #include "core/memory/heap_array.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -144,8 +145,10 @@ public:
   /**
    * @brief Shows the emulator's picture as it is now; core 1.
    *
-   * Does nothing before `Allocate()`. The frame's conversion and display run
-   * as one job on the shared work queue, and this returns once it is posted.
+   * Does nothing before `Allocate()`. A display that came into a port since
+   * the last frame is taken first (`TakeDisplays()`). The frame's conversion
+   * and display run as one job on the shared work queue, and this returns
+   * once it is posted.
    * On the HVS a frame the screen already shows is left as it is, and after
    * a mode of another size the view is laid out again first. Without a
    * framebuffer nothing is shown.
@@ -244,7 +247,50 @@ public:
   /** @brief Shows a black screen, before halting. */
   void Blank();
 
+  /**
+   * @brief Hands core 1 a display plugged into a port; core 0, as
+   *        `HostAv::WatchDisplays()` sees it come.
+   *
+   * The next `Present()` takes the HVS channel feeding that port
+   * (`TakeDisplays()`). Where two come before it, the later one counts.
+   *
+   * @param port `0` for HDMI0, `1` for HDMI1.
+   */
+  void DisplayCame(unsigned port) { m_nDisplayCame.store(port + 1, std::memory_order_release); }
+
 private:
+  /**
+   * @brief Takes the HVS channel feeding the port a display came into, where
+   *        `DisplayCame()` named one since the last frame; core 1, from
+   *        `Present()`.
+   *
+   * The kernel's display lists leave the channel they were on, the firmware's
+   * list goes back there, and the channel of the port the display came into
+   * is taken; if it isn't fed, whichever port is, else the firmware's
+   * framebuffer shows the picture. The display's EDID is read anew and the
+   * last `MatchRate()` set again, so another display gets its own mode, and
+   * the view is laid out again. Nothing with `Driver::Firmware` and without a
+   * framebuffer.
+   */
+  void TakeDisplays();
+
+  /**
+   * @brief The kernel's display driver on the HVS, taken over.
+   * @param only The HDMI port to take, `0` or `1`; `std::nullopt` for the
+   *        board's choice (`av::KmsScreen::Attach()`).
+   * @return It, after the log heard `"Picture by the kernel's display lists
+   *         on the HVS"`; null if it can't take a port.
+   */
+  [[nodiscard]] std::unique_ptr<av::KmsScreen> AttachKms(std::optional<unsigned> only);
+
+  /**
+   * @brief Sets the mode the last `MatchRate()` asked for.
+   * @return As `MatchRate()`: `true` if the mode changed, or a failed change
+   *         was undone; `false` without the HVS, with another driver than
+   *         `Driver::Kms`, before any `MatchRate()`, or if the mode stayed.
+   */
+  bool SetMode();
+
   /**
    * @brief What the screens show: the picture in place of the emulator's,
    *        whole and bordered where there was the memory, while there is
@@ -360,6 +406,13 @@ private:
   /// Whether `SetViewKms()` runs again at the next frame: `true` after a
   /// mode of another size, `false` at the start and once it ran.
   bool m_bKmsResize = false;
+  /// The last `MatchRate()`'s request, which `TakeDisplays()` sets again on
+  /// the display that came; none at the start.
+  std::optional<kms::ModeRequest> m_Rate;
+  /// The port a display came into, plus one, as `DisplayCame()` gives it on
+  /// core 0 and `TakeDisplays()` takes it on core 1; `0`, none, at the start
+  /// and once taken.
+  std::atomic<unsigned> m_nDisplayCame{0};
 
   /// The picture in place of the emulator's, from `SetReplacement()`; none,
   /// all zeroed, at the start.

@@ -12,7 +12,8 @@
  * into the driver's queue, so core 1 only copies them. With `audio_out=auto`
  * or `usb` the sound follows a USB sound device plugged in or removed while
  * the emulator runs (`Attach()`), and with `audio_out=auto` the sound leaves
- * HDMI for the headphone jack once HDMI's display is gone (`FollowDisplay()`).
+ * HDMI for the headphone jack once HDMI's display is gone (`FollowDisplay()`)
+ * and goes back to HDMI as a display comes (`DisplayCame()`).
  *
  * Sources:
  *  - Circle, `include/circle/sound/usbsoundbasedevice.h` and
@@ -80,6 +81,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 
 /**
@@ -184,6 +186,20 @@ public:
    * @param now The time, on the kernel's clock.
    */
   void FollowDisplay(ClockTicks now);
+
+  /**
+   * @brief Moves the sound to HDMI as a display comes into a port; core 0,
+   *        once `HostAv::WatchDisplays()` counts the plug.
+   *
+   * Tries what `prvsly::DisplayCameOrder()` gives: HDMI on @p port with
+   * `audio_out=auto` unless a USB sound device plays, with `hdmi`, and with
+   * `headphones` on a board without a jack. The log hears `"HDMI0 sound,
+   * 48000 Hz"` or HDMI1's once it plays. The output playing plays on where
+   * HDMI plays on @p port already or doesn't start.
+   *
+   * @param port The port the display came into: `0` for HDMI0, `1` for HDMI1.
+   */
+  void DisplayCame(unsigned port);
 
   /** @brief How the emulator writes its sound. */
   struct Opening {
@@ -339,14 +355,19 @@ private:
    * device; no sound until one is plugged in"` and `"No headphone jack;
    * sound goes to HDMI"`.
    *
-   * @param order The outputs, as `prvsly::SoundOutputOrder()` or
-   *        `prvsly::SoundSwitchOrder()` gives them.
+   * @param order The outputs, as `prvsly::SoundOutputOrder()`,
+   *        `prvsly::SoundSwitchOrder()`, `prvsly::DisplayGoneOrder()` or
+   *        `prvsly::DisplayCameOrder()` gives them.
    * @param usb The USB sound device's output, for `prvsly::SoundPort::Usb`;
    *        `nullptr` without one, and that port doesn't start then.
+   * @param hdmi The HDMI port for `prvsly::SoundPort::Hdmi`, `0` or `1`;
+   *        `std::nullopt`, the default, for the port with a display on it,
+   *        HDMI0 if both or neither have one.
    * @return `true` once one plays; `false` if none does, and the output
    *         playing plays on.
    */
-  bool TryOutputs(const prvsly::SoundOrder &order, CUSBAudioStreamingDevice *usb);
+  bool TryOutputs(const prvsly::SoundOrder &order, CUSBAudioStreamingDevice *usb,
+                  std::optional<unsigned> hdmi = std::nullopt);
 
   /**
    * @brief Starts one output; core 0.
@@ -355,9 +376,12 @@ private:
    *        `nullptr` without one, and that port doesn't start then. Tried
    *        or not, it is taken (`TakeUsb()`), so it is not tried again until
    *        it is removed.
+   * @param hdmi The HDMI port for `prvsly::SoundPort::Hdmi`, as
+   *        `TryOutputs()` takes it.
    * @return The output once it plays; `nullptr` if it doesn't start.
    */
-  std::unique_ptr<Playing> StartPort(prvsly::SoundPort port, CUSBAudioStreamingDevice *usb);
+  std::unique_ptr<Playing> StartPort(prvsly::SoundPort port, CUSBAudioStreamingDevice *usb,
+                                     std::optional<unsigned> hdmi);
 
   /**
    * @brief Starts the USB sound device with a new driver of Circle's at

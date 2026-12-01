@@ -20,6 +20,7 @@
 #include <chrono>
 #include <circle/machineinfo.h>
 #include <circle/multicore.h>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -70,14 +71,17 @@ constexpr std::chrono::milliseconds kHandoffWait{200};
 /**
  * @brief The outputs this board has that can be missing.
  * @param usb Whether a USB sound device's output is plugged in now.
- * @return @p usb, and a headphone jack on the Pi 4 B; none on the Pi 400 and
- *         on the Pi 5, 500 and 500+ (`RASPPI` `5`).
+ * @return @p usb; a headphone jack on the Pi 4 B, none on the Pi 400 and on
+ *         the Pi 5, 500 and 500+ (`RASPPI` `5`); and a display where either
+ *         HDMI port's hot plug line says one is plugged in
+ *         (`Pi4HdmiSound::ConnectedPort()`).
  */
 prvsly::SoundBoard ThisBoard(bool usb) {
+  const bool display = Pi4HdmiSound::ConnectedPort().has_value();
 #if RASPPI >= 5
-  return {.usb = usb, .jack = false};
+  return {.usb = usb, .jack = false, .display = display};
 #else
-  return {.usb = usb, .jack = CMachineInfo::Get()->GetMachineModel() != MachineModel400};
+  return {.usb = usb, .jack = CMachineInfo::Get()->GetMachineModel() != MachineModel400, .display = display};
 #endif
 }
 
@@ -179,7 +183,8 @@ std::unique_ptr<Pi4Sound::Playing> Pi4Sound::StartUsb(CUSBAudioStreamingDevice &
   return playing;
 }
 
-std::unique_ptr<Pi4Sound::Playing> Pi4Sound::StartPort(prvsly::SoundPort port, CUSBAudioStreamingDevice *usb) {
+std::unique_ptr<Pi4Sound::Playing> Pi4Sound::StartPort(prvsly::SoundPort port, CUSBAudioStreamingDevice *usb,
+                                                       std::optional<unsigned> hdmi_port) {
   switch (port) {
   case prvsly::SoundPort::Usb: {
     if (usb == nullptr) {
@@ -190,8 +195,8 @@ std::unique_ptr<Pi4Sound::Playing> Pi4Sound::StartPort(prvsly::SoundPort port, C
     return playing;
   }
   case prvsly::SoundPort::Hdmi: {
-    // The HDMI port with a display on it (HDMI0 if both, or neither).
-    const unsigned hdmi = Pi4HdmiSound::ConnectedPort().value_or(0);
+    // The port asked for, else the one with a display on it (HDMI0 if both, or neither).
+    const unsigned hdmi = hdmi_port ? *hdmi_port : Pi4HdmiSound::ConnectedPort().value_or(0);
     std::unique_ptr<Playing> playing =
         Start(std::make_unique<Pi4HdmiSound>(m_pInterrupt, hdmi,
                                              HdmiSoundFormat{.sample_rate = kSampleRate, .chunk_size = kTransferSamples}),
@@ -208,7 +213,8 @@ std::unique_ptr<Pi4Sound::Playing> Pi4Sound::StartPort(prvsly::SoundPort port, C
   return nullptr;
 }
 
-bool Pi4Sound::TryOutputs(const prvsly::SoundOrder &order, CUSBAudioStreamingDevice *usb) {
+bool Pi4Sound::TryOutputs(const prvsly::SoundOrder &order, CUSBAudioStreamingDevice *usb,
+                          std::optional<unsigned> hdmi) {
   if (order.usb_missing) {
     prvsly::LogLine(kLogSource, LogWarning) << "No USB sound device; no sound until one is plugged in";
   }
@@ -216,7 +222,7 @@ bool Pi4Sound::TryOutputs(const prvsly::SoundOrder &order, CUSBAudioStreamingDev
     prvsly::LogLine(kLogSource, LogWarning) << "No headphone jack; sound goes to HDMI";
   }
   for (const prvsly::SoundPort port : order.Tried()) {
-    std::unique_ptr<Playing> next = StartPort(port, usb);
+    std::unique_ptr<Playing> next = StartPort(port, usb, hdmi);
     if (next != nullptr) {
       Play(std::move(next));
       return true;
@@ -304,6 +310,13 @@ void Pi4Sound::FollowDisplay(ClockTicks now) {
   }
   prvsly::LogLine(kLogSource, LogNotice) << m_Playing->state.name.View() << ": the display is gone";
   TryOutputs(prvsly::DisplayGoneOrder(m_Choice, ThisBoard(false)), nullptr);
+}
+
+void Pi4Sound::DisplayCame(unsigned port) {
+  const bool hdmi_plays = m_Playing != nullptr && m_Playing->state.port == prvsly::SoundPort::Hdmi;
+  const prvsly::SoundPlaying playing{.port = m_Playing == nullptr ? std::nullopt : m_Playing->state.port,
+                                     .on_display = hdmi_plays && m_Playing->hdmi == port};
+  TryOutputs(prvsly::DisplayCameOrder(m_Choice, ThisBoard(false), playing), nullptr, port);
 }
 
 prvsly::SoundState Pi4Sound::State() {

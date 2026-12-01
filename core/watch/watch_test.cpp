@@ -12,6 +12,7 @@
 #include "core/testing/check.hpp"
 #include "core/watch/core1_watch.hpp"
 #include "core/watch/held_signal.hpp"
+#include "core/watch/plug_watch.hpp"
 
 #include <chrono>
 
@@ -55,6 +56,21 @@ void TestDisplayGone() {
   Check(!gone.Update(true, milliseconds{20000}), name, "gone on: counts once");
 }
 
+void TestDisplayCame() {
+  const char *name = "display came";
+  PlugWatch<2> plugs{kDisplayHold};
+  Check(!plugs.Update({true, false}, milliseconds{0}) && !plugs.Update({true, false}, milliseconds{5000}), name,
+        "a display since start up: doesn't count");
+  Check(!plugs.Update({true, true}, milliseconds{6000}) && !plugs.Update({true, true}, milliseconds{6999}), name,
+        "plugged into the second port for 999 ms: not yet");
+  Check(plugs.Update({true, true}, milliseconds{7000}) == 1U, name, "plugged for a second: the second port came");
+  Check(!plugs.Update({true, true}, milliseconds{20000}), name, "plugged on: counts once");
+  Check(!plugs.Update({false, false}, milliseconds{21000}) && !plugs.Update({true, true}, milliseconds{21100}) &&
+            plugs.Update({true, true}, milliseconds{22100}) == 0U,
+        name, "both plugged again at once: the first port came");
+  Check(!plugs.Update({true, true}, milliseconds{22200}), name, "and neither counts again while both stay");
+}
+
 void TestWatch() {
   const char *name = "core 1 watch";
   Core1Watch watch;
@@ -82,6 +98,7 @@ void TestWatch() {
 int main() {
   TestPowerButton();
   TestDisplayGone();
+  TestDisplayCame();
   TestWatch();
   return prvsly::test::Finish();
 }

@@ -8,7 +8,7 @@ The kernel starts through Circle's ARM stub, `armstub8-rpi4.bin`. The emulator i
 
 ## Picture
 
-Previously drives the Pi 4's display hardware itself (`boards/raspberry-pi/display/pi4/`). It takes over the HDMI port in use, HDMI0 if both are. It shows the NeXT's picture through the HVS, the Pi's hardware scaler, and it can set the display's mode itself. `video_driver` in `cmdline.txt` chooses how much of that it does:
+Previously drives the Pi 4's display hardware itself (`boards/raspberry-pi/display/pi4/`). It takes over the HDMI port a display is plugged into, HDMI0 if both have one. It shows the NeXT's picture through the HVS, the Pi's hardware scaler, and it can set the display's mode itself. `video_driver` in `cmdline.txt` chooses how much of that it does:
 
 | `video_driver` | What it does |
 |---|---|
@@ -26,6 +26,8 @@ kms: EDID timing 1280x720 at 60.00 Hz (74250 kHz, VIC 4)
 kms: Video mode 1920x1080 at 60.00 Hz (148500 kHz, VIC 16)
 ```
 
+A display plugged in after the Pi has started, into either port, shows the picture a second later with `kms` and `hvs`. The log says `HDMI1: a display came` (or `HDMI0`), and `kms` then sets the display's mode as *Resolution* asks. This works because the card's `config.txt` has `hdmi_force_hotplug` for both ports, so the firmware runs both of them as if a display were plugged in. With `firmware` the picture stays on the port it started on.
+
 The picture is as large as the screen takes, with square pixels. Sharp pixels are scaled sharply by the HVS where the picture's height is a whole multiple of the NeXT's 832 lines, and smoothly at any other size.
 
 The driver is written from what the Linux `vc4` driver and the BCM2711 device tree document about the hardware, and it holds no code of theirs.
@@ -34,14 +36,14 @@ The driver is written from what the Linux `vc4` driver and the BCM2711 device tr
 
 `audio_out` chooses where the sound goes:
 
-- `auto` (the default): a USB sound device; else HDMI, on the port the display is plugged into (HDMI0 if both are); else the headphone jack if the display takes no sound.
+- `auto` (the default): a USB sound device; else HDMI, on the port the display is plugged into (HDMI0 if both are); else the headphone jack if the display takes no sound. A Pi started without a display plays on the headphone jack.
 - `usb`: a USB sound device, and nothing else. Without one the Pi plays no sound, and the log says so.
 - `hdmi`.
 - `headphones`: the Pi 4 B's 3.5 mm jack. The Pi 400 has none.
 
 With `auto` and `usb` the sound follows a USB sound device while NeXTSTEP runs, without a restart. A device plugged in, on any socket, takes the sound over, and the log names it by its product name, as `<name> sound, 48000 Hz`. Once it is removed, the log says `<name> removed`, and `auto` goes back to HDMI, then the headphone jack, while `usb` plays nothing until a device is plugged in again. The device has to play 48000 Hz, and one that doesn't start is tried again once it is plugged in again. With `hdmi` and `headphones` a USB sound device changes nothing.
 
-With `auto`, sound playing over HDMI moves to the headphone jack once the display has been gone for a second, and the log says `HDMI0: the display is gone` (or `HDMI1`) before it names the jack. A display unplugged, switched off or switched to another input counts as gone where it drops HDMI's hotplug signal. The sound stays on the jack when the display comes back. With `hdmi`, and on the Pi 400, which has no jack, the sound stays on HDMI and the log says only that the display is gone.
+With `auto`, sound playing over HDMI moves to the headphone jack once the display has been gone for a second, and the log says `HDMI0: the display is gone` (or `HDMI1`) before it names the jack. A display unplugged, switched off or switched to another input counts as gone where it drops HDMI's hotplug signal. With `hdmi`, and on the Pi 400, which has no jack, the sound stays on HDMI and the log says only that the display is gone. When a display is plugged into either port, the sound goes back to HDMI on that port a second later and the log names it, as `HDMI1 sound, 48000 Hz`. With `auto` it stays on a USB sound device that plays, and with `headphones` on the Pi 4 B it stays on the jack.
 
 ## Shut Down
 

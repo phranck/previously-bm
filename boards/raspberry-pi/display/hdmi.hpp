@@ -21,6 +21,8 @@
 #include "core/hdmi/video_modes.hpp"
 #include "boards/raspberry-pi/display/register_address.hpp"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -112,6 +114,31 @@ struct PortWiring {
  *         otherwise.
  */
 bool DisplayPlugged(const HdmiPort &port);
+
+/**
+ * @brief The ports of a port table a display is plugged into, as each
+ *        port's `HOTPLUG` says (`DisplayPlugged()`).
+ *
+ * A read of a status register, which changes nothing on the port.
+ * `hdmi_force_hotplug` in `config.txt` doesn't set the bit: it says only
+ * whether a display is really there. Both boards' `Hvs::Attach()` call it
+ * with their own table; the rest of the kernel calls
+ * `kms::PluggedPorts()` in `board/plugged_ports.hpp`.
+ *
+ * @tparam Count How many ports the table has.
+ * @tparam Port A board's port entry, whose `wiring.hdmi` is an `HdmiPort`.
+ * @param ports The port table (`kms::Ports` in a board's `regs.hpp`).
+ * @return For each port of @p ports, from HDMI0 on, `true` while a display
+ *         is plugged into it.
+ */
+template <std::size_t Count, typename Port>
+std::array<bool, Count> PluggedPorts(const std::array<Port, Count> &ports) {
+  std::array<bool, Count> plugged{};
+  for (std::size_t port = 0; port < Count; ++port) {
+    plugged.at(port) = DisplayPlugged(ports.at(port).wiring.hdmi);
+  }
+  return plugged;
+}
 
 /**
  * @brief Sends an InfoFrame from now on, in its packet slot.

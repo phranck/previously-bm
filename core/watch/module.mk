@@ -2,7 +2,8 @@
 # the ports a cable was plugged into.
 
 MODULES += core/watch
-core/watch.interface := core/watch/core1_watch.hpp core/watch/held_signal.hpp core/watch/plug_watch.hpp
+core/watch.interface := core/watch/core1_watch.hpp core/watch/held_signal.hpp core/watch/plug_watch.hpp \
+	core/watch/port_to_show.hpp
 core/watch.sources := 
 core/watch.depends := 
 core/watch.test_depends := core/testing

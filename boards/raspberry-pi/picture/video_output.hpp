@@ -293,6 +293,11 @@ private:
    * display gets its own mode, and the view is laid out again. Nothing with
    * `Driver::Firmware`. With either driver, `TakeDisplayTaken()` names the
    * port from then on.
+   *
+   * A display that shows the kernel's picture keeps it while it stays
+   * plugged in (`PortToShow()`): a display that comes into the other port
+   * is then left as it is, the log says so, and `TakeDisplayTaken()` names
+   * nothing, so the sound stays too.
    */
   void TakeDisplays();
 

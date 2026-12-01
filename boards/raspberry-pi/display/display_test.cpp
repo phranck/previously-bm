@@ -139,6 +139,8 @@ void TestTakePort() {
         "both fed, a display on HDMI1: HDMI1, as with forced hotplug");
   Check(run(std::nullopt, {false, false}, {true, true}) && count == 1 && tried.at(0) == 0, name,
         "both fed, no display: HDMI0");
+  Check(run(std::nullopt, {true, true}, {true, true}) && count == 1 && tried.at(0) == 0, name,
+        "a display on each port at the start: HDMI0");
   Check(run(std::nullopt, {true, false}, {false, true}) && count == 3 && tried.at(2) == 1, name,
         "the plugged port not fed: any port fed after it");
   Check(run(1U, {true, false}, {true, true}) && count == 1 && tried.at(0) == 1, name, "the port asked for alone");

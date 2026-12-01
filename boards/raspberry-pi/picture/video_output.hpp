@@ -37,6 +37,7 @@
 #include "core/picture/view_layout.hpp"
 #include "host/view.hpp"
 #include "core/memory/heap_array.hpp"
+#include "core/picture/take_port.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -83,16 +84,22 @@ public:
    * The framebuffer is the display's size (`QueryDisplaySize()`) and stays
    * as the fall back. With `Hvs` or `Kms` the direct driver takes the HDMI
    * port over, and the log hears `"Picture by the kernel's display lists on
-   * the HVS"`; if it can't, the framebuffer shows the picture. Where the
+   * the HVS"`; if it can't, the framebuffer shows the picture. With `Kms`
+   * the port then runs the mode @p lines asks for at 60 Hz, set from the
+   * display's EDID before the emulator places its picture, since the
+   * firmware's mode may be one the picture can't be shown in. Where the
    * firmware gives no framebuffer, as without a display, the log hears
    * `"No framebuffer: the NeXT runs without a display"`, and the Pi runs
    * headless until a display plugged in is taken (`TakeDisplays()`). The log
    * is written to the card after each step (`FlushStartupLog()`).
    *
    * @param driver The `video_driver` option.
+   * @param lines The `resolution` setting's lines, as `MatchRate()` takes
+   *        them, for the mode set with `Kms` until the emulator asks for its
+   *        frame rate; unused with the other drivers.
    * @param workers The work queue that converts and shows each frame.
    */
-  void Initialize(Driver driver, prvsly::Workers &workers);
+  void Initialize(Driver driver, unsigned lines, prvsly::Workers &workers);
 
   /**
    * @brief Gives the emulator a buffer to draw into; core 1 (see
@@ -352,33 +359,24 @@ private:
    *
    * A display unplugged from the console's port, named by `DisplayWent()`,
    * moves the console's picture to a display still plugged into another
-   * port, and the sound follows it (`LeaveDisplay()`).
+   * port, and the sound follows it. Where each picture goes is
+   * `PlanConsole()` and `PlanSecond()` (`core/watch/display_plan.hpp`).
    */
   void TakeDisplays();
 
   /**
-   * @brief Shows the console's picture on the port a display came into, or
-   *        leaves it where its display is still plugged in; core 1, from
-   *        `TakeDisplays()`, while no worker shows a frame.
-   * @param port The port, `0` or `1`.
+   * @brief The port the console's picture is shown on.
+   * @return It, `0` or `1`; `std::nullopt` while the direct driver shows it
+   *         on none.
    */
-  void TakeDisplay(unsigned port);
+  [[nodiscard]] std::optional<unsigned> ConsolePort() const;
 
   /**
-   * @brief Moves the console's picture off the port a display was unplugged
-   *        from, to the first other port a display is plugged into; nothing
-   *        if it wasn't on that port or no other has one. Core 1, from
-   *        `TakeDisplays()`, while no worker shows a frame.
-   * @param port The port, `0` or `1`.
-   */
-  void LeaveDisplay(unsigned port);
-
-  /**
-   * @brief Shows the cube's own display on the first port other than the
-   *        console's a display is plugged into, or gives its output back
-   *        where there is none, the board can't, or the emulator has no
-   *        buffer for it; core 1, from `TakeDisplays()`, while no worker
-   *        shows a frame.
+   * @brief Shows the cube's own display where `PlanSecond()` says: on the
+   *        first port other than the console's a display is plugged into,
+   *        or gives its output back where there is none, the board can't, or
+   *        the emulator has no buffer for it; core 1, from `TakeDisplays()`,
+   *        while no worker shows a frame.
    * @param renew The port a display just came into, taken anew if it is the
    *        one the cube's display is on, so another display gets its own
    *        mode; `std::nullopt` for none.
@@ -388,18 +386,24 @@ private:
   /**
    * @brief Moves the console's picture to a port, the cube's display given
    *        up first so the console's memory goes clear of nothing it holds;
-   *        the last `MatchRate()` set again, the view laid out, and
-   *        `TakeDisplayTaken()` names the port it went to.
+   *        taken with `TakeConsole()`, and `TakeDisplayTaken()` names the
+   *        port it went to.
    * @param port The port, `0` or `1`; failing it, whichever port is fed.
    */
   void MoveConsole(unsigned port);
 
   /**
-   * @brief The first port other than one a display is plugged into.
-   * @param console The port left out, the console's.
-   * @return The port, from HDMI0 on; `std::nullopt` if no other has one.
+   * @brief Takes a port for the console's picture in the one order every
+   *        screen takes its port (`prvsly::TakePort()`): the port, then the
+   *        last `MatchRate()`'s mode, or at the start the one `Initialize()`
+   *        asked for (`SetMode()`), then the view laid out in it.
+   * @param port The port, `0` or `1`, failing it whichever port is fed;
+   *        `std::nullopt` for the board's choice, as at the start.
+   * @return `true` with a port taken and the view laid out, or none to lay
+   *         out yet; `false` where no port could be taken or the picture
+   *         went to the framebuffer.
    */
-  [[nodiscard]] static std::optional<unsigned> OtherPluggedPort(unsigned console);
+  bool TakeConsole(std::optional<unsigned> port);
 
   /**
    * @brief The kernel's display driver on the HVS, taken over.
@@ -411,7 +415,10 @@ private:
   [[nodiscard]] std::unique_ptr<av::KmsScreen> AttachKms(std::optional<unsigned> only);
 
   /**
-   * @brief Sets the mode the last `MatchRate()` asked for.
+   * @brief Sets the mode the last `MatchRate()` asked for, or at the start
+   *        the one `Initialize()` asked for; a mode of another size is laid
+   *        out again before the next frame.
+   *
    * @return As `MatchRate()`: `true` if the mode changed, or a failed change
    *         was undone; `false` without the HVS, with another driver than
    *         `Driver::Kms`, before any `MatchRate()`, or if the mode stayed.
@@ -469,8 +476,9 @@ private:
    *
    * The picture fills the screen as far as the aspect and the scale allow,
    * scaled sharply at a whole multiple of the view's height and smoothly at
-   * any other. Falls back to the framebuffer if the HVS can't show it, and
-   * logs `"Can't show the picture on the HVS; using the framebuffer"`.
+   * any other, in the port's own mode, which `TakeConsole()` set before.
+   * Falls back to the framebuffer if the HVS can't show it, and logs
+   * `"Can't show the picture on the HVS; using the framebuffer"`.
    */
   void SetViewKms();
 
@@ -535,7 +543,8 @@ private:
   /// mode of another size, `false` at the start and once it ran.
   bool m_bKmsResize = false;
   /// The last `MatchRate()`'s request, which `TakeDisplays()` sets again on
-  /// the display that came; none at the start.
+  /// the display that came; with `Driver::Kms` the resolution setting's at
+  /// 60 Hz from `Initialize()` on, none with the other drivers.
   std::optional<kms::ModeRequest> m_Rate;
   /// The port a display came into, plus one, as `DisplayCame()` gives it on
   /// core 0 and `TakeDisplays()` takes it on core 1; `0`, none, at the start

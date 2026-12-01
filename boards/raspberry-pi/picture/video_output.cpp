@@ -11,7 +11,8 @@
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/log/log_device.hpp"
 #include "core/picture/clock_refresh.hpp"
-#include "core/watch/port_to_show.hpp"
+#include "core/picture/take_port.hpp"
+#include "core/watch/display_plan.hpp"
 #include "boards/raspberry-pi/display/board/plugged_ports.hpp"
 
 #include <circle/timer.h>
@@ -35,9 +36,16 @@ constexpr std::uint64_t kClockRefreshTicks = CLOCKHZ / prvsly::kClockRefreshHz;
 
 }  // namespace
 
-void Pi4Video::Initialize(Driver driver, prvsly::Workers &workers) {
+void Pi4Video::Initialize(Driver driver, unsigned lines, prvsly::Workers &workers) {
   m_pWorkers = &workers;
   m_Driver = driver;
+  if (driver == Driver::Kms) {
+    // The mode the resolution setting asks for, until the emulator asks for
+    // its frame rate (MatchRate()); a display plugged in before that gets it.
+    m_Rate = kms::ModeRequest{.fps = kms::kStartingRequest.fps,
+                              .audio_sample_rate = kms::kStartingRequest.audio_sample_rate,
+                              .lines = lines};
+  }
   const kms::Size display = av::QueryDisplaySize();
   if (!m_Framebuffer.Initialize(display)) {
     // Without a display the firmware may give no framebuffer. The NeXT runs
@@ -54,7 +62,7 @@ void Pi4Video::Initialize(Driver driver, prvsly::Workers &workers) {
   // The direct display driver takes over from the firmware's framebuffer,
   // which stays as the fall back if it can't.
   if (driver != Driver::Firmware) {
-    m_Kms = AttachKms(std::nullopt);
+    static_cast<void>(TakeConsole(std::nullopt));
   }
   FlushStartupLog();
 }
@@ -66,6 +74,23 @@ std::unique_ptr<av::KmsScreen> Pi4Video::AttachKms(std::optional<unsigned> only)
   }
   prvsly::LogLine(av::kLogSource, LogNotice) << "Picture by the kernel's display lists on the HVS";
   return screen;
+}
+
+bool Pi4Video::TakeConsole(std::optional<unsigned> port) {
+  return prvsly::TakePort(
+      [&] {
+        m_Kms = AttachKms(port);
+        if (!m_Kms && port) {
+          m_Kms = AttachKms(std::nullopt);
+        }
+        return m_Kms != nullptr;
+      },
+      [&] { static_cast<void>(SetMode()); },
+      [&] {
+        m_bKmsResize = false;
+        LayOut();
+        return m_Kms != nullptr;
+      });
 }
 
 void Pi4Video::TakeDisplays() {
@@ -82,35 +107,24 @@ void Pi4Video::TakeDisplays() {
     return;
   }
   AwaitPicture();
-  if (went != 0) {
-    LeaveDisplay(went - 1);
+  const DisplayChange change{.came = came != 0 ? std::optional<unsigned>{came - 1} : std::nullopt,
+                             .went = went != 0 ? std::optional<unsigned>{went - 1} : std::nullopt};
+  const ConsolePlan plan = PlanConsole(ConsolePort(), change, kms::PluggedPorts());
+  if (plan.left && plan.take) {
+    prvsly::LogLine(av::kLogSource, LogNotice) << "HDMI" << *plan.left << ": the picture moves to HDMI" << *plan.take;
   }
-  if (came != 0) {
-    TakeDisplay(came - 1);
-  }
-  FollowSecond(came != 0 ? std::optional<unsigned>{came - 1} : std::nullopt);
-}
-
-void Pi4Video::TakeDisplay(unsigned port) {
-  const std::optional<unsigned> shown = m_Kms ? std::optional<unsigned>{m_Kms->Port()} : std::nullopt;
-  if (shown && !PortToShow(shown, port, kms::PluggedPorts())) {
+  if (plan.kept && change.came) {
     prvsly::LogLine(av::kLogSource, LogNotice)
-        << "HDMI" << port << ": the picture stays on HDMI" << *shown << ", whose display is still plugged in";
-    return;
+        << "HDMI" << *change.came << ": the picture stays on HDMI" << *plan.kept << ", whose display is still plugged in";
   }
-  MoveConsole(port);
+  if (plan.take) {
+    MoveConsole(*plan.take);
+  }
+  FollowSecond(change.came);
 }
 
-void Pi4Video::LeaveDisplay(unsigned port) {
-  if (!m_Kms || m_Kms->Port() != port) {
-    return;
-  }
-  const std::optional<unsigned> other = OtherPluggedPort(port);
-  if (!other) {
-    return;
-  }
-  prvsly::LogLine(av::kLogSource, LogNotice) << "HDMI" << port << ": the picture moves to HDMI" << *other;
-  MoveConsole(*other);
+std::optional<unsigned> Pi4Video::ConsolePort() const {
+  return m_Kms ? std::optional<unsigned>{m_Kms->Port()} : std::nullopt;
 }
 
 void Pi4Video::MoveConsole(unsigned port) {
@@ -119,41 +133,29 @@ void Pi4Video::MoveConsole(unsigned port) {
     m_Kms->Release();
     m_Kms.reset();
   }
-  m_Kms = AttachKms(port);
-  if (!m_Kms) {
-    m_Kms = AttachKms(std::nullopt);
-  }
-  static_cast<void>(SetMode());
-  m_bKmsResize = false;
-  LayOut();
+  static_cast<void>(TakeConsole(port));
   m_nDisplayTaken.store(port + 1, std::memory_order_release);
 }
 
-std::optional<unsigned> Pi4Video::OtherPluggedPort(unsigned console) {
-  const auto plugged = kms::PluggedPorts();
-  for (unsigned port = 0; port < plugged.size(); port++) {
-    if (port != console && plugged.at(port)) {
-      return port;
-    }
-  }
-  return std::nullopt;
-}
-
 void Pi4Video::FollowSecond(std::optional<unsigned> renew) {
-  if (!m_Second.Opened() || !m_Kms || !m_Kms->CanShowSecond()) {
-    m_Second.Release();
-    return;
+  const auto plugged = kms::PluggedPorts();
+  const SecondPlan plan = PlanSecond<plugged.size()>({.console = ConsolePort(),
+                                                      .shown = m_Second.Port(),
+                                                      .came = renew,
+                                                      .opened = m_Second.Opened(),
+                                                      .two_screens = m_Kms && m_Kms->CanShowSecond(),
+                                                      .plugged = plugged});
+  switch (plan.step) {
+    case SecondStep::Keep:
+      return;
+    case SecondStep::Release:
+      m_Second.Release();
+      return;
+    case SecondStep::Show:
+      static_cast<void>(
+          m_Second.Show(*m_Kms, plan.port, m_Driver == Driver::Kms ? m_Rate : std::nullopt, m_fScale));
+      return;
   }
-  const std::optional<unsigned> port = OtherPluggedPort(m_Kms->Port());
-  if (!port) {
-    m_Second.Release();
-    return;
-  }
-  if (m_Second.Port() == port && renew != port) {
-    return;
-  }
-  static_cast<void>(
-      m_Second.Show(*m_Kms, *port, m_Driver == Driver::Kms ? m_Rate : std::nullopt, m_fScale));
 }
 
 int Pi4Video::OpenSecond(int width, int height, uint16_t **pixels, int *pitch) {
@@ -305,18 +307,20 @@ void Pi4Video::SetViewKms() {
   // multiple of the view's height, smoothly at any other size, where
   // nearest neighbour would show some lines more often than others or
   // leave some out.
-  if (!m_Kms->ShowPicture({.source = {.width = view.width, .height = view.height},
+  if (m_Kms->ShowPicture({.source = {.width = view.width, .height = view.height},
                            .left = placement.left,
                            .top = placement.top,
                            .shown = {.width = placement.width, .height = placement.height},
                            .nearest = placement.whole_multiple})) {
-    // Back to the firmware's framebuffer.
-    prvsly::LogLine(av::kLogSource, LogWarning) << "Can't show the picture on the HVS; using the framebuffer";
-    m_Second.Release();
-    m_Kms->Release();
-    m_Kms.reset();
-    LayOut();
+    return;
   }
+  // The port runs its own mode by now (TakeConsole()), so no other mode
+  // comes that would show it. Back to the firmware's framebuffer.
+  prvsly::LogLine(av::kLogSource, LogWarning) << "Can't show the picture on the HVS; using the framebuffer";
+  m_Second.Release();
+  m_Kms->Release();
+  m_Kms.reset();
+  LayOut();
 }
 
 void Pi4Video::Present(bool wait_vsync) {

@@ -10,6 +10,7 @@
 
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/picture/log_source.hpp"
+#include "core/picture/take_port.hpp"
 #include "core/picture/view_layout.hpp"
 
 #include <cstddef>
@@ -53,16 +54,23 @@ bool SecondScreen::Show(KmsScreen &console, unsigned port, const std::optional<k
   // Paired before it is taken over, so its memory goes clear of the
   // console's.
   console.PairWith(*screen);
-  // Its buffers come from the heap: the framebuffer is the console's.
-  if (!screen->Attach({}, 0, port, request.value_or(kms::kStartingRequest))) {
-    prvsly::LogLine(kLogSource, LogWarning) << "Cube display: HDMI" << port << " can't be taken";
-    return false;
-  }
-  m_Kms = std::move(screen);
-  if (request) {
-    static_cast<void>(m_Kms->MatchRate(*request));
-  }
-  if (!LayOut(scale)) {
+  const bool taken = prvsly::TakePort(
+      [&] {
+        // Its buffers come from the heap: the framebuffer is the console's.
+        if (!screen->Attach({}, 0, port, request.value_or(kms::kStartingRequest))) {
+          prvsly::LogLine(kLogSource, LogWarning) << "Cube display: HDMI" << port << " can't be taken";
+          return false;
+        }
+        m_Kms = std::move(screen);
+        return true;
+      },
+      [&] {
+        if (request) {
+          static_cast<void>(m_Kms->MatchRate(*request));
+        }
+      },
+      [&] { return LayOut(scale); });
+  if (!taken) {
     return false;
   }
   prvsly::LogLine(kLogSource, LogNotice) << "Cube display on HDMI" << port;

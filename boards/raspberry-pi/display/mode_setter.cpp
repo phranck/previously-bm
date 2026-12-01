@@ -163,20 +163,22 @@ std::optional<Timing> HdmiModeSetter::Current() {
 }
 
 const Edid &HdmiModeSetter::GetEdid() {
-  if (!m_Edid) {
-    // For HDMI0, the older tag too if the newer one gives nothing usable.
-    m_Edid = ReadDisplayEdid({.display_id = m_Wiring.display_id, .default_display_too = m_nPort == kHdmi0});
-    LogEdid(m_nPort, kFromFirmware, *m_Edid);
-    if (!m_Edid->edid.valid) {
-      const std::optional<DisplayEdid> over_ddc = ReadEdidOverDdc();
-      if (over_ddc) {
-        LogEdid(m_nPort, kFromDdc, *over_ddc);
-        if (over_ddc->edid.valid) {
-          m_Edid = over_ddc;
-        }
-      }
+  if (m_Edid) {
+    return m_Edid->edid;
+  }
+  // The display on the port now, which may have come after the firmware read
+  // its EDID.
+  const std::optional<DisplayEdid> over_ddc = ReadEdidOverDdc();
+  if (over_ddc) {
+    LogEdid(m_nPort, kFromDdc, *over_ddc);
+    if (over_ddc->edid.valid) {
+      m_Edid = over_ddc;
+      return m_Edid->edid;
     }
   }
+  // For HDMI0, the older tag too if the newer one gives nothing usable.
+  m_Edid = ReadDisplayEdid({.display_id = m_Wiring.display_id, .default_display_too = m_nPort == kHdmi0});
+  LogEdid(m_nPort, kFromFirmware, *m_Edid);
   return m_Edid->edid;
 }
 

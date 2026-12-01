@@ -129,10 +129,11 @@ public:
   /**
    * @brief The display's EDID on the port, read once and logged.
    *
-   * Through the firmware first, for HDMI0 with the older tag too if the
-   * newer one gives nothing usable. If that isn't valid, the board may read
-   * it over DDC (`ReadEdidOverDdc()`), which is logged as well and taken if
-   * it is valid.
+   * Over DDC first where the board reads it (`ReadEdidOverDdc()`), since
+   * the firmware reads a display's EDID only as it starts and a display
+   * plugged in later may be another; taken if it is valid. Otherwise through
+   * the firmware, for HDMI0 with the older tag too if the newer one gives
+   * nothing usable. Each read is logged.
    *
    * @return What the display says it takes: its modes, which the resolution
    *         is chosen from, and whether it is an HDMI sink, which decides
@@ -286,7 +287,7 @@ protected:
 
   /**
    * @brief Reads the display's EDID over the port's DDC bus, without the
-   *        firmware; `GetEdid()` asks when the firmware's isn't valid.
+   *        firmware; `GetEdid()` asks before it asks the firmware.
    * @return The EDID read; `std::nullopt`, unless the board reads DDC
    *         itself.
    */

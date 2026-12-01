@@ -3,10 +3,10 @@
  * @brief Reading a display's EDID over a BCM2712 HDMI port's DDC bus.
  *
  * The firmware reads a display's EDID only when it starts. A display
- * plugged in later, or one the firmware saw no EDID from, is read here,
- * through the port's own I2C controller (a Broadcom BSC), without the
- * firmware. The mode setter asks for it when the firmware's EDID isn't
- * valid (`ModeSetter::ReadEdidOverDdc` in `mode_setting.cpp`).
+ * plugged in later, which may be another or one the firmware never saw, is
+ * read here, through the port's own I2C controller (a Broadcom BSC),
+ * without the firmware. The mode setter asks for it before the firmware's
+ * (`ModeSetter::ReadEdidOverDdc` in `mode_setting.cpp`).
  *
  * Each block is read in the transfers `PlanEdidBlockRead()` plans, polled,
  * with interrupts left to nobody. The steps of a transfer follow Linux.
@@ -32,8 +32,8 @@ namespace kms {
 /**
  * @brief Reads the EDID of the display on an HDMI port over its DDC bus.
  *
- * Holds the core while it reads: up to `100` ms a transfer if the bus
- * hangs, about `15` ms a block when the display answers.
+ * Holds the core while it reads: about `12` ms a block when the display
+ * answers, and up to `100` ms a transfer if the bus hangs.
  *
  * @param controller The port's DDC controller (`Port::ddc` in `regs.hpp`).
  * @return The base block and as many extensions as it announces and the

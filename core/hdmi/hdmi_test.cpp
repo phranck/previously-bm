@@ -237,6 +237,41 @@ void TestDetailedTimings() {
   Check(kms::ParseEdid(two, 0).detailed_count == 0, kName, "no blocks, none");
 }
 
+// Reads an EDID from SOURCE block by block, as a driver does, failing at
+// block FAIL_AT; counts the blocks asked for in ASKED.
+kms::DisplayEdid ReadFrom(const kms::EdidBytes &source, std::size_t fail_at, std::size_t &asked) {
+  asked = 0;
+  return kms::ReadEdid([&](std::size_t number, kms::EdidBlockSpan block) {
+    asked++;
+    if (number >= fail_at) {
+      return false;
+    }
+    std::copy_n(std::next(source.begin(), static_cast<std::ptrdiff_t>(number * kBlock)), kBlock, block.begin());
+    return true;
+  });
+}
+
+void TestReadEdid() {
+  constexpr const char *kName = "read edid";
+  constexpr std::size_t kNever = kms::kEdidBlocksMax;
+  kms::EdidBytes two = BaseBlock(4, 0, {&kDmt1024x768, nullptr, nullptr, nullptr}, 1);
+  CtaExtension(two, 1, kDmt1366x768);
+  std::size_t asked = 0;
+  kms::DisplayEdid read = ReadFrom(two, kNever, asked);
+  Check(read.blocks == 2 && asked == 2 && read.edid.valid && read.edid.detailed_count == 2 && read.bytes == two,
+        kName, "the base block and the extension it announces, and what they say");
+  read = ReadFrom(two, 1, asked);
+  Check(read.blocks == 1 && read.edid.valid && read.edid.detailed_count == 1, kName,
+        "an extension the reader doesn't give: the base block alone");
+  read = ReadFrom(two, 0, asked);
+  Check(read.blocks == 0 && asked == 1 && !read.edid.valid, kName, "no base block: nothing, not valid");
+
+  kms::EdidBytes many = BaseBlock(4, 0, {&kDmt1024x768, nullptr, nullptr, nullptr}, 7);
+  read = ReadFrom(many, kNever, asked);
+  Check(read.blocks == kms::kEdidBlocksMax && asked == kms::kEdidBlocksMax, kName,
+        "seven extensions announced: four blocks read");
+}
+
 void TestCtaLimits() {
   constexpr const char *kName = "cta";
   kms::EdidBytes bytes = BaseBlock(4, 0, {&kDmt1024x768, nullptr, nullptr, nullptr}, 1);
@@ -452,14 +487,48 @@ void TestAudio() {
 
 }  // namespace
 
+// The mode a port the kernel starts runs first: what the request asks for,
+// else the display's preferred mode, else 1080p60, the first the port runs.
+void TestStartingMode() {
+  constexpr const char *kName = "starting";
+  constexpr unsigned kAuto = PRVSLY_RESOLUTION_AUTO_LINES;
+  const auto any = [](const kms::Timing &) { return true; };
+  kms::Edid edid;
+  edid.valid = true;
+  edid.vic_count = 2;
+  edid.vics.at(0) = 16;
+  edid.vics.at(1) = 4;
+  edid.detailed_count = 1;
+  edid.detailed.at(0) = kms::ParseEdid(BaseBlock(4, 0, {&kDmt1024x768, nullptr, nullptr, nullptr}), 1).detailed.at(0);
+  edid.first_is_preferred = true;
+
+  std::optional<kms::Timing> mode = kms::StartingMode({.fps = kDisplayHz, .lines = kAuto}, edid, any);
+  Check(mode && IsDmt1024x768(*mode), kName, "Auto: the display's preferred mode");
+  mode = kms::StartingMode({.fps = kDisplayHz, .lines = PRVSLY_RESOLUTION_720_LINES}, edid, any);
+  Check(mode && mode->vic == 4, kName, "720 lines: 720p60");
+  mode = kms::StartingMode({.fps = kFiftyHz, .lines = PRVSLY_RESOLUTION_1080_LINES}, edid, any);
+  Check(mode && IsDmt1024x768(*mode), kName, "1080p50 not listed: the preferred mode");
+  mode = kms::StartingMode({.fps = kDisplayHz, .lines = kAuto}, edid,
+                           [](const kms::Timing &timing) { return timing.vic != 0; });
+  Check(mode && mode->vic == 16, kName, "the preferred mode not runnable: 1080p60");
+
+  const kms::Edid none;
+  mode = kms::StartingMode({.fps = kDisplayHz, .lines = kAuto}, none, any);
+  Check(mode && mode->vic == 16, kName, "no EDID: 1080p60");
+  Check(!kms::StartingMode({.fps = kDisplayHz, .lines = kAuto}, none, [](const kms::Timing &) { return false; }),
+        kName, "nothing runnable: none");
+}
+
 int main() {
   TestChecksum();
   TestEdid();
   TestDetailedTimings();
+  TestReadEdid();
   TestCtaLimits();
   TestTimings();
   TestChooseMode();
   TestRequestedMode();
+  TestStartingMode();
   TestInfoFrame();
   TestAudio();
   return prvsly::test::Finish();

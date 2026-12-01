@@ -24,10 +24,10 @@ void HvsChannel::TakeOver(const FoundChannel &found) {
   m_Size = found.size;
 }
 
-void HvsChannel::UseRegion(const ListRegion &region, std::uint32_t firmware_list) {
+void HvsChannel::UseRegion(const ListRegion &region, std::optional<std::uint32_t> firmware_list) {
   m_Region = region;
   m_Region.UploadKernels([this](unsigned index, std::uint32_t word) { Write(ListWord(index), word); });
-  m_nFirmwareList = firmware_list;
+  m_FirmwareList = firmware_list;
   m_bAttached = true;
 }
 
@@ -51,8 +51,13 @@ bool HvsChannel::WaitForChange(unsigned from, std::chrono::milliseconds timeout)
 }
 
 void HvsChannel::Restore() {
-  if (m_bAttached) {
-    PointChannelAt(m_nFirmwareList);
+  if (!m_bAttached) {
+    return;
+  }
+  if (m_FirmwareList) {
+    PointChannelAt(*m_FirmwareList);
+  } else {
+    ShowBackground();
   }
 }
 

@@ -43,6 +43,7 @@ private:
   void SetPhy(std::uint64_t tmds_hz) override;
   void PowerDownPhy() override;
   [[nodiscard]] VideoStop StopVideoBits() const override;
+  [[nodiscard]] std::optional<DisplayEdid> ReadEdidOverDdc() override;
 
   // The firmware's pixel valve set-up, kept when re-timing; read once.
   /// Its pixels a clock, `1` or `2`; `pv::PixelsPerClock`, `1`, until read.

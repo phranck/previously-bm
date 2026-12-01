@@ -63,6 +63,25 @@ public:
   bool Attach(std::optional<unsigned> only = std::nullopt);
 
   /**
+   * @brief Takes over the channel of a port nothing feeds, for the kernel
+   *        to start it.
+   *
+   * The firmware starts no port without a display at boot, so a display
+   * plugged in later finds its channel and pixel valve stopped. The memory
+   * goes as for `Attach()`, clear of the lists on every enabled channel;
+   * there is no firmware list on this one, so `Restore()` shows the
+   * background. The channel's size is `0` by `0` until the mode setter
+   * starts it (`HdmiModeSetter::Start`).
+   *
+   * @param port `0` for HDMI0, `1` for HDMI1.
+   * @return `false` for a stepping other than C or D, an HVS that doesn't
+   *         run, HDMI1 while its channel goes elsewhere, or if there is no
+   *         room clear of the firmware's lists or no prefetch handle free;
+   *         `true` once taken over.
+   */
+  bool AttachCold(unsigned port);
+
+  /**
    * @brief The HVS's stepping.
    * @return `true` for stepping D, `false` for C, and before `Attach()`. The
    *         channel registers, control 0 and control 2 differ by it.
@@ -112,6 +131,25 @@ private:
    * @return Their layout: `ChannelsD` on stepping D, else `ChannelsC`.
    */
   [[nodiscard]] const hvs::ChannelLayout &Layout() const { return hvs::Channels(m_bD); }
+
+  /**
+   * @brief Notes the HVS's stepping, and whether it runs.
+   * @return `false` for a stepping other than C or D, or if `CONTROL`'s
+   *         enable is clear; `true` otherwise.
+   */
+  bool ReadStepping();
+
+  /**
+   * @brief Takes the kernel's memory clear of the firmware's lists on every
+   *        enabled channel: its region at the first of `ListRegion::kBases`
+   *        clear of them, the highest prefetch handle they leave; and fills
+   *        the channel's background black.
+   * @param firmware_list The firmware's list on the channel taken over, its
+   *        first word, for `Restore()`; `std::nullopt` if it runs none.
+   * @return `false` if there is no room or no prefetch handle free; `true`
+   *         once taken.
+   */
+  bool ClaimMemory(std::optional<std::uint32_t> firmware_list);
 
   /**
    * @brief Takes over the running channel feeding a port, through its

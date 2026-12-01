@@ -64,6 +64,7 @@ boards/raspberry-pi/display/mode_setter.cpp             pi   workspace   the dis
 boards/raspberry-pi/display/pi4/display_driver.cpp      pi4  workspace   the Pi 4's direct display driver on its registers
 boards/raspberry-pi/display/pi4/hvs_output.cpp          pi4  workspace   the Pi 4's HVS output on its registers
 boards/raspberry-pi/display/pi4/mode_setting.cpp        pi4  workspace   the Pi 4's mode setting on its registers
+boards/raspberry-pi/display/pi5/ddc.cpp                 pi5  workspace   the Pi 5's DDC controller reading a display's EDID on its registers
 boards/raspberry-pi/display/pi5/display_driver.cpp      pi5  workspace   the Pi 5's direct display driver on its registers
 boards/raspberry-pi/display/pi5/hvs_output.cpp          pi5  workspace   the Pi 5's HVS output on its registers
 boards/raspberry-pi/display/pi5/mode_setting.cpp        pi5  workspace   the Pi 5's mode setting on its registers

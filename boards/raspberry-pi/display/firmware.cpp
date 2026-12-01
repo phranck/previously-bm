@@ -7,9 +7,6 @@
 
 #include "boards/raspberry-pi/display/firmware.hpp"
 
-#include "boards/raspberry-pi/display/log_source.hpp"
-#include "boards/raspberry-pi/log/log.hpp"
-
 #include <algorithm>
 #include <array>
 #include <circle/bcmpropertytags.h>
@@ -80,33 +77,9 @@ bool ReadEdidBlock(std::uint32_t display_id, bool default_display, std::uint32_t
  *         what they say.
  */
 DisplayEdid ReadBlocks(std::uint32_t display_id, bool default_display) {
-  DisplayEdid read;
-  const std::span<std::uint8_t> bytes{read.bytes};
-  for (std::size_t block = 0; block < kEdidBlocksMax; block++) {
-    if (block != 0 && block > read.bytes.at(kEdidExtensionsByte)) {
-      break;
-    }
-    const std::span<std::uint8_t, kEdidBlockBytes> target =
-        bytes.subspan(block * kEdidBlockBytes).first<kEdidBlockBytes>();
-    if (!ReadEdidBlock(display_id, default_display, static_cast<std::uint32_t>(block), target)) {
-      break;
-    }
-    read.blocks = block + 1;
-  }
-  read.edid = ParseEdid(read.bytes, read.blocks);
-  return read;
-}
-
-/**
- * @brief What kind of sink an EDID describes, for the log.
- * @param edid The EDID.
- * @return `"HDMI"`, `"DVI"` or `"not valid"`.
- */
-const char *SinkName(const Edid &edid) {
-  if (!edid.valid) {
-    return "not valid";
-  }
-  return edid.hdmi ? "HDMI" : "DVI";
+  return ReadEdid([&](std::size_t number, EdidBlockSpan block) {
+    return ReadEdidBlock(display_id, default_display, static_cast<std::uint32_t>(number), block);
+  });
 }
 
 }  // namespace
@@ -115,16 +88,6 @@ DisplayEdid ReadDisplayEdid(const EdidSource &source) {
   DisplayEdid read = ReadBlocks(source.display_id, false);
   if (!read.edid.valid && source.default_display_too) {
     read = ReadBlocks(source.display_id, true);
-  }
-  prvsly::LogLine(kLogSource, LogNotice) << "EDID (HDMI" << source.port << "): " << read.blocks
-                                         << " block(s), " << SinkName(read.edid) << ", "
-                                         << read.edid.vic_count << " video modes, "
-                                         << read.edid.detailed_count << " detailed timing(s)";
-  bool first = true;
-  for (const Timing &timing : read.edid.DetailedModes()) {
-    prvsly::LogLine(kLogSource, LogNotice) << "EDID timing " << ModeText(timing).View()
-                                           << (first && read.edid.first_is_preferred ? ", preferred" : "");
-    first = false;
   }
   return read;
 }

@@ -36,6 +36,49 @@ constexpr unsigned kHdmi0 = 0;
 /// HDMI1's: `1`, which `SetPort()` takes any other number for.
 constexpr unsigned kHdmi1 = 1;
 
+/// What the EDID log line names after the port for the firmware's EDID:
+/// nothing, `"EDID (HDMI0): "`.
+constexpr const char *kFromFirmware = "";
+/// What it names for one read over DDC: `", DDC"`, `"EDID (HDMI0, DDC): "`.
+constexpr const char *kFromDdc = ", DDC";
+
+/**
+ * @brief What kind of sink an EDID describes, for the log.
+ * @param edid The EDID.
+ * @return `"HDMI"`, `"DVI"` or `"not valid"`.
+ */
+const char *SinkName(const Edid &edid) {
+  if (!edid.valid) {
+    return "not valid";
+  }
+  return edid.hdmi ? "HDMI" : "DVI";
+}
+
+/**
+ * @brief Logs what an EDID holds, each detailed timing on a line of its own.
+ *
+ * The log hears `"EDID (HDMI"`, the port, @p origin, `"): "`, the blocks,
+ * `"HDMI"`, `"DVI"` or `"not valid"`, the video modes and the detailed
+ * timings, then `"EDID timing "` for each, the first marked `", preferred"`
+ * if it is.
+ *
+ * @param port `0` for HDMI0, `1` for HDMI1.
+ * @param origin Where it was read: `kFromFirmware` or `kFromDdc`.
+ * @param read The EDID.
+ */
+void LogEdid(unsigned port, const char *origin, const DisplayEdid &read) {
+  prvsly::LogLine(kLogSource, LogNotice) << "EDID (HDMI" << port << origin << "): " << read.blocks
+                                         << " block(s), " << SinkName(read.edid) << ", "
+                                         << read.edid.vic_count << " video modes, "
+                                         << read.edid.detailed_count << " detailed timing(s)";
+  bool first = true;
+  for (const Timing &timing : read.edid.DetailedModes()) {
+    prvsly::LogLine(kLogSource, LogNotice) << "EDID timing " << ModeText(timing).View()
+                                           << (first && read.edid.first_is_preferred ? ", preferred" : "");
+    first = false;
+  }
+}
+
 }  // namespace
 
 void LogNoListedMode(const Size &size, double fps, const prvsly::TextLine &kept) {
@@ -120,14 +163,26 @@ std::optional<Timing> HdmiModeSetter::Current() {
 }
 
 const Edid &HdmiModeSetter::GetEdid() {
-  if (!m_Edid) {
-    // For HDMI0, the older tag too if the newer one gives nothing usable.
-    m_Edid = ReadDisplayEdid({.port = m_nPort,
-                              .display_id = m_Wiring.display_id,
-                              .default_display_too = m_nPort == kHdmi0});
+  if (m_Edid) {
+    return m_Edid->edid;
   }
+  // The display on the port now, which may have come after the firmware read
+  // its EDID.
+  const std::optional<DisplayEdid> over_ddc = ReadEdidOverDdc();
+  if (over_ddc) {
+    LogEdid(m_nPort, kFromDdc, *over_ddc);
+    if (over_ddc->edid.valid) {
+      m_Edid = over_ddc;
+      return m_Edid->edid;
+    }
+  }
+  // For HDMI0, the older tag too if the newer one gives nothing usable.
+  m_Edid = ReadDisplayEdid({.display_id = m_Wiring.display_id, .default_display_too = m_nPort == kHdmi0});
+  LogEdid(m_nPort, kFromFirmware, *m_Edid);
   return m_Edid->edid;
 }
+
+std::optional<DisplayEdid> HdmiModeSetter::ReadEdidOverDdc() { return std::nullopt; }
 
 bool HdmiModeSetter::Set(ScanoutChannel &channel, const Timing &timing, unsigned audio_sample_rate,
                          const std::function<void()> &reinstall) {
@@ -145,6 +200,20 @@ bool HdmiModeSetter::Set(ScanoutChannel &channel, const Timing &timing, unsigned
     m_Set = old;
   }
   return false;
+}
+
+bool HdmiModeSetter::Start(ScanoutChannel &channel, const Timing &timing, unsigned audio_sample_rate,
+                           const std::function<void()> &reinstall) {
+  if (!CanRun(timing)) {
+    return false;
+  }
+  if (!Apply(channel, timing, audio_sample_rate, reinstall)) {
+    prvsly::LogLine(kLogSource, LogError) << "Starting the video mode failed";
+    return false;
+  }
+  m_Set = timing;
+  prvsly::LogLine(kLogSource, LogNotice) << "Video mode " << ModeText(timing).View();
+  return true;
 }
 
 void HdmiModeSetter::Disable(ScanoutChannel &channel) {

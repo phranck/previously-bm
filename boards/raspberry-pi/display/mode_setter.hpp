@@ -127,9 +127,14 @@ public:
   [[nodiscard]] bool CanRun(const Timing &timing) const;
 
   /**
-   * @brief The display's EDID on the port, read through the firmware once;
-   *        for HDMI0 with the older tag too if the newer one gives nothing
-   *        usable.
+   * @brief The display's EDID on the port, read once and logged.
+   *
+   * Over DDC first where the board reads it (`ReadEdidOverDdc()`), since
+   * the firmware reads a display's EDID only as it starts and a display
+   * plugged in later may be another; taken if it is valid. Otherwise through
+   * the firmware, for HDMI0 with the older tag too if the newer one gives
+   * nothing usable. Each read is logged.
+   *
    * @return What the display says it takes: its modes, which the resolution
    *         is chosen from, and whether it is an HDMI sink, which decides
    *         HDMI or DVI and the colour range.
@@ -151,6 +156,23 @@ public:
    */
   bool Set(ScanoutChannel &channel, const Timing &timing, unsigned audio_sample_rate,
            const std::function<void()> &reinstall);
+
+  /**
+   * @brief Starts a port nothing runs, and logs `"Video mode "` and the mode,
+   *        or `"Starting the video mode failed"`.
+   *
+   * For a port the firmware didn't start, which `Set()` refuses since no
+   * mode runs to go back to (`DisplayCore::Attach` in `display_core.hpp`).
+   *
+   * @param channel The HVS channel feeding the port.
+   * @param timing The mode.
+   * @param audio_sample_rate As for `Set()`.
+   * @param reinstall As for `Set()`.
+   * @return `false` if the port can't run the mode (nothing changes) or it
+   *         failed; `true` once the mode runs.
+   */
+  bool Start(ScanoutChannel &channel, const Timing &timing, unsigned audio_sample_rate,
+             const std::function<void()> &reinstall);
 
   /**
    * @brief Runs the current mode's size at a frame rate.
@@ -279,6 +301,14 @@ protected:
    * @return `VID_CTL`'s bits set and cleared.
    */
   [[nodiscard]] virtual VideoStop StopVideoBits() const = 0;
+
+  /**
+   * @brief Reads the display's EDID over the port's DDC bus, without the
+   *        firmware; `GetEdid()` asks before it asks the firmware.
+   * @return The EDID read; `std::nullopt`, unless the board reads DDC
+   *         itself.
+   */
+  [[nodiscard]] virtual std::optional<DisplayEdid> ReadEdidOverDdc();
 
 private:
   /**

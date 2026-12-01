@@ -101,13 +101,17 @@ void Hvs::NoteFirmwareList(unsigned channel) {
   m_ListAreas.Add({.base = start, .size = word + 1 - start});
 }
 
-bool Hvs::Attach(std::optional<unsigned> only) {
+bool Hvs::ReadStepping() {
   const std::uint32_t version = Get(hvs::VersionNumber, Read(Base() + hvs::Version));
   if (version != hvs::VersionC && version != hvs::VersionD) {
     return false;
   }
   m_bD = version == hvs::VersionD;
-  if ((Read(Base() + hvs::Control) & hvs::ControlEnable) == 0) {
+  return (Read(Base() + hvs::Control) & hvs::ControlEnable) != 0;
+}
+
+bool Hvs::Attach(std::optional<unsigned> only) {
+  if (!ReadStepping()) {
     return false;
   }
   // The firmware may run the other port without a display.
@@ -115,8 +119,22 @@ bool Hvs::Attach(std::optional<unsigned> only) {
   if (!found) {
     return false;
   }
-  const std::uint32_t firmware_list = Get(hvs::List, Read(ChannelBase(Channel()) + Layout().dl));
+  return ClaimMemory(Get(hvs::List, Read(ChannelBase(Channel()) + Layout().dl)));
+}
 
+bool Hvs::AttachCold(unsigned port) {
+  if (!ReadStepping()) {
+    return false;
+  }
+  const kms::Port &wiring = Ports.at(port);
+  if (wiring.channel == kChannelOfPv1 && Get(hvs::ControlDsp1, Read(Base() + hvs::Control)) != 0) {
+    return false;
+  }
+  TakeOver({.port = port, .channel = wiring.channel, .size = {}});
+  return ClaimMemory(std::nullopt);
+}
+
+bool Hvs::ClaimMemory(std::optional<std::uint32_t> firmware_list) {
   // The memory used by the firmware's lists on every running channel.
   m_ListAreas.Clear();
   m_UpmAreas.Clear();

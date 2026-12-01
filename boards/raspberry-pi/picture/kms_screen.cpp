@@ -9,9 +9,10 @@
 
 namespace av {
 
-bool KmsScreen::Attach(std::span<std::uint32_t> framebuffer, unsigned pitch_bytes, std::optional<unsigned> only) {
+bool KmsScreen::Attach(std::span<std::uint32_t> framebuffer, unsigned pitch_bytes, std::optional<unsigned> only,
+                       const kms::ModeRequest &request) {
   m_Display.SetFramebuffer(framebuffer, pitch_bytes);
-  return m_Display.Attach(only);
+  return m_Display.Attach(only, request);
 }
 
 bool KmsScreen::ShowPicture(const kms::PictureLayout &layout) {

@@ -2,10 +2,10 @@
 
 MODULES += interface/f12
 interface/f12.interface := interface/f12/admin_password.hpp interface/f12/menu_area.hpp interface/f12/menu_input.hpp interface/f12/menu_layout.hpp interface/f12/menu_message.hpp interface/f12/menu_picture.hpp interface/f12/menu_pointer.hpp interface/f12/menu_settings.hpp interface/f12/menu_structure.hpp interface/f12/menu_target.hpp interface/f12/menu_values.hpp interface/f12/panel_place.hpp interface/f12/wifi_file.hpp interface/f12/notification_layout.hpp interface/f12/notifications.hpp interface/f12/notification_picture.hpp
-interface/f12.sources := interface/f12/admin_password.cpp interface/f12/menu_input.cpp interface/f12/menu_layout.cpp interface/f12/menu_message.cpp interface/f12/menu_picture.cpp interface/f12/menu_pointer.cpp interface/f12/menu_settings.cpp interface/f12/menu_structure.cpp interface/f12/menu_target.cpp interface/f12/menu_values.cpp interface/f12/panel_place.cpp interface/f12/wifi_file.cpp interface/f12/notification_layout.cpp interface/f12/notifications.cpp interface/f12/notification_picture.cpp interface/f12/notification_front.cpp
+interface/f12.sources := interface/f12/admin_password.cpp interface/f12/menu_input.cpp interface/f12/menu_layout.cpp interface/f12/menu_message.cpp interface/f12/menu_picture.cpp interface/f12/menu_pointer.cpp interface/f12/menu_settings.cpp interface/f12/menu_structure.cpp interface/f12/menu_target.cpp interface/f12/menu_values.cpp interface/f12/panel_place.cpp interface/f12/wifi_file.cpp interface/f12/notification_layout.cpp interface/f12/notifications.cpp interface/f12/notification_picture.cpp interface/f12/notification_front.cpp interface/f12/second_notice.cpp
 interface/f12.depends := core/concurrency core/cooling core/input core/memory core/network core/next core/numbers core/settings core/storage core/text emulator/previous/machine host interface/admin-access interface/admin-machine interface/nextstep
 interface/f12.test_depends := core/picture core/testing interface/admin-frame
-interface/f12.tests := interface/f12/admin_password_test interface/f12/menu_area_test interface/f12/menu_input_test interface/f12/menu_layout_test interface/f12/menu_message_test interface/f12/menu_picture_test interface/f12/menu_pointer_test interface/f12/menu_settings_test interface/f12/menu_structure_test interface/f12/menu_target_test interface/f12/panel_place_test interface/f12/wifi_file_test interface/f12/notification_layout_test interface/f12/notifications_test interface/f12/notification_picture_test interface/f12/notification_front_test interface/f12/utcp_switch_test
+interface/f12.tests := interface/f12/admin_password_test interface/f12/menu_area_test interface/f12/menu_input_test interface/f12/menu_layout_test interface/f12/menu_message_test interface/f12/menu_picture_test interface/f12/menu_pointer_test interface/f12/menu_settings_test interface/f12/menu_structure_test interface/f12/menu_target_test interface/f12/panel_place_test interface/f12/wifi_file_test interface/f12/notification_layout_test interface/f12/notifications_test interface/f12/notification_picture_test interface/f12/notification_front_test interface/f12/second_notice_test interface/f12/utcp_switch_test
 # What the menu's input needs to choose from: the card's disk images (core/next/next_browser.hpp) and the sizes of a blank disk (core/next/next_blanks.hpp).
 interface/f12/choose_sources := core/next/next_blanks.cpp core/next/next_browser.cpp core/next/next_folder.cpp core/next/next_images.cpp core/next/next_rows.cpp core/text/any_case.cpp
 interface/f12/menu_structure_test.sources := interface/f12/menu_structure_test.cpp interface/f12/menu_structure.cpp
@@ -38,6 +38,8 @@ interface/f12/notifications_test.sources := interface/f12/notifications_test.cpp
 interface/f12/notification_picture_test.sources = interface/f12/notification_picture_test.cpp interface/f12/notification_picture.cpp $(interface/f12/notification_sources) $(interface/nextstep.sources)
 # The front's test stands in for the board's clock itself (prvsly_time()); the machine's state holds the counts of the notifications posted.
 interface/f12/notification_front_test.sources = interface/f12/notification_front_test.cpp interface/f12/notification_front.cpp interface/f12/notification_picture.cpp emulator/previous/machine/state.cpp core/next/next_images.cpp core/text/any_case.cpp $(interface/f12/notification_sources) $(interface/nextstep.sources)
+# The notice on a one-screen NeXT's second display, drawn in the kit's face.
+interface/f12/second_notice_test.sources = interface/f12/second_notice_test.cpp interface/f12/second_notice.cpp core/text/utf8.cpp $(interface/nextstep.sources)
 
 # stb_truetype's header as a system's, as interface/nextstep/module.mk gives its tests.
 interface/f12/menu_picture_test.flags := -isystem third_party/stb
@@ -46,3 +48,4 @@ interface/f12/menu_message_test.flags := -isystem third_party/stb
 interface/f12/notifications_test.flags := -isystem third_party/stb
 interface/f12/notification_picture_test.flags := -isystem third_party/stb
 interface/f12/notification_front_test.flags := -isystem third_party/stb
+interface/f12/second_notice_test.flags := -isystem third_party/stb

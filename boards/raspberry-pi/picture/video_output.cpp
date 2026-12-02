@@ -160,7 +160,11 @@ void Pi4Video::FollowSecond(std::optional<unsigned> renew) {
 
 int Pi4Video::OpenSecond(int width, int height, uint16_t **pixels, int *pitch) {
   AwaitPicture();
-  if (!m_Kms || !m_Kms->CanShowSecond() || !m_Second.Open(width, height, pixels, pitch)) {
+  // Without a display at the start there is no driver to ask yet, and the
+  // buffer is given all the same: a display plugged in later may show it
+  // (FollowSecond() asks the board then).
+  if (m_Driver == Driver::Firmware || (m_Kms && !m_Kms->CanShowSecond()) ||
+      !m_Second.Open(width, height, pixels, pitch)) {
     return -1;
   }
   m_bSecondCheck = true;

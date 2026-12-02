@@ -110,17 +110,20 @@ void prvsly_picture_view(int x, int y, int w, int h, double aspect);
 void prvsly_picture_replace(const uint16_t *pixels, int width, int height, uint16_t border);
 
 /**
- * @brief Allocates the RGB565 buffer the cube's own display is copied into
- *        while a NeXTdimension's picture is the one shown.
+ * @brief Allocates the RGB565 buffer of the second display: the cube's own
+ *        display beside a NeXTdimension's picture, or the notice that the
+ *        NeXT has one display.
  *
  * NeXTSTEP 3.3 uses the cube's MegaPixel Display as a second screen beside
- * the NeXTdimension's once its Preferences switch it on. The emulator asks
- * for this buffer while a NeXTdimension's picture is shown
- * (`emulator/previous/machine/front_end.cpp`) and copies the cube's display
- * into it while `prvsly_picture_second_shown()` answers `1`. On the Pi 5
- * with its pictures in memory the buffer is shown on the HDMI output the
- * NeXTdimension's picture is not on, while a display is plugged in there,
- * scaled as that picture is (`av::SecondScreen` in
+ * the NeXTdimension's once its Preferences switch it on. Every other NeXT
+ * has one screen. The emulator asks for this buffer once a run, at its first
+ * frame (`emulator/previous/machine/front_end.cpp`), and fills it while
+ * `prvsly_picture_second_shown()` answers `1`: with the cube's display where
+ * a NeXTdimension's picture is shown, with the notice otherwise
+ * (`emulator/previous/machine/second_picture.hpp`). On the Pi 5 with its
+ * pictures in memory the buffer is shown on the HDMI output the console's
+ * picture is not on, while a display is plugged in there, scaled as that
+ * picture is (`av::SecondScreen` in
  * `boards/raspberry-pi/picture/second_screen.hpp`); core 0's watch hears
  * `SettingUpPicture` meanwhile. A second call gives the same buffer.
  *
@@ -137,11 +140,11 @@ void prvsly_picture_replace(const uint16_t *pixels, int width, int height, uint1
 int prvsly_picture_open_second(int width, int height, uint16_t **pixels, int *pitch);
 
 /**
- * @brief Whether the cube's own display is shown on a display of its own.
+ * @brief Whether the second display's buffer is shown on a display of its
+ *        own.
  *
- * The emulator copies the cube's display into the buffer from
- * `prvsly_picture_open_second()` only then, so a cube without a second
- * display costs nothing.
+ * The emulator fills the buffer from `prvsly_picture_open_second()` only
+ * then, so a NeXT without a second display costs nothing.
  *
  * @return `1` on the Pi while the buffer is shown on the other HDMI output
  *         (`Pi4Video::SecondShown()`); `0` otherwise, and always in the

@@ -4479,12 +4479,6 @@ def open_startup(host, fan_connector):
     return picture, frame
 
 
-def leave_menu(host):
-    """Closes the F12 menu on HOST with its panel open by Escapes (escape_until_closed()), the first of which closes the
-    panel, so that F12 opens the menu alone again."""
-    escape_until_closed(host)
-
-
 def saved_place(host, expected):
     """The settings file's bytes on HOST once its PANEL_PLACE_KEY holds EXPECTED, a value or None for no value
     (settled_file()). Raises CheckFailed with the value it holds where it does not hold EXPECTED within
@@ -4546,7 +4540,7 @@ def move_startup(host, opened, frame, folder):
 def require_panel_at(host, fan_connector, opened, frame, where, folder):
     """Opens Startup on HOST (open_startup()) and requires it at FRAME, pixel for pixel the panel of OPENED's at its
     first place (differences()), with WHERE saying when, as a clause of a failure. Closes the menu with the panel open
-    (leave_menu()). Raises CheckFailed where it opens elsewhere or differs; the pictures are files in FOLDER."""
+    (escape_until_closed()), so that F12 opens it alone again. Raises CheckFailed where it opens elsewhere or differs; the pictures are files in FOLDER."""
     reopened, reopened_frame = open_startup(host, fan_connector)
     if reopened_frame != frame:
         raise CheckFailed("the Startup panel opened at %s %s, not at %s; pictures in %s"
@@ -4556,7 +4550,7 @@ def require_panel_at(host, fan_connector, opened, frame, where, folder):
     if count:
         raise CheckFailed("the Startup panel opened at %s %s, and %d of its pixels differ within %s; pictures in %s"
                           % (frame, where, count, box, folder))
-    leave_menu(host)
+    escape_until_closed(host)
 
 
 def check_panel_place(host, who):

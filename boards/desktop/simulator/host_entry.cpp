@@ -320,6 +320,8 @@ void prvsly_cpu_status(unsigned *mhz, unsigned *celsius) {
   *celsius = 0;
 }
 
+unsigned prvsly_arm_megahertz_max(void) { return PRVSLY_DESKTOP_ARM_MEGAHERTZ; }
+
 void prvsly_live_readings_tick(void) { prvsly::f12::UpdateLiveReadings(prvsly_time()); }
 
 void prvsly_log(const char *message) {

@@ -344,12 +344,16 @@ void TestEnabled() {
     const bool boot_seconds = control.setting == f12::Setting::BootScreenSeconds;
     const bool fan_temps = control.setting == f12::Setting::FanTarget || control.setting == f12::Setting::FanOnTemp ||
                            control.setting == f12::Setting::FanOffTemp;
-    only_the_expected =
-        only_the_expected && (control.enabled == f12::Enabled::Always) != (disk_buttons || protection || boot_seconds || fan_temps);
+    const bool cpu_clock = control.setting == f12::Setting::CpuClock;
+    only_the_expected = only_the_expected &&
+                        (control.enabled == f12::Enabled::Always) != (disk_buttons || protection || boot_seconds || fan_temps || cpu_clock);
   });
   Check(only_the_expected, kName,
-        "only Eject, New Blank Disk..., Write Protected, the boot screen's Duration and the fan's temperatures name a condition; "
-        "UTCP is available in every build");
+        "only Eject, New Blank Disk..., Write Protected, the boot screen's Duration, the fan's temperatures and the CPU clock name a "
+        "condition; UTCP is available in every build");
+  const std::optional<f12::Control> clock = Changing(f12::Setting::CpuClock);
+  Check(clock && clock->enabled == f12::Enabled::FixedSpeed && clock->effect == f12::Effect::RestartsNext, kName,
+        "the CPU clock wants a fixed speed and restarts the NeXT");
   const std::optional<f12::Control> protect = Changing(f12::Setting::WriteProtected);
   Check(protect && protect->enabled == f12::Enabled::NotStartDisk, kName, "Write Protected wants a disk other than the one the NeXT starts from");
   const std::optional<f12::Control> seconds = Changing(f12::Setting::BootScreenSeconds);

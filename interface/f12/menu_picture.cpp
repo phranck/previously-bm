@@ -311,12 +311,18 @@ void DrawSliderPart(Canvas &canvas, const Scene &scene, const Part &part) {
   // A slider offers the first of its steps where fewer than all are
   // offered, as the memory a machine takes, and shows only their ticks.
   const std::size_t offered = std::max<std::size_t>(Offered(*control, *scene.values), 1);
-  const auto at = std::min(static_cast<std::size_t>(scene.values->Choice(part.setting)), offered - 1);
+  const int choice = scene.values->Choice(part.setting);
+  // No step chosen (`kNoChoice`) stands the knob at the start and leaves the
+  // figure out, so the slider names no step the value is not.
+  const bool chosen = choice != kNoChoice;
+  const auto at = chosen ? std::min(static_cast<std::size_t>(choice), offered - 1) : std::size_t{0};
   const bool disabled = IsDrawnDisabled(scene, control);
   if (part.kind == PartKind::Figure) {
     // At the left of its column, right after the slider, as `.slid .figure`;
     // gray while the slider can't be used, as a disabled switch's words.
-    DrawWords(canvas, part.box, {.text = At(control->options, at), .style = {.color = disabled ? kit::kDark : kit::kBlack}});
+    if (chosen) {
+      DrawWords(canvas, part.box, {.text = At(control->options, at), .style = {.color = disabled ? kit::kDark : kit::kBlack}});
+    }
     return;
   }
   nextstep::DrawSlider(canvas, Snapped(part.box),

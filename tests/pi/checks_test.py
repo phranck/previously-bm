@@ -1151,6 +1151,98 @@ class ArmBoostCheckTest(unittest.TestCase):
         self.assertIn("nothing changed", str(raised.exception))
 
 
+# A previous.cfg with Variable Speed on and the cube's own clock, and the same with Variable Speed off.
+REALTIME_CONFIG = b"[System]\nbRealtime = TRUE\nnCpuFreq = 25\n[Keyboard]\nbSwapCmdAlt = FALSE\n"
+FIXED_CONFIG = b"[System]\nbRealtime = FALSE\nnCpuFreq = 25\n[Keyboard]\nbSwapCmdAlt = FALSE\n"
+# The cube's own clock and the highest step a Pi 5 offers, in MHz, as previous.cfg writes them.
+OWN_CLOCK = "25"
+TOP_CLOCK = "80"
+
+
+class CpuClockKeysTest(unittest.TestCase):
+    """The keys of the cpu-clock check land on the CPU Clock slider once, whether the ARM's switch shows or not, and the
+    file gets Variable Speed off with every other byte as it stood."""
+
+    def test_shift_tab_and_the_arrows_come_twice(self):
+        stepped = [checks.SHIFT_TAB] + [testloop.USAGE_DOWN] * checks.CPU_CLOCK_ARROWS
+        self.assertEqual(checks.cpu_clock_keys(testloop.USAGE_DOWN),
+                         testloop.keys_to_open(testloop.ENTRY_MACHINE) + stepped + stepped)
+
+    def test_variable_speed_is_switched_off_and_nothing_else_changes(self):
+        self.assertEqual(checks.with_fixed_speed(REALTIME_CONFIG), FIXED_CONFIG)
+        self.assertEqual(checks.with_fixed_speed(FIXED_CONFIG), FIXED_CONFIG)
+
+    def test_a_file_without_variable_speed_fails(self):
+        with self.assertRaises(checks.CheckFailed):
+            checks.with_fixed_speed(b"[System]\nnCpuFreq = 25\n")
+
+
+class CpuClockCheckTest(unittest.TestCase):
+    """The cpu-clock check takes the slider to Original, its highest step and back, and puts previous.cfg back. The
+    card, the menu and the starts are played by stand-ins: a step to an end writes the end's clock where TOP, the
+    highest step the Pi offers, lets the slider move, and the m68k runs at what the file says once the NeXT started."""
+
+    def setUp(self):
+        self.config = REALTIME_CONFIG
+        self.top = TOP_CLOCK
+        self.m68k = OWN_CLOCK
+        self.started = []
+        for module, name, value in ((testloop, "status", lambda host: {"commit": KERNEL_COMMIT}),
+                                    (testloop, "request", self.request),
+                                    (checks, "wait_for_workspace", lambda host, who: None),
+                                    (checks, "config_started", self.config_started),
+                                    (checks, "step_cpu_clock", self.step),
+                                    (checks, "note", lambda text: None)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def request(self, host, route):
+        """testloop.request(): the card's previous.cfg."""
+        self.assertEqual(route, checks.EMULATOR_CONFIG_ROUTE)
+        return self.config
+
+    def config_started(self, host, who, commit, config):
+        """checks.config_started(): the Pi starts with CONFIG, which STARTED notes."""
+        self.started.append(config)
+        self.config = config
+
+    def step(self, host, who, arrow, before):
+        """checks.step_cpu_clock(): the slider goes to Original or to TOP, the file says so, and the NeXT starts again
+        where the clock changed."""
+        clock = self.top if arrow == testloop.USAGE_DOWN else OWN_CLOCK
+        self.config = re.sub(rb"nCpuFreq = \d+", b"nCpuFreq = " + clock.encode("ascii"), self.config)
+        self.m68k = clock
+        return clock, self.m68k, clock != before
+
+    def test_the_highest_step_runs_faster_and_previous_cfg_ends_as_it_was(self):
+        text = checks.check_cpu_clock(PI, SESSION)
+        self.assertEqual(text, "Original: nCpuFreq 25, m68k 25 MHz; highest step: nCpuFreq 80, m68k 80 MHz; back at "
+                               "Original: nCpuFreq 25, m68k 25 MHz; previous.cfg put back")
+        self.assertEqual((self.config, self.started), (REALTIME_CONFIG, [FIXED_CONFIG, REALTIME_CONFIG]))
+
+    def test_a_file_with_variable_speed_off_needs_no_start_of_the_pi(self):
+        self.config = FIXED_CONFIG
+        checks.check_cpu_clock(PI, SESSION)
+        self.assertEqual((self.config, self.started), (FIXED_CONFIG, []))
+
+    def test_a_pi_that_offers_original_alone_fails(self):
+        self.top = OWN_CLOCK
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_cpu_clock(PI, SESSION)
+        self.assertIn("does not run the m68k faster than Original", str(raised.exception))
+        self.assertEqual(self.config, REALTIME_CONFIG)
+
+    def test_a_step_that_fails_puts_previous_cfg_back(self):
+        def failing_step(host, who, arrow, before):
+            raise checks.CheckFailed("the F12 menu did not close")
+
+        with unittest.mock.patch.object(checks, "step_cpu_clock", failing_step), \
+                self.assertRaises(checks.CheckFailed):
+            checks.check_cpu_clock(PI, SESSION)
+        self.assertEqual(self.config, REALTIME_CONFIG)
+
+
 # The digest of the catalog's disc in the software-download tests: 40 lowercase hexadecimal digits.
 DISC_DIGEST = "268c6605" + "0" * 32
 # The size of that disc in bytes, the shipped Developer CD's: `403111936`.
@@ -2437,9 +2529,16 @@ class MenuKeysTest(unittest.TestCase):
             self.assertEqual(checks.check_menu_value(PI, floppy, {checks.FLOPPY_CONNECTED: "FALSE"}), "picture")
             self.assertEqual(checks.check_menu_value(PI, floppy, {}), "picture")
             self.assertEqual(checks.check_menu_value(PI, floppy, {checks.FLOPPY_CONNECTED: checks.CONFIG_TRUE}), "file")
-            self.assertEqual(checks.check_menu_value(PI, SWAP, {}), "file")
+            self.assertEqual(checks.check_menu_value(PI, SWAP, {checks.VARIABLE_SPEED: checks.CONFIG_TRUE}), "file")
         by_picture.assert_called_with(PI, floppy)
         by_file.assert_called_with(PI, SWAP)
+
+    def test_the_machine_panel_s_keys_pass_the_cpu_clock_only_at_a_fixed_speed(self):
+        fixed = checks.with_cpu_clock(SWAP, {checks.VARIABLE_SPEED: "FALSE"})
+        self.assertEqual(fixed.keys, (checks.SHIFT_TAB,) + SWAP.keys)
+        self.assertEqual(checks.with_cpu_clock(SWAP, {}).keys, fixed.keys)
+        self.assertEqual(checks.with_cpu_clock(SWAP, {checks.VARIABLE_SPEED: checks.CONFIG_TRUE}), SWAP)
+        self.assertEqual(checks.with_cpu_clock(VOLUME, {checks.VARIABLE_SPEED: "FALSE"}), VOLUME)
 
     def switch_in_picture(self, shots):
         """checks.check_switch_shows() on the floppy's MenuValue, with SHOTS as the screenshots in turn and the menu's

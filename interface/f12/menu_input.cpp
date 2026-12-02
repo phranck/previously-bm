@@ -197,6 +197,8 @@ bool IsEnabled(const Control &control, const MenuValues &values) {
              !IsStartDisk(values.Choice(Setting::StartFrom), values.Choice(Setting::Drive), values.Choice(Setting::DriveKind));
     case Enabled::BootScreenOn:
       return values.On(Setting::BootScreen);
+    case Enabled::FixedSpeed:
+      return !values.On(Setting::VariableSpeed);
     case Enabled::FanHold:
       return values.Choice(Setting::Fan) == static_cast<int>(FanMode::Hold);
     case Enabled::FanOnOff:

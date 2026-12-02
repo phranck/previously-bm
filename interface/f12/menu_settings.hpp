@@ -197,7 +197,8 @@ void FollowFanChange(Setting changed, MenuValues &values);
  *
  * The machine shows as its board on the shelf and its model, the radio
  * buttons offering the models the board comes in. The memory offers the
- * sizes the machine takes; banks laid out otherwise show its largest. The
+ * sizes the machine takes; banks laid out otherwise show its largest. A CPU
+ * clock that is none of the steps chooses none of them (`kNoChoice`). The
  * Disks panel's group shows the drive its list chooses.
  *
  * @param settings The settings, as read.
@@ -232,7 +233,9 @@ machine::NextSettings FileMachine(const machine::NextSettings &running, std::str
  * @param shown The settings the values were filled from.
  * @return The settings: `shown` with each value's choice, and the memory
  *         kept as it was where its banks were laid out otherwise and neither
- *         it nor the machine changed. The drives are `shown`'s: the menu
+ *         it nor the machine changed. The CPU clock is the step chosen, any,
+ *         Original included; with none chosen it stays as it was, and another
+ *         machine takes Original. The drives are `shown`'s: the menu
  *         keeps its own (`FollowDriveChange()`).
  */
 machine::NextSettings ChosenNextSettings(const MenuValues &values, const machine::NextSettings &shown);

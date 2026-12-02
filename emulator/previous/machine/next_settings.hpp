@@ -108,6 +108,11 @@ struct NextSettings {
   bool swap_command_alternate = false;  ///< Previous's `bSwapCmdAlt`; off by default.
   bool ethernet_connected = false;      ///< `bEthernetConnected`; off by default.
   bool variable_speed = false;          ///< `bRealtime`; off by default.
+  /// The processor's clock, its place in `next::kCpuClocks`, Previous's
+  /// `nCpuFreq`; none by default and for a clock that is neither the
+  /// machine's own nor one of the steps, such as the admin's 20 MHz, which
+  /// writing leaves as it is. A new machine without one takes its own clock.
+  std::optional<std::size_t> cpu_clock{};
   /// What the NeXT starts from, its place in `next::kStartDevices`; the ROM
   /// monitor, `0`, by default.
   std::size_t start_from = 0;
@@ -162,7 +167,8 @@ enum class AfterSettings : std::uint8_t {
  * `machine_internal.hpp`).
  *
  * A change that needs the NeXT started again, such as another machine, its
- * memory, Variable Speed, Start From, a power-on test or a hard disk, is
+ * memory, Variable Speed, the CPU clock, Start From, a power-on test or a
+ * hard disk, is
  * never put into effect on a NeXT that runs. The settings then wait for its
  * next start, saved in `previous.cfg`, and the rest of the change with them.
  * What happens next depends on @p after:

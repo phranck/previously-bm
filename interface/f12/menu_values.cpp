@@ -49,6 +49,8 @@ void MenuValues::SetChoice(Setting setting, int choice) {
   SlotOf(setting).choice = kept;
 }
 
+void MenuValues::ClearChoice(Setting setting) { SlotOf(setting).choice = kNoChoice; }
+
 bool MenuValues::On(Setting setting) const { return SlotOf(setting).on; }
 
 void MenuValues::SetOn(Setting setting, bool on) { SlotOf(setting).on = on; }

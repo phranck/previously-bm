@@ -362,6 +362,7 @@ NextSettings SettingsOf(const CNF_PARAMS &params) {
           .swap_command_alternate = params.Keyboard.bSwapCmdAlt,
           .ethernet_connected = params.Ethernet.bEthernetConnected,
           .variable_speed = system.bRealtime,
+          .cpu_clock = next::CpuClockOf(At(std::span{next::kMachines}, machine), system.nCpuFreq),
           .start_from = next::StartDeviceOf(static_cast<next::BootDevice>(boot.nBootDevice)),
           .tests = {.memory_test = boot.bEnableDRAMTest,
                     .extended_diagnostics = boot.bExtendedPot,
@@ -429,6 +430,9 @@ void ComposeNextSettings(const NextSettings &settings, DriveWrite reach) {
   ConfigureParams.Keyboard.bSwapCmdAlt = settings.swap_command_alternate;
   ConfigureParams.Ethernet.bEthernetConnected = settings.ethernet_connected;
   ConfigureParams.System.bRealtime = settings.variable_speed;
+  if (settings.cpu_clock) {
+    ConfigureParams.System.nCpuFreq = next::MegahertzAt(machine, *settings.cpu_clock);
+  }
   CNF_BOOT &boot = ConfigureParams.Boot;
   if (settings.start_from < next::kStartDevices.size()) {
     boot.nBootDevice = static_cast<BOOT_DEVICE>(At(std::span{next::kStartDevices}, settings.start_from).device);

@@ -866,6 +866,8 @@ void RunMenu(std::optional<PanelId> panel) {
   s_Menu.shown = FileMachine(running, machine::SettingsFileText());
   s_Menu.drives = s_Menu.shown.drives;
   ShowNextSettings(s_Menu.shown, s_Menu.values);
+  // The CPU clocks past those the Pi's ARM keeps up with stay disabled.
+  s_Menu.values.SetRows(Setting::CpuClock, static_cast<int>(next::CpuClocksFor(prvsly_arm_megahertz_max())));
   ShowRomInUse();
   ShowPreviouslySettings();
   // Both password entries open empty.

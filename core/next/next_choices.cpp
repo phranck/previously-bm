@@ -27,6 +27,42 @@ constexpr std::array<Banks, 4> kCubeMemory{{{4, 4, 0, 0}, {16, 0, 0, 0}, {16, 16
 /// A monochrome NeXTstation's, 8 to 32 MB, the cube's first three.
 constexpr std::span<const Banks> kStationMemory = std::span{kCubeMemory}.first(3);
 
+/// How many of `kCpuClocks` Original alone is, the first of them:
+/// `kOriginalCpuClock + 1`, `1`.
+constexpr std::size_t kOriginalAlone = kOriginalCpuClock + 1;
+
+/**
+ * @brief How many of `kCpuClocks` reach a clock, from the first.
+ * @param megahertz The clock, one of the steps' `CpuClock::megahertz`.
+ * @return The step's place plus one; one more than there are steps for a
+ *         clock none of them has, which a `static_assert` rules out where
+ *         this is used.
+ */
+consteval std::size_t ClocksUpTo(int megahertz) {
+  const auto found = std::ranges::find(kCpuClocks, megahertz, &CpuClock::megahertz);
+  return static_cast<std::size_t>(found - kCpuClocks.begin()) + 1;
+}
+
+/// How many of `kCpuClocks` reach a Nitro's clock, `kNitroMegahertz`: `2`,
+/// Original and 40 MHz.
+constexpr std::size_t kUpToNitro = ClocksUpTo(kNitroMegahertz);
+static_assert(kUpToNitro <= kCpuClocks.size(), "a Nitro's clock is one of the steps");
+
+/** @brief How many of `kCpuClocks` a Pi offers from an ARM clock up. */
+struct ClockLimit {
+  unsigned arm_megahertz = 0;  ///< The lowest highest ARM clock it applies to, in megahertz; `0` by default.
+  std::size_t clocks = kOriginalAlone;  ///< How many of `kCpuClocks`, from the first; `kOriginalAlone` by default.
+};
+
+/// The limits, from the fastest ARM down: every step from 2400 MHz, the Pi 5
+/// and the Pi 500; up to a Nitro's clock (`kUpToNitro`) from 1800 MHz, a Pi 4
+/// whose `config.txt` boosts it. A Pi below them, a Pi 4 at 1500 MHz, offers
+/// Original alone (`kOriginalAlone`).
+constexpr std::array<ClockLimit, 2> kClockLimits{{
+    {.arm_megahertz = 2400, .clocks = kCpuClocks.size()},
+    {.arm_megahertz = 1800, .clocks = kUpToNitro},
+}};
+
 }  // namespace
 
 std::optional<std::size_t> MachineOf(Model model, bool turbo, bool color) {
@@ -88,6 +124,35 @@ std::optional<std::size_t> MemorySizeOf(const Machine &machine, const Banks &ban
     return std::nullopt;
   }
   return static_cast<std::size_t>(found - sizes.begin());
+}
+
+int MegahertzAt(const Machine &machine, std::size_t clock) {
+  if (clock == kOriginalCpuClock || clock >= kCpuClocks.size()) {
+    return MegahertzOf(machine);
+  }
+  return At(std::span{kCpuClocks}, clock).megahertz;
+}
+
+std::optional<std::size_t> CpuClockOf(const Machine &machine, int megahertz) {
+  if (megahertz == MegahertzOf(machine)) {
+    return kOriginalCpuClock;
+  }
+  const auto found = std::ranges::find(kCpuClocks, megahertz, &CpuClock::megahertz);
+  if (found == kCpuClocks.end() || megahertz == kOriginalMegahertz) {
+    return std::nullopt;
+  }
+  return static_cast<std::size_t>(found - kCpuClocks.begin());
+}
+
+bool IsCpuClockStep(std::int64_t megahertz) {
+  return megahertz != kOriginalMegahertz &&
+         std::ranges::any_of(kCpuClocks, [megahertz](const CpuClock &clock) { return clock.megahertz == megahertz; });
+}
+
+std::size_t CpuClocksFor(unsigned arm_megahertz) {
+  const auto found =
+      std::ranges::find_if(kClockLimits, [arm_megahertz](const ClockLimit &limit) { return arm_megahertz >= limit.arm_megahertz; });
+  return found == kClockLimits.end() ? kOriginalAlone : found->clocks;
 }
 
 std::size_t MouseSpeedOf(float scale) {

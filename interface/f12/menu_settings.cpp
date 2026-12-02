@@ -368,6 +368,13 @@ void ShowNextSettings(const machine::NextSettings &settings, MenuValues &values)
   values.SetChoice(Setting::Memory, static_cast<int>(ShownMemory(settings)));
   values.SetOn(Setting::Dimension, settings.dimension && At(std::span{next::kMachines}, settings.machine).model != next::Model::Station);
   values.SetChoice(Setting::DimensionMemory, static_cast<int>(ShownDimensionMemory(settings)));
+  // A clock that is none of the steps, as the admin's 33 MHz on a plain
+  // machine, chooses none of them, so any step picked is one to write.
+  if (settings.cpu_clock) {
+    values.SetChoice(Setting::CpuClock, static_cast<int>(*settings.cpu_clock));
+  } else {
+    values.ClearChoice(Setting::CpuClock);
+  }
   for (const SwitchField &on : kSwitches) {
     values.SetOn(on.setting, settings.*on.field);
   }
@@ -391,6 +398,14 @@ machine::NextSettings ChosenNextSettings(const MenuValues &values, const machine
   if (shown.dimension_memory || (chosen.dimension && (chosen.dimension != shown.dimension || chosen.machine != shown.machine)) ||
       dimension_memory != ShownDimensionMemory(shown)) {
     chosen.dimension_memory = dimension_memory;
+  }
+  // A step chosen is written; none chosen leaves the clock as it is, unless
+  // another machine was chosen, which takes its own.
+  const int cpu_clock = values.Choice(Setting::CpuClock);
+  if (cpu_clock != kNoChoice) {
+    chosen.cpu_clock = static_cast<std::size_t>(cpu_clock);
+  } else if (chosen.machine != shown.machine) {
+    chosen.cpu_clock = next::kOriginalCpuClock;
   }
   for (const SwitchField &on : kSwitches) {
     chosen.*on.field = values.On(on.setting);

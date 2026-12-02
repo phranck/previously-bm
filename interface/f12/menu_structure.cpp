@@ -233,14 +233,27 @@ constexpr std::array kKeyboardAndMouse{
             .ticks = kUnmarked,
             .unit = "Mouse"},
 };
-/// How the NeXT runs: its Ethernet, Previous's variable speed, and on a board
-/// that boosts the ARM's 1800 MHz, which the firmware takes as the Pi starts.
+/// The CPU clocks, as the slider's figure says them.
+constexpr std::array kCpuClocks = Words(next::kCpuClocks, &next::CpuClock::name);
+/// Their tick marks.
+constexpr std::array kCpuClockTicks = Words(next::kCpuClocks, &next::CpuClock::tick);
+/// How the NeXT runs: its Ethernet, Previous's variable speed, the CPU clock
+/// while the speed is fixed, its steps past those the Pi keeps up with
+/// disabled (`MenuValues::Rows()`), and on a board that boosts the ARM's
+/// 1800 MHz, which the firmware takes as the Pi starts.
 constexpr std::array kRunning{
     Control{.kind = Kind::Switch,
             .label = "Ethernet Connected",
             .setting = Setting::EthernetConnected,
             .effect = Effect::AtOnce},
     Control{.kind = Kind::Switch, .label = "Variable Speed", .setting = Setting::VariableSpeed, .effect = Effect::RestartsNext},
+    Control{.kind = Kind::Slider,
+            .setting = Setting::CpuClock,
+            .effect = Effect::RestartsNext,
+            .options = kCpuClocks,
+            .ticks = kCpuClockTicks,
+            .unit = "CPU Clock",
+            .enabled = Enabled::FixedSpeed},
     Control{.kind = Kind::Switch,
             .label = "ARM at 1800 MHz",
             .setting = Setting::ArmBoost,

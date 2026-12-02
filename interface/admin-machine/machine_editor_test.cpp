@@ -67,10 +67,10 @@ void TestDrafts() {
             Drafted({.kind = "2", .dimensions = "32,0,0", .memory = "16"}).dimensions == admin::kNoBoards &&
             !Drafted({.kind = "0", .turbo = true, .memory = "16"}).turbo,
         kName, "a draft that asks for what Previous refuses comes back without it");
-  const Machine slow = Drafted({.kind = "1", .mhz = "40", .memory = "16"});
-  Check(slow.mhz == admin::kPlainMhz && prvsly::ValueOf(admin::SettingsOf(admin::Drafted({.kind = "1", .mhz = "40", .memory = "16"})), "System",
-                                                       "nCpuFreq") == "25",
-        kName, "the faster clock needs the board it belongs to");
+  const admin::SettledMachine plain_at_nitro = admin::Drafted({.kind = "1", .mhz = "40", .memory = "16"});
+  Check(plain_at_nitro.Get().mhz == admin::kNitroMhz && prvsly::ValueOf(admin::SettingsOf(plain_at_nitro), "System", "nCpuFreq") == "40" &&
+            !admin::Describe(admin::SettingsOf(plain_at_nitro)).nitro,
+        kName, "the F12 menu's 40 MHz without a turbo board stays, and is no Nitro");
   const Machine cube = Drafted({.kind = "1", .colour = true, .memory = "64"});
   const Machine computer = Drafted({.kind = "0", .turbo = true, .memory = "16"});
   Check(!cube.colour && cube.banks == Banks{16, 16, 16, 16} && computer.banks == Banks{16, 0, 0, 0}, kName,

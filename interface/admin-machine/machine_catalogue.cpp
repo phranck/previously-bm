@@ -114,11 +114,11 @@ SettledMachine Settle(const Machine &machine) {
   // The clock and the DSP are what Previous does not check against the machine
   // at start; its own dialog writes all three afresh whenever the type or a
   // board changes, so a machine holding one it is not offered gets its own.
-  // A step of the F12 menu's CPU clock (`next::kCpuClocks`) that is none of
-  // `kClocks` stays, as the admin would otherwise undo it with any other
-  // change; 40 MHz follows the turbo board as the Nitro's clock.
-  const bool menu_step = next::IsCpuClockStep(machine.mhz) && !Holds(kClocks, machine.mhz);
-  if (!Holds(ClocksFor(settled.turbo), machine.mhz) && !menu_step) {
+  // Every step of the F12 menu's CPU clock (`next::kCpuClocks`) stays, 40 MHz
+  // without a turbo board included, as the admin would otherwise undo the
+  // menu's choice with any other change. A turbo board at 40 MHz is still
+  // what Previous takes for a Nitro.
+  if (!Holds(ClocksFor(settled.turbo), machine.mhz) && !next::IsCpuClockStep(machine.mhz)) {
     settled.mhz = DefaultClock(settled.turbo);
   }
   for (std::size_t board = 0; board < kDimensionBoards; ++board) {

@@ -163,6 +163,12 @@ inline constexpr int kTurboMegahertz = 33;
 /// `MegahertzOf()`: `0`.
 inline constexpr int kOriginalMegahertz = 0;
 
+/// A Nitro's clock in megahertz, `40`: a Turbo at it is a Nitro, as Previous
+/// maps the Nitro's cache controller for it (`memory.c`). It is the slowest
+/// step of `kCpuClocks` above Original, and the admin's fastest clock
+/// (`admin::kNitroMhz`).
+inline constexpr int kNitroMegahertz = 40;
+
 /** @brief One of the processor clocks the menu offers. */
 struct CpuClock {
   std::string_view name{};  ///< What the menu calls it, as `"60 MHz"`; empty by default.
@@ -173,12 +179,12 @@ struct CpuClock {
 };
 
 /// The clocks, slowest to fastest: the machine's own, Original, and then
-/// fixed steps above every machine's own. A Turbo at 40 MHz is a Nitro, as
-/// Previous maps the Nitro's cache controller for it (`memory.c`). How many
-/// of them a Pi offers depends on its ARM clock (`CpuClocksFor()`).
+/// fixed steps above every machine's own, the first a Nitro's
+/// (`kNitroMegahertz`). How many of them a Pi offers depends on its ARM clock
+/// (`CpuClocksFor()`).
 inline constexpr std::array<CpuClock, 5> kCpuClocks{{
     {.name = "Original", .tick = "Orig"},
-    {.name = "40 MHz", .tick = "40", .megahertz = 40},
+    {.name = "40 MHz", .tick = "40", .megahertz = kNitroMegahertz},
     {.name = "50 MHz", .tick = "50", .megahertz = 50},
     {.name = "60 MHz", .tick = "60", .megahertz = 60},
     {.name = "80 MHz", .tick = "80", .megahertz = 80},

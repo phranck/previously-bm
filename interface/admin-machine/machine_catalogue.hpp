@@ -73,9 +73,11 @@ enum class MachineType : std::int64_t {
   return static_cast<std::int64_t>(MachineType::kUnknown);
 }
 
-/// The clock Previous takes for a Nitro, in megahertz: `40`. Only a turbo
-/// board runs at it, and the file has no setting for a Nitro besides.
-inline constexpr std::int64_t kNitroMhz = 40;
+/// The clock Previous takes for a Nitro, in megahertz: `next::kNitroMegahertz`,
+/// `40`. The admin offers it to a turbo board only, and a turbo board at it is
+/// a Nitro, as the file has no setting for a Nitro besides. A machine without
+/// one keeps it where the F12 menu chose it (`Settle()`), and is no Nitro.
+inline constexpr std::int64_t kNitroMhz = next::kNitroMegahertz;
 /// What a machine without a turbo board runs at where nothing else was
 /// chosen, in megahertz: `next::kPlainMegahertz`, `25`.
 inline constexpr std::int64_t kPlainMhz = next::kPlainMegahertz;

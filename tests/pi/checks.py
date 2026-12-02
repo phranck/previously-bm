@@ -937,9 +937,10 @@ QUESTION_ENTRIES = (testloop.ENTRY_RESTART_NEXT, testloop.ENTRY_RESTART_PREVIOUS
 # How long the menu-keys check waits for the menu's picture to change or to come back, in seconds: `60`, as a
 # screenshot of a slow NeXT takes up to a minute (#205).
 PICTURE_WAIT_SECONDS = 60
-# How far the pointer may lie off a panel's close button when the menu-keys check clicks it, in pixels, across and
-# down: `4`, inside the button's 15 pixels (--window-button in design/kit/base.css) from its middle.
-CLOSE_BUTTON_SLACK = (4, 4)
+# How far the pointer may lie off what the menu-keys check clicks in a panel, its close button or a part of it another
+# panel leaves uncovered, in pixels, across and down: `4`, inside the button's 15 pixels (--window-button in
+# design/kit/base.css) from its middle.
+CLICK_SLACK = (4, 4)
 
 # The measured mockup the F12 menu is drawn after, whose Info panel's rows of lamps and load chart the info-lamps check
 # reads the lamps' boxes from (docs/f12-mockup/README.md).
@@ -3144,23 +3145,57 @@ def changed_steady_picture(host, before, what):
     return steady_picture(host)
 
 
+def uncovered_middle(back, front):
+    """The middle of the largest part of the panel whose frame is BACK that the panel whose frame is FRONT leaves
+    uncovered, below BACK's title bar (title_bar_bottom()), as (x, y): the strips of BACK above, below, left and right
+    of FRONT. None where no strip is wider and taller than CLICK_SLACK reaches on both sides of its middle."""
+    left, _, right, bottom = back
+    top = title_bar_bottom(back)
+    strips = ((left, top, right, min(front[1], bottom)), (left, max(front[3], top), right, bottom),
+              (left, top, min(front[0], right), bottom), (max(front[2], left), top, right, bottom))
+    reach_x, reach_y = (2 * slack + 1 for slack in CLICK_SLACK)
+    fitting = [strip for strip in strips if strip[2] - strip[0] >= reach_x and strip[3] - strip[1] >= reach_y]
+    if not fitting:
+        return None
+    largest = max(fitting, key=lambda strip: (strip[2] - strip[0]) * (strip[3] - strip[1]))
+    return (largest[0] + largest[2]) // 2, (largest[1] + largest[3]) // 2
+
+
+def title_bar_bottom(frame):
+    """The row below the title bar, its shadow included, of the F12 menu's panel whose frame is FRAME, (left, top,
+    right, bottom), as TitleBarOf() in interface/nextstep/window.cpp puts it, from the kit's measures
+    (screens.kit_pixels())."""
+    return (frame[1] + screens.kit_pixels("frame-line") + screens.kit_pixels("title-ledge")
+            + screens.kit_pixels("title-bar") + screens.kit_pixels("title-shadow"))
+
+
+def require_same_in(first, second, boxes, tips, folder, what):
+    """require_same() inside each of BOXES."""
+    for box in boxes:
+        require_same(first, second, box, tips, folder, what)
+
+
 def check_key_window(host):
-    """Two of the F12 menu's panels on HOST open at once, the key window in front, with the keyboard and the mouse.
+    """Two of the F12 menu's panels on HOST open at once, the key window in front, with the keyboard and the mouse,
+    wherever the panels stand.
 
     The menu is opened alone with its pointer home (open_menu_with_pointer_home()) and Startup opened with the keys
     (testloop.keys_to_open()): the picture ALONE. A click on Machine... opens the Machine panel in front of it, and
     Escape closes the Machine panel and leaves Startup the key window, its entry lit: ALONE again. Escape closes
-    Startup, Up lights Machine... and Return opens the Machine panel alone: MACHINE, which has to be what the click
-    showed. A click on Startup... brings Startup to the front over it: Startup has to be as in ALONE and the strip of
-    the Machine panel below it as in MACHINE. A click into that strip brings the Machine panel to the front and does
-    nothing else, as NeXTSTEP's first click into a window that is not the key window: MACHINE again. A click on its close
-    button closes it and leaves Startup the key window: ALONE again. Escapes close the menu (escape_until_closed()).
-    Each comparison leaves the pointer's boxes out (require_same()). Both panels have to stand where their top edges
-    meet, the Machine panel the taller, as the layout puts them (docs/f12-mockup/layout.json). Returns the part of the
-    menu-keys line that says so. Raises CheckFailed where a picture does not change, differs or does not come back. The
-    pictures are files in a folder of their own, which stays only where a step failed."""
+    Startup, Up lights Machine... and Return opens the Machine panel alone: MACHINE, whose panel and menu have to be
+    what the click showed. A click on Startup... brings Startup to the front over it: Startup and the menu have to be as
+    in ALONE. A click into the part of the Machine panel Startup leaves uncovered (uncovered_middle()) brings the
+    Machine panel to the front and does nothing else, as NeXTSTEP's first click into a window that is not the key
+    window: its panel and the menu as in MACHINE. A click on its close button closes it and leaves Startup the key
+    window: ALONE again. Escapes close the menu (escape_until_closed()). Only the panel in front and the menu are
+    compared where the other panel may show beside it, and each comparison leaves the pointer's boxes out
+    (require_same()). Returns the part of the menu-keys line that says so. Raises CheckFailed where a panel is not
+    found, where Startup leaves too little of the Machine panel uncovered to click into, and where a picture does not
+    change, differs or does not come back. The pictures are files in a folder of their own, which stays only where a
+    step failed."""
     folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % "key-window")
     home = (0, 0)
+    menu_box = screens.menu_region()
     open_menu_with_pointer_home(host)
     menu = steady_picture(host)
     press_keys(host, testloop.keys_to_open(testloop.ENTRY_STARTUP))
@@ -3177,24 +3212,21 @@ def check_key_window(host):
     press_keys(host, [testloop.USAGE_UP, testloop.USAGE_RETURN])
     machine = changed_steady_picture(host, alone, "the Machine panel alone")
     frame = panel_frame(machine)
-    if startup is None or frame is None or frame[:3] != startup[:3] or frame[3] <= startup[3]:
-        raise CheckFailed("the Startup panel at %s and the Machine panel at %s do not stand at one top edge, the Machine "
-                          "panel the taller, as the layout puts them" % (startup, frame))
-    require_same(over, machine, whole, [machine_entry], folder,
-                 "the Machine panel a click on its entry opened over Startup is not the one Return opens alone")
+    into_target = None if startup is None or frame is None else uncovered_middle(frame, startup)
+    if into_target is None:
+        raise CheckFailed("the Startup panel at %s leaves too little of the Machine panel at %s uncovered to click into"
+                          % (startup, frame))
+    require_same_in(over, machine, [frame, menu_box], [machine_entry], folder,
+                    "the Machine panel a click on its entry opened over Startup is not the one Return opens alone")
     startup_entry = click_at(host, screens.menu_entry_middle(testloop.ENTRY_STARTUP), folder)
     behind = changed_steady_picture(host, machine, "Startup over the Machine panel")
-    require_same(alone, behind, startup, [home, startup_entry], folder,
-                 "Startup brought to the front over the Machine panel is not as it is alone")
-    strip = (frame[0], startup[3], frame[2], frame[3])
-    require_same(machine, behind, strip, [machine_entry, startup_entry], folder,
-                 "the Machine panel behind Startup is not drawn as it is in front below Startup")
-    strip_middle = ((strip[0] + strip[2]) // 2, (strip[1] + strip[3]) // 2)
-    into = click_at(host, strip_middle, folder)
-    require_same(machine, changed_steady_picture(host, behind, "the Machine panel brought to the front"), whole,
-                 [machine_entry, into], folder,
-                 "a first click into the Machine panel behind Startup did more than bring it to the front")
-    closed = click_at(host, close_button_middle(frame), folder, CLOSE_BUTTON_SLACK)
+    require_same_in(alone, behind, [startup, menu_box], [home, machine_entry, startup_entry], folder,
+                    "Startup brought to the front over the Machine panel is not as it is alone")
+    into = click_at(host, into_target, folder, CLICK_SLACK)
+    require_same_in(machine, changed_steady_picture(host, behind, "the Machine panel brought to the front"),
+                    [frame, menu_box], [machine_entry, startup_entry, into], folder,
+                    "a first click into the Machine panel behind Startup did more than bring it to the front")
+    closed = click_at(host, close_button_middle(frame), folder, CLICK_SLACK)
     require_same(alone, changed_steady_picture(host, machine, "Startup after the close button"), whole, [home, closed],
                  folder, "the Machine panel's close button did not close it and leave Startup the key window")
     escape_until_closed(host)

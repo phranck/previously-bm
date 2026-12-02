@@ -125,15 +125,25 @@ def layout_pixel(value):
     return math.floor(value + HALF)
 
 
+def layout_menu():
+    """The F12 menu's part of LAYOUT_FILE: its frame and its entries' boxes, (left, top, width, height) each."""
+    with open(LAYOUT_FILE, encoding="utf-8") as layout_file:
+        return json.load(layout_file)["menu"]
+
+
+def menu_region():
+    """The F12 menu as a region (left, top, right, bottom, right and bottom excluded): its frame in LAYOUT_FILE, where
+    the menu stands at every size of the picture."""
+    left, top, width, height = layout_menu()["frame"]
+    return (layout_pixel(left), layout_pixel(top), layout_pixel(left + width), layout_pixel(top + height))
+
+
 def menu_title_region():
     """The F12 menu's title bar as a region (left, top, right, bottom, right and bottom excluded): the menu's frame in
     LAYOUT_FILE from its top to the top of its first entry, so the region follows the menu's width wherever the
     mockup changes it."""
-    with open(LAYOUT_FILE, encoding="utf-8") as layout_file:
-        menu = json.load(layout_file)["menu"]
-    left, top, width, _ = menu["frame"]
-    first_entry_top = menu["entries"][0][1]
-    return [layout_pixel(left), layout_pixel(top), layout_pixel(left + width), layout_pixel(first_entry_top)]
+    left, top, right, _ = menu_region()
+    return [left, top, right, layout_pixel(layout_menu()["entries"][0][1])]
 
 
 def kit_pixels(name):
@@ -146,8 +156,7 @@ def kit_pixels(name):
 def menu_entry_middle(entry):
     """The middle of the F12 menu's entry ENTRY, its row in LAYOUT_FILE, as (x, y) in the menu's picture, where the menu
     stands at every size of the picture. An entry above Cooling... stands in that row on every board."""
-    with open(LAYOUT_FILE, encoding="utf-8") as layout_file:
-        left, top, width, height = json.load(layout_file)["menu"]["entries"][entry]
+    left, top, width, height = layout_menu()["entries"][entry]
     return layout_pixel(left + width / 2), layout_pixel(top + height / 2)
 
 

@@ -2613,6 +2613,10 @@ class MenuKeysTest(unittest.TestCase):
 KEY_WINDOW_PICTURE = (800, 600)
 STARTUP_FRAME = (126, 8, 754, 322)
 MACHINE_FRAME = (126, 8, 754, 458)
+# The frames of Startup and of the Machine panel at the places next4's and next5's settings files held (2026-12-03).
+NEXT4_STARTUP_FRAME = (206, 80, 834, 394)
+NEXT4_MACHINE_FRAME = (204, 15, 832, 582)
+NEXT5_MACHINE_FRAME = (340, 40, 968, 581)
 # The pictures check_key_window() takes in turn once each has changed: Startup alone, the Machine panel over it, Startup
 # after Escape, the Machine panel alone, Startup over it, the Machine panel in front again, Startup after the close
 # button.
@@ -2668,31 +2672,43 @@ class KeyWindowTest(unittest.TestCase):
         text = self.run_check()
         alone, over, escaped, machine, behind, front, closed = KEY_WINDOW_PICTURES
         whole = (0, 0) + KEY_WINDOW_PICTURE
-        strip = (MACHINE_FRAME[0], STARTUP_FRAME[3], MACHINE_FRAME[2], MACHINE_FRAME[3])
-        self.assertEqual(self.compared, [((alone, whole), (escaped, whole)), ((over, whole), (machine, whole)),
-                                         ((alone, STARTUP_FRAME), (behind, STARTUP_FRAME)),
-                                         ((machine, strip), (behind, strip)), ((machine, whole), (front, whole)),
+        menu = screens.menu_region()
+        self.assertEqual(self.compared, [((alone, whole), (escaped, whole)),
+                                         ((over, MACHINE_FRAME), (machine, MACHINE_FRAME)), ((over, menu), (machine, menu)),
+                                         ((alone, STARTUP_FRAME), (behind, STARTUP_FRAME)), ((alone, menu), (behind, menu)),
+                                         ((machine, MACHINE_FRAME), (front, MACHINE_FRAME)), ((machine, menu), (front, menu)),
                                          ((alone, whole), (closed, whole))])
         self.assertEqual(self.pressed, [testloop.keys_to_open(testloop.ENTRY_STARTUP), testloop.USAGE_ESCAPE,
                                         testloop.USAGE_ESCAPE, [testloop.USAGE_UP, testloop.USAGE_RETURN],
                                         "escape until closed"])
         self.assertEqual(self.clicked, [(screens.menu_entry_middle(testloop.ENTRY_MACHINE), checks.POINTER_SLACK),
                                         (screens.menu_entry_middle(testloop.ENTRY_STARTUP), checks.POINTER_SLACK),
-                                        (((strip[0] + strip[2]) // 2, (strip[1] + strip[3]) // 2), checks.POINTER_SLACK),
-                                        (checks.close_button_middle(MACHINE_FRAME), checks.CLOSE_BUTTON_SLACK)])
+                                        (checks.uncovered_middle(MACHINE_FRAME, STARTUP_FRAME), checks.CLICK_SLACK),
+                                        (checks.close_button_middle(MACHINE_FRAME), checks.CLICK_SLACK)])
         self.assertIn("Startup and Machine open at once", text)
         self.assertFalse(os.path.exists(self.folder))
 
     def test_a_first_click_that_does_more_than_bring_the_panel_to_the_front_fails_and_keeps_the_pictures(self):
-        self.differing = 5
+        self.differing = 6
         with self.assertRaisesRegex(checks.CheckFailed, "a first click into the Machine panel behind Startup did more"):
             self.run_check()
         self.assertTrue(os.path.isdir(self.folder))
 
-    def test_panels_that_do_not_stand_as_the_layout_puts_them_fail(self):
-        moved = (MACHINE_FRAME[0] + 1,) + MACHINE_FRAME[1:]
-        with self.assertRaisesRegex(checks.CheckFailed, "do not stand at one top edge"):
-            self.run_check((STARTUP_FRAME, moved))
+    def test_a_machine_panel_startup_covers_fails(self):
+        with self.assertRaisesRegex(checks.CheckFailed, "leaves too little of the Machine panel"):
+            self.run_check((MACHINE_FRAME, MACHINE_FRAME))
+
+    def test_the_click_into_the_panel_behind_aims_at_the_largest_part_left_uncovered_below_its_title_bar(self):
+        self.assertEqual(checks.uncovered_middle(MACHINE_FRAME, STARTUP_FRAME), (440, 390))
+        # next4: Startup leaves strips of 2 pixels at the left, 1 at the right, the part above it below the title bar,
+        # and the part below it, the largest.
+        self.assertEqual(checks.uncovered_middle(NEXT4_MACHINE_FRAME, NEXT4_STARTUP_FRAME), (518, 488))
+        # next5: Startup covers the Machine panel's top left; the part below Startup is larger than the one beside it.
+        self.assertEqual(checks.uncovered_middle(NEXT5_MACHINE_FRAME, STARTUP_FRAME), (654, 451))
+        # A panel in front that leaves only the title bar uncovered leaves nothing to click into.
+        title_bar_bottom = checks.title_bar_bottom(MACHINE_FRAME)
+        self.assertIsNone(checks.uncovered_middle(MACHINE_FRAME, (MACHINE_FRAME[0], title_bar_bottom) + MACHINE_FRAME[2:]))
+        self.assertEqual(title_bar_bottom, 8 + 1 + 1 + 19 + 2)
 
     def test_the_close_button_s_middle_is_where_the_kernel_draws_it(self):
         # CloseButtonOf() in interface/nextstep/window.cpp: the bar 2 in from the frame (frame line and ledge), the

@@ -76,7 +76,9 @@ enum class Effect : std::uint8_t {
 
 /** @brief What a control is, and so how it is drawn and used. */
 enum class Kind : std::uint8_t {
-  /// A field that shows a value, as `nx-field` draws it; it takes no focus.
+  /// A value shown, as `nx-field` draws it, or as a row of lamps (`nx-leds`)
+  /// or a chart of them (`nx-chart`) where the layout has one for it; it
+  /// takes no focus.
   Reading,
   /// A switch, on or off; Space turns it over.
   Switch,

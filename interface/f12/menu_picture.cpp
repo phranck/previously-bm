@@ -19,6 +19,7 @@
 #include "interface/nextstep/field.hpp"
 #include "interface/nextstep/frame.hpp"
 #include "interface/nextstep/group.hpp"
+#include "interface/nextstep/leds.hpp"
 #include "interface/nextstep/list.hpp"
 #include "interface/nextstep/menu.hpp"
 #include "interface/nextstep/pictures.hpp"
@@ -30,6 +31,7 @@
 #include "interface/nextstep/two_state.hpp"
 #include "interface/nextstep/window.hpp"
 
+#include "prvsly_kit_meters.hpp"
 #include "prvsly_kit_pictures.hpp"
 #include "prvsly_kit_tokens.hpp"
 
@@ -434,6 +436,55 @@ void DrawEntryPart(Canvas &canvas, const Scene &scene, const Part &part) {
 }
 
 /**
+ * @brief Draws a row of lamps: its sunken field, as many lamps lit from the
+ *        left as the share its value gives, and the figure the value reads
+ *        at the right of its box, as `nx-leds` does.
+ * @param canvas Where.
+ * @param scene The texts.
+ * @param part The row.
+ */
+void DrawLedsPart(Canvas &canvas, const Scene &scene, const Part &part) {
+  nextstep::DrawLampField(canvas, Snapped(part.box));
+  const std::optional<double> share = At(std::span{scene.texts->shares}, static_cast<std::size_t>(part.setting));
+  const int count = static_cast<int>(part.boxes.size());
+  const int lit = share ? nextstep::LitLamps(*share, count) : 0;
+  for (int place = 0; place < count; ++place) {
+    nextstep::DrawLamp(canvas, Snapped(At(part.boxes, static_cast<std::size_t>(place))), nextstep::RowLamp(place, count, lit));
+  }
+  DrawWords(canvas, part.caption, {.text = ReadingOf(scene, part), .align = Align::Right});
+}
+
+/**
+ * @brief Draws the load's chart: its sunken field, and a column of lamps for
+ *        each of the latest samples, the newest at the right, lit as high as
+ *        the sample is of the top, which is the cores' count or the highest
+ *        sample above it, as the admin's Activity window draws it.
+ * @param canvas Where.
+ * @param scene The texts: the samples and the cores.
+ * @param part The chart, its lamps `kit::kChartLamps` a column.
+ */
+void DrawChartPart(Canvas &canvas, const Scene &scene, const Part &part) {
+  nextstep::DrawLampField(canvas, Snapped(part.box));
+  const std::size_t lamps = static_cast<std::size_t>(kit::kChartLamps);
+  const std::size_t columns = part.boxes.size() / lamps;
+  const std::span<const std::optional<double>> history = scene.texts->load_history;
+  const std::span<const std::optional<double>> shown = history.last(std::min(columns, history.size()));
+  const double cores = static_cast<double>(scene.texts->load_cores);
+  const nextstep::ChartScale scale{.top = cores > 0.0 ? nextstep::ChartTop(shown, cores) : 0.0,
+                                   .warm = cores * kit::kLoadWarmShare,
+                                   .hot = cores};
+  // The samples stand at the right, so the columns left of the oldest are empty.
+  const std::size_t empty = columns - shown.size();
+  for (std::size_t column = 0; column < columns; ++column) {
+    const std::optional<double> value = column < empty ? std::nullopt : At(shown, column - empty);
+    for (std::size_t place = 0; place < lamps; ++place) {
+      nextstep::DrawLamp(canvas, Snapped(At(part.boxes, (column * lamps) + place)),
+                         nextstep::ChartLamp(static_cast<int>(place), kit::kChartLamps, value, scale));
+    }
+  }
+}
+
+/**
  * @brief Draws the Info panel's portrait: its well, the drawing of the board
  *        Previously runs on, and Previously's version as its caption.
  * @param canvas Where.
@@ -621,9 +672,14 @@ void DrawPart(Canvas &canvas, const Scene &scene, const Part &part) {
         nextstep::DrawFocusRing(canvas, Snapped(part.box));
       }
       break;
-    case PartKind::RowLabel:
-      DrawWords(canvas, part.box, {.text = part.text, .style = bold, .align = Align::Right});
+    case PartKind::RowLabel: {
+      // In the middle of its box, as a name stands beside a row of lamps
+      // taller than a line, or beside a chart.
+      Box line = part.box;
+      line.top += (part.box.height - static_cast<float>(kit::kLine)) / static_cast<float>(nextstep::kSides);
+      DrawWords(canvas, line, {.text = part.text, .style = bold, .align = Align::Right});
       break;
+    }
     case PartKind::Label:
       DrawWords(canvas, part.box, {.text = part.text, .style = bold});
       break;
@@ -638,6 +694,12 @@ void DrawPart(Canvas &canvas, const Scene &scene, const Part &part) {
       break;
     case PartKind::Portrait:
       DrawPortraitPart(canvas, scene, part);
+      break;
+    case PartKind::Leds:
+      DrawLedsPart(canvas, scene, part);
+      break;
+    case PartKind::Chart:
+      DrawChartPart(canvas, scene, part);
       break;
     case PartKind::Icon:
     case PartKind::Name:

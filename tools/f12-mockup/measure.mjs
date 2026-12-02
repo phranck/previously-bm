@@ -16,6 +16,8 @@
 // sample in each that the kernel fills in, the admin's unclaimed and claimed.
 // The menu's entries come with their words, a slider with its unit, its
 // steps' figures and its tick marks, and a list with its rows' first words.
+// A row of lamps (nx-leds) and a chart of them (nx-chart) come with the box
+// of every lamp, so the kernel lights them where WebKit placed them.
 // Each part is told by its class, and a part that shows or changes a
 // value by its data-f12 attribute: a Setting's name, a Setting and an
 // option's index ("Output:1"), or an Action's name; a thing on a shelf by
@@ -88,6 +90,18 @@ const parts = (selector) => page.evaluate((selector) => {
       // network's name.
       add({ kind: 'list', box: box(element), key: options.dataset.f12 ?? '', content: box(options),
             rows: [...options.children].map(box), words: [...options.children].map((row) => text(row.firstElementChild ?? row)) });
+    } else if (element.matches('nx-leds')) {
+      // A row of lamps: its sunken field as its box, each lamp's box from the
+      // left, and its figure beside it with its words.
+      add({ kind: 'leds', box: box(element.querySelector('.lamps')), key, text: text(element.querySelector('.says')),
+            lamps: [...element.querySelectorAll('.led')].map(box), caption: box(element.querySelector('.says')) });
+    } else if (element.matches('nx-chart')) {
+      // A chart: its sunken field as its box, and every lamp's box, column by
+      // column from the left, each column's from the bottom.
+      const columns = [...element.querySelectorAll('.column')];
+      const lamps = columns.flatMap((column) => [...column.querySelectorAll('.led')]
+        .sort((one, other) => other.getBoundingClientRect().y - one.getBoundingClientRect().y));
+      add({ kind: 'chart', box: box(element.querySelector('.field')), key, lamps: lamps.map(box) });
     } else if (element.matches('nx-field')) {
       add({ kind: 'reading', box: box(element), key, text: text(element) });
     } else if (element.matches('nx-row > label, .pair > b')) {

@@ -10,6 +10,7 @@
 #include "interface/admin-board/fixed_board.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -36,6 +37,8 @@ constexpr std::uint64_t kDaySeconds = 24 * kHourSeconds;
 constexpr std::uint64_t kDecimalBase = 10;
 /// The hexadecimal digits in the firmware's raw power bits: `8`.
 constexpr unsigned kPowerDigits = 8;
+/// A whole share in per cent: `100`, which a core's share is out of.
+constexpr double kWholePercent = 100.0;
 
 /**
  * @brief Makes a line from typed parts.
@@ -101,6 +104,26 @@ void LiveReadings::Put(LiveId id, const TextLine &text) {
   ++m_nRevision;
 }
 
+void LiveReadings::PutShare(std::size_t core, std::optional<double> share) {
+  std::optional<double> &current = At(std::span{m_Shares}, core);
+  if (current == share) {
+    return;
+  }
+  current = share;
+  ++m_nRevision;
+}
+
+void LiveReadings::PushLoad(double now, const std::optional<admin::LoadReading> &load) {
+  m_nLoadCores = load ? load->cores : 0;
+  if (now < m_NextLoadPush) {
+    return;
+  }
+  m_NextLoadPush = now + admin::kLoadSampleSeconds;
+  std::shift_left(m_LoadHistory.begin(), m_LoadHistory.end(), 1);
+  m_LoadHistory.back() = load ? std::optional<double>{load->one} : std::nullopt;
+  ++m_nRevision;
+}
+
 void LiveReadings::Update(double now) {
   if (!Due(now)) {
     return;
@@ -132,7 +155,9 @@ void LiveReadings::Update(double now) {
         line << Fixed{.value = load->one, .decimals = kLoadDecimals} << " / " << Fixed{.value = load->five, .decimals = kLoadDecimals} << " / "
              << Fixed{.value = load->fifteen, .decimals = kLoadDecimals};
       }) : Unavailable());
+  PushLoad(now, load);
   for (std::size_t core = 0; core < admin::kCoresMax; ++core) {
+    PutShare(core, cores && core < cores->count ? std::optional<double>{cores->percent.at(core) / kWholePercent} : std::nullopt);
     const LiveId id = static_cast<LiveId>(static_cast<std::size_t>(LiveId::Core0) + core);
     Put(id, cores && core < cores->count ? Line([&](TextLine &line) { line << Fixed{.value = cores->percent.at(core), .decimals = kShareDecimals} << " %"; })
                                          : Unavailable());
@@ -168,5 +193,11 @@ void UpdateLiveReadings(double now) { s_Readings.Update(now); }
 std::uint32_t LiveReadingsRevision() { return s_Readings.Revision(); }
 
 const TextLine &LiveReadingText(LiveId id) { return s_Readings.Text(id); }
+
+std::optional<double> LiveCoreShare(std::size_t core) { return s_Readings.CoreShare(core); }
+
+std::span<const std::optional<double>, kLoadColumns> LiveLoadHistory() { return s_Readings.LoadHistory(); }
+
+std::size_t LiveLoadCores() { return s_Readings.LoadCores(); }
 
 }  // namespace prvsly::f12

@@ -29,6 +29,8 @@
 #include "interface/nextstep/canvas.hpp"
 
 #include <array>
+#include <cstddef>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -44,6 +46,18 @@ struct MenuTexts {
   /// to, such as how the admin password's request stands under its first
   /// entry. An empty one shows the mockup's words, all empty by default.
   std::array<std::string_view, kSettings> notes{};
+  /// Each core's share of the last interval, from `0` to `1`, by the
+  /// `Setting` of the row of lamps that shows it (`Setting::Core0` to
+  /// `Setting::Core3`); none lights no lamp, and none is the default.
+  std::array<std::optional<double>, kSettings> shares{};
+  /// The load's samples, which its chart shows a column each, the oldest
+  /// first and the newest at the right; none where none was taken. None by
+  /// default, which lights no lamp.
+  std::span<const std::optional<double>> load_history{};
+  /// How many cores the load is read against: the least the load chart's top
+  /// stands for, its lamps orange above `kit::kLoadWarmShare` of them and red
+  /// above them all. `0`, the default, lights no lamp of the chart.
+  std::size_t load_cores = 0;
   /// The disk in each drive of the Disks panel's list, by row; a row past
   /// these, or an empty one, says `"empty"`. None by default.
   std::span<const std::string_view> drive_disks{};

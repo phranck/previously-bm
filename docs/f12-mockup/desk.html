@@ -43,6 +43,14 @@
      a row of its own, the grid's gap above and below it in place of its
      margin. */
   .fields > .note, .fields > .buttons { grid-column: 2; margin: 0; }
+  /* A chart's label stands at the chart's top, as Activity Monitor's does
+     (app.css's nx-row.charted), rather than in the middle of the chart and
+     its figures. */
+  .fields > nx-row.charted > label { align-self: start; }
+  /* A column of readings beside a taller one keeps its rows at the top, a
+     reading gap apart, rather than spreading them down the taller one's
+     height. */
+  .columns > .fields { align-content: start; }
 
   /* The drives as a selection list, each with the disk that is in it. */
   .disks { display: grid; grid-template-columns: 230px 1fr; gap: 12px; }
@@ -135,12 +143,15 @@
         <nx-row><label>Card</label><nx-field data-f12="CardSpace">20000 / 30000 MB free, 33 % used</nx-field></nx-row>
         <nx-row><label>Uptime</label><nx-field data-f12="Uptime">1d 01:01:01</nx-field></nx-row>
       </div>
+      <!-- The load and the cores as Activity Monitor draws them (#731): the
+           load as the kit's chart with its figures under it, each core as
+           the kit's row of lamps with its share beside it. -->
       <div class="fields">
-        <nx-row><label>Load</label><nx-field data-f12="LoadAverage">0.32 / 0.07 / 0.02</nx-field></nx-row>
-        <nx-row><label>Core 0</label><nx-field data-f12="Core0">100 %</nx-field></nx-row>
-        <nx-row><label>Core 1</label><nx-field data-f12="Core1">100 %</nx-field></nx-row>
-        <nx-row><label>Core 2</label><nx-field data-f12="Core2">50 %</nx-field></nx-row>
-        <nx-row><label>Core 3</label><nx-field data-f12="Core3">25 %</nx-field></nx-row>
+        <nx-row class="charted"><label>Load</label><div class="charted-reading"><nx-chart data-f12="LoadAverage"></nx-chart><nx-field data-f12="LoadAverage">0.32 / 0.07 / 0.02</nx-field></div></nx-row>
+        <nx-row><label>Core 0</label><nx-leds data-f12="Core0"></nx-leds></nx-row>
+        <nx-row><label>Core 1</label><nx-leds data-f12="Core1"></nx-leds></nx-row>
+        <nx-row><label>Core 2</label><nx-leds data-f12="Core2"></nx-leds></nx-row>
+        <nx-row><label>Core 3</label><nx-leds data-f12="Core3"></nx-leds></nx-row>
         <nx-row><label>Emulator</label><nx-field data-f12="EmulatorActivity">100 %, 128 MB</nx-field></nx-row>
       </div>
     </div>
@@ -708,6 +719,33 @@ const followBootScreen = () => {
 };
 bootScreen.addEventListener("change", followBootScreen);
 followBootScreen();
+
+/* --- the Info panel's lamps ------------------------------------------------ */
+
+/* Each core's busy share as a row of lamps, its figure beside it in the room
+   of the widest it says, as Activity Monitor draws them
+   (admin/interface/app/activity.js). */
+for (const [key, percent] of [["Core0", 100], ["Core1", 100], ["Core2", 50], ["Core3", 25]]) {
+  const meter = document.querySelector(`nx-leds[data-f12="${key}"]`);
+  meter.widest = "100 %";
+  meter.value = percent;
+  meter.says = `${percent} %`;
+}
+/* The one-minute load of a board of four cores as Activity Monitor charts it:
+   the top at the cores, orange from LOAD_WARM_SHARE of them and red above
+   all of them (chartActivity() in admin/interface/app/activity.js, whose
+   share the kernel reads at its build). The sample is a NeXTSTEP start
+   settling down to the reading's figure. */
+const LOAD_CORES = 4;
+const load = document.querySelector('nx-chart[data-f12="LoadAverage"]');
+load.floor = LOAD_CORES;
+load.grows = true;
+load.warm = LOAD_CORES * 0.7;
+load.hot = LOAD_CORES;
+for (const one of [0.4, 1.1, 2.0, 2.9, 3.5, 3.8, 3.6, 3.1, 2.6, 2.2, 1.9, 1.6, 1.4, 1.3, 1.2, 1.1, 1.0, 1.0, 0.9, 0.9,
+                   0.8, 0.8, 0.7, 0.7, 0.6, 0.6, 0.5, 0.5, 0.5, 0.4, 0.4, 0.4, 0.3, 0.3, 0.3, 0.32]) {
+  load.push(one);
+}
 
 /* --- one panel at a time, and the keyboard --------------------------------- */
 

@@ -1,7 +1,8 @@
 #
 # The menu's kit, generated out of the files of admin/web as four headers in
 # build/generated/: its values (kit_tokens.py), its edges (kit_edges.py),
-# its pictures (kit_pictures.py) and its face (kit_faces.py). With them
+# its pictures (kit_pictures.py) and its face (kit_faces.py), and the numbers
+# its lamps are drawn by (kit_meters.py). With them
 # come the F12 menu's layout (f12_layout.py), out of the approved mockup as
 # WebKit lays it out (docs/f12-mockup/layout.json), the parts of NeXTSTEP's
 # screen the kernel looks for (screen_parts.py), the NeXTdimension's ROM
@@ -21,6 +22,10 @@ PRVSLY_KIT_TOKENS := $(PRVSLY_GENERATED)/prvsly_kit_tokens.hpp
 PRVSLY_KIT_EDGES := $(PRVSLY_GENERATED)/prvsly_kit_edges.hpp
 PRVSLY_KIT_PICTURES := $(PRVSLY_GENERATED)/prvsly_kit_pictures.hpp
 PRVSLY_KIT_FACES := $(PRVSLY_GENERATED)/prvsly_kit_faces.hpp
+# The numbers the admin's lamps are drawn by (kit_meters.py), out of the
+# kit's script and the Activity window's, so the F12 menu's rows and chart of
+# lamps light by the same rules.
+PRVSLY_KIT_METERS := $(PRVSLY_GENERATED)/prvsly_kit_meters.hpp
 PRVSLY_F12_LAYOUT := $(PRVSLY_GENERATED)/prvsly_f12_layout.hpp
 # The parts of NeXTSTEP's screen the kernel looks for (screen_parts.py), out
 # of the tests' screens.json and its recordings: the title of the Power panel,
@@ -29,7 +34,7 @@ PRVSLY_F12_LAYOUT := $(PRVSLY_GENERATED)/prvsly_f12_layout.hpp
 PRVSLY_SCREEN_PARTS := $(PRVSLY_GENERATED)/prvsly_screen_parts.hpp
 PRVSLY_DIMENSION_ROM := $(PRVSLY_GENERATED)/prvsly_dimension_rom.hpp
 PRVSLY_BOOT_PHOTOS := $(PRVSLY_GENERATED)/prvsly_boot_photos.hpp
-PRVSLY_KIT_HEADERS := $(PRVSLY_KIT_TOKENS) $(PRVSLY_KIT_EDGES) $(PRVSLY_KIT_PICTURES) $(PRVSLY_KIT_FACES) $(PRVSLY_F12_LAYOUT) \
+PRVSLY_KIT_HEADERS := $(PRVSLY_KIT_TOKENS) $(PRVSLY_KIT_EDGES) $(PRVSLY_KIT_PICTURES) $(PRVSLY_KIT_FACES) $(PRVSLY_KIT_METERS) $(PRVSLY_F12_LAYOUT) \
                       $(PRVSLY_SCREEN_PARTS) $(PRVSLY_DIMENSION_ROM) $(PRVSLY_BOOT_PHOTOS)
 # What each header is made from besides its own script: the files of the
 # interface it reads, so a change to one makes the headers again.
@@ -48,6 +53,11 @@ $(PRVSLY_KIT_PICTURES): scripts/build/kit_pictures.py scripts/build/svg_pictures
 	@python3 $< $@
 
 $(PRVSLY_KIT_FACES): scripts/build/kit_faces.py scripts/build/kit_tokens.py $(PRVSLY_KIT_INPUTS)
+	@echo "  GEN   $@"
+	@python3 $< $@
+
+$(PRVSLY_KIT_METERS): scripts/build/kit_meters.py scripts/build/kit_tokens.py scripts/build/interface_kit.py \
+                      admin/interface/nextstep.js admin/interface/app/activity.js
 	@echo "  GEN   $@"
 	@python3 $< $@
 

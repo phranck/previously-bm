@@ -320,6 +320,13 @@ void Draw(std::string_view writing = {}) {
   for (const auto &[setting, id] : kLive) {
     At(std::span{texts.readings}, static_cast<std::size_t>(setting)) = LiveReadingText(id).CString();
   }
+  // Each core's row of lamps, in the board's order from Core 0.
+  constexpr std::array<Setting, admin::kCoresMax> kCoreRows{Setting::Core0, Setting::Core1, Setting::Core2, Setting::Core3};
+  for (std::size_t core = 0; core < kCoreRows.size(); ++core) {
+    At(std::span{texts.shares}, static_cast<std::size_t>(At(std::span{kCoreRows}, core))) = LiveCoreShare(core);
+  }
+  texts.load_history = LiveLoadHistory();
+  texts.load_cores = LiveLoadCores();
   s_Menu.live_revision = LiveReadingsRevision();
   texts.drive_disks = disks;
   texts.networks = std::span{network_names}.first(listed.size());

@@ -12,7 +12,8 @@
 // disk the NeXT starts from, the shelf of boards with the processor each has
 // and the models the chosen one doesn't come in disabled, the keyboard's
 // ring round a button and the time zone, a reading cut where its field ends, the drawing
-// of the board in the Info panel's portrait, Choose ROM...'s panel with the
+// of the board in the Info panel's portrait, its cores' rows of lamps and
+// the load's chart, Choose ROM...'s panel with the
 // card's ROMs and the machine's picture, a message on the desk alone, the
 // picture at every size the menu's area takes, up to 1120 by 832, and a
 // panel drawn where it was left.
@@ -36,7 +37,9 @@
 #include "core/next/next_folder.hpp"
 #include "core/testing/check.hpp"
 #include "interface/nextstep/canvas.hpp"
+#include "interface/nextstep/leds.hpp"
 
+#include "prvsly_kit_meters.hpp"
 #include "prvsly_kit_pictures.hpp"
 #include "prvsly_kit_tokens.hpp"
 
@@ -45,6 +48,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -775,6 +779,42 @@ void TestBoard() {
         "and the Pi 5's for any other board, as the web UI does");
 }
 
+void TestLamps() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Show(f12::PanelId::Info);
+  const f12::PanelLayout &layout = f12::LayoutOf(f12::PanelId::Info);
+  const auto part_of = [&layout](f12::PartKind kind, f12::Setting setting) {
+    return *std::ranges::find_if(layout.parts, [&](const f12::Part &part) { return part.kind == kind && part.setting == setting; });
+  };
+  const f12::Part &core = part_of(f12::PartKind::Leds, f12::Setting::Core2);
+  const f12::Part &load = part_of(f12::PartKind::Chart, f12::Setting::LoadAverage);
+  // A lamp's middle pixel.
+  const auto lamp = [](const Picture &picture, const f12::Box &box) {
+    const prvsly::nextstep::Rect rect = f12::Snapped(box);
+    return PixelAt(picture, rect.left + (rect.width / 2), rect.top + (rect.height / 2));
+  };
+  constexpr double kHalf = 0.5;
+  constexpr double kTwoCoresBusy = 2.0;
+  const std::array<std::optional<double>, 2> history{kTwoCoresBusy, kTwoCoresBusy};
+  f12::MenuTexts texts;
+  prvsly::At(std::span{texts.shares}, static_cast<std::size_t>(f12::Setting::Core2)) = kHalf;
+  texts.load_history = history;
+  texts.load_cores = 4;
+  const Picture shown = Draw(input, values, texts);
+  const Picture none = Draw(input, values);
+  Check(lamp(shown, core.boxes[9]) == prvsly::nextstep::Color565(prvsly::nextstep::GreenAlong(9.0 / 13.0)) &&
+            lamp(shown, core.boxes[10]) == prvsly::nextstep::Color565(kit::kLampDark),
+        kName, "a core at half lights the first ten of its twenty lamps, green");
+  Check(lamp(none, core.boxes[0]) == prvsly::nextstep::Color565(kit::kLampDark), kName, "and none without a share");
+  const std::size_t last = load.boxes.size() - static_cast<std::size_t>(kit::kChartLamps);
+  Check(lamp(shown, load.boxes[last]) != prvsly::nextstep::Color565(kit::kLampDark) &&
+            lamp(shown, load.boxes[last + 4]) != prvsly::nextstep::Color565(kit::kLampDark) &&
+            lamp(shown, load.boxes[last + 5]) == prvsly::nextstep::Color565(kit::kLampDark) &&
+            lamp(shown, load.boxes[0]) == prvsly::nextstep::Color565(kit::kLampDark),
+        kName, "two cores busy of four light the newest columns at the right five lamps high, and the older ones none");
+}
+
 void TestMessage() {
   const f12::Question panel{.name = "Stopped", .text = "It stopped.", .warning = "Go on.", .confirm = "Go On",
                             .safe = "Stay", .returns = true};
@@ -910,6 +950,7 @@ int main() {
   TestTimeZone();
   TestLongReading();
   TestBoard();
+  TestLamps();
   TestMessage();
   TestAreas();
   TestMovedPanel();

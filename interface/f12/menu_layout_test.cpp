@@ -31,6 +31,7 @@
 #include "core/testing/check.hpp"
 
 #include "prvsly_f12_layout.hpp"
+#include "prvsly_kit_meters.hpp"
 #include "prvsly_kit_tokens.hpp"
 
 #include <algorithm>
@@ -117,7 +118,8 @@ bool Placed(const f12::PanelLayout &layout, const f12::Control &control) {
     case f12::Kind::Reading:
     case f12::Kind::Stepper:
       return Has(layout, f12::PartKind::Reading, control.setting, -1) ||
-             Has(layout, f12::PartKind::Portrait, control.setting, -1);
+             Has(layout, f12::PartKind::Portrait, control.setting, -1) || Has(layout, f12::PartKind::Leds, control.setting, -1) ||
+             Has(layout, f12::PartKind::Chart, control.setting, -1);
   }
   return false;
 }
@@ -537,7 +539,8 @@ bool SaysTheStructuresWords(const f12::Panel &panel, const f12::PanelLayout &lay
  *        name in a layout.
  * @param layout The layout the control stands in (`LayoutShowing()`).
  * @param control The control.
- * @return `true` if its reading or entry has a label or a label of a column
+ * @return `true` if its reading, entry, row of lamps or chart, the first of
+ *         them, has a label or a label of a column
  *         before it with the control's label as its words, and for a control
  *         that has no label or is neither a reading, a stepper nor an entry.
  */
@@ -547,7 +550,9 @@ bool NamedBeforeIt(const f12::PanelLayout &layout, const f12::Control &control) 
     return true;
   }
   const auto found = std::ranges::find_if(layout.parts, [&](const f12::Part &part) {
-    return (part.kind == f12::PartKind::Reading || part.kind == f12::PartKind::Entry) && part.setting == control.setting;
+    return (part.kind == f12::PartKind::Reading || part.kind == f12::PartKind::Entry || part.kind == f12::PartKind::Leds ||
+            part.kind == f12::PartKind::Chart) &&
+           part.setting == control.setting;
   });
   if (found == layout.parts.begin() || found == layout.parts.end()) {
     return false;
@@ -806,8 +811,26 @@ void TestChooseRomMeasured() {
 
 }  // namespace
 
+/** @brief The Info panel shows the load as a chart and each core as a row of lamps, with as many lamps as the kit's script draws. */
+void TestInfoLamps() {
+  const f12::PanelLayout &info = f12::LayoutOf(f12::PanelId::Info);
+  const auto lamps = [&info](f12::PartKind kind, f12::Setting setting) {
+    const auto found = std::ranges::find_if(info.parts, [&](const f12::Part &part) { return part.kind == kind && part.setting == setting; });
+    return found == info.parts.end() ? std::size_t{0} : found->boxes.size();
+  };
+  const auto row = static_cast<std::size_t>(prvsly::kit::kLedsInARow);
+  Check(lamps(f12::PartKind::Leds, f12::Setting::Core0) == row && lamps(f12::PartKind::Leds, f12::Setting::Core1) == row &&
+            lamps(f12::PartKind::Leds, f12::Setting::Core2) == row && lamps(f12::PartKind::Leds, f12::Setting::Core3) == row,
+        kName, "each core is a row of kit::kLedsInARow lamps");
+  Check(lamps(f12::PartKind::Chart, f12::Setting::LoadAverage) ==
+            static_cast<std::size_t>(prvsly::kit::kChartColumns) * static_cast<std::size_t>(prvsly::kit::kChartLamps),
+        kName, "the load is a chart of kit::kChartColumns columns of kit::kChartLamps lamps");
+  Check(Has(info, f12::PartKind::Reading, f12::Setting::LoadAverage, -1), kName, "and its figures still stand under it");
+}
+
 int main() {
   TestPanels();
+  TestInfoLamps();
   TestDimensionLayouts();
   TestShelf();
   TestMenu();

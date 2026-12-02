@@ -4,7 +4,7 @@ after each start of a series where one is asked for.
 
     checks.py HOST [--kernel FILE] [--starts N] [CHECK...] --who NAME
 
-Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
+Without a CHECK it runs cores, menu, info-lamps, drag, load, window and scheduler, in that
 order. network, usb, tone, admin-password, menu-keys, card-hold, log-hold, listed-files,
 machine-roms, restart, restart-sign-in, address, panel-place, utcp, wifi, arm-boost, cpu-clock, terminal,
 software-download, system-fetch, held-restore, admin-client, kiosk-stop, poweroff and start-guard
@@ -50,6 +50,11 @@ the Pi up to four times and leaves its admin off for five minutes.
                each read back from the settings file; on any other board the
                same keys leave fan as it was; the Pi's own settings file is
                then put back, also where a step failed
+    info-lamps the F12 menu's Info panel opened: each core's row of lamps
+               lighting the share the activity stream measured, within
+               CORE_LAMPS_SLACK lamps, the load chart's newest column lit, and
+               the panel changed between two pictures
+               INFO_PICTURES_APART_SECONDS apart
     tone       the F12 menu's Sound panel's Play NeXT Tone and Play Test Tone,
                each pressed with Space and the pointer moved at once, with the
                output the sound plays on, the pixels that changed in a
@@ -356,6 +361,7 @@ import terminal_client
 import testloop
 
 import kernel_build  # scripts/build, on the path testloop.py puts it on: a test build told as check_card.py tells it
+import kit_meters  # scripts/build as well: the numbers the kit's lamps are drawn by
 
 # tests/admin, where client_test.py is, which the admin-client check runs and whose passwords it gives back.
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "admin"))
@@ -364,7 +370,7 @@ import client_test  # noqa: E402 - importable only once the line above has put t
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
 # the start logs, usb follows it, as it reads lines of the start that come before them, and scheduler is the last, as
 # its count holds what every check before it caused, a restart included.
-ALL_CHECKS = ("network", "usb", "cores", "menu", "tone", "admin-password", "menu-keys", "drag", "load", "window", "card-hold",
+ALL_CHECKS = ("network", "usb", "cores", "menu", "info-lamps", "tone", "admin-password", "menu-keys", "drag", "load", "window", "card-hold",
               "log-hold", "listed-files", "machine-roms", "restart", "restart-sign-in", "address", "panel-place", "utcp",
               "wifi", "arm-boost", "cpu-clock", "terminal",
               "software-download", "system-fetch", "held-restore", "admin-client", "kiosk-stop", "poweroff", "start-guard",
@@ -385,7 +391,7 @@ ALL_CHECKS = ("network", "usb", "cores", "menu", "tone", "admin-password", "menu
 # minutes, kiosk-stop starts the NeXT twice, poweroff switches the Pi off until its power is restored by hand, and
 # start-guard starts the Pi up to four times and leaves its admin off for five minutes, so each runs only where
 # somebody asks for it.
-DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window", "scheduler")
+DEFAULT_CHECKS = ("cores", "menu", "info-lamps", "drag", "load", "window", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
 # The exit code where a check did not hold or could not be done: `1`.
@@ -921,6 +927,31 @@ QUESTION_ENTRIES = (testloop.ENTRY_RESTART_NEXT, testloop.ENTRY_RESTART_PREVIOUS
 # How long the menu-keys check waits for the menu's picture to change or to come back, in seconds: `60`, as a
 # screenshot of a slow NeXT takes up to a minute (#205).
 PICTURE_WAIT_SECONDS = 60
+
+# The measured mockup the F12 menu is drawn after, whose Info panel's rows of lamps and load chart the info-lamps check
+# reads the lamps' boxes from (docs/f12-mockup/README.md).
+F12_LAYOUT = os.path.join(testloop.ROOT, "docs", "f12-mockup", "layout.json")
+# The kind of a row of lamps and of a chart of them among a panel's parts in F12_LAYOUT.
+LEDS_KIND = "leds"
+CHART_KIND = "chart"  # As LEDS_KIND.
+# The keys of the Info panel's rows of lamps in F12_LAYOUT, Core 0's first, in the order of the activity stream's cores.
+CORE_ROW_KEYS = ("Core0", "Core1", "Core2", "Core3")
+# The key of the Info panel's load chart in F12_LAYOUT.
+LOAD_CHART_KEY = "LoadAverage"
+# The kit's script that says how many lamps a chart's column has, by the name it declares it under
+# (scripts/build/kit_meters.py), so the check splits the chart's lamps into columns as the kernel does.
+KIT_SCRIPT = "admin/interface/nextstep.js"
+CHART_LAMPS_NAME = "CHART_LAMPS"
+# The least any channel of a lit lamp's middle pixel holds: `0x60`. A dark lamp is `--lamp-dark`, `#262626`, and
+# every color a lit lamp takes has a channel of `0x78` or more (design/kit/leds.css).
+LIT_CHANNEL_MIN = 0x60
+# How many lamps a core's row may light off the share the activity stream measured over the seconds before: `4`, a
+# fifth of the row, as the row shows one half-second interval and the stream gives a mean over several.
+CORE_LAMPS_SLACK = 4
+# Seconds between the info-lamps check's two pictures of the Info panel: `6`, past the 5 s a load sample takes
+# (admin::kLoadSampleSeconds in interface/admin-board/load_average.hpp), so the panel has redrawn its uptime and its
+# chart's columns between them.
+INFO_PICTURES_APART_SECONDS = 6
 
 # One of the Sound panel's buttons the tone check presses: its label, as the panel shows it (kSoundButtons in
 # interface/f12/menu_structure.cpp), the Tabs from the panel's first control to it, and whether it plays the tone the
@@ -2647,6 +2678,102 @@ def check_menu(host):
     close_menu(host)
     closed = read_cores(host)
     return "open: cores %s; closed: cores %s; %s" % (loads_text(opened), loads_text(closed), cooling_text(host))
+
+
+def info_lamp_parts(path=F12_LAYOUT):
+    """The Info panel's frame and its rows of lamps and load chart in the measured layout at PATH, F12_LAYOUT by default,
+    as (frame, rows, chart): the frame a box [left, top, width, height], rows the lamps' boxes of CORE_ROW_KEYS in their
+    order, and chart the load chart's lamps' boxes, column by column from the left, each from the bottom. Raises
+    CheckFailed where the layout lacks one of them."""
+    with open(path, encoding="utf-8") as measured:
+        info = json.load(measured)["panels"]["Info"]
+    parts = {(part["kind"], part.get("key", "")): part for part in info["parts"]}
+    missing = [key for key in CORE_ROW_KEYS if (LEDS_KIND, key) not in parts]
+    if missing or (CHART_KIND, LOAD_CHART_KEY) not in parts:
+        raise CheckFailed("the Info panel's layout has no lamps for %s" % ", ".join(missing + [LOAD_CHART_KEY]))
+    rows = [parts[(LEDS_KIND, key)]["lamps"] for key in CORE_ROW_KEYS]
+    return info["frame"], rows, parts[(CHART_KIND, LOAD_CHART_KEY)]["lamps"]
+
+
+def chart_lamps(root=testloop.ROOT):
+    """How many lamps a column of the kit's chart has, as KIT_SCRIPT under ROOT declares it (kit_meters.numbers())."""
+    with open(os.path.join(root, KIT_SCRIPT), encoding="utf-8") as script:
+        _, value = kit_meters.numbers(script.read(), [CHART_LAMPS_NAME])[CHART_LAMPS_NAME]
+    return int(value)
+
+
+def lamp_lit(ppm, box, offset):
+    """Whether the lamp of BOX, [left, top, width, height] in the layout, is lit in the screenshot PPM, the menu's
+    picture, its panel moved by OFFSET, (across, down), from where the layout has it: whether a channel of the pixel in
+    the middle of the box, put on whole pixels as the kernel draws it (Snapped() in interface/f12/menu_layout.cpp),
+    holds LIT_CHANNEL_MIN or more."""
+    width, _, pixels = screens.picture(ppm)
+    left, top, box_width, box_height = box
+    column = offset[0] + (round(left) + round(left + box_width)) // 2
+    row = offset[1] + (round(top) + round(top + box_height)) // 2
+    start = (row * width + column) * PIXEL_BYTES
+    return max(pixels[start:start + PIXEL_BYTES]) >= LIT_CHANNEL_MIN
+
+
+def info_offset(ppm, frame):
+    """How far the Info panel in the screenshot PPM stands from FRAME, its place in the layout, as (across, down): its
+    frame's top left pixel (panel_frame()) less FRAME's. Raises CheckFailed where no panel shows."""
+    found = panel_frame(ppm)
+    if found is None:
+        raise CheckFailed("the Info panel does not show")
+    return found[0] - round(frame[0]), found[1] - round(frame[1])
+
+
+def lit_rows(ppm, rows, offset):
+    """How many lamps of each of ROWS, the lamps' boxes of each core's row, are lit in the screenshot PPM (lamp_lit())."""
+    return [sum(lamp_lit(ppm, box, offset) for box in row) for row in rows]
+
+
+def lit_columns(ppm, chart, lamps, offset):
+    """How many lamps of each column of CHART, the chart's lamps' boxes, LAMPS a column, are lit in the screenshot PPM
+    (lamp_lit()), from the left."""
+    return [sum(lamp_lit(ppm, box, offset) for box in chart[start:start + lamps]) for start in range(0, len(chart), lamps)]
+
+
+def check_info_lamps(host):
+    """The F12 menu's Info panel shows each core's share as a row of lamps and the load as a chart of them, updating
+    while it is open.
+
+    The NeXT has to run with no dialog of Previous's and no menu showing (require_nextstep_without_menu()). The menu is
+    opened alone (open_menu_alone()) and Info opened with its keys (testloop.keys_to_open()); the cores' load is read
+    from the activity stream (read_cores()), then two pictures are taken INFO_PICTURES_APART_SECONDS apart, and F12
+    closes the menu (close_menu()). The lamps stand where the measured layout has them (info_lamp_parts()), moved with
+    the panel (info_offset()). Each core's row has to light the stream's share of its lamps within CORE_LAMPS_SLACK, the
+    chart's newest column has to be lit, and the panel has to differ between the two pictures. Raises CheckFailed where
+    one does not hold; a step that fails closes the menu (menu_closed())."""
+    frame, rows, chart = info_lamp_parts()
+    lamps = chart_lamps()
+    require_nextstep_without_menu(host)
+    fan_connector = testloop.fan_connector(testloop.status(host).get("model", ""))
+    try:
+        open_menu_alone(host)
+        press_keys(host, testloop.keys_to_open(testloop.ENTRY_INFO, fan_connector))
+        loads = read_cores(host)
+        first = testloop.screenshot(host)
+        time.sleep(INFO_PICTURES_APART_SECONDS)
+        second = testloop.screenshot(host)
+        close_menu(host)
+    except testloop.TestLoopError as failure:
+        raise CheckFailed("%s; %s" % (failure, menu_closed(host))) from failure
+    offset = info_offset(first, frame)
+    lit = lit_rows(first, rows, offset)
+    wanted = [round(load / PERCENT * len(row)) for load, row in zip(loads, rows)]
+    columns = lit_columns(second, chart, lamps, info_offset(second, frame))
+    text = "cores lit %s of %d, the stream's %s; load columns %s" % (
+        " ".join(str(count) for count in lit), len(rows[0]), loads_text(loads), " ".join(str(count) for count in columns))
+    off = [core for core, (count, share) in enumerate(zip(lit, wanted)) if abs(count - share) > CORE_LAMPS_SLACK]
+    if off:
+        raise CheckFailed("%s: core %s off the stream's share" % (text, ", ".join(str(core) for core in off)))
+    if not columns or columns[-1] == 0:
+        raise CheckFailed("%s: the chart's newest column is dark" % text)
+    if first == second:
+        raise CheckFailed("%s: the Info panel did not change in %d s" % (text, INFO_PICTURES_APART_SECONDS))
+    return text
 
 
 def check_tone(host):
@@ -6510,7 +6637,7 @@ def run_check(host, who, name):
 
 
 # The checks that need only the Pi, by their name on the command line.
-CHECKS = {"network": check_network, "usb": check_usb, "cores": check_cores, "menu": check_menu, "tone": check_tone,
+CHECKS = {"network": check_network, "usb": check_usb, "cores": check_cores, "menu": check_menu, "info-lamps": check_info_lamps, "tone": check_tone,
           "admin-password": check_admin_password, "menu-keys": check_menu_keys, "drag": check_drag,
           "load": check_load, "window": check_window, "card-hold": check_card_hold,
           "log-hold": check_log_hold,

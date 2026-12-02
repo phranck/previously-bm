@@ -71,6 +71,16 @@ enum class PartKind : std::uint8_t {
   Pane,      ///< An attention panel's lower part, the groove along its top.
   Subtitle,  ///< The line under an attention panel's name, in the kit's text.
   Browser,   ///< A browser (`browser.css`): its box is the whole, its columns, titles and rows the kit's tokens.
+  /// A row of lamps lighting from the left for a share of `Part::setting`, as
+  /// the kit's `nx-leds` draws it: its box the sunken field, its lamps in
+  /// `Part::boxes` from the left, and the figure beside it in `Part::caption`,
+  /// `Part::text` its sample.
+  Leds,
+  /// A chart of lamps for the history of `Part::setting`, as the kit's
+  /// `nx-chart` draws it: its box the sunken field, and its lamps in
+  /// `Part::boxes`, column by column from the left and each column's from the
+  /// bottom.
+  Chart,
 };
 
 /** @brief One part of a panel, as the mockup has it. */

@@ -87,6 +87,8 @@ The keyboard reaches everything. The up and down arrows light an entry, and **Re
 
 The Info panel shows how fast the emulation runs, as a percentage of the real machine's speed. Under 100% the Pi can't keep up with the machine.
 
+Its Live group shows the Pi's load as a chart of lamps, one column every five seconds with the newest at the right, and each core's share as a row of lamps, as the web UI's Activity window does. A full column is every core busy, and the lamps turn orange and red as the load or a core's share nears its end.
+
 The NeXT's settings (the machine, its ROM and memory, the disks, what it starts from) are Previous's, kept in `previous.cfg`. The menu writes them back once, as it closes, so the NeXT restarts once at most, and only where a change needs it, as in Previous's own settings dialog; each panel's note says which changes do. Previously's own settings (display, sound, network) are kept in `previously.cfg`, which the menu saves as it closes. The picture's size, the resolution, the volume, UTCP and a new admin password change at once. The sound's output, the boot screen, the Network panel's settings, and the web UI and its address in the Administration panel take effect after Previously restarts.
 
 A settings change that needs a restart asks NeXTSTEP to shut down first. Previously recognizes its Power panel and answers Turn It Off, then starts the NeXT with the new settings once it has switched itself off. Restart Previously answers the same panel and restarts the Pi afterwards. Both keep waiting if NeXTSTEP takes longer than two minutes. A question from an application about unsaved documents still needs your answer.

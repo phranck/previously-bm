@@ -4286,6 +4286,87 @@ def panel_picture(frame, width=MENU_PICTURE_WIDTH, height=MENU_PICTURE_HEIGHT):
     return bytes(ppm)
 
 
+# How far the info-lamps tests move the Info panel from where the layout has it, (across, down), as a panel left
+# elsewhere stands.
+INFO_MOVED = (20, 10)
+# A lit lamp's color, the darker green (`--lamp-live-start`), and a dark one's (`--lamp-dark`), as design/kit/leds.css has
+# them.
+LIT_LAMP = bytes((0x16, 0x78, 0x2B))
+DARK_LAMP = bytes((0x26, 0x26, 0x26))
+# The lamps the info-lamps tests light: Core 0's first seven, a share of 35 %, and two of the chart's newest column.
+CORE_LIT = 7
+CORE_SHARE = 35.0
+COLUMN_LIT = 2
+
+
+def info_picture(core_lit=CORE_LIT, column_lit=COLUMN_LIT, moved=INFO_MOVED):
+    """The menu's picture with the Info panel's frame line where the layout has it, moved by MOVED, every lamp of its
+    rows and its chart dark but Core 0's first CORE_LIT and the chart's newest column's lowest COLUMN_LIT, each lamp
+    painted over the box the kernel puts it on."""
+    frame, rows, chart = checks.info_lamp_parts()
+    left, top = round(frame[0]) + moved[0], round(frame[1]) + moved[1]
+    ppm = bytearray(panel_picture((left, top, left + round(frame[2]), top + round(frame[3]))))
+    lamps = checks.chart_lamps()
+    lit = set(map(tuple, rows[0][:core_lit])) | set(map(tuple, chart[len(chart) - lamps:len(chart) - lamps + column_lit]))
+    for box in [box for row in rows for box in row] + chart:
+        colour = LIT_LAMP if tuple(box) in lit else DARK_LAMP
+        paint(ppm, moved[0] + round(box[0]), moved[1] + round(box[1]), moved[0] + round(box[0] + box[2]),
+              moved[1] + round(box[1] + box[3]), colour)
+    return bytes(ppm)
+
+
+class InfoLampsTest(unittest.TestCase):
+    """The info-lamps check finds the Info panel's lamps where the measured layout has them, counts those lit, and
+    holds them against the activity stream's cores."""
+
+    def test_the_layout_has_a_row_for_each_core_and_the_load_chart(self):
+        _, rows, chart = checks.info_lamp_parts()
+        self.assertEqual([len(row) for row in rows], [20, 20, 20, 20])
+        self.assertEqual(checks.chart_lamps(), 9)
+        self.assertEqual(len(chart), 36 * 9)
+
+    def test_the_lit_lamps_are_counted_where_the_panel_stands(self):
+        frame, rows, chart = checks.info_lamp_parts()
+        ppm = info_picture()
+        offset = checks.info_offset(ppm, frame)
+        self.assertEqual(offset, INFO_MOVED)
+        self.assertEqual(checks.lit_rows(ppm, rows, offset), [CORE_LIT, 0, 0, 0])
+        columns = checks.lit_columns(ppm, chart, checks.chart_lamps(), offset)
+        self.assertEqual((columns[-1], sum(columns[:-1])), (COLUMN_LIT, 0))
+
+    def run_check(self, pictures, loads):
+        """check_info_lamps() on PI with the menu's keys and waits left out, PICTURES the screenshots it takes and
+        LOADS the cores' load it reads."""
+        with unittest.mock.patch.object(checks, "require_nextstep_without_menu"), \
+                unittest.mock.patch.object(checks, "open_menu_alone"), \
+                unittest.mock.patch.object(checks, "press_keys"), \
+                unittest.mock.patch.object(checks, "close_menu"), \
+                unittest.mock.patch.object(checks, "INFO_PICTURES_APART_SECONDS", 0), \
+                unittest.mock.patch.object(testloop, "status", return_value={"model": PI_MODEL}), \
+                unittest.mock.patch.object(checks, "read_cores", return_value=loads), \
+                unittest.mock.patch.object(testloop, "screenshot", side_effect=pictures):
+            return checks.check_info_lamps(PI)
+
+    def test_lamps_that_follow_the_stream_and_change_hold(self):
+        text = self.run_check([info_picture(), info_picture(column_lit=COLUMN_LIT + 1)], [CORE_SHARE, 0.0, 0.0, 0.0])
+        self.assertTrue(text.startswith("cores lit 7 0 0 0 of 20, the stream's 35.0 0.0 0.0 0.0; load columns "), text)
+
+    def test_a_row_off_the_stream_fails(self):
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.run_check([info_picture(), info_picture(column_lit=1)], [100.0, 0.0, 0.0, 0.0])
+        self.assertIn("core 0 off the stream's share", str(raised.exception))
+
+    def test_a_dark_newest_column_fails(self):
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.run_check([info_picture(), info_picture(column_lit=0)], [CORE_SHARE, 0.0, 0.0, 0.0])
+        self.assertIn("newest column is dark", str(raised.exception))
+
+    def test_a_panel_that_does_not_change_fails(self):
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.run_check([info_picture(), info_picture()], [CORE_SHARE, 0.0, 0.0, 0.0])
+        self.assertIn("did not change", str(raised.exception))
+
+
 class PanelPlaceTest(unittest.TestCase):
     """The panel-place check finds the F12 menu's panel in its picture, and reads and writes the place it is saved
     at."""
@@ -6051,7 +6132,7 @@ class CommandTest(unittest.TestCase):
     def test_the_network_check_runs_only_where_it_is_named_and_first(self):
         self.assertEqual(checks.chosen_checks(["scheduler", "network", "cores"]), ["network", "cores", "scheduler"])
         self.assertNotIn("network", checks.chosen_checks([]))
-        self.assertEqual(checks.chosen_checks([]), ["cores", "menu", "drag", "load", "window", "scheduler"])
+        self.assertEqual(checks.chosen_checks([]), ["cores", "menu", "info-lamps", "drag", "load", "window", "scheduler"])
 
     def test_the_tone_check_runs_only_where_it_is_named(self):
         self.assertNotIn("tone", checks.chosen_checks([]))

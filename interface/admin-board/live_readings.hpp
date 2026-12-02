@@ -5,8 +5,11 @@
  * One `LiveReadings` keeps the last texts and the sampling history. `Update()`
  * reads at most once every `kLiveReadingSeconds`, so the load average and the
  * per-core figures compare real intervals rather than cumulative counters.
- * A value the board cannot read is `"n/a"`. `Revision()` changes only when a
- * displayed text changes, which lets the menu redraw only then.
+ * A value the board cannot read is `"n/a"`. Beside the texts it keeps each
+ * core's share and the load's last `kit::kChartColumns` samples, which the
+ * Info panel shows as lamps, as the admin's Activity window does.
+ * `Revision()` changes only when a displayed text, a share or the load's
+ * history changes, which lets the menu redraw only then.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -20,9 +23,12 @@
 #include "interface/admin-board/board_source.hpp"
 #include "interface/admin-board/load_average.hpp"
 
+#include "prvsly_kit_meters.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace prvsly::f12 {
@@ -54,6 +60,10 @@ enum class LiveId : std::uint8_t {
 
 /// How many live readings there are: `12`.
 inline constexpr std::size_t kLiveReadings = static_cast<std::size_t>(LiveId::Emulator) + 1;
+
+/// How many of the load's samples are kept: `kit::kChartColumns`, one for each
+/// column of the chart the Info panel shows them in.
+inline constexpr std::size_t kLoadColumns = static_cast<std::size_t>(kit::kChartColumns);
 
 /** @brief The live readings of one board and their sampling history. */
 class LiveReadings {
@@ -97,6 +107,31 @@ public:
    */
   [[nodiscard]] std::uint32_t Revision() const { return m_nRevision; }
 
+  /**
+   * @brief One core's share of the last interval, which its row of lamps shows.
+   * @param core The core, from `0` in the board's order; any.
+   * @return From `0` to `1`; none before the second update, and for a core
+   *         past those the board reports.
+   */
+  [[nodiscard]] std::optional<double> CoreShare(std::size_t core) const {
+    return core < m_Shares.size() ? At(std::span{m_Shares}, core) : std::nullopt;
+  }
+
+  /**
+   * @brief The load's samples, which its chart shows.
+   * @return The one-minute figure taken every `admin::kLoadSampleSeconds`,
+   *         `kLoadColumns` of them, the oldest first and the newest last;
+   *         none where no sample was taken, so all none before the first
+   *         update.
+   */
+  [[nodiscard]] std::span<const std::optional<double>, kLoadColumns> LoadHistory() const { return m_LoadHistory; }
+
+  /**
+   * @brief How many cores the load is read against, the chart's least top.
+   * @return From `1` up; `0` while the load has no reading.
+   */
+  [[nodiscard]] std::size_t LoadCores() const { return m_nLoadCores; }
+
 private:
   /**
    * @brief Replaces one text if it differs.
@@ -105,12 +140,32 @@ private:
    */
   void Put(LiveId id, const TextLine &text);
 
+  /**
+   * @brief Replaces one core's share if it differs.
+   * @param core The core, from `0` to `admin::kCoresMax` less one.
+   * @param share Its new share; none where the board gives none.
+   */
+  void PutShare(std::size_t core, std::optional<double> share);
+
+  /**
+   * @brief Adds the load's sample on the right of its history when one is
+   *        due, every `admin::kLoadSampleSeconds`, and lets the oldest go.
+   * @param now The board's uptime in seconds.
+   * @param load The load; none where it has no reading, which adds a sample
+   *        of none.
+   */
+  void PushLoad(double now, const std::optional<admin::LoadReading> &load);
+
   const admin::BoardSource *m_pBoard;               ///< The board to read; never null.
   double m_NextUpdate = 0.0;                        ///< When the next readings are due, in seconds.
   admin::LoadAverage m_Load;                        ///< The one-, five- and fifteen-minute history.
   admin::ActivitySampler m_Sampler;                 ///< The per-core and emulator comparisons.
   std::array<TextLine, kLiveReadings> m_Texts{};    ///< The current texts; empty before the first update.
-  std::uint32_t m_nRevision = 0;                    ///< How many texts have changed; `0` at the start.
+  std::uint32_t m_nRevision = 0;                    ///< How many texts, shares and load samples have changed; `0` at the start.
+  std::array<std::optional<double>, admin::kCoresMax> m_Shares{};  ///< Each core's share, from `0` to `1`; none at the start.
+  std::array<std::optional<double>, kLoadColumns> m_LoadHistory{};  ///< The load's samples, oldest first; none at the start.
+  double m_NextLoadPush = 0.0;                      ///< When the next load sample is due, in seconds; `0`, at once, at the start.
+  std::size_t m_nLoadCores = 0;                     ///< The cores the load is read against; `0` at the start.
 };
 
 /**
@@ -143,6 +198,25 @@ void UpdateLiveReadings(double now);
  * @return Its text, valid until the next update.
  */
 [[nodiscard]] const TextLine &LiveReadingText(LiveId id);
+
+/**
+ * @brief One core's share in the global readings (`LiveReadings::CoreShare()`).
+ * @param core The core, from `0`; any.
+ * @return From `0` to `1`; none where there is none.
+ */
+[[nodiscard]] std::optional<double> LiveCoreShare(std::size_t core);
+
+/**
+ * @brief The load's samples in the global readings (`LiveReadings::LoadHistory()`).
+ * @return Them, the oldest first, valid until the next update.
+ */
+[[nodiscard]] std::span<const std::optional<double>, kLoadColumns> LiveLoadHistory();
+
+/**
+ * @brief The cores the global load is read against (`LiveReadings::LoadCores()`).
+ * @return From `1` up; `0` while the load has no reading.
+ */
+[[nodiscard]] std::size_t LiveLoadCores();
 
 }  // namespace prvsly::f12
 

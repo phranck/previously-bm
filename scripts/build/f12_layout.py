@@ -7,7 +7,8 @@ draws the approved mockup without a place copied by hand.
 reads LAYOUT, which tools/f12-mockup/measure.mjs wrote by measuring
 docs/f12-mockup/desk.html in WebKit at 800 by 600, and writes OUT: the
 menu's frame and entries with their words, each panel's frame, title and
-parts, a slider's unit, steps and ticks and a list's rows' names among them,
+parts, a slider's unit, steps and ticks, a list's rows' names and the lamps
+of a row or a chart of lamps among them,
 the Disks panel as it stands for an optical or floppy drive, the Machine
 panel for a station and for a cube holding a NeXTdimension, each of the three Machine
 panels again with the ARM switch of a board that boosts, the questions Restart
@@ -61,7 +62,10 @@ KINDS = {
     "thing": "Thing", "list": "List", "reading": "Reading", "row-label": "RowLabel", "label": "Label",
     "entry": "Entry", "button": "Button", "note": "Note", "portrait": "Portrait", "icon": "Icon",
     "name": "Name", "line": "Line", "pane": "Pane", "subtitle": "Subtitle", "browser": "Browser",
+    "leds": "Leds", "chart": "Chart",
 }
+# What the boxes of a part are, by the key in LAYOUT that holds them.
+BOXES = {"rows": "rows", "marks": "slot and name", "lamps": "lamps"}
 # What stands between a Setting's name and an option's index in a key.
 OPTION_SEPARATOR = ":"
 # A part with no option.
@@ -121,18 +125,20 @@ def words(name, values, what, lines):
 
 def table(name, parts, lines):
     """Appends PARTS as the table NAME, and before it the tables of boxes the
-    lists' rows and the things' marks among them need, and of the words a
+    lists' rows, the things' marks and the lamps of a row or a chart of
+    lamps among them need, and of the words a
     slider's steps and ticks and a list's rows say, to LINES."""
     entries = []
     for at, part in enumerate(parts):
         kind = KINDS.get(part["kind"])
         if kind is None:
             raise LayoutError("%s: no kind %r" % (name, part["kind"]))
-        boxes = part.get("rows") or part.get("marks") or []
+        held = next((key for key in BOXES if part.get(key)), None)
+        boxes = part[held] if held else []
         boxes_name = "{}"
         if boxes:
             boxes_name = "%sBoxes%d" % (name, at)
-            lines.append("/// The boxes of `%s`'s part %d: its %s." % (name, at, "rows" if part.get("rows") else "slot and name"))
+            lines.append("/// The boxes of `%s`'s part %d: its %s." % (name, at, BOXES[held]))
             lines.append("inline constexpr std::array<Box, %d> %s{{%s}};" % (len(boxes), boxes_name, ", ".join(box(each) for each in boxes)))
         words_name = words("%sWords%d" % (name, at), part.get("words"),
                            "The words of `%s`'s part %d: its %s." % (name, at, "steps' figures" if part["kind"] == "slider" else "rows' names"),

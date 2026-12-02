@@ -139,7 +139,7 @@ PYTHON_TESTS := tests/pi/testloop_test.py tests/pi/pilock_test.py tests/pi/dialo
 	scripts/build/docs_fonts_test.py scripts/build/docs_test.py scripts/build/docs_html_test.py \
 	scripts/build/previous_sources_test.py scripts/build/previous_patches_test.py scripts/build/kit_tokens_test.py \
 	scripts/build/screen_parts_test.py scripts/build/kit_edges_test.py scripts/build/kit_pictures_test.py \
-	scripts/build/boot_photos_test.py scripts/build/svg_pictures_test.py scripts/build/kit_faces_test.py \
+	scripts/build/boot_photos_test.py scripts/build/svg_pictures_test.py scripts/build/kit_faces_test.py scripts/build/kit_meters_test.py \
 	scripts/build/admin_files_test.py scripts/build/dimension_rom_test.py scripts/build/version_test.py \
 	scripts/build/release_inputs_test.py scripts/build/check_card_test.py scripts/build/sync_interface_test.py \
 	$(CIRCLE_UNITTESTS)

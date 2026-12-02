@@ -4,7 +4,8 @@
 // Tests a window of the kit (interface/nextstep/window.hpp) against how
 // `design/kit/window.css` lays it out: the frame line, the ledge inside
 // it, the bar's rows in an active and an inactive window's color stops,
-// the bar a window is dragged by, both buttons from the admin's pictures,
+// the bar a window is dragged by, the close button a click closes it by,
+// both buttons from the admin's pictures,
 // and the title in white,
 // centered, its capitals on the rows WebKit sets them on; and the
 // attention panel and the notification panel, its close button at the
@@ -110,6 +111,11 @@ void TestTitleBarOf() {
   const Rect bar = prvsly::nextstep::TitleBarOf(kFrame);
   Check(bar.left == kBarLeft && bar.top == kBarTop && bar.width == kBarWidth && bar.height == kit::kTitleHeight, kName,
         "the title bar a window is dragged by is the bar drawn, inside the frame line and the ledge");
+  const Rect close = prvsly::nextstep::CloseButtonOf(kFrame);
+  const Screen screen{"", WindowState::Inactive};
+  Check(close.width == kit::kWindowButton && close.height == kit::kWindowButton &&
+            screen.Holds(kit::kWbtnClose, {.column = close.left, .row = close.top}),
+        kName, "the close button a click closes a window by is the one drawn");
 }
 
 void TestButtons() {

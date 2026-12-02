@@ -255,11 +255,42 @@ Target PanelTarget(PanelId panel, const MenuValues &values, const PanelLayout &l
   return {};
 }
 
+/**
+ * @brief What a press inside an open panel's frame lands on, where it is the
+ *        front one under the pixel.
+ * @param input Which panel is the key window.
+ * @param values The values.
+ * @param panel The panel.
+ * @param area The picture's size, from `MenuArea()`.
+ * @param pixel The pixel, in the picture.
+ * @return Its close button, its title bar, a part of the key window
+ *         (`PanelTarget()`), or the panel itself where it is behind the key
+ *         window; none where the pixel lies outside its frame.
+ */
+std::optional<Target> WindowTarget(const MenuInput &input, const MenuValues &values, PanelId panel, MenuSize area,
+                                   nextstep::Point pixel) {
+  const PanelLayout &layout = ShownLayoutOf(panel, values);
+  const nextstep::Rect frame = PanelFrame(layout, values.PanelPlace(panel), area);
+  if (!Contains(frame, pixel)) {
+    return std::nullopt;
+  }
+  if (Contains(nextstep::CloseButtonOf(frame), pixel)) {
+    return Target{.kind = Target::Kind::Close, .panel = panel};
+  }
+  if (Contains(nextstep::TitleBarOf(frame), pixel)) {
+    return Target{.kind = Target::Kind::TitleBar, .panel = panel};
+  }
+  if (input.KeyPanel() != panel) {
+    return Target{.kind = Target::Kind::Window, .panel = panel};
+  }
+  return PanelTarget(panel, values, layout, InLayout(layout, frame, pixel));
+}
+
 }  // namespace
 
 Target DragTargetAt(const MenuInput &input, const MenuValues &values, MenuSize area, nextstep::Point pixel) {
   const Control *dragged = input.Dragging();
-  const std::optional<PanelId> panel = input.OpenPanel();
+  const std::optional<PanelId> panel = input.KeyPanel();
   if (dragged == nullptr || !panel) {
     return {};
   }
@@ -282,16 +313,12 @@ Target TargetAt(const MenuInput &input, const MenuValues &values, MenuSize area,
   if (const std::optional<Action> choosing = input.Choosing()) {
     return ChooserTarget(input, *choosing, in_mockup);
   }
-  // The panel is drawn over the menu, so a panel moved onto the menu's
-  // entries takes the press before they do.
-  if (const std::optional<PanelId> panel = input.OpenPanel()) {
-    const PanelLayout &layout = ShownLayoutOf(*panel, values);
-    const nextstep::Rect frame = PanelFrame(layout, values.PanelPlace(*panel), area);
-    if (Contains(nextstep::TitleBarOf(frame), pixel)) {
-      return {.kind = Target::Kind::TitleBar};
-    }
-    if (Contains(frame, pixel)) {
-      return PanelTarget(*panel, values, layout, InLayout(layout, frame, pixel));
+  // The panels are drawn over the menu, the key window over the others, so
+  // the front one under the pixel takes the press, also over the menu's
+  // entries.
+  for (const PanelId panel : input.Windows().FrontToBack()) {
+    if (const std::optional<Target> target = WindowTarget(input, values, panel, area, pixel)) {
+      return *target;
     }
   }
   // The entries there now stand one a row from the top, so a row's box is

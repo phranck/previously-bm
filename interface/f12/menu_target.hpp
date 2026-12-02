@@ -24,17 +24,20 @@ namespace prvsly::f12 {
  * @brief What lies under a pixel of the menu's picture.
  *
  * While a question is asked only its two buttons are there to click
- * (`QuestionButtonsOf()`). Otherwise the open panel's title bar, which drags
- * it (`panel_place.hpp`), or a part of the open panel showing a control that
- * is there now, where the panel stands (`PanelFrame()`), which lies over the
- * menu's entries; or else an entry of the menu. A part is: a radio button with its
+ * (`QuestionButtonsOf()`). Otherwise the front one of the open panels under
+ * the pixel, where each stands (`PanelFrame()`), which lie over the menu's
+ * entries and the key window over the others: its close button, its title
+ * bar, which drags it (`panel_place.hpp`), a part of the key window showing a
+ * control that is there now, or anywhere else in a panel behind the key
+ * window; or else an entry of the menu. A part is: a radio button with its
  * option, a switch, a slider with the step nearest the pixel, the figure
  * beside it, a cell, a list's row, an entry, the time zone, a button. A
  * label, a reading, a group's groove, a note and the portrait are nothing.
  * A question and a chooser stand moved by `AttentionOffset()` in a picture
  * larger than the mockup's, as `DrawMenuPicture()` draws them.
  *
- * @param input Where the focus is: the panel open, the question asked.
+ * @param input Where the focus is: the panels open, the key window, the
+ *        question asked.
  * @param values The values: the drive chosen, the resolution choice, the
  *        rows of a list.
  * @param area The picture's size, from `MenuArea()`.

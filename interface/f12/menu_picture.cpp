@@ -187,12 +187,13 @@ bool IsDrawnDisabled(const Scene &scene, const Control *control) {
  * @brief Whether the keyboard is at a part.
  * @param scene The panel and the focus.
  * @param part The part.
- * @return `true` if the focused control shows the part's value, or does the
- *         part's action.
+ * @return `true` if the panel is the key window and its focused control
+ *         shows the part's value, or does the part's action; `false` in a
+ *         panel behind it.
  */
 bool HasFocus(const Scene &scene, const Part &part) {
   const Control *focused = scene.input->Focused();
-  if (focused == nullptr) {
+  if (focused == nullptr || scene.input->KeyPanel() != scene.panel) {
     return false;
   }
   if (part.kind == PartKind::Button || focused->kind == Kind::Button) {
@@ -207,8 +208,10 @@ bool HasFocus(const Scene &scene, const Part &part) {
  * @brief A reading's words.
  * @param scene The panel and the values.
  * @param part The reading.
- * @return The time zone chosen, the disk in the chosen drive, or the text
- *         the running machine gives; the mockup's sample where it gives none.
+ * @return The time zone chosen, the disk in the chosen drive, in the
+ *         Machine panel the ROM chosen for its machine
+ *         (`MenuTexts::chosen_rom`), or the text the running machine gives;
+ *         the mockup's sample where it gives none.
  */
 std::string_view ReadingOf(const Scene &scene, const Part &part) {
   const MenuValues &values = *scene.values;
@@ -223,6 +226,9 @@ std::string_view ReadingOf(const Scene &scene, const Part &part) {
     const auto drive = static_cast<std::size_t>(values.Choice(Setting::Drive));
     const std::span<const std::string_view> disks = scene.texts->drive_disks;
     return drive < disks.size() && !At(disks, drive).empty() ? At(disks, drive) : kNoDisk;
+  }
+  if (part.setting == Setting::Rom && scene.panel == PanelId::Machine && !scene.texts->chosen_rom.empty()) {
+    return scene.texts->chosen_rom;
   }
   const std::string_view given = At(std::span{scene.texts->readings}, static_cast<std::size_t>(part.setting));
   return given.empty() ? part.text : given;
@@ -908,6 +914,29 @@ nextstep::Canvas AttentionCanvas(const nextstep::Canvas &canvas) {
   return canvas.Shifted(AttentionOffset({.width = canvas.Width(), .height = canvas.Height()}));
 }
 
+/**
+ * @brief Draws an open panel where it stands: its window, its title bar
+ *        black while it is the key window and the keyboard is in it, dark
+ *        gray otherwise, as a window behind another and one under a question
+ *        is, and its parts, the keyboard's ring only in the key window
+ *        (`HasFocus()`).
+ * @param canvas The whole picture.
+ * @param scene The panel, the input, the values and the texts.
+ */
+void DrawPanel(nextstep::Canvas &canvas, const Scene &scene) {
+  const MenuInput &input = *scene.input;
+  const PanelLayout &layout = ShownLayoutOf(scene.panel, *scene.values);
+  const Rect frame = PanelFrame(layout, scene.values->PanelPlace(scene.panel), {.width = canvas.Width(), .height = canvas.Height()});
+  const bool active = input.KeyPanel() == scene.panel && input.Where() == Place::Panel && scene.texts->writing.empty();
+  nextstep::DrawWindow(canvas, frame, layout.title, active ? nextstep::WindowState::Active : nextstep::WindowState::Inactive);
+  // The parts' boxes are measured where the layout puts the panel, so they
+  // move with it.
+  Canvas moved = canvas.Shifted(PanelShift(layout, frame));
+  for (const Part &part : layout.parts) {
+    DrawPart(moved, scene, part);
+  }
+}
+
 }  // namespace
 
 void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const MenuValues &values, const MenuTexts &texts) {
@@ -925,21 +954,11 @@ void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const Men
   }
   nextstep::DrawMenu(canvas, TopLeft(MenuFrame()), kProductName, std::span{entries}.first(shown.count));
 
-  const std::optional<PanelId> panel = input.OpenPanel();
-  const Scene scene{.panel = panel.value_or(PanelId::Info), .input = &input, .values = &values, .texts = &texts};
-  if (panel) {
-    const PanelLayout &layout = ShownLayoutOf(*panel, values);
-    const Rect frame = PanelFrame(layout, values.PanelPlace(*panel), {.width = canvas.Width(), .height = canvas.Height()});
-    nextstep::DrawWindow(canvas, frame, layout.title,
-                         input.Where() == Place::Panel && texts.writing.empty() ? nextstep::WindowState::Active
-                                                                                : nextstep::WindowState::Inactive);
-    // The parts' boxes are measured where the layout puts the panel, so they
-    // move with it.
-    Canvas moved = canvas.Shifted(PanelShift(layout, frame));
-    for (const Part &part : layout.parts) {
-      DrawPart(moved, scene, part);
-    }
+  // Back to front, so the key window covers the others where they overlap.
+  for (const PanelId panel : std::views::reverse(input.Windows().FrontToBack())) {
+    DrawPanel(canvas, {.panel = panel, .input = &input, .values = &values, .texts = &texts});
   }
+  const Scene scene{.panel = input.KeyPanel().value_or(PanelId::Info), .input = &input, .values = &values, .texts = &texts};
   nextstep::Canvas attention = AttentionCanvas(canvas);
   if (const std::optional<Action> asking = input.Asking()) {
     if (const std::optional<Question> question = QuestionFor(*asking)) {

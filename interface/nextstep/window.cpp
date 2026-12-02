@@ -100,13 +100,25 @@ Rect DrawBar(Canvas &canvas, const Rect &frame, WindowState state) {
 int ButtonTop(const Rect &bar) { return bar.top + ((kit::kTitleBar - kit::kWindowButton) / kSides); }
 
 /**
+ * @brief Where the close button stands on a bar.
+ * @param bar The bar.
+ * @return The button, at the bar's right inset.
+ */
+Rect CloseButtonIn(const Rect &bar) {
+  return {.left = bar.left + bar.width - kit::kTitleInset - kit::kWindowButton,
+          .top = ButtonTop(bar),
+          .width = kit::kWindowButton,
+          .height = kit::kWindowButton};
+}
+
+/**
  * @brief Draws the close button at a bar's right inset.
  * @param canvas Where.
  * @param bar The bar.
  */
 void DrawCloseButton(Canvas &canvas, const Rect &bar) {
-  DrawPicture(canvas, {.column = bar.left + bar.width - kit::kTitleInset - kit::kWindowButton, .row = ButtonTop(bar)},
-              kit::kWbtnClose);
+  const Rect button = CloseButtonIn(bar);
+  DrawPicture(canvas, {.column = button.left, .row = button.top}, kit::kWbtnClose);
 }
 
 /**
@@ -139,6 +151,8 @@ Rect TitleBarOf(const Rect &frame) {
           .width = frame.width - (kSides * kBarInset),
           .height = kit::kTitleHeight};
 }
+
+Rect CloseButtonOf(const Rect &frame) { return CloseButtonIn(TitleBarOf(frame)); }
 
 void DrawWindow(Canvas &canvas, const Rect &frame, std::string_view title, WindowState state) {
   DrawFrame(canvas, frame);

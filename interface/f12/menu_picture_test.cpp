@@ -15,8 +15,10 @@
 // of the board in the Info panel's portrait, its cores' rows of lamps and
 // the load's chart, Choose ROM...'s panel with the
 // card's ROMs and the machine's picture, a message on the desk alone, the
-// picture at every size the menu's area takes, up to 1120 by 832, and a
-// panel drawn where it was left.
+// picture at every size the menu's area takes, up to 1120 by 832, a
+// panel drawn where it was left, two panels open at once, the key window
+// whole in front with a black bar and the other behind it with a dark gray
+// one and no ring, and each panel's own ROM reading.
 // Each check but the portrait's compares two pictures that differ in one
 // value, so it holds whatever the kit's parts look like; the portrait's
 // compares it with the drawing.
@@ -29,6 +31,7 @@
 #include "interface/f12/menu_picture.hpp"
 
 #include "interface/f12/menu_layout.hpp"
+#include "interface/f12/panel_place.hpp"
 #include "interface/f12/test_layout.hpp"
 
 #include "core/input/usages.h"
@@ -38,6 +41,7 @@
 #include "core/testing/check.hpp"
 #include "interface/nextstep/canvas.hpp"
 #include "interface/nextstep/leds.hpp"
+#include "interface/nextstep/window.hpp"
 
 #include "prvsly_kit_meters.hpp"
 #include "prvsly_kit_pictures.hpp"
@@ -926,6 +930,97 @@ void TestMovedPanel() {
   Check(DrawIn(kLargest, input, values) == laid_out, kName, "a place where it would not lie wholly inside the picture leaves it where the layout puts it");
 }
 
+/**
+ * @brief Whether two pictures of a size are the same inside a rectangle.
+ * @param one A picture.
+ * @param other Another of the same size.
+ * @param area Their size.
+ * @param rect The rectangle, inside the pictures.
+ * @return `true` if no pixel in it differs.
+ */
+bool SameIn(const Picture &one, const Picture &other, f12::MenuSize area, const prvsly::nextstep::Rect &rect) {
+  for (int row = rect.top; row < rect.top + rect.height; ++row) {
+    for (int column = rect.left; column < rect.left + rect.width; ++column) {
+      if (PixelIn(one, area, {.column = column, .row = row}) != PixelIn(other, area, {.column = column, .row = row})) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * @brief The color of a window's title bar's first row, just left of its
+ *        close button, clear of the title.
+ * @param picture The picture.
+ * @param area Its size.
+ * @param frame The window.
+ * @return The pixel.
+ */
+std::uint16_t BarColor(const Picture &picture, f12::MenuSize area, const prvsly::nextstep::Rect &frame) {
+  const prvsly::nextstep::Rect bar = prvsly::nextstep::TitleBarOf(frame);
+  return PixelIn(picture, area, {.column = prvsly::nextstep::CloseButtonOf(frame).left - 1, .row = bar.top + kit::kTitleActive[0].start});
+}
+
+/** @brief Two panels open at once overlap, the key window whole in front with a black bar, the other behind it with a dark gray one and no ring. */
+void TestWindows() {
+  namespace nextstep = prvsly::nextstep;
+  constexpr f12::MenuSize kLargest{.width = f12::kAreaWidthMax, .height = f12::kAreaHeightMax};
+  f12::MenuValues values;
+  values.SetPanelPlace(f12::PanelId::Startup, nextstep::Point{.column = 100, .row = 50});
+  values.SetPanelPlace(f12::PanelId::Machine, nextstep::Point{.column = 480, .row = 300});
+  const nextstep::Rect startup = f12::PanelFrame(f12::LayoutOf(f12::PanelId::Startup), values.PanelPlace(f12::PanelId::Startup), kLargest);
+  const nextstep::Rect machine = f12::PanelFrame(f12::LayoutOf(f12::PanelId::Machine), values.PanelPlace(f12::PanelId::Machine), kLargest);
+  const auto alone = [&](f12::PanelId panel) {
+    f12::MenuInput input(values);
+    input.Show(panel);
+    return DrawIn(kLargest, input, values);
+  };
+  f12::MenuInput input(values);
+  input.Show(f12::PanelId::Startup);
+  input.Show(f12::PanelId::Machine);
+  const Picture machine_key = DrawIn(kLargest, input, values);
+  const std::uint16_t active = nextstep::Color565(kit::kTitleActive[0].color);
+  const std::uint16_t inactive = nextstep::Color565(kit::kTitleInactive[0].color);
+  Check(active != inactive && BarColor(machine_key, kLargest, machine) == active && BarColor(machine_key, kLargest, startup) == inactive,
+        kName, "the key window's title bar is black, the one behind it dark gray");
+  Check(f12::Contains(machine, {.column = startup.left + startup.width - 1, .row = machine.top}) &&
+            SameIn(machine_key, alone(f12::PanelId::Machine), kLargest, machine),
+        kName, "and the key window is drawn whole over the panel behind it, as it is alone");
+
+  f12::MenuInput moved_focus(values);
+  moved_focus.Show(f12::PanelId::Startup);
+  Press(moved_focus, PRVSLY_USAGE_TAB);
+  moved_focus.Show(f12::PanelId::Machine);
+  Check(SameIn(machine_key, DrawIn(kLargest, moved_focus, values), kLargest, startup), kName,
+        "a panel behind shows no keyboard ring, wherever its focus is");
+
+  input.Show(f12::PanelId::Startup);
+  const Picture startup_key = DrawIn(kLargest, input, values);
+  Check(BarColor(startup_key, kLargest, startup) == active && BarColor(startup_key, kLargest, machine) == inactive &&
+            SameIn(startup_key, alone(f12::PanelId::Startup), kLargest, startup),
+        kName, "brought to front, the other panel is the key window, drawn whole over the first");
+}
+
+/** @brief The Machine panel shows the ROM chosen for its machine and the Info panel the one the NeXT runs, both open at once. */
+void TestRomReadings() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Show(f12::PanelId::Info);
+  input.Show(f12::PanelId::Machine);
+  f12::MenuTexts running;
+  prvsly::At(std::span{running.readings}, static_cast<std::size_t>(f12::Setting::Rom)) = "Rev_2.5_v66.BIN";
+  f12::MenuTexts chosen = running;
+  chosen.chosen_rom = "Rev_3.3_v74.BIN";
+  const f12::Box machine_rom = BoxOf(f12::LayoutOf(f12::PanelId::Machine), f12::PartKind::Reading, f12::Setting::Rom, -1);
+  Check(DifferIn(Draw(input, values, running), Draw(input, values, chosen), machine_rom), kName,
+        "the Machine panel's ROM reading shows the ROM chosen for its machine");
+  input.Show(f12::PanelId::Info);
+  const f12::Box info_rom = BoxOf(f12::LayoutOf(f12::PanelId::Info), f12::PartKind::Reading, f12::Setting::Rom, -1);
+  Check(!DifferIn(Draw(input, values, running), Draw(input, values, chosen), info_rom), kName,
+        "and the Info panel's the ROM the NeXT runs, whichever is chosen");
+}
+
 }  // namespace
 
 int main() {
@@ -954,5 +1049,7 @@ int main() {
   TestMessage();
   TestAreas();
   TestMovedPanel();
+  TestWindows();
+  TestRomReadings();
   return prvsly::test::Finish();
 }

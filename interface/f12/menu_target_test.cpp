@@ -7,8 +7,10 @@
 // option, a thing on a shelf, a slider's step, a list's row, a button,
 // nothing on a label, a control not there now or a model the board doesn't
 // come in, and while a question is asked only its two buttons, where the
-// picture draws them; the open panel's title bar, and a moved panel's parts
-// where it stands now.
+// picture draws them; the key window's title bar, and a moved panel's parts
+// where it stands now; and with several panels open, the front one under
+// the pointer: a close button, a title bar, and a panel behind the key
+// window as a whole.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -193,7 +195,7 @@ void TestMoreControls() {
 
   Open(input, values, kAdministration);
   const f12::PanelLayout &administration = f12::LayoutOf(f12::PanelId::Administration);
-  Check(input.OpenPanel() == f12::PanelId::Administration &&
+  Check(input.KeyPanel() == f12::PanelId::Administration &&
             f12::TargetAt(input, values, kMockup, Middle(BoxOf(administration, f12::PartKind::Switch, f12::Setting::Utcp, -1))).control ==
                 f12::ControlOf(f12::PanelId::Administration, f12::Setting::Utcp),
         kName, "a click on the Administration panel's UTCP lands on its switch");
@@ -383,6 +385,54 @@ void TestMovedDrag() {
         kName, "a moved panel's slider follows the pointer where the slider stands now");
 }
 
+void TestWindows() {
+  namespace nextstep = prvsly::nextstep;
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  // Startup behind, Machine in front, standing apart so each shows its own
+  // part of the picture, and both over the place they overlap at.
+  const f12::PanelLayout &startup = f12::LayoutOf(f12::PanelId::Startup);
+  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine);
+  values.SetPanelPlace(f12::PanelId::Startup, nextstep::Point{.column = 100, .row = 50});
+  values.SetPanelPlace(f12::PanelId::Machine, nextstep::Point{.column = 480, .row = 300});
+  Open(input, values, kStartup);
+  Open(input, values, kMachine);
+  const nextstep::Rect behind = f12::PanelFrame(startup, values.PanelPlace(f12::PanelId::Startup), kLargest);
+  const nextstep::Rect front = f12::PanelFrame(machine, values.PanelPlace(f12::PanelId::Machine), kLargest);
+  Check(behind.left == 100 && front.left == 480 && f12::Contains(front, {.column = behind.left + behind.width - 1, .row = front.top + 1}),
+        kName, "the two panels stand where they were put and overlap");
+
+  const f12::Target close = f12::TargetAt(input, values, kLargest, Middle(nextstep::CloseButtonOf(front)));
+  Check(close.kind == f12::Target::Kind::Close && close.panel == f12::PanelId::Machine, kName,
+        "a click on the key window's close button lands on it");
+  const f12::Target behind_close = f12::TargetAt(input, values, kLargest, Middle(nextstep::CloseButtonOf(behind)));
+  Check(behind_close.kind == f12::Target::Kind::Close && behind_close.panel == f12::PanelId::Startup, kName,
+        "and one on the close button of a panel behind on that one");
+  const f12::Target bar = f12::TargetAt(input, values, kLargest, {.column = behind.left + 40, .row = Middle(nextstep::TitleBarOf(behind)).row});
+  Check(bar.kind == f12::Target::Kind::TitleBar && bar.panel == f12::PanelId::Startup, kName,
+        "one on the title bar of a panel behind lands on that bar");
+  const prvsly::nextstep::Point radio =
+      Shifted(Middle(BoxOf(startup, f12::PartKind::Radio, f12::Setting::StartFrom, 0)), f12::PanelShift(startup, behind));
+  const f12::Target window = f12::TargetAt(input, values, kLargest, radio);
+  Check(!f12::Contains(front, radio) && window.kind == f12::Target::Kind::Window && window.panel == f12::PanelId::Startup, kName,
+        "one on a control of a panel behind lands on the panel, not on the control");
+  const prvsly::nextstep::Point overlap{.column = behind.left + behind.width - 2, .row = front.top + kit::kTitleHeight + 20};
+  const f12::Target covered = f12::TargetAt(input, values, kLargest, overlap);
+  Check(f12::Contains(behind, overlap) && covered.kind != f12::Target::Kind::Window, kName,
+        "where the key window covers a panel behind, the key window takes the press");
+
+  input.Click(window);
+  const prvsly::nextstep::Point station =
+      Shifted(Middle(BoxOf(machine, f12::PartKind::Thing, f12::Setting::Model, 2)), f12::PanelShift(machine, front));
+  Check(input.KeyPanel() == f12::PanelId::Startup && f12::TargetAt(input, values, kLargest, radio).kind == f12::Target::Kind::Control &&
+            f12::TargetAt(input, values, kLargest, overlap).kind != f12::Target::Kind::Window,
+        kName, "brought to front, its controls take a click, and it takes the press where it covers the panel now behind it");
+  Check(f12::Contains(front, station) && !f12::Contains(behind, station) &&
+            f12::TargetAt(input, values, kLargest, station).kind == f12::Target::Kind::Window,
+        kName, "and the Machine panel, now behind, takes one on its shelf as a click on the panel");
+}
+
 void TestChooser() {
   namespace nextstep = prvsly::nextstep;
   f12::MenuValues values;
@@ -470,6 +520,7 @@ int main() {
   TestDrag();
   TestMovedPanel();
   TestMovedDrag();
+  TestWindows();
   TestChooser();
   TestNewBlankDisk();
   return prvsly::test::Finish();

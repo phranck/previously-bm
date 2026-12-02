@@ -3,9 +3,17 @@
  * @brief The F12 menu's keyboard: where the focus is, and what each key does
  *        there.
  *
- * The menu, a panel or an attention panel has the focus. In the menu the
- * arrow keys light an entry and Return opens its panel or asks its question;
- * in a panel Tab walks the controls, the arrow keys move a choice, Space
+ * The menu, a panel or an attention panel has the focus. Several panels stand
+ * open at once, the front one the key window (`panel_order.hpp`), which has
+ * the focus while any panel is open, and the menu's lit entry is always the
+ * key window's. In the menu the arrow keys light an entry and Return opens its
+ * panel in front or asks its question; a click on an entry does the same, also
+ * while panels are open, and brings an open panel to the front. A click into a
+ * panel behind or on its title bar brings it to the front, and its close
+ * button closes it. Escape in a panel closes the key window, the next one in
+ * front then has the focus, and after the last the menu has it again, its
+ * entry still lit; Escape in the menu closes the menu.
+ * In a panel Tab walks the controls, the arrow keys move a choice, Space
  * turns a switch over or presses a button, which may ask its question
  * first, Return or Space takes a list's chosen row again, and typing goes
  * into an entry up to its length (`Control::length_max`); a disabled control
@@ -19,8 +27,8 @@
  * choice through the list of sizes, Return presses Create and Tab walks the
  * list and the two buttons. Choose ROM...'s panel lists the card's ROMs that
  * start the machine chosen the same way, the one in use chosen, and Return
- * presses Choose. Escape goes
- * back, F12 leaves. The keys are the mockup's
+ * presses Choose. Escape in a question or a chooser goes back to where the
+ * focus was, F12 leaves. The keys are the mockup's
  * (`docs/f12-mockup/index.html`), and a keyboard alone reaches everything,
  * as P030 asks.
  *
@@ -43,6 +51,7 @@
 #include "interface/f12/menu_layout.hpp"
 #include "interface/f12/menu_structure.hpp"
 #include "interface/f12/menu_values.hpp"
+#include "interface/f12/panel_order.hpp"
 
 #include <algorithm>
 #include <array>
@@ -56,8 +65,8 @@ namespace prvsly::f12 {
 
 /** @brief What has the focus. */
 enum class Place : std::uint8_t {
-  Menu,      ///< The menu, one entry lit. Where the menu opens.
-  Panel,     ///< A panel, one of its controls focused, or none on Info.
+  Menu,      ///< The menu, one entry lit, while no panel is open. Where the menu opens without a panel.
+  Panel,     ///< The key window, one of its controls focused, or none on Info.
   Question,  ///< An attention panel, asked before an entry or a button acts.
   Chooser,   ///< An attention panel holding something to choose from: Insert Disk...'s browser, New Blank Disk...'s list of sizes or Choose ROM...'s list of ROMs.
 };
@@ -224,9 +233,16 @@ struct Target {
     ChoiceRow,     ///< A row of a column of the chooser's browser, or of the size list (column `0`): `column` and `option`, its row.
     ChoiceArrow,   ///< An arrow of a browser column's or the size list's scroller: `column`, and `option` the rows to scroll, `-1` up or `1` down.
     StripArrow,    ///< An arrow of the strip along the browser's foot: `option` the columns to move the view, `-1` left or `1` right.
-    /// The open panel's title bar, which drags the panel (`panel_place.hpp`);
-    /// `MenuInput::Click()` does nothing with it.
+    /// The title bar of an open panel, `panel`, which drags the panel
+    /// (`panel_place.hpp`) and brings it to the front.
     TitleBar,
+    /// The close button at the right of an open panel's title bar, `panel`.
+    Close,
+    /// An open panel behind the key window, `panel`, anywhere inside its
+    /// frame but its title bar: a click there brings it to the front and
+    /// does nothing to the control under it, as NeXTSTEP's first click into a
+    /// window that is not the key window does.
+    Window,
   };
   Kind kind = Kind::None;  ///< What it is; nothing by default.
   /// With `Kind::Entry`, its index in `Entries()`; `-1` otherwise and by
@@ -241,6 +257,9 @@ struct Target {
   /// With `ChoiceRow` and `ChoiceArrow`, the browser's column, from `0`; `-1`
   /// otherwise and by default.
   int column = -1;
+  /// With `TitleBar`, `Close` and `Window`, the panel; none otherwise and by
+  /// default.
+  std::optional<PanelId> panel{};
 };
 
 /**
@@ -284,20 +303,20 @@ public:
       : m_pValues(&values), m_Browser(readers.folders), m_ReadRoms(readers.roms) {}
 
   /**
-   * @brief Starts as F12 opens the menu, as it was left: the panel open as it
-   *        last closed opens again, its entry lit and its focus where it was;
-   *        without one the menu alone shows, no entry lit (`kNoEntry`). A
-   *        question or a chooser open as it closed, and a slider dragged, are
-   *        gone.
+   * @brief Starts as F12 opens the menu, as it was left: the panels open as
+   *        it last closed open again in their order, the key window's entry
+   *        lit and each panel's focus where it was; without one the menu alone
+   *        shows, no entry lit (`kNoEntry`). A question or a chooser open as
+   *        it closed, and a slider dragged, are gone.
    */
   void Open();
 
   /**
-   * @brief Starts with a panel open beside the menu and its entry lit, as a
-   *        message's Previously Menu... opens the Machine panel
-   *        (`menu_message.hpp`), whatever was open as the menu last closed.
-   *        A panel whose entry is not there now (`IsShown()`) opens none, and
-   *        the menu then shows alone.
+   * @brief Starts with a panel in front as the key window and its entry lit,
+   *        as a message's Previously Menu... opens the Machine panel
+   *        (`menu_message.hpp`), the panels open as the menu last closed
+   *        behind it. A panel whose entry is not there now (`IsShown()`) opens
+   *        none, and the menu then starts as `Open()` starts it.
    * @param panel The panel.
    */
   void Show(PanelId panel);
@@ -312,12 +331,17 @@ public:
   /**
    * @brief Takes one click.
    *
-   * A click on an entry there now lights it and opens it, as Return does. A click on a
-   * control of the open panel gives it the focus and does what Space does
+   * A click on an entry there now lights it and opens it, as Return does: its
+   * panel in front as the key window, also while other panels are open, or
+   * its question. A click on a control of the key window gives it the focus
+   * and does what Space does
    * there, or picks its `option`: a switch turns over, a button acts or asks
    * its question, a radio button, a thing on a shelf, a list's row or a
    * slider's step is chosen, and a list's chosen row is taken again. An
-   * option the control doesn't offer now (`Offered()`) is not chosen. While a
+   * option the control doesn't offer now (`Offered()`) is not chosen. A click
+   * into a panel behind or on its title bar brings it to the front as the key
+   * window, and one on a panel's close button closes it, as Escape closes the
+   * key window. While a
    * question is asked only its two buttons answer, as Space on them does.
    *
    * @param target What it lands on.
@@ -357,19 +381,26 @@ public:
 
   /**
    * @brief The entry lit in the menu.
-   * @return Its index in `Entries()`, from `0`; `kNoEntry` while none is
-   *         lit, as at the start.
+   * @return Its index in `Entries()`, from `0`: the key window's while a
+   *         panel is open and no question of an entry is asked; `kNoEntry`
+   *         while none is lit, as at the start.
    */
   [[nodiscard]] int Lit() const { return m_nLit; }
 
   /**
-   * @brief The panel open beside the menu.
+   * @brief The key window, the panel in front.
    * @return It; none while the menu alone shows.
    */
-  [[nodiscard]] std::optional<PanelId> OpenPanel() const { return m_OpenPanel; }
+  [[nodiscard]] std::optional<PanelId> KeyPanel() const { return m_Panels.Key(); }
 
   /**
-   * @brief The control with the focus in the open panel.
+   * @brief The panels open beside the menu.
+   * @return Their order, the key window first.
+   */
+  [[nodiscard]] const PanelOrder &Windows() const { return m_Panels; }
+
+  /**
+   * @brief The control with the focus in the key window.
    * @return It; none outside a panel, and on a panel with no control that
    *         takes the focus.
    */
@@ -630,10 +661,32 @@ private:
   Outcome Answer(bool acting);
 
   /**
-   * @brief Opens the lit entry: its panel, its question, or Hide.
+   * @brief Opens the lit entry: its panel in front as the key window, its
+   *        question, or Hide.
    * @return What it did; nothing while no entry is lit (`kNoEntry`).
    */
   Outcome OpenLit();
+
+  /**
+   * @brief Brings a panel to the front as the key window, opening it with the
+   *        focus on its first control where it was not open.
+   * @param panel The panel.
+   * @return `Moved`; nothing where it was the key window already.
+   */
+  Outcome Raise(PanelId panel);
+
+  /**
+   * @brief Closes a panel, by Escape or its close button.
+   * @param panel The panel.
+   * @return `Moved`; nothing where it was not open.
+   */
+  Outcome Close(PanelId panel);
+
+  /** @brief Gives the focus back after the key window changed, a question
+   *         was answered or a chooser closed: to the key window, whose entry
+   *         the menu then lights, or to the menu while no panel is open, its
+   *         lit entry as it was. */
+  void FollowKey();
 
   /** @brief Lets go of what stands over a panel or the menu for one opening
    *         only: the question asked, the chooser open and the slider dragged. */
@@ -664,8 +717,10 @@ private:
   MenuValues *m_pValues;                 ///< The values, never null.
   Place m_Place = Place::Menu;           ///< What has the focus; the menu at the start.
   int m_nLit = kNoEntry;                 ///< The entry lit, from `0`; none, `kNoEntry`, at the start.
-  std::optional<PanelId> m_OpenPanel;    ///< The panel open; none at the start.
-  std::size_t m_nFocus = 0;              ///< The focused control's index among `FocusableOf()`; `0` at the start.
+  PanelOrder m_Panels;                   ///< The panels open, the key window first; none at the start.
+  /// Each panel's focused control, its index among `FocusableOf()`, by
+  /// `PanelId`; `0`, the first, at the start and as a panel opens.
+  std::array<std::size_t, kPanelCount> m_Focus{};
   std::optional<Action> m_Asking;        ///< The question asked; none at the start.
   bool m_bActingFocused = false;         ///< The question's acting button focused; Cancel at the start.
   next::CardBrowser m_Browser;           ///< The chooser's browser; reads nothing without a function, on the root alone at the start.

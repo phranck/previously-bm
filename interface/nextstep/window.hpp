@@ -61,6 +61,16 @@ enum class WindowState {
 [[nodiscard]] Rect TitleBarOf(const Rect &frame);
 
 /**
+ * @brief Where a window's close button stands, which is drawn there and which
+ *        closes the window.
+ * @param frame The window, its frame line on its outermost pixels.
+ * @return The button: `kit::kWindowButton` pixels square, `kit::kTitleInset`
+ *         in from the right of the title bar (`TitleBarOf()`), and centered
+ *         in the bar's rows above its shadow.
+ */
+[[nodiscard]] Rect CloseButtonOf(const Rect &frame);
+
+/**
  * @brief Draws a window: its frame, its face and its title bar.
  * @param canvas Where; what falls outside it is left out.
  * @param frame The window, its frame line on its outermost pixels. The bar

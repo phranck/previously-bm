@@ -224,6 +224,26 @@ int prvsly_front_draw_notification(uint16_t *pixels, int pitch, int width, int h
  */
 struct prvsly_rows prvsly_front_notification_rows(int height);
 
+/** The line the second display of a NeXT with one screen shows:
+ *  `"This NeXT has one display. Use the other HDMI port."`. */
+#define PRVSLY_SECOND_NOTICE "This NeXT has one display. Use the other HDMI port."
+
+/**
+ * @brief Draws the notice that the NeXT has one display into the second
+ *        display's picture: black, with `PRVSLY_SECOND_NOTICE` in white in
+ *        its middle, across and down.
+ *
+ * A Pi 5 shows that picture on the HDMI port whose display doesn't show the
+ * NeXT's (`emulator/previous/machine/second_picture.hpp`).
+ *
+ * @param pixels The picture, RGB565; `NULL` draws nothing.
+ * @param pitch Its pixels from line to line, at least @p width; a smaller
+ *        one draws nothing.
+ * @param width Its width, from `1` up; less draws nothing.
+ * @param height Its height, from `1` up; less draws nothing.
+ */
+void prvsly_front_draw_second_notice(uint16_t *pixels, int pitch, int width, int height);
+
 #ifdef __cplusplus
 }
 #endif

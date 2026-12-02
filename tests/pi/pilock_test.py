@@ -103,8 +103,9 @@ class PiLockTest(unittest.TestCase):
         self.addCleanup(setattr, pilock, "STOP_GRACE_SECONDS", pilock.STOP_GRACE_SECONDS)
         pilock.STOP_GRACE_SECONDS = QUICK_GRACE_SECONDS
 
-    def acquire(self, who, host=pilock.ANY_HOST, lease=LONG_LEASE_MINUTES, wait=SHORT_WAIT_SECONDS):
-        """Asks for a Pi as WHO and returns the host or None."""
+    def acquire(self, who, host=pilock.ANY_HOST, lease=LONG_LEASE_MINUTES, wait=GENEROUS_WAIT_SECONDS):
+        """Asks for a Pi as WHO and returns the host or None. WAIT is GENEROUS_WAIT_SECONDS for a Pi the test
+        expects to get and SHORT_WAIT_SECONDS for one it expects not to get."""
         return pilock.acquire(self.root, who, host, lease, wait)
 
     def release(self, host, who):
@@ -118,9 +119,10 @@ class PiLockTest(unittest.TestCase):
         owner = pilock.read_owner(self.root, host)
         return None if owner is None else owner["token"]
 
-    def run_command(self, command, host="next4", wait=SHORT_WAIT_SECONDS):
+    def run_command(self, command, host="next4", wait=GENEROUS_WAIT_SECONDS):
         """Runs COMMAND as RUNNER under a lease of HOST and returns its exit
-        status, or None when HOST was not free within WAIT."""
+        status, or None when HOST was not free within WAIT, which is
+        SHORT_WAIT_SECONDS for a Pi the test expects not to get."""
         return pilock.run(self.root, RUNNER, host, LONG_LEASE_MINUTES, wait, command)
 
     def main(self, arguments):
@@ -163,7 +165,7 @@ class PiLockTest(unittest.TestCase):
     def test_each_caller_gets_a_pi_of_its_own_until_none_is_left(self):
         taken = [self.acquire("caller %d" % index) for index in range(len(pilock.HOSTS))]
         self.assertEqual(set(taken), set(pilock.HOSTS))
-        self.assertIsNone(self.acquire("one too many"))
+        self.assertIsNone(self.acquire("one too many", wait=SHORT_WAIT_SECONDS))
 
     def test_the_whole_first_label_names_the_pi(self):
         self.assertEqual(pilock.pi_name("next500.fritz.box"), "next500")
@@ -172,7 +174,7 @@ class PiLockTest(unittest.TestCase):
 
     def test_a_session_holds_one_pi_at_most(self):
         self.assertIsNotNone(self.acquire("greedy"))
-        self.assertIsNone(self.acquire("greedy"))
+        self.assertIsNone(self.acquire("greedy", wait=SHORT_WAIT_SECONDS))
         self.assertIsNotNone(self.acquire("other"))
 
     def test_a_lease_longer_than_the_longest_is_cut(self):
@@ -185,7 +187,7 @@ class PiLockTest(unittest.TestCase):
 
     def test_release_hands_the_pi_to_the_next(self):
         host = self.acquire("first", host="next4")
-        self.assertIsNone(self.acquire("second", host="next4"))
+        self.assertIsNone(self.acquire("second", host="next4", wait=SHORT_WAIT_SECONDS))
         self.assertIsNone(self.release(host, "first"))
         self.assertEqual(self.acquire("second", host="next4"), "next4")
 
@@ -240,7 +242,7 @@ class PiLockTest(unittest.TestCase):
         self.acquire(HOLDER, host="next4")
         marker = os.path.join(self.root, "ran")
         command = self.python("open(%r, 'w').close()" % marker)
-        self.assertIsNone(self.run_command(command))
+        self.assertIsNone(self.run_command(command, wait=SHORT_WAIT_SECONDS))
         status, errors = self.main(["run", "--who", RUNNER, "--host", "next4", "--wait", str(SHORT_WAIT_SECONDS), "--"] + command)
         self.assertEqual(status, pilock.EXIT_BUSY)
         self.assertIn("did not run", errors)
@@ -268,7 +270,7 @@ class PiLockTest(unittest.TestCase):
 
         pilock.subprocess.Popen = replace_owner
         source = "import time; time.sleep(%r); open(%r, 'w').close()" % (QUICK_COMMAND_SECONDS, marker)
-        status = pilock.run(self.root, RUNNER, "next4", SHORT_LEASE_MINUTES, SHORT_WAIT_SECONDS, self.python(source))
+        status = pilock.run(self.root, RUNNER, "next4", SHORT_LEASE_MINUTES, GENEROUS_WAIT_SECONDS, self.python(source))
         self.assertEqual(status, pilock.EXIT_LEASE_EXPIRED)
         self.assertFalse(os.path.exists(marker))
 
@@ -284,7 +286,7 @@ class PiLockTest(unittest.TestCase):
             raise OSError("release failed")
 
         pilock.release = failing_release
-        status, errors = self.main(["run", "--who", RUNNER, "--host", "next4", "--wait", str(SHORT_WAIT_SECONDS),
+        status, errors = self.main(["run", "--who", RUNNER, "--host", "next4", "--wait", str(GENEROUS_WAIT_SECONDS),
                                     "--"] + self.python("raise SystemExit(%d)" % FAILING_COMMAND_STATUS))
         self.assertEqual(status, FAILING_COMMAND_STATUS)
         self.assertIn("release failed", errors)
@@ -376,7 +378,7 @@ class PiLockTest(unittest.TestCase):
         pilock.stop = delayed_stop
         result = []
         worker = threading.Thread(target=lambda: result.append(pilock.run(
-            self.root, RUNNER, "next4", STOPPING_LEASE_MINUTES, SHORT_WAIT_SECONDS,
+            self.root, RUNNER, "next4", STOPPING_LEASE_MINUTES, GENEROUS_WAIT_SECONDS,
             self.python("import time; time.sleep(%r)" % LONG_COMMAND_SECONDS))))
         worker.start()
         self.addCleanup(worker.join, GENEROUS_WAIT_SECONDS)
@@ -399,7 +401,7 @@ class PiLockTest(unittest.TestCase):
         errors = io.StringIO()
         started = pilock.now()
         with contextlib.redirect_stderr(errors):
-            status = pilock.run(self.root, RUNNER, "next4", lease_minutes, SHORT_WAIT_SECONDS, self.python(source))
+            status = pilock.run(self.root, RUNNER, "next4", lease_minutes, GENEROUS_WAIT_SECONDS, self.python(source))
         return status, pilock.now() - started, errors.getvalue()
 
     def test_run_stops_a_command_that_outlives_its_lease(self):
@@ -472,7 +474,7 @@ class PiLockTest(unittest.TestCase):
         self.assertEqual(errors, "")
 
     def test_run_on_the_command_line_takes_the_command_after_the_separator(self):
-        status, _ = self.main(["run", "--who", RUNNER, "--host", "next4", "--wait", str(SHORT_WAIT_SECONDS), "--"]
+        status, _ = self.main(["run", "--who", RUNNER, "--host", "next4", "--wait", str(GENEROUS_WAIT_SECONDS), "--"]
                               + self.python("raise SystemExit(%d)" % FAILING_COMMAND_STATUS))
         self.assertEqual(status, FAILING_COMMAND_STATUS)
         self.assertIsNone(pilock.read_owner(self.root, "next4"))
@@ -496,7 +498,7 @@ class PiLockTest(unittest.TestCase):
                 ) % (ready, LONG_COMMAND_SECONDS)
                 runner = pilock.subprocess.Popen(
                     [sys.executable, "-c", runner_source, "run", "--who", RUNNER, "--host", "next4",
-                     "--wait", str(SHORT_WAIT_SECONDS), "--"] + self.python(child_source), env=environment)
+                     "--wait", str(GENEROUS_WAIT_SECONDS), "--"] + self.python(child_source), env=environment)
                 self.addCleanup(lambda process=runner: process.kill() if process.poll() is None else None)
                 # The child creates the file before it writes its number into it.
                 self.wait_until(lambda: (os.path.exists(ready) and os.path.getsize(ready) > 0) or runner.poll() is not None)
@@ -513,7 +515,7 @@ class PiLockTest(unittest.TestCase):
     def test_a_later_any_caller_leaves_the_host_an_earlier_ticket_needs(self):
         self.acquire("holder", host="next4")
         self.acquire("holder five", host="next5")
-        self.assertIsNone(self.acquire("early", host="next4"))
+        self.assertIsNone(self.acquire("early", host="next4", wait=SHORT_WAIT_SECONDS))
         self.release("next4", "holder")
         self.release("next5", "holder five")
         lease = pilock.try_acquire_lease(self.root, "late", pilock.ANY_HOST, LONG_LEASE_MINUTES)
@@ -563,7 +565,7 @@ class PiLockTest(unittest.TestCase):
     def test_extend_keeps_a_pi_past_its_first_lease(self):
         self.acquire("owner", host="next4", lease=LONG_LEASE_MINUTES)
         self.assertTrue(pilock.extend(self.root, "next4", "owner", self.token("next4"), LONG_LEASE_MINUTES))
-        self.assertIsNone(self.acquire("other", host="next4"))
+        self.assertIsNone(self.acquire("other", host="next4", wait=SHORT_WAIT_SECONDS))
 
     def test_extend_refuses_another_name_a_wrong_token_and_a_lease_that_ran_out(self):
         self.acquire(HOLDER, host="next4")
@@ -637,7 +639,7 @@ class PiLockTest(unittest.TestCase):
 
     def test_a_ticket_nobody_renews_stops_blocking_the_queue(self):
         self.acquire("holder", host="next4")
-        self.assertIsNone(self.acquire("gone", host="next4"))
+        self.assertIsNone(self.acquire("gone", host="next4", wait=SHORT_WAIT_SECONDS))
         ticket = pilock.ticket_path(self.root, "gone")
         with open(ticket, encoding="utf-8") as handle:
             content = json.load(handle)

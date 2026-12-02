@@ -1,14 +1,16 @@
 /**
  * @file second_screen.hpp
- * @brief The cube's own display on the second HDMI output, beside a
- *        NeXTdimension's picture on the first.
+ * @brief The second display on the other HDMI output: the cube's own
+ *        display beside a NeXTdimension's picture, or the notice that the
+ *        NeXT has one display.
  *
  * NeXTSTEP 3.3 uses the cube's MegaPixel Display as a second screen beside
- * the NeXTdimension's once its Preferences switch it on. The emulator copies
- * the cube's display into a buffer this gives it
- * (`prvsly_picture_open_second()` in `host/picture.h`), and this shows the
- * buffer on the HDMI output the console's picture is not on, through the
- * kernel's display driver on the HVS, scaled as the console's picture is.
+ * the NeXTdimension's once its Preferences switch it on, and every other
+ * NeXT has one screen. The emulator fills a buffer this gives it
+ * (`prvsly_picture_open_second()` in `host/picture.h`) with the cube's
+ * display or the notice, and this shows the buffer on the HDMI output the
+ * console's picture is not on, through the kernel's display driver on the
+ * HVS, scaled as the console's picture is.
  *
  * Only a board whose HVS shows two outputs and keeps the pictures in memory
  * has one (`av::KmsScreen::CanShowSecond()`): the Pi 5 with its pictures in
@@ -32,11 +34,11 @@
 
 namespace av {
 
-/** @brief The cube's own display on the other HDMI output. */
+/** @brief The second display on the other HDMI output. */
 class SecondScreen {
 public:
   /**
-   * @brief Gives the emulator the buffer the cube's display is copied into;
+   * @brief Gives the emulator the buffer of the second display's picture;
    *        core 1, while no worker shows a frame.
    * @param width Its pixels a line, more than `0`: the NeXT's `1120`.
    * @param height Its lines, more than `0`: `832`.
@@ -56,7 +58,7 @@ public:
   [[nodiscard]] bool Opened() const { return !m_Source.Empty(); }
 
   /**
-   * @brief The HDMI output the cube's display is shown on.
+   * @brief The HDMI output the second picture is shown on.
    * @return `0` for HDMI0 or `1` for HDMI1 while it is shown; `std::nullopt`
    *         while it is not.
    */
@@ -65,7 +67,7 @@ public:
   }
 
   /**
-   * @brief Shows the cube's display on an HDMI output; core 1, while no
+   * @brief Shows the second picture on an HDMI output; core 1, while no
    *        worker shows a frame.
    *
    * Any output shown before is given back first. The output's HVS is paired
@@ -73,7 +75,7 @@ public:
    * overlaps the other's (`KmsScreen::PairWith()`). With a mode request the
    * output runs the mode it asks for, as the console's does (`MatchRate()`);
    * without one it keeps the mode it runs, or a port the kernel starts runs
-   * `kms::kStartingRequest`. The log hears `"Cube display on HDMI"` and the
+   * `kms::kStartingRequest`. The log hears `"Second display on HDMI"` and the
    * port, or a warning that it can't be shown there.
    *
    * @param console The console's screen, on the other output; it outlives
@@ -90,7 +92,7 @@ public:
   bool Show(KmsScreen &console, unsigned port, const std::optional<kms::ModeRequest> &request, double scale);
 
   /**
-   * @brief Places the cube's display on its output again, as large as a
+   * @brief Places the second picture on its output again, as large as a
    *        scale allows; core 1 or the picture's worker, one at a time.
    *        Nothing while it isn't shown.
    * @param scale The share of the screen it fills.
@@ -110,7 +112,7 @@ public:
   void MatchRate(const kms::ModeRequest &request, double scale);
 
   /**
-   * @brief Draws the lines of the cube's display that changed and shows them
+   * @brief Draws the lines of the second picture that changed and shows them
    *        from the next refresh on, without waiting for it; the picture's
    *        worker, after the console's frame.
    *
@@ -135,10 +137,10 @@ private:
    */
   [[nodiscard]] SourcePicture Source() const;
 
-  /// The kernel's display driver on the output, while the cube's display is
+  /// The kernel's display driver on the output, while the second picture is
   /// shown; none at the start and once given back.
   std::unique_ptr<KmsScreen> m_Kms;
-  /// The cube's display as the emulator copies it, RGB565; none before
+  /// The second display's picture as the emulator fills it, RGB565; none before
   /// `Open()`.
   prvsly::HeapArray<std::uint16_t> m_Source;
   unsigned m_nWidth = 0;         ///< Its pixels a line; `0` before `Open()`.

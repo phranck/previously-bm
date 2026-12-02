@@ -1,6 +1,6 @@
 /**
  * @file second_screen.cpp
- * @brief The cube's own display on the second HDMI output: see
+ * @brief The second display on the other HDMI output: see
  *        `second_screen.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -58,7 +58,7 @@ bool SecondScreen::Show(KmsScreen &console, unsigned port, const std::optional<k
       [&] {
         // Its buffers come from the heap: the framebuffer is the console's.
         if (!screen->Attach({}, 0, port, request.value_or(kms::kStartingRequest))) {
-          prvsly::LogLine(kLogSource, LogWarning) << "Cube display: HDMI" << port << " can't be taken";
+          prvsly::LogLine(kLogSource, LogWarning) << "Second display: HDMI" << port << " can't be taken";
           return false;
         }
         m_Kms = std::move(screen);
@@ -73,7 +73,7 @@ bool SecondScreen::Show(KmsScreen &console, unsigned port, const std::optional<k
   if (!taken) {
     return false;
   }
-  prvsly::LogLine(kLogSource, LogNotice) << "Cube display on HDMI" << port;
+  prvsly::LogLine(kLogSource, LogNotice) << "Second display on HDMI" << port;
   return true;
 }
 
@@ -95,7 +95,7 @@ bool SecondScreen::LayOut(double scale) {
                            .top = placement.top,
                            .shown = {.width = placement.width, .height = placement.height},
                            .nearest = placement.whole_multiple})) {
-    prvsly::LogLine(kLogSource, LogWarning) << "Cube display: can't show it on HDMI" << m_Kms->Port();
+    prvsly::LogLine(kLogSource, LogWarning) << "Second display: can't show it on HDMI" << m_Kms->Port();
     Release();
     return false;
   }

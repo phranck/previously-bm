@@ -17,9 +17,10 @@
  * by the kernel's display driver where the board's HVS can start its port
  * (`kms::DisplayCore::Attach`), and the picture goes to it from then on.
  *
- * While a NeXTdimension's picture is the console, the cube's own display can
- * be shown on the other HDMI output (`second_screen.hpp`), where the board
- * can and a display is plugged in there.
+ * A second display can be shown on the other HDMI output
+ * (`second_screen.hpp`), where the board can and a display is plugged in
+ * there: the cube's own display beside a NeXTdimension's picture, or the
+ * notice that the NeXT has one display.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -302,32 +303,35 @@ public:
   void DisplayWent(unsigned port) { m_nDisplayWent.store(port + 1, std::memory_order_release); }
 
   /**
-   * @brief Gives the emulator the buffer the cube's own display is copied
-   *        into beside a NeXTdimension's picture
-   *        (`prvsly_picture_open_second()`); core 1.
+   * @brief Gives the emulator the second display's buffer, which it fills
+   *        with the cube's own display or the notice that the NeXT has one
+   *        display (`prvsly_picture_open_second()`); core 1.
    *
-   * Only where the console's picture is on the kernel's display driver and
-   * the board can show a second picture (`av::KmsScreen::CanShowSecond()`):
-   * the Pi 5 with its pictures in memory. The cube's display is then shown
-   * on the other HDMI output from the next frame on while a display is
-   * plugged in there (`TakeDisplays()`). A second call gives the same buffer.
+   * Only with the kernel's display driver, and where the console's picture
+   * is on it, only where the board can show a second picture
+   * (`av::KmsScreen::CanShowSecond()`): the Pi 5 with its pictures in memory.
+   * Without a display at the start the buffer is given too, and
+   * `TakeDisplays()` asks the board once a display comes. The buffer is
+   * then shown on the other HDMI output from the next frame on while a
+   * display is plugged in there. A second call gives the same buffer.
    *
    * @param width Its pixels a line, more than `0`: the NeXT's `1120`.
    * @param height Its lines, more than `0`: `832`.
    * @param pixels Where the buffer's address goes.
    * @param pitch Where its bytes a line go: @p width times `2`.
-   * @return `0` once the buffer is there; `-1` where the board can't show
-   *         it, with a side of `0` or less, or without the memory, and
+   * @return `0` once the buffer is there; `-1` with `Driver::Firmware`,
+   *         where the board can't show it, with a side of `0` or less, or
+   *         without the memory, and
    *         @p pixels and @p pitch are then left as they were.
    */
   int OpenSecond(int width, int height, uint16_t **pixels, int *pitch);
 
   /**
-   * @brief Whether the cube's own display is shown on the other output;
-   *        core 1.
+   * @brief Whether the second display's buffer is shown on the other
+   *        output; core 1.
    * @return `true` while it is; `false` otherwise, and before
-   *         `OpenSecond()`. The front end copies the cube's display only
-   *         then (`prvsly_picture_second_shown()`).
+   *         `OpenSecond()`. The front end fills the buffer only then
+   *         (`prvsly_picture_second_shown()`).
    */
   [[nodiscard]] bool SecondShown() const {
     AwaitPicture();

@@ -10,8 +10,8 @@
   /* The view F12 opens: 800 by 600 at least, every pixel of it drawn by the menu. */
   html, body { margin: 0; width: 800px; height: 600px; overflow: hidden; }
 
-  /* The panels share one place to the right of the menu, and one of them is up
-     at a time. */
+  /* The panels open in one place to the right of the menu, several at once,
+     the one opened last in front of the others. */
   .two-columns { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; row-gap: 3px; }
   .one-column { display: grid; row-gap: 3px; }
   /* Groups side by side, the room the panel's width gives them. Each is as
@@ -747,7 +747,7 @@ for (const one of [0.4, 1.1, 2.0, 2.9, 3.5, 3.8, 3.6, 3.1, 2.6, 2.2, 1.9, 1.6, 1
   load.push(one);
 }
 
-/* --- one panel at a time, and the keyboard --------------------------------- */
+/* --- the panels, the key window, and the keyboard -------------------------- */
 
 const menu = document.querySelector("nx-menu");
 const entries = [...menu.querySelectorAll("nx-menu-item")];
@@ -765,11 +765,44 @@ function light(at) {
   entries.forEach((entry, each) => entry.toggleAttribute("lit", each === lit));
 }
 
-document.addEventListener("nx-open", (event) => {
-  for (const other of document.querySelectorAll("nx-window")) {
-    if (other !== event.target && !other.hidden) other.close();
-  }
+/* Several panels stand open at once and overlap (#732). The one in front is
+   the key window, drawn active by the kit, and the menu's lit entry is always
+   its entry. */
+const panels = [...document.querySelectorAll("nx-window")];
+const frontPanel = () => panels.filter((panel) => !panel.hidden)
+  .sort((one, other) => (Number(other.style.zIndex) || 0) - (Number(one.style.zIndex) || 0))[0] ?? null;
+document.addEventListener("nx-front", (event) => {
+  const at = entries.findIndex((entry) => entry.getAttribute("opens") === event.detail.name);
+  if (at >= 0) light(at);
 });
+/* A closed key window hands the front to the panel behind it, the keyboard
+   with it; after the last one the menu has the keyboard, its entry still
+   lit. */
+document.addEventListener("nx-close", () => {
+  const next = frontPanel();
+  if (!next) return;
+  next.raise();
+  focusFirst(next);
+});
+/* The first click into a panel behind the key window brings it to the front
+   and does nothing else, as NeXTSTEP's first click into a window that is not
+   the key window does; its close button closes it at once. */
+let swallowClick = false;
+document.addEventListener("pointerdown", (event) => {
+  const panel = event.target instanceof Element ? event.target.closest("nx-window") : null;
+  if (!panel || panel === frontPanel() || event.target.closest(".titlebar")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  swallowClick = true;
+  panel.raise();
+  focusFirst(panel);
+}, true);
+document.addEventListener("click", (event) => {
+  if (!swallowClick) return;
+  swallowClick = false;
+  event.preventDefault();
+  event.stopPropagation();
+}, true);
 
 const ask = byId("ask");
 /* Restart NeXT asks first, as it switches the NeXT off and on at once.
@@ -810,14 +843,27 @@ const MESSAGES = {
   "no-start-floppy-disk": { name: "No Start Disk", text: ["The NeXT starts from Floppy Disk, and no floppy drive holds a disk.", "Insert a disk or choose another start device."], confirm: "Previously Menu...", cancel: "Start NeXT", icon: "Workspace" },
 };
 
+/* Gives the keyboard to a panel's first control, and takes it from the panel
+   behind where the panel has none, as Info. */
+function focusFirst(panel) {
+  const first = panel.querySelector(".pane")?.querySelector("input, button, [tabindex], nx-slider");
+  if (first) {
+    first.focus();
+  } else {
+    document.activeElement?.blur();
+  }
+}
+
+/* Opens the lit entry: its panel in front as the key window, over those open
+   already, or its question. */
 function openLit() {
   const entry = entries[lit];
   entry.click();
   const target = entry.getAttribute("opens");
   if (target) {
-    const first = document.querySelector(`nx-window[name="${target}"] .pane`)
-      ?.querySelector("input, button, [tabindex], nx-slider");
-    first?.focus();
+    const panel = document.querySelector(`nx-window[name="${target}"]`);
+    panel.raise();
+    focusFirst(panel);
   }
 }
 
@@ -971,22 +1017,38 @@ byId("new-blank").addEventListener("click", () => ask.ask({
 
 addEventListener("keydown", (event) => {
   if (ask.hasAttribute("data-open")) return;
-  const inPanel = document.activeElement?.closest("nx-window");
+  /* While a panel is open the key window has the keyboard; Escape closes it,
+     and the next one in front has it then. */
+  const key = frontPanel();
   if (event.key === "Escape") {
-    if (inPanel) {
-      inPanel.close();
+    if (key) {
       document.activeElement?.blur();
+      key.close();
     }
     return;
   }
-  if (inPanel) return;
+  if (key) return;
   if (event.key === "ArrowDown") { light(lit + 1); event.preventDefault(); }
   if (event.key === "ArrowUp") { light(lit - 1); event.preventDefault(); }
   if (event.key === "Enter") openLit();
 });
 
-/* What the outer page asks for: a panel by name, a question, or a message. */
+/* What the outer page asks for: a panel by name, a question, a message, or
+   two panels overlapping, Info and the Machine panel moved over it as its
+   title bar drags it, the Machine panel the key window. It moves no further
+   than leaves it wholly inside the view, as the kernel keeps a panel. */
+const OVERLAP_SHIFT = { column: 40, row: 120 };
 addEventListener("message", ({ data }) => {
+  if (data.overlap) {
+    for (const name of ["f12-info", "f12-machine"]) {
+      light(entries.findIndex((entry) => entry.getAttribute("opens") === name));
+      openLit();
+    }
+    const machine = document.querySelector('nx-window[name="f12-machine"]');
+    const info = document.querySelector('nx-window[name="f12-info"]').getBoundingClientRect();
+    machine.style.left = `${info.left + OVERLAP_SHIFT.column}px`;
+    machine.style.top = `${info.top + OVERLAP_SHIFT.row}px`;
+  }
   if (data.open) {
     light(entries.findIndex((entry) => entry.getAttribute("opens") === data.open
                                       || entry.getAttribute("name") === data.open));

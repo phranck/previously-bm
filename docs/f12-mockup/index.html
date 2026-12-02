@@ -30,13 +30,15 @@
     <div>
       <button data-open="f12-info">Info</button><button data-open="f12-disks">Disks</button><button data-open="f12-machine">Machine</button><button data-open="f12-startup">Startup</button><br>
       <button data-open="f12-display">Display</button><button data-open="f12-sound">Sound</button><button data-open="f12-network">Network</button><button data-open="f12-administration">Administration</button><button data-open="f12-cooling">Cooling</button><br>
-      <button data-open="restart-next">Restart NeXT</button><button data-open="restart-previously">Restart Previously</button><button data-open="power-off">Power Off</button>
+      <button data-open="restart-next">Restart NeXT</button><button data-open="restart-previously">Restart Previously</button><button data-open="power-off">Power Off</button><br>
+      <button data-overlap>Two Panels</button>
     </div>
     <h2 style="margin-top: 14px">Keyboard</h2>
     <ul>
-      <li><kbd>↑</kbd> <kbd>↓</kbd> walk the menu, <kbd>Return</kbd> opens the panel or asks.</li>
-      <li><kbd>Tab</kbd> walks a panel's controls, <kbd>Space</kbd> sets a switch or radio button, the arrow keys move a slider or a list.</li>
-      <li><kbd>Esc</kbd> closes the panel or the question, and from the menu leaves the view, as <kbd>F12</kbd> does.</li>
+      <li><kbd>↑</kbd> <kbd>↓</kbd> walk the menu while no panel is open, <kbd>Return</kbd> opens the panel or asks.</li>
+      <li>Several panels stay open and overlap. The one in front is the key window, its title bar black, and the menu's lit entry is its entry. A click on an entry or into a panel behind brings that panel to the front; the first click into a panel behind does nothing else.</li>
+      <li><kbd>Tab</kbd> walks the key window's controls, <kbd>Space</kbd> sets a switch or radio button, the arrow keys move a slider or a list.</li>
+      <li><kbd>Esc</kbd> closes the question, or else the key window, and the panel behind it is then the key window. With no panel open it leaves the view, as <kbd>F12</kbd> does. A panel's close button closes it.</li>
     </ul>
     <h2>What each panel holds</h2>
     <ul>
@@ -59,6 +61,10 @@
       frame.focus();
     });
   }
+  document.querySelector("[data-overlap]").addEventListener("click", () => {
+    frame.contentWindow.postMessage({ overlap: true }, "*");
+    frame.focus();
+  });
 </script>
 </body>
 </html>

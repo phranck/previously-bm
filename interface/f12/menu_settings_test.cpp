@@ -178,12 +178,14 @@ void TestCpuClock() {
   other.cpu_clock.reset();
   f12::MenuValues values;
   f12::ShowNextSettings(other, values);
-  Check(values.Choice(f12::Setting::CpuClock) == static_cast<int>(prvsly::next::kOriginalCpuClock) &&
-            !f12::ChosenNextSettings(values, other).cpu_clock,
-        kName, "a clock that is none of the steps shows Original and stays as it is while nothing changes it");
+  Check(values.Choice(f12::Setting::CpuClock) == f12::kNoChoice && !f12::ChosenNextSettings(values, other).cpu_clock, kName,
+        "a clock that is none of the steps, as the admin's 33 MHz on a plain machine, chooses none and stays while nothing changes it");
   values.SetChoice(f12::Setting::CpuClock, 1);
   Check(f12::ChosenNextSettings(values, other).cpu_clock == 1, kName, "a step chosen replaces it");
   values.SetChoice(f12::Setting::CpuClock, static_cast<int>(prvsly::next::kOriginalCpuClock));
+  Check(f12::ChosenNextSettings(values, other).cpu_clock == prvsly::next::kOriginalCpuClock, kName,
+        "and Original chosen after it replaces it too");
+  values.ClearChoice(f12::Setting::CpuClock);
   Choose(values, f12::Setting::Model, static_cast<int>(kStationPlace));
   Check(f12::ChosenNextSettings(values, other).cpu_clock == prvsly::next::kOriginalCpuClock, kName,
         "another machine takes its own clock");

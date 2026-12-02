@@ -223,6 +223,14 @@ void TestMachinePanel() {
   Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
   Check(input.Focused()->setting == f12::Setting::CpuClock, kName, "the CPU clock comes after Variable Speed");
+  values.SetRows(f12::Setting::CpuClock, 2);
+  values.SetChoice(f12::Setting::CpuClock, 1);
+  Check(Press(input, PRVSLY_USAGE_RIGHT).kind == f12::Outcome::Kind::None && values.Choice(f12::Setting::CpuClock) == 1, kName,
+        "the CPU clock stops at the last step the Pi offers");
+  values.ClearChoice(f12::Setting::CpuClock);
+  Check(ChangedOf(Press(input, PRVSLY_USAGE_LEFT), f12::Setting::CpuClock) &&
+            values.Choice(f12::Setting::CpuClock) == static_cast<int>(prvsly::next::kOriginalCpuClock),
+        kName, "and with no step chosen an arrow chooses one, Original included");
   Press(input, PRVSLY_USAGE_TAB);
   Check(input.Focused()->setting == f12::Setting::Model, kName, "and Tab wraps from the last control to the first");
 }

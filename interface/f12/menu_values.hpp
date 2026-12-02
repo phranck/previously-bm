@@ -28,6 +28,12 @@
 
 namespace prvsly::f12 {
 
+/// The choice of a control none of whose options is chosen, as the CPU clock
+/// slider for a clock that is none of its steps (`MenuValues::ClearChoice()`):
+/// `-1`. A slider draws its knob at the start and no figure beside it, and the
+/// arrows and a click choose a step from it.
+inline constexpr int kNoChoice = -1;
+
 /** @brief Every control's present value, by `Setting`. */
 class MenuValues {
 public:
@@ -35,7 +41,8 @@ public:
    * @brief A choice: the option chosen of a radio group, a slider, a shelf,
    *        a list or a stepper.
    * @param setting The value, any.
-   * @return The option's index, from `0`; `0` until set.
+   * @return The option's index, from `0`; `0` until set; `kNoChoice` after
+   *         `ClearChoice()` until a choice is set.
    */
   [[nodiscard]] int Choice(Setting setting) const;
 
@@ -46,6 +53,13 @@ public:
    *        menu's input keeps it below the control's options or rows.
    */
   void SetChoice(Setting setting, int choice);
+
+  /**
+   * @brief Chooses none of a control's options: its choice is `kNoChoice`
+   *        until one is set.
+   * @param setting The value, any.
+   */
+  void ClearChoice(Setting setting);
 
   /**
    * @brief Whether a switch is on.
@@ -209,7 +223,7 @@ public:
 private:
   /** @brief One value's row. */
   struct Slot {
-    int choice = 0;                        ///< The option chosen, from `0`; `0` at the start.
+    int choice = 0;                        ///< The option chosen, from `0`, or `kNoChoice`; `0` at the start.
     bool on = false;                       ///< A switch's state; off at the start.
     std::array<char, kTextMax> text{};     ///< An entry's UTF-8 text, `length` bytes of it; empty at the start.
     std::size_t length = 0;                ///< Its bytes, from `0` to `kTextMax`; `0` at the start.

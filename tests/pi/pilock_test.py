@@ -512,6 +512,29 @@ class PiLockTest(unittest.TestCase):
                 self.assertIsNone(pilock.read_owner(self.root, "next4"))
                 self.assertFalse(alive(child))
 
+    def test_run_stops_a_command_whose_start_a_signal_interrupts(self):
+        ready = os.path.join(self.root, "ready")
+        real_popen = pilock.subprocess.Popen
+        self.addCleanup(setattr, pilock.subprocess, "Popen", real_popen)
+        started = []
+
+        def signalled_popen(*arguments, **named):
+            """Starts the command as Popen does, with SIGTERM sent to "run" just before; later calls, such as the ps
+            of stop(), start as they are."""
+            if started:
+                return real_popen(*arguments, **named)
+            os.kill(os.getpid(), pilock.signal.SIGTERM)
+            process = real_popen(*arguments, **named)
+            started.append(process.pid)
+            self.addCleanup(kill_quietly, process.pid)
+            return process
+
+        pilock.subprocess.Popen = signalled_popen
+        source = "import os, time; open(%r, 'w').write(str(os.getpid())); time.sleep(%r)" % (ready, LONG_COMMAND_SECONDS)
+        self.assertEqual(self.run_command(self.python(source)), pilock.exit_status(-pilock.signal.SIGTERM))
+        self.assertIsNone(pilock.read_owner(self.root, "next4"))
+        self.assertFalse(alive(started[0]))
+
     def test_a_later_any_caller_leaves_the_host_an_earlier_ticket_needs(self):
         self.acquire("holder", host="next4")
         self.acquire("holder five", host="next5")

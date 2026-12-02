@@ -431,7 +431,8 @@ def run(root, who, host, lease_minutes, wait_seconds, command):
     never extends its lease, but COMMAND may, with extend() and that token,
     and the end that counts is the one the owner file holds at that moment
     (wait_within_lease()). The group is
-    stopped the same way when "run" itself is interrupted. The lease is
+    stopped the same way when "run" itself is interrupted by SIGTERM, SIGINT
+    or SIGHUP, also by one that arrives while the command starts. The lease is
     released afterwards in every case, also when COMMAND fails or cannot be
     started; the OSError of a command that cannot be started is passed on to
     the caller."""
@@ -443,29 +444,42 @@ def run(root, who, host, lease_minutes, wait_seconds, command):
     try:
         if not lease_matches(root, host, who, token):
             return EXIT_LEASE_EXPIRED
-        # A group of its own lets stop() reach the command's children too.
         environment = os.environ.copy()
         environment[TOKEN_VARIABLE] = token
-        try:
-            process = subprocess.Popen(command, start_new_session=True, env=environment)
-        except OSError as error:
-            raise CommandNotStarted(*error.args) from error
+        # The command once it runs, None before. A signal that arrives before it runs is kept in held_back and acted
+        # on once it runs, since raising inside Popen would lose a command already forked.
+        process = None
+        held_back = []
 
         def handle_signal(number, _frame):
-            """Raises the interruption that stops the command and releases its lease."""
+            """Raises the interruption that stops the command and releases its lease, or keeps NUMBER in HELD_BACK
+            while the command is not running yet."""
+            if process is None:
+                held_back.append(number)
+                return
             raise CommandInterrupted(number)
 
         def stop_command():
-            """Stops the command's group without going past its lease."""
-            stop(process, min(STOP_GRACE_SECONDS, seconds_until_lease_end(root, host, who, token)))
+            """Stops the command's group without going past its lease, where the command runs."""
+            if process is not None:
+                stop(process, min(STOP_GRACE_SECONDS, seconds_until_lease_end(root, host, who, token)))
 
+        # The handlers are in place before the command starts, so no signal reaches "run" while its command runs
+        # unhandled, which would end "run" and leave the command running with the lease still on file.
         try:
+            for interrupted in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+                previous_handlers[interrupted] = signal.signal(interrupted, handle_signal)
+        except ValueError:
+            # Python permits signal handlers only in the main thread.
+            pass
+        try:
+            # A group of its own lets stop() reach the command's children too.
             try:
-                for interrupted in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-                    previous_handlers[interrupted] = signal.signal(interrupted, handle_signal)
-            except ValueError:
-                # Python permits signal handlers only in the main thread.
-                pass
+                process = subprocess.Popen(command, start_new_session=True, env=environment)
+            except OSError as error:
+                raise CommandNotStarted(*error.args) from error
+            if held_back:
+                raise CommandInterrupted(held_back[0])
             result = exit_status(wait_within_lease(process, root, host, who, token))
             stop_command()
             return result

@@ -3323,13 +3323,16 @@ class StandInGuardPi:
 
 class StartGuardCheckTest(QuickWaits):
     """The start-guard check against a StandInGuardPi, with its limit GUARD_LIMIT, its off boot GUARD_PROOF_SECONDS
-    long, and its wait for the off boot shortened to QUICK_SECONDS."""
+    long, and its wait for the off boot shortened to QUICK_SECONDS. The check runs on a FakeClock that only its sleeps
+    move, so the deadline of wait_through_off_boot() counts the stand-in's asks and never the runner's speed."""
 
     def setUp(self):
         super().setUp()
+        clock = FakeClock()
         for module, name, value in ((checks, "start_guard_numbers", lambda: (GUARD_LIMIT, GUARD_PROOF_SECONDS)),
                                     (checks, "power_off_answer_seconds", lambda: 0),
-                                    (testloop, "RESTART_WAIT_SECONDS", QUICK_SECONDS)):
+                                    (testloop, "RESTART_WAIT_SECONDS", QUICK_SECONDS),
+                                    (checks.time, "monotonic", clock.now), (checks.time, "sleep", clock.sleep)):
             quick = unittest.mock.patch.object(module, name, value)
             quick.start()
             self.addCleanup(quick.stop)

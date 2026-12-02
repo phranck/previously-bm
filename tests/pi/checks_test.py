@@ -6132,7 +6132,7 @@ class CommandTest(unittest.TestCase):
     def test_the_network_check_runs_only_where_it_is_named_and_first(self):
         self.assertEqual(checks.chosen_checks(["scheduler", "network", "cores"]), ["network", "cores", "scheduler"])
         self.assertNotIn("network", checks.chosen_checks([]))
-        self.assertEqual(checks.chosen_checks([]), ["cores", "menu", "drag", "load", "window", "scheduler"])
+        self.assertEqual(checks.chosen_checks([]), ["cores", "menu", "info-lamps", "drag", "load", "window", "scheduler"])
 
     def test_the_tone_check_runs_only_where_it_is_named(self):
         self.assertNotIn("tone", checks.chosen_checks([]))

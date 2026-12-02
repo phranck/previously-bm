@@ -53,6 +53,10 @@ constexpr std::uint32_t kSecondGreen = 0x1E8233U;
 /// The load chart's scale on four cores, as activity.js sets it: the top at
 /// the cores' count, warm from `LOAD_WARM_SHARE` of them, hot above them all.
 constexpr double kCores = 4.0;
+/// A row's share that lights every lamp of it.
+constexpr double kFull = 1.0;
+/// A row's share that lights the first half of it.
+constexpr double kHalf = 0.5;
 
 /**
  * @brief Whether an RGB565 pixel is a WebKit color, to a step of its channels.
@@ -81,7 +85,7 @@ void TestLitLamps() {
 }
 
 void TestRowColors() {
-  const auto lamp = [](int place) { return nextstep::RowLamp(place, kit::kLedsInARow, kit::kLedsInARow); };
+  const auto lamp = [](int place) { return nextstep::RowLamp(place, kit::kLedsInARow, kFull); };
   Check(lamp(0).lit && lamp(0).core == kit::kLampLiveStart && lamp(0).glow == kit::kLampLiveStart, kName,
         "the first lamp is the darker green and glows in it");
   Check(Near(Color565(lamp(1).core), kSecondGreen), kName, "the second is as WebKit mixes its green");
@@ -90,8 +94,10 @@ void TestRowColors() {
         "the fifteenth to the eighteenth are orange, glowing in the kit's warm");
   Check(lamp(18).core == kit::kLampHot && lamp(18).glow == kit::kHot && lamp(19).core == kit::kLampHot, kName,
         "the last two are red, glowing in the kit's hot");
-  const Lamp dark = nextstep::RowLamp(14, kit::kLedsInARow, 10);
+  const Lamp dark = nextstep::RowLamp(14, kit::kLedsInARow, kHalf);
   Check(!dark.lit && dark.core == kit::kLampDark, kName, "a lamp past those lit is dark, whatever its place");
+  Check(nextstep::RowLamp(9, kit::kLedsInARow, kHalf).lit && !nextstep::RowLamp(10, kit::kLedsInARow, kHalf).lit, kName,
+        "half a row lights its first ten lamps");
 }
 
 void TestChart() {
@@ -114,7 +120,7 @@ void TestChart() {
 
 void TestDrawing() {
   Screen screen{kit::kBlack};
-  nextstep::DrawLamp(screen.canvas, kRowLamp, nextstep::RowLamp(19, kit::kLedsInARow, kit::kLedsInARow));
+  nextstep::DrawLamp(screen.canvas, kRowLamp, nextstep::RowLamp(19, kit::kLedsInARow, kFull));
   const int right = kRowLamp.left + kRowLamp.width;
   const int middle = kRowLamp.top + (kRowLamp.height / 2);
   Check(screen.At(kRowLamp.left, kRowLamp.top) == Color565(kit::kLampHot) && screen.At(right - 1, middle) == Color565(kit::kLampHot), kName,
@@ -125,7 +131,7 @@ void TestDrawing() {
   Check(screen.At(right + 2, middle) == Color565(kit::kBlack), kName, "and reaches no further");
 
   Screen dark{kit::kBlack};
-  nextstep::DrawLamp(dark.canvas, kRowLamp, nextstep::RowLamp(0, kit::kLedsInARow, 0));
+  nextstep::DrawLamp(dark.canvas, kRowLamp, nextstep::RowLamp(0, kit::kLedsInARow, 0.0));
   Check(dark.At(kRowLamp.left, kRowLamp.top) == Color565(kit::kLampDark) && dark.At(right, middle) == Color565(kit::kBlack), kName,
         "a dark lamp has no glow");
 }

@@ -447,9 +447,8 @@ void DrawLedsPart(Canvas &canvas, const Scene &scene, const Part &part) {
   nextstep::DrawLampField(canvas, Snapped(part.box));
   const std::optional<double> share = At(std::span{scene.texts->shares}, static_cast<std::size_t>(part.setting));
   const int count = static_cast<int>(part.boxes.size());
-  const int lit = share ? nextstep::LitLamps(*share, count) : 0;
   for (int place = 0; place < count; ++place) {
-    nextstep::DrawLamp(canvas, Snapped(At(part.boxes, static_cast<std::size_t>(place))), nextstep::RowLamp(place, count, lit));
+    nextstep::DrawLamp(canvas, Snapped(At(part.boxes, static_cast<std::size_t>(place))), nextstep::RowLamp(place, count, share.value_or(0.0)));
   }
   DrawWords(canvas, part.caption, {.text = ReadingOf(scene, part), .align = Align::Right});
 }

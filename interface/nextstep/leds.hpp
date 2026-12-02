@@ -79,12 +79,13 @@ struct ChartScale {
  *        `NxLeds.connectedCallback()` gives it.
  * @param place The lamp, from `0` at the left.
  * @param count The row's lamps, from `1` up.
- * @param lit The lamps lit from the left (`LitLamps()`).
+ * @param share How full what the row measures is, from `0` to `1`; it
+ *        lights as many lamps from the left as `LitLamps()` counts.
  * @return Dark past those lit. Lit, orange from `kit::kLedsWarmFrom` of the
  *         row and red from `kit::kLedsHotFrom`, and before that green, paler
  *         as the lamp stands further along the green part.
  */
-[[nodiscard]] Lamp RowLamp(int place, int count, int lit);
+[[nodiscard]] Lamp RowLamp(int place, int count, double share);
 
 /**
  * @brief The value the top of a chart that grows stands for, as

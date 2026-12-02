@@ -37,7 +37,8 @@ constexpr int kGlowReach = 2;
  * full and a column further out at 0.075; inside, the edge's pixel is
  * covered 0.675 and the next 0.925, the same blur from the other side.
  */
-constexpr std::array<std::uint8_t, 2 * kGlowReach> kBlurredEdge{19, 83, 172, 236};
+constexpr auto kBlurredEdge = std::to_array<std::uint8_t>({19, 83, 172, 236});
+static_assert(kBlurredEdge.size() == static_cast<std::size_t>(kGlowReach) * 2U, "the blur reaches as far in as out");
 
 /**
  * @brief How much of a pixel the blurred edges of a lamp's box cover along
@@ -55,7 +56,8 @@ int CoverAlong(int offset, int length) {
     if (from_edge >= kGlowReach) {
       return static_cast<int>(kFullCoverage);
     }
-    return static_cast<int>(At(std::span{kBlurredEdge}, static_cast<std::size_t>(from_edge + kGlowReach)));
+    const int pixel = from_edge + kGlowReach;
+    return static_cast<int>(At(std::span{kBlurredEdge}, static_cast<std::size_t>(pixel)));
   };
   return step(offset) - step(offset - length);
 }
@@ -92,8 +94,8 @@ int LitLamps(double share, int count) {
   return static_cast<int>(std::lround(std::clamp(share, 0.0, 1.0) * static_cast<double>(count)));
 }
 
-Lamp RowLamp(int place, int count, int lit) {
-  if (place >= lit) {
+Lamp RowLamp(int place, int count, double share) {
+  if (place >= LitLamps(share, count)) {
     return {};
   }
   const double along = static_cast<double>(place) / static_cast<double>(count);

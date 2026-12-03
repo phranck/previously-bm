@@ -13,7 +13,7 @@ interface/nextstep/window_test.sources := interface/nextstep/window_test.cpp int
 # standard and not the bar's; scripts/build/kernel.mk gives the kernels the same.
 interface/nextstep/nextstep_test.flags := -isystem third_party/stb
 interface/nextstep/window_test.flags := -isystem third_party/stb
-interface/nextstep/menu_test.sources := interface/nextstep/menu_test.cpp interface/nextstep/canvas.cpp interface/nextstep/frame.cpp interface/nextstep/menu.cpp interface/nextstep/text.cpp interface/nextstep/truetype.cpp core/text/utf8.cpp
+interface/nextstep/menu_test.sources := interface/nextstep/menu_test.cpp interface/nextstep/canvas.cpp interface/nextstep/edges.cpp interface/nextstep/menu.cpp interface/nextstep/text.cpp interface/nextstep/truetype.cpp core/text/utf8.cpp
 interface/nextstep/menu_test.flags := -isystem third_party/stb
 interface/nextstep/controls_test.sources := interface/nextstep/controls_test.cpp interface/nextstep/button.cpp interface/nextstep/canvas.cpp interface/nextstep/edges.cpp interface/nextstep/pictures.cpp interface/nextstep/text.cpp interface/nextstep/truetype.cpp interface/nextstep/two_state.cpp core/text/utf8.cpp
 interface/nextstep/controls_test.flags := -isystem third_party/stb

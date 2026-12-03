@@ -64,7 +64,7 @@ struct TextLine {
   /// begins `1.5` rows down; `0` by default.
   float top = 0.0F;
   /// Its height in pixels, as CSS's `line-height`: `kit::kLine`, the
-  /// default, for the kit's text, and `kit::kRow` for a menu's title.
+  /// default, for the kit's text, and `kit::kTitleBar` for a menu's title.
   int height = kit::kLine;
 };
 

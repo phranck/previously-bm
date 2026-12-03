@@ -97,7 +97,7 @@ import kernel_build  # noqa: E402  (scripts/build: a kernel's banner and build, 
 # tests/desktop/run.py press. Each is the value of its PRVSLY_USAGE_ in
 # core/input/usages.h where that header names the key, which
 # test_the_usages_are_the_kernels in testloop_test.py compares them with.
-USAGE_F10 = 0x43  # the NeXT's power key (docs/guide.md)
+USAGE_F10 = 0x43  # the NeXT's power key (docs/guide.md), and in the F12 menu the focus between key window and menu
 USAGE_F12 = 0x45  # the F12 menu's key, which closes it wherever its focus is
 USAGE_RETURN = 0x28  # Return, which opens the F12 menu's entry that is lit and presses the button with the focus
 USAGE_ESCAPE = 0x29  # Escape, back in the F12 menu: from a panel to the menu, and from the menu out of it

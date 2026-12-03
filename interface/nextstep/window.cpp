@@ -16,13 +16,12 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <span>
 
 namespace prvsly::nextstep {
 
 namespace {
 
-/// From the frame's outer edge to the bar: the frame line and the ledge.
+/// From the frame's outer edge to the bar's face: the frame line and the lit line.
 constexpr int kBarInset = kit::kFrameLine + kit::kTitleLedge;
 /// From the bar's edge to the title's room: the inset, a button and the gap.
 constexpr int kTitleRoomInset = kit::kTitleInset + kit::kWindowButton + kit::kTitleGap;
@@ -31,19 +30,37 @@ constexpr int kTitleRoomInset = kit::kTitleInset + kit::kWindowButton + kit::kTi
 /// `kFullCoverage`, rounded.
 constexpr std::uint8_t kAskShadowCoverage = 89;
 
+/// The rows of the bar's shadow that take its shadow color, the rest being
+/// black: one of the two, as the kit's `--bar-foot` halves `--title-shadow`.
+constexpr int kShadowColorRows = kit::kTitleShadow / 2;
+
+/** @brief A title bar's colors in one state, `0xRRGGBB` each. */
+struct BarColors {
+  std::uint32_t light = kit::kTitleKeyLight;    ///< The lit line along its top and down its left; the key window's by default.
+  std::uint32_t face = kit::kTitleKeyFace;      ///< Its face; the key window's by default.
+  std::uint32_t shadow = kit::kTitleKeyShadow;  ///< Its shadow row and its right end; the key window's by default.
+  std::uint32_t text = kit::kTitleKeyText;      ///< Its title; the key window's by default.
+};
+
 /**
- * @brief A state's color stops.
- * @param state Whether the window is in front.
- * @return `kit::kTitleActive` or `kit::kTitleInactive`.
+ * @brief A state's colors, the kit's `--title-key-*`, `--title-main-*` and
+ *        `--title-ordinary-*`.
+ * @param state Which bar.
+ * @return Its colors.
  */
-std::span<const kit::ColorStop> StopsOf(WindowState state) {
+BarColors ColorsOf(WindowState state) {
   switch (state) {
-    case WindowState::Active:
-      return kit::kTitleActive;
-    case WindowState::Inactive:
+    case WindowState::Key:
       break;
+    case WindowState::Main:
+      return {.light = kit::kTitleMainLight, .face = kit::kTitleMainFace, .shadow = kit::kTitleMainShadow, .text = kit::kTitleMainText};
+    case WindowState::Ordinary:
+      return {.light = kit::kTitleOrdinaryLight,
+              .face = kit::kTitleOrdinaryFace,
+              .shadow = kit::kTitleOrdinaryShadow,
+              .text = kit::kTitleOrdinaryText};
   }
-  return kit::kTitleInactive;
+  return {};
 }
 
 /**
@@ -57,13 +74,15 @@ void DrawFrame(Canvas &canvas, const Rect &frame) {
 }
 
 /**
- * @brief Draws the title, centered in the room between the buttons.
+ * @brief Draws the title in one bit, as NeXTSTEP does, centered in the room
+ *        between the buttons.
  * @param canvas Where.
  * @param bar The bar.
  * @param title UTF-8.
+ * @param color Its color, `0xRRGGBB`.
  */
-void DrawTitle(Canvas &canvas, const Rect &bar, std::string_view title) {
-  const TextStyle style{.weight = Weight::Bold, .size = kit::kTextSize, .color = kit::kWhite};
+void DrawTitle(Canvas &canvas, const Rect &bar, std::string_view title, std::uint32_t color) {
+  const TextStyle style{.weight = Weight::Bold, .size = kit::kTextSize, .color = color, .rendering = Rendering::OneBit};
   const int room_left = bar.left + kTitleRoomInset;
   const int room = bar.width - (kSides * kTitleRoomInset);
   const float slack = std::max(0.0F, static_cast<float>(room) - TextWidth(title, style));
@@ -77,18 +96,29 @@ void DrawTitle(Canvas &canvas, const Rect &bar, std::string_view title) {
 }
 
 /**
- * @brief Draws the title bar's rows in a state's color stops.
+ * @brief Draws the title bar in a state's colors, as the kit's shared title
+ *        bar rule does: inside the frame line, the lit line along its top row
+ *        and down its left column, the face, the shadow row under it and up
+ *        its right column from under the lit line, and a black row along its
+ *        foot.
  * @param canvas Where.
  * @param frame The window or the panel the bar stands in.
- * @param state Whether it is the one in front.
- * @return The bar, for what stands on it.
+ * @param colors The state's colors.
+ * @return The bar's face and shadow (`TitleBarOf()`), for what stands on it.
  */
-Rect DrawBar(Canvas &canvas, const Rect &frame, WindowState state) {
+Rect DrawBar(Canvas &canvas, const Rect &frame, const BarColors &colors) {
   const Rect bar = TitleBarOf(frame);
-  for (const kit::ColorStop &stop : StopsOf(state)) {
-    canvas.Fill({.left = bar.left, .top = bar.top + stop.start, .width = bar.width, .height = stop.end - stop.start},
-                Color565(stop.color));
-  }
+  const Rect whole{.left = bar.left - kit::kTitleLedge,
+                   .top = bar.top - kit::kTitleLedge,
+                   .width = bar.width + (kSides * kit::kTitleLedge),
+                   .height = kit::kTitleLedge + bar.height};
+  const int lit_rows = kit::kTitleLedge + kit::kTitleBar + kShadowColorRows;
+  canvas.Fill(whole, Color565(kit::kBlack));
+  canvas.Fill({.left = bar.left, .top = bar.top, .width = bar.width + kit::kTitleLedge, .height = kit::kTitleBar + kShadowColorRows},
+              Color565(colors.shadow));
+  canvas.Fill({.left = bar.left, .top = bar.top, .width = bar.width, .height = kit::kTitleBar}, Color565(colors.face));
+  canvas.Fill({.left = whole.left, .top = whole.top, .width = whole.width, .height = kit::kTitleLedge}, Color565(colors.light));
+  canvas.Fill({.left = whole.left, .top = whole.top, .width = kit::kTitleLedge, .height = lit_rows}, Color565(colors.light));
   return bar;
 }
 
@@ -140,7 +170,7 @@ Rect DrawPanel(Canvas &canvas, const Rect &frame) {
     }
   }
   DrawFrame(canvas, frame);
-  return DrawBar(canvas, frame, WindowState::Active);
+  return DrawBar(canvas, frame, ColorsOf(WindowState::Key));
 }
 
 }  // namespace
@@ -156,10 +186,11 @@ Rect CloseButtonOf(const Rect &frame) { return CloseButtonIn(TitleBarOf(frame));
 
 void DrawWindow(Canvas &canvas, const Rect &frame, std::string_view title, WindowState state) {
   DrawFrame(canvas, frame);
-  const Rect bar = DrawBar(canvas, frame, state);
+  const BarColors colors = ColorsOf(state);
+  const Rect bar = DrawBar(canvas, frame, colors);
   DrawPicture(canvas, {.column = bar.left + kit::kTitleInset, .row = ButtonTop(bar)}, kit::kWbtnMini);
   DrawCloseButton(canvas, bar);
-  DrawTitle(canvas, bar, title);
+  DrawTitle(canvas, bar, title, colors.text);
 }
 
 void DrawAttentionPanel(Canvas &canvas, const Rect &frame) { DrawPanel(canvas, frame); }

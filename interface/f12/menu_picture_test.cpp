@@ -17,8 +17,9 @@
 // card's ROMs and the machine's picture, a message on the desk alone, the
 // picture at every size the menu's area takes, up to 1120 by 832, a
 // panel drawn where it was left, two panels open at once, the key window
-// whole in front with a black bar and the other behind it with a dark gray
-// one and no ring, and each panel's own ROM reading.
+// whole in front with the key window's bar and the other behind it with an
+// ordinary window's and no ring, the panel in front with the main window's
+// bar while the keyboard is in the menu, and each panel's own ROM reading.
 // Each check but the portrait's compares two pictures that differ in one
 // value, so it holds whatever the kit's parts look like; the portrait's
 // compares it with the drawing.
@@ -949,23 +950,66 @@ bool SameIn(const Picture &one, const Picture &other, f12::MenuSize area, const 
   return true;
 }
 
+/** @brief What a window's title bar shows, read at the places NeXTSTEP 3.3's differ. */
+struct BarSample {
+  std::uint16_t lit = 0;    ///< The middle's row T+1, the lit line.
+  std::uint16_t face = 0;   ///< The middle's row T+2, the face.
+  std::uint16_t end = 0;    ///< The right end R-1 at T+2: the shadow color.
+  std::uint16_t foot = 0;   ///< The right end R-1 at T+22, black in every state.
+};
+
 /**
- * @brief The color of a window's title bar's first row, just left of its
- *        close button, clear of the title.
+ * @brief Reads a window's title bar just left of its close button, clear of
+ *        the title, and at its right end.
  * @param picture The picture.
  * @param area Its size.
  * @param frame The window.
- * @return The pixel.
+ * @return What it shows there.
  */
-std::uint16_t BarColor(const Picture &picture, f12::MenuSize area, const prvsly::nextstep::Rect &frame) {
-  const prvsly::nextstep::Rect bar = prvsly::nextstep::TitleBarOf(frame);
-  return PixelIn(picture, area, {.column = prvsly::nextstep::CloseButtonOf(frame).left - 1, .row = bar.top + kit::kTitleActive[0].start});
+BarSample BarOf(const Picture &picture, f12::MenuSize area, const prvsly::nextstep::Rect &frame) {
+  constexpr int kLitRow = 1;    // T+1, measured in NeXTSTEP 3.3.
+  constexpr int kFaceRow = 2;   // T+2.
+  constexpr int kFootRow = 22;  // T+22.
+  const int middle = prvsly::nextstep::CloseButtonOf(frame).left - 1;
+  const int right_end = frame.left + frame.width - 2;
+  return {.lit = PixelIn(picture, area, {.column = middle, .row = frame.top + kLitRow}),
+          .face = PixelIn(picture, area, {.column = middle, .row = frame.top + kFaceRow}),
+          .end = PixelIn(picture, area, {.column = right_end, .row = frame.top + kFaceRow}),
+          .foot = PixelIn(picture, area, {.column = right_end, .row = frame.top + kFootRow})};
 }
 
-/** @brief Two panels open at once overlap, the key window whole in front with a black bar, the other behind it with a dark gray one and no ring. */
+/**
+ * @brief The sample of a bar in NeXTSTEP 3.3's colors.
+ * @param lit The lit line's color, `0xRRGGBB`.
+ * @param face The face's.
+ * @param shadow The shadow's.
+ * @return What `BarOf()` reads on such a bar.
+ */
+BarSample BarIn(std::uint32_t lit, std::uint32_t face, std::uint32_t shadow) {
+  namespace nextstep = prvsly::nextstep;
+  return {.lit = nextstep::Color565(lit), .face = nextstep::Color565(face), .end = nextstep::Color565(shadow),
+          .foot = nextstep::Color565(kit::kBlack)};
+}
+
+/** @brief Whether two samples are the same. */
+bool operator==(const BarSample &one, const BarSample &other) {
+  return one.lit == other.lit && one.face == other.face && one.end == other.end && one.foot == other.foot;
+}
+
+/**
+ * @brief Two panels open at once overlap, the key window whole in front with
+ *        the key window's bar, the other behind it with an ordinary window's
+ *        and no ring; with the keyboard in the menu the panel in front wears
+ *        the main window's bar.
+ */
 void TestWindows() {
   namespace nextstep = prvsly::nextstep;
   constexpr f12::MenuSize kLargest{.width = f12::kAreaWidthMax, .height = f12::kAreaHeightMax};
+  // As NeXTSTEP 3.3 draws them (next500, 2026-12-03): the key window K, L,
+  // 19 K, D, K, the main window K, L, 19 D, K, K, every other K, W, 19 L, D, K.
+  const BarSample key_bar = BarIn(kit::kLight, kit::kBlack, kit::kDark);
+  const BarSample main_bar = BarIn(kit::kLight, kit::kDark, kit::kBlack);
+  const BarSample ordinary_bar = BarIn(kit::kWhite, kit::kLight, kit::kDark);
   f12::MenuValues values;
   values.SetPanelPlace(f12::PanelId::Startup, nextstep::Point{.column = 100, .row = 50});
   values.SetPanelPlace(f12::PanelId::Machine, nextstep::Point{.column = 480, .row = 300});
@@ -980,10 +1024,9 @@ void TestWindows() {
   input.Show(f12::PanelId::Startup);
   input.Show(f12::PanelId::Machine);
   const Picture machine_key = DrawIn(kLargest, input, values);
-  const std::uint16_t active = nextstep::Color565(kit::kTitleActive[0].color);
-  const std::uint16_t inactive = nextstep::Color565(kit::kTitleInactive[0].color);
-  Check(active != inactive && BarColor(machine_key, kLargest, machine) == active && BarColor(machine_key, kLargest, startup) == inactive,
-        kName, "the key window's title bar is black, the one behind it dark gray");
+  Check(BarOf(machine_key, kLargest, machine) == key_bar, kName, "the key window's bar is NeXTSTEP's key bar, its right end included");
+  Check(BarOf(machine_key, kLargest, startup) == ordinary_bar, kName,
+        "the panel behind it wears an ordinary window's bar, lit white, its right end included");
   Check(f12::Contains(machine, {.column = startup.left + startup.width - 1, .row = machine.top}) &&
             SameIn(machine_key, alone(f12::PanelId::Machine), kLargest, machine),
         kName, "and the key window is drawn whole over the panel behind it, as it is alone");
@@ -995,9 +1038,15 @@ void TestWindows() {
   Check(SameIn(machine_key, DrawIn(kLargest, moved_focus, values), kLargest, startup), kName,
         "a panel behind shows no keyboard ring, wherever its focus is");
 
+  Press(input, PRVSLY_USAGE_F10);
+  const Picture in_menu = DrawIn(kLargest, input, values);
+  Check(input.Where() == f12::Place::Menu && BarOf(in_menu, kLargest, machine) == main_bar && BarOf(in_menu, kLargest, startup) == ordinary_bar,
+        kName, "with the keyboard in the menu the panel in front wears the main window's bar, the one behind still an ordinary one");
+  Press(input, PRVSLY_USAGE_F10);
+
   input.Show(f12::PanelId::Startup);
   const Picture startup_key = DrawIn(kLargest, input, values);
-  Check(BarColor(startup_key, kLargest, startup) == active && BarColor(startup_key, kLargest, machine) == inactive &&
+  Check(BarOf(startup_key, kLargest, startup) == key_bar && BarOf(startup_key, kLargest, machine) == ordinary_bar &&
             SameIn(startup_key, alone(f12::PanelId::Startup), kLargest, startup),
         kName, "brought to front, the other panel is the key window, drawn whole over the first");
 }

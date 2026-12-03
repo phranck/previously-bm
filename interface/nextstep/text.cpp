@@ -1,6 +1,6 @@
 /**
  * @file text.cpp
- * @brief Text in the admin's face, drawn smoothed: see `text.hpp`.
+ * @brief Text in the admin's face, drawn smoothed or in one bit: see `text.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -95,6 +95,17 @@ float Set(std::string_view text, const TextStyle &style, Visit visit) {
   return place;
 }
 
+/** @brief A glyph's color and how its edges are drawn. */
+struct GlyphInk {
+  std::uint16_t color = 0;                     ///< The color, RGB565; black by default.
+  Rendering rendering = Rendering::Smoothed;   ///< Smoothed by default.
+};
+
+/// The least coverage a pixel takes a one-bit glyph's color at: half of
+/// `kFullCoverage`, rounded up, so a pixel the outline covers half of or more
+/// is ink and every other is left as it is.
+constexpr std::uint8_t kOneBitThreshold = (kFullCoverage / 2) + 1;
+
 /** @brief Which glyph is drawn, at which scale, and where inside its pixel. */
 struct Glyph {
   const stbtt_fontinfo *face = nullptr;  ///< The face.
@@ -104,13 +115,27 @@ struct Glyph {
 };
 
 /**
- * @brief Draws one glyph, smoothed.
+ * @brief A pixel's coverage as drawn.
+ * @param share The share of the pixel the outline covers, of `kFullCoverage`.
+ * @param rendering How the glyph's edges are drawn.
+ * @return @p share smoothed; in one bit, `kFullCoverage` from
+ *         `kOneBitThreshold` up and `0` below it.
+ */
+std::uint8_t DrawnCoverage(std::uint8_t share, Rendering rendering) {
+  if (rendering == Rendering::Smoothed) {
+    return share;
+  }
+  return share >= kOneBitThreshold ? kFullCoverage : 0;
+}
+
+/**
+ * @brief Draws one glyph, smoothed or in one bit.
  * @param canvas Where.
  * @param origin The glyph's baseline's left end, in whole pixels.
  * @param glyph Which glyph, at which scale and fraction of a pixel.
- * @param color The color, RGB565.
+ * @param ink The color, RGB565, and how its edges are drawn.
  */
-void DrawGlyph(Canvas &canvas, Point origin, const Glyph &glyph, std::uint16_t color) {
+void DrawGlyph(Canvas &canvas, Point origin, const Glyph &glyph, GlyphInk ink) {
   int left = 0;
   int top = 0;
   int right = 0;
@@ -129,7 +154,8 @@ void DrawGlyph(Canvas &canvas, Point origin, const Glyph &glyph, std::uint16_t c
     for (int column = 0; column < width; ++column) {
       const std::uint8_t share =
           At(std::span{coverage}, (static_cast<std::size_t>(row) * kGlyphRoom) + static_cast<std::size_t>(column));
-      canvas.Blend({.column = origin.column + left + column, .row = origin.row + top + row}, {.color = color, .coverage = share});
+      canvas.Blend({.column = origin.column + left + column, .row = origin.row + top + row},
+                   {.color = ink.color, .coverage = DrawnCoverage(share, ink.rendering)});
     }
   }
 }
@@ -221,8 +247,8 @@ int BaselineRow(const TextLine &line, const TextStyle &style) {
 }
 
 float DrawText(Canvas &canvas, TextOrigin origin, std::string_view text, const TextStyle &style) {
-  const std::uint16_t color = Color565(style.color);
-  return Set(text, style, [&canvas, origin, color](const stbtt_fontinfo *face, float scale, int code_point, float place) {
+  const GlyphInk ink{.color = Color565(style.color), .rendering = style.rendering};
+  return Set(text, style, [&canvas, origin, ink](const stbtt_fontinfo *face, float scale, int code_point, float place) {
     const float whole = std::floor(origin.column + place);
     // Only a place on the canvas or a glyph's width left of it can show,
     // and only such a place converts to a column without overflowing.
@@ -230,7 +256,7 @@ float DrawText(Canvas &canvas, TextOrigin origin, std::string_view text, const T
       return;
     }
     DrawGlyph(canvas, {.column = static_cast<int>(whole), .row = origin.row},
-              {.face = face, .scale = scale, .code_point = code_point, .shift = origin.column + place - whole}, color);
+              {.face = face, .scale = scale, .code_point = code_point, .shift = origin.column + place - whole}, ink);
   });
 }
 

@@ -8,8 +8,9 @@ reads the custom properties in the :root rules of admin/interface/nextstep.css
 of this tree (interface_kit.py) and writes every color, every length and every vertical gradient of
 hard color stops into OUT as prvsly::kit's constants, named after the
 property: --white becomes kWhite, an std::uint32_t of 0xRRGGBB, --text-size
-kTextSize, an int of pixels, --title-active kTitleActive, an std::array
-of ColorStop, and --trough kTrough, a Checker. A length is whole pixels, a var() naming another length, or a
+kTextSize, an int of pixels, --title-key-face kTitleKeyFace, the constant
+of the color it names, --trough kTrough, a Checker, and a vertical gradient
+an std::array of ColorStop. A length is whole pixels, a var() naming another length, or a
 calc() adding and subtracting those. Every other value, a picture, a
 product or a gradient that blends, is left out. OUT is written only when it
 would change, so what includes it is built again only then.
@@ -62,6 +63,8 @@ COLOR_STOPS = ARRAY_TYPE + "<ColorStop, %d>"
 CHECKER = re.compile(r"repeating-conic-gradient\(\s*(\S+)\s+0\s+25%\s*,\s*(\S+)\s+0\s+50%\s*\)\s+0\s+0\s*/\s*([0-9]+)px\s+\3px")
 # The C++ type of a checker's constant.
 CHECKER_TYPE = "Checker"
+# The C++ type of a color's constant.
+COLOR_TYPE = "std::uint32_t"
 
 
 class TokenError(Exception):
@@ -169,7 +172,9 @@ def token(name, value, declared):
     its value), or None where VALUE is no color, length, gradient of hard
     color stops or checker."""
     if written := COLOR.fullmatch(value):
-        return ("std::uint32_t", "0x%sU" % written.group(1).upper())
+        return (COLOR_TYPE, "0x%sU" % written.group(1).upper())
+    if REFERENCE.fullmatch(value) and (named := color(value, declared)):
+        return (COLOR_TYPE, named)
     if (pixels := length(value, declared, (name,))) is not None:
         return ("int", str(pixels))
     if stops := color_stops(value, declared):
@@ -183,24 +188,25 @@ def tokens(stylesheet):
     """The colors, lengths and gradients of hard color stops STYLESHEET's
     :root rules declare: a dict from the constant's name to (its C++ type,
     its value, the property, the value as the stylesheet writes it on one
-    line), in the stylesheet's order except that gradients and checkers come
-    last, after
-    the colors they name. Raises TokenError where one property is declared
-    twice with different values."""
+    line), in the stylesheet's order except that what names a color, a
+    reference to one, a gradient or a checker, comes last, after the colors
+    it names. Raises TokenError where one property is declared twice with
+    different values."""
     declarations = []
     for body in ROOT_RULE.findall(COMMENT.sub("", stylesheet)):
         declarations += [(name, " ".join(value.split())) for name, value in PROPERTY.findall(body)]
     declared = dict(declarations)
-    scalars, gradients = {}, {}
+    scalars, named = {}, {}
     for name, value in declarations:
         if not (found := token(name, value, declared)):
             continue
         constant = constant_name(name)
-        group = gradients if found[0].startswith(ARRAY_TYPE) or found[0] == CHECKER_TYPE else scalars
+        names_color = found[0] == COLOR_TYPE and REFERENCE.fullmatch(value)
+        group = named if names_color or found[0].startswith(ARRAY_TYPE) or found[0] == CHECKER_TYPE else scalars
         if constant in group and group[constant][:2] != found:
             raise TokenError("--%s is %s and %s" % (name, group[constant][3], value))
         group[constant] = found + (name, value)
-    return scalars | gradients
+    return scalars | named
 
 
 def opening(guard, brief, origin, includes, generated_includes=()):

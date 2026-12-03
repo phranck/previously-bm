@@ -915,20 +915,33 @@ nextstep::Canvas AttentionCanvas(const nextstep::Canvas &canvas) {
 }
 
 /**
- * @brief Draws an open panel where it stands: its window, its title bar
- *        black while it is the key window and the keyboard is in it, dark
- *        gray otherwise, as a window behind another and one under a question
- *        is, and its parts, the keyboard's ring only in the key window
- *        (`HasFocus()`).
+ * @brief Which title bar a panel wears, as NeXTSTEP chooses it.
+ * @param scene The panel, the input and the texts.
+ * @return The key window's for the panel in front while the keyboard is in
+ *         it; the main window's for the panel in front while the keyboard is
+ *         in the menu, a question asks or a disk is written, because commands
+ *         still act on it; an ordinary window's for a panel behind it.
+ */
+nextstep::WindowState StateOf(const Scene &scene) {
+  const MenuInput &input = *scene.input;
+  if (input.KeyPanel() != scene.panel) {
+    return nextstep::WindowState::Ordinary;
+  }
+  const bool keyboard_here = input.Where() == Place::Panel && scene.texts->writing.empty();
+  return keyboard_here ? nextstep::WindowState::Key : nextstep::WindowState::Main;
+}
+
+/**
+ * @brief Draws an open panel where it stands: its window in the title bar
+ *        `StateOf()` chooses, and its parts, the keyboard's ring only in the
+ *        key window (`HasFocus()`).
  * @param canvas The whole picture.
  * @param scene The panel, the input, the values and the texts.
  */
 void DrawPanel(nextstep::Canvas &canvas, const Scene &scene) {
-  const MenuInput &input = *scene.input;
   const PanelLayout &layout = ShownLayoutOf(scene.panel, *scene.values);
   const Rect frame = PanelFrame(layout, scene.values->PanelPlace(scene.panel), {.width = canvas.Width(), .height = canvas.Height()});
-  const bool active = input.KeyPanel() == scene.panel && input.Where() == Place::Panel && scene.texts->writing.empty();
-  nextstep::DrawWindow(canvas, frame, layout.title, active ? nextstep::WindowState::Active : nextstep::WindowState::Inactive);
+  nextstep::DrawWindow(canvas, frame, layout.title, StateOf(scene));
   // The parts' boxes are measured where the layout puts the panel, so they
   // move with it.
   Canvas moved = canvas.Shifted(PanelShift(layout, frame));

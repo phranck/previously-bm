@@ -75,8 +75,13 @@ the Pi up to four times and leaves its admin off for five minutes.
                turned back the same way, or the floppy's Write Protected seen
                turning in the picture where no floppy drive is connected;
                Info and the questions of Restart NeXT, Restart Previously and
-               Power Off shown with Return and left with Escape, and Hide
-               closing the menu, with the Pi and the NeXT not started again;
+               Power Off shown with Return and left with Escape; Startup and
+               Machine open at once, each brought to the front by a click on
+               its entry or into it behind the other, that first click doing
+               nothing else, and the key window closed by Escape and by its
+               close button, the other then the key window with its entry
+               lit; and Hide closing the menu, with the Pi and the NeXT not
+               started again;
                both files are then put back where a save wrote them otherwise,
                also where a step failed
     drag       a File Viewer clicked to the front and dragged by its title
@@ -656,6 +661,11 @@ BUTTON_SETTLE_SECONDS = 0.5
 FIRST_POINTER_SCALE = 0.57
 # The moves the pointer gets to reach the title bar: `5`.
 POINTER_MOVES = 5
+# How far, in pixels across and down, click_at() takes the pointer at most to measure how far it moves for the mouse's
+# units before it aims at its target: `100`. A first move aimed with FIRST_POINTER_SCALE took next4's pointer past the
+# compared part of the picture on its way to a close button 822 pixels across (2026-12-03), and a move this short stays
+# inside it at twice that scale.
+MEASURING_PIXELS = 100
 # How far below the title bar's top the pointer is aimed, in pixels: `8`, the bar's middle.
 POINTER_DROP = 8
 # The share of the title bar from its left end at which the pointer is aimed: a third, left of the title's text.
@@ -821,10 +831,15 @@ CURSOR_LOOK_SECONDS = 5
 CURSOR_LOOK_EVERY_SECONDS = 0.5
 # How long the menu and tone checks wait for the F12 menu to show and to close, in seconds: `120`.
 MENU_WAIT_SECONDS = 120
-# The Escapes that close the F12 menu wherever F12 opened it: `2`, the first from a panel to the menu and the second
-# out of the menu (MenuInput::PanelKey() and MenuInput::MenuKey() in interface/f12/menu_input.cpp). F12 opens the menu
-# with a panel or alone, never with a question or a chooser in front (MenuInput::Open() there).
-ESCAPES_TO_CLOSE = 2
+# The most Escapes that close the F12 menu wherever F12 opened it: one for each panel that may be open, Info to
+# Cooling..., each closing the key window, and one out of the menu (MenuInput::PanelKey() and MenuInput::MenuKey() in
+# interface/f12/menu_input.cpp). F12 opens the menu with the panels left open or alone, never with a question or a
+# chooser in front (MenuInput::Open() there).
+ESCAPES_TO_CLOSE_MAX = testloop.ENTRY_COOLING + 2
+# How long escape_until_closed() waits after each Escape for the state to say the menu closed, in seconds: `3`, and how
+# often it reads the state meanwhile: `0.25`. The menu takes a key within its next round, a frame or two.
+ESCAPE_WAIT_SECONDS = 3
+ESCAPE_POLL_SECONDS = 0.25
 # A key pressed with Shift held, by its USB HID usage, among the keys press_keys() presses.
 Shifted = collections.namedtuple("Shifted", "usage")
 # Shift-Tab, which takes the F12 menu's focus to the control before, and from a panel's first control to its last, as
@@ -927,6 +942,10 @@ QUESTION_ENTRIES = (testloop.ENTRY_RESTART_NEXT, testloop.ENTRY_RESTART_PREVIOUS
 # How long the menu-keys check waits for the menu's picture to change or to come back, in seconds: `60`, as a
 # screenshot of a slow NeXT takes up to a minute (#205).
 PICTURE_WAIT_SECONDS = 60
+# How far the pointer may lie off what the menu-keys check clicks in a panel, its close button or a part of it another
+# panel leaves uncovered, in pixels, across and down: `4`, inside the button's 15 pixels (--window-button in
+# design/kit/base.css) from its middle.
+CLICK_SLACK = (4, 4)
 
 # The measured mockup the F12 menu is drawn after, whose Info panel's rows of lamps and load chart the info-lamps check
 # reads the lamps' boxes from (docs/f12-mockup/README.md).
@@ -1837,21 +1856,33 @@ def require_nextstep_without_menu(host):
                           % (previous.get(testloop.RUNNING_MEMBER), previous.get(testloop.DIALOG_MEMBER)))
 
 
+def escape_until_closed(host):
+    """Closes the F12 menu on HOST, showing with any panels open, by Escapes one at a time: each closes the key window,
+    and the one after the last panel closes the menu (MenuInput::PanelKey() and MenuInput::MenuKey() in
+    interface/f12/menu_input.cpp). After each the structured state is read every ESCAPE_POLL_SECONDS for up to
+    ESCAPE_WAIT_SECONDS, so no Escape goes to NeXTSTEP once the menu has closed. Raises CheckFailed where the menu
+    still shows after ESCAPES_TO_CLOSE_MAX."""
+    for _ in range(ESCAPES_TO_CLOSE_MAX):
+        testloop.key(host, testloop.USAGE_ESCAPE)
+        deadline = time.monotonic() + ESCAPE_WAIT_SECONDS
+        while time.monotonic() < deadline:
+            if not menu_shown(testloop.system_state(host)):
+                return
+            time.sleep(ESCAPE_POLL_SECONDS)
+    raise CheckFailed("the F12 menu still showed after %d Escapes" % ESCAPES_TO_CLOSE_MAX)
+
+
 def open_menu_alone(host):
     """Opens the F12 menu on HOST alone, with no panel open and no entry lit, and returns once the state events say it
     shows (wait_for_menu()). The menu must not show before.
 
-    F12 opens the menu as it was left: with the panel that was open as it closed, and its focus where it was, or alone
-    with no entry lit (MenuInput::Open() in interface/f12/menu_input.cpp). So F12 opens it, ESCAPES_TO_CLOSE Escapes
-    close an open panel and then the menu, and once the menu no longer shows, F12 opens it alone. Where no panel was
-    open, the first Escape closes the menu and the second goes to NeXTSTEP, as the menu leaves the keys after the one
-    that closes it for the NeXT (TakeKeys() in interface/f12/front/menu_front.cpp). Raises CheckFailed where the menu
-    does not show or does not close within MENU_WAIT_SECONDS."""
+    F12 opens the menu as it was left: with the panels that were open as it closed, the key window in front with its
+    focus where it was, or alone with no entry lit (MenuInput::Open() in interface/f12/menu_input.cpp). So F12 opens
+    it, Escapes close the panels and then the menu (escape_until_closed()), and F12 opens it alone. Raises CheckFailed
+    where the menu does not show or does not close."""
     testloop.key(host, testloop.USAGE_F12)
     wait_for_menu(host, True)
-    for usage in [testloop.USAGE_ESCAPE] * ESCAPES_TO_CLOSE:
-        testloop.key(host, usage)
-    wait_for_menu(host, False)
+    escape_until_closed(host)
     testloop.key(host, testloop.USAGE_F12)
     wait_for_menu(host, True)
 
@@ -2231,17 +2262,18 @@ def grab_title_bar(host, folder):
     return after, bar, tip
 
 
-def pointer_to(host, home, target, folder):
+def pointer_to(host, home, target, folder, slack=POINTER_SLACK, first_scale=(FIRST_POINTER_SCALE, FIRST_POINTER_SCALE)):
     """Takes HOST's pointer from the top left corner, where it is in the screenshot HOME, to TARGET, (x, y), in up to
     POINTER_MOVES moves, each by the pixels still to go over the pixels a mouse unit moved it so far, which start at
-    FIRST_POINTER_SCALE. Returns the screenshot with the pointer there, its tip, and the pixels a unit moved it, as
-    (across, down). Raises CheckFailed where the pointer does not move or does not get near TARGET (near()).
+    FIRST_SCALE, (across, down). Returns the screenshot with the pointer there, its tip, and the pixels a unit moved it, as
+    (across, down). Raises CheckFailed where the pointer does not move or does not get within SLACK of TARGET (near()),
+    POINTER_SLACK by default.
 
     Each move's screenshot is compared with HOME, never with the one before the move: the box of the pointer's old tip
     is left out of a comparison, and a pointer that moved by little lies wholly inside it, so only its outline over a
     black title bar would show, and nothing outside the box. The differences are files in FOLDER."""
     home_tip = tip = (0, 0)
-    scale = [FIRST_POINTER_SCALE, FIRST_POINTER_SCALE]
+    scale = list(first_scale)
     for _ in range(POINTER_MOVES):
         asked = [round((target[axis] - tip[axis]) / scale[axis]) for axis in (0, 1)]
         move(host, asked[0], asked[1])
@@ -2253,7 +2285,7 @@ def pointer_to(host, home, target, folder):
             if asked[axis] and found[axis] != tip[axis]:
                 scale[axis] = (found[axis] - tip[axis]) / asked[axis]
         tip = found
-        if near(tip, target):
+        if near(tip, target, slack):
             return after, tip, tuple(scale)
     raise CheckFailed("the pointer came to %s, not to %s" % (tip, target))
 
@@ -3074,6 +3106,146 @@ def hide_menu(host, fan_connector):
     wait_for_menu(host, False)
 
 
+def close_button_middle(frame):
+    """The middle of the close button of the F12 menu's panel whose frame is FRAME, (left, top, right, bottom), as
+    (x, y): in from the frame's right by its line, the title bar's ledge and inset and half the button, and down by the
+    line, the ledge and the button centered in the bar above its shadow, as CloseButtonOf() in
+    interface/nextstep/window.cpp puts it, from the kit's measures (screens.kit_pixels())."""
+    line = screens.kit_pixels("frame-line") + screens.kit_pixels("title-ledge")
+    button = screens.kit_pixels("window-button")
+    bar_room = screens.kit_pixels("title-bar") - button
+    return (frame[2] - line - screens.kit_pixels("title-inset") - button // 2,
+            frame[1] + line + bar_room // 2 + button // 2)
+
+
+def click_at(host, target, folder, slack=POINTER_SLACK):
+    """Clicks HOST's F12 menu at TARGET, (x, y) in its picture. The pointer is taken into the picture's top left corner
+    and, once the picture is steady (steady_picture()), toward TARGET by at most MEASURING_PIXELS across and down
+    (pointer_to()), which measures how far it moves for the mouse's units. It is taken into the corner again and from
+    there to TARGET with that measure (pointer_to(), within SLACK), and the left button is clicked (click()). Returns
+    the pointer's tip. The pictures are files in FOLDER."""
+    measuring = tuple(min(edge, MEASURING_PIXELS) for edge in target)
+    move(host, -HOME_DISTANCE, -HOME_DISTANCE, step=HOME_STEP)
+    _, _, scale = pointer_to(host, steady_picture(host), measuring, folder)
+    move(host, -HOME_DISTANCE, -HOME_DISTANCE, step=HOME_STEP)
+    _, tip, _ = pointer_to(host, steady_picture(host), target, folder, slack, scale)
+    click(host)
+    return tip
+
+
+def pointer_boxes(tips, origin=(0, 0)):
+    """The boxes the pointer may cover with its tip at each of TIPS (pointer_box()), moved as a picture cut out at
+    ORIGIN, (left, top), puts them."""
+    return [tuple(edge - origin[index % 2] for index, edge in enumerate(pointer_box(tip))) for tip in tips]
+
+
+def require_same(first, second, box, tips, folder, what):
+    """Raises CheckFailed, which says WHAT, where the pictures FIRST and SECOND differ inside BOX, (left, top, right,
+    bottom), the pointer's boxes at TIPS left out (differences(), pointer_boxes()). The pictures are files in FOLDER."""
+    count, found = differences(crop(first, box), crop(second, box), folder, pointer_boxes(tips, box[:2]))
+    if count:
+        raise CheckFailed("%s: %d pixels differ within %s of %s; pictures in %s"
+                          % (what, count, found, box, folder))
+
+
+def changed_steady_picture(host, before, what):
+    """HOST's steady picture (steady_picture()) once it differs from BEFORE (changed_picture(), which says WHAT did not
+    show)."""
+    changed_picture(host, before, what)
+    return steady_picture(host)
+
+
+def uncovered_middle(back, front):
+    """The middle of the largest part of the panel whose frame is BACK that the panel whose frame is FRONT leaves
+    uncovered, below BACK's title bar (title_bar_bottom()), as (x, y): the strips of BACK above, below, left and right
+    of FRONT. None where no strip is wider and taller than CLICK_SLACK reaches on both sides of its middle."""
+    left, _, right, bottom = back
+    top = title_bar_bottom(back)
+    strips = ((left, top, right, min(front[1], bottom)), (left, max(front[3], top), right, bottom),
+              (left, top, min(front[0], right), bottom), (max(front[2], left), top, right, bottom))
+    reach_x, reach_y = (2 * slack + 1 for slack in CLICK_SLACK)
+    fitting = [strip for strip in strips if strip[2] - strip[0] >= reach_x and strip[3] - strip[1] >= reach_y]
+    if not fitting:
+        return None
+    largest = max(fitting, key=lambda strip: (strip[2] - strip[0]) * (strip[3] - strip[1]))
+    return (largest[0] + largest[2]) // 2, (largest[1] + largest[3]) // 2
+
+
+def title_bar_bottom(frame):
+    """The row below the title bar, its shadow included, of the F12 menu's panel whose frame is FRAME, (left, top,
+    right, bottom), as TitleBarOf() in interface/nextstep/window.cpp puts it, from the kit's measures
+    (screens.kit_pixels())."""
+    return (frame[1] + screens.kit_pixels("frame-line") + screens.kit_pixels("title-ledge")
+            + screens.kit_pixels("title-bar") + screens.kit_pixels("title-shadow"))
+
+
+def require_same_in(first, second, boxes, tips, folder, what):
+    """require_same() inside each of BOXES."""
+    for box in boxes:
+        require_same(first, second, box, tips, folder, what)
+
+
+def check_key_window(host):
+    """Two of the F12 menu's panels on HOST open at once, the key window in front, with the keyboard and the mouse,
+    wherever the panels stand.
+
+    The menu is opened alone with its pointer home (open_menu_with_pointer_home()) and Startup opened with the keys
+    (testloop.keys_to_open()): the picture ALONE. A click on Machine... opens the Machine panel in front of it, and
+    Escape closes the Machine panel and leaves Startup the key window, its entry lit: ALONE again. Escape closes
+    Startup, Up lights Machine... and Return opens the Machine panel alone: MACHINE, whose panel and menu have to be
+    what the click showed. A click on Startup... brings Startup to the front over it: Startup and the menu have to be as
+    in ALONE. A click into the part of the Machine panel Startup leaves uncovered (uncovered_middle()) brings the
+    Machine panel to the front and does nothing else, as NeXTSTEP's first click into a window that is not the key
+    window: its panel and the menu as in MACHINE. A click on its close button closes it and leaves Startup the key
+    window: ALONE again. Escapes close the menu (escape_until_closed()). Only the panel in front and the menu are
+    compared where the other panel may show beside it, and each comparison leaves the pointer's boxes out
+    (require_same()). Returns the part of the menu-keys line that says so. Raises CheckFailed where a panel is not
+    found, where Startup leaves too little of the Machine panel uncovered to click into, and where a picture does not
+    change, differs or does not come back. The pictures are files in a folder of their own, which stays only where a
+    step failed."""
+    folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % "key-window")
+    home = (0, 0)
+    menu_box = screens.menu_region()
+    open_menu_with_pointer_home(host)
+    menu = steady_picture(host)
+    press_keys(host, testloop.keys_to_open(testloop.ENTRY_STARTUP))
+    alone = changed_steady_picture(host, menu, "the Startup panel")
+    width, height, _ = screens.picture(alone)
+    whole = (0, 0, width, height)
+    startup = panel_frame(alone)
+    machine_entry = click_at(host, screens.menu_entry_middle(testloop.ENTRY_MACHINE), folder)
+    over = changed_steady_picture(host, alone, "the Machine panel over Startup")
+    testloop.key(host, testloop.USAGE_ESCAPE)
+    require_same(alone, changed_steady_picture(host, over, "Startup after Escape"), whole, [home, machine_entry], folder,
+                 "Escape did not close the Machine panel and leave Startup the key window with its entry lit")
+    testloop.key(host, testloop.USAGE_ESCAPE)
+    press_keys(host, [testloop.USAGE_UP, testloop.USAGE_RETURN])
+    machine = changed_steady_picture(host, alone, "the Machine panel alone")
+    frame = panel_frame(machine)
+    into_target = None if startup is None or frame is None else uncovered_middle(frame, startup)
+    if into_target is None:
+        raise CheckFailed("the Startup panel at %s leaves too little of the Machine panel at %s uncovered to click into"
+                          % (startup, frame))
+    require_same_in(over, machine, [frame, menu_box], [machine_entry], folder,
+                    "the Machine panel a click on its entry opened over Startup is not the one Return opens alone")
+    startup_entry = click_at(host, screens.menu_entry_middle(testloop.ENTRY_STARTUP), folder)
+    behind = changed_steady_picture(host, machine, "Startup over the Machine panel")
+    require_same_in(alone, behind, [startup, menu_box], [home, machine_entry, startup_entry], folder,
+                    "Startup brought to the front over the Machine panel is not as it is alone")
+    into = click_at(host, into_target, folder, CLICK_SLACK)
+    require_same_in(machine, changed_steady_picture(host, behind, "the Machine panel brought to the front"),
+                    [frame, menu_box], [machine_entry, startup_entry, into], folder,
+                    "a first click into the Machine panel behind Startup did more than bring it to the front")
+    closed = click_at(host, close_button_middle(frame), folder, CLICK_SLACK)
+    require_same(alone, changed_steady_picture(host, machine, "Startup after the close button"), whole, [home, closed],
+                 folder, "the Machine panel's close button did not close it and leave Startup the key window")
+    escape_until_closed(host)
+    shutil.rmtree(folder)
+    return ("Startup and Machine open at once: a click on an entry and into the panel behind brought it to the front, "
+            "its first click doing nothing else, Escape and the close button closed the key window and left the other "
+            "the key window with its entry lit")
+
+
 def require_no_restart(host, boot, starts):
     """Raises CheckFailed where HOST started again since its status named BOOT (testloop.status()), where its NeXT
     started again since the structured state counted STARTS (testloop.STARTS_MEMBER), or where the NeXT does not run, as
@@ -3113,9 +3285,10 @@ def check_menu_keys(host):
 
     The NeXT has to run in NeXTSTEP with no dialog of Previous's and no menu showing (require_nextstep_without_menu()),
     and the settings file and previous.cfg are kept. Each of MENU_VALUES is changed and turned back with keys, and read
-    back from its file or seen in the picture where the file does not keep it (check_menu_value()). Info and each of QUESTION_ENTRIES show their panel or question at Return and
-    are left with Escape (check_entry_shows()), and Hide closes the menu (hide_menu()). The Pi and the NeXT must not
-    have started again since (require_no_restart()). The two files are then put back where the saves wrote them
+    back from its file or seen in the picture where the file does not keep it (check_menu_value()). Info and each of
+    QUESTION_ENTRIES show their panel or question at Return and are left with Escape (check_entry_shows()), two panels
+    open at once follow the key window (check_key_window()), and Hide closes the menu (hide_menu()). The Pi and the NeXT
+    must not have started again since (require_no_restart()). The two files are then put back where the saves wrote them
     otherwise (menu_files_put_back()), also where a step failed, which the failure then says together with how the
     menu was closed (menu_closed()). An error of any other kind is raised as it is once both are done."""
     require_nextstep_without_menu(host)
@@ -3129,6 +3302,7 @@ def check_menu_keys(host):
         parts = [check_menu_value(host, value, config) for value in MENU_VALUES]
         for entry in (testloop.ENTRY_INFO,) + QUESTION_ENTRIES:
             check_entry_shows(host, entry, fan_connector)
+        parts.append(check_key_window(host))
         hide_menu(host, fan_connector)
         require_no_restart(host, boot, starts)
     except testloop.TestLoopError as failure:
@@ -4347,15 +4521,6 @@ def open_startup(host, fan_connector):
     return picture, frame
 
 
-def leave_menu(host):
-    """Closes the F12 menu on HOST with its panel open by ESCAPES_TO_CLOSE Escapes, the first of which closes the panel
-    (MenuInput::PanelKey() in interface/f12/menu_input.cpp), so that F12 opens the menu alone again, and waits until the
-    state events say it no longer shows (wait_for_menu())."""
-    for usage in [testloop.USAGE_ESCAPE] * ESCAPES_TO_CLOSE:
-        testloop.key(host, usage)
-    wait_for_menu(host, False)
-
-
 def saved_place(host, expected):
     """The settings file's bytes on HOST once its PANEL_PLACE_KEY holds EXPECTED, a value or None for no value
     (settled_file()). Raises CheckFailed with the value it holds where it does not hold EXPECTED within
@@ -4417,7 +4582,7 @@ def move_startup(host, opened, frame, folder):
 def require_panel_at(host, fan_connector, opened, frame, where, folder):
     """Opens Startup on HOST (open_startup()) and requires it at FRAME, pixel for pixel the panel of OPENED's at its
     first place (differences()), with WHERE saying when, as a clause of a failure. Closes the menu with the panel open
-    (leave_menu()). Raises CheckFailed where it opens elsewhere or differs; the pictures are files in FOLDER."""
+    (escape_until_closed()), so that F12 opens it alone again. Raises CheckFailed where it opens elsewhere or differs; the pictures are files in FOLDER."""
     reopened, reopened_frame = open_startup(host, fan_connector)
     if reopened_frame != frame:
         raise CheckFailed("the Startup panel opened at %s %s, not at %s; pictures in %s"
@@ -4427,7 +4592,7 @@ def require_panel_at(host, fan_connector, opened, frame, where, folder):
     if count:
         raise CheckFailed("the Startup panel opened at %s %s, and %d of its pixels differ within %s; pictures in %s"
                           % (frame, where, count, box, folder))
-    leave_menu(host)
+    escape_until_closed(host)
 
 
 def check_panel_place(host, who):

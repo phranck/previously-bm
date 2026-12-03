@@ -297,8 +297,8 @@ void Draw(std::string_view writing = {}) {
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Address)) = status.data();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Machine)) =
       At(std::span{next::kMachines}, s_Menu.running_machine).name;
-  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Rom)) =
-      s_Menu.input.OpenPanel() == PanelId::Machine ? ShownMachineRom() : machine::RomName();
+  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Rom)) = machine::RomName();
+  texts.chosen_rom = ShownMachineRom();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Board)) = prvsly_board_name();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::SoundPlaying)) = s_Menu.sound_playing.View();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::DimensionRom)) = ShownRom();
@@ -738,27 +738,23 @@ void EndPanelDrag() {
 }
 
 /**
- * @brief Starts dragging the open panel by its title bar.
+ * @brief Starts dragging a panel by its title bar.
+ * @param panel The panel.
  * @param tip Where the pointer's tip was pressed, in the picture.
- * @return `Next::Stay`: the panel moves with the pointer's first move.
  */
-Next StartPanelDrag(nextstep::Point tip) {
-  if (const std::optional<PanelId> panel = s_Menu.input.OpenPanel()) {
-    const PanelLayout &layout = ShownLayoutOf(*panel, s_Menu.values);
-    s_Menu.panel_drag = PanelDrag{.panel = *panel,
-                                  .frame = PanelFrame(layout, s_Menu.values.PanelPlace(*panel), ThePicture().Area()),
-                                  .pressed = tip};
-  }
-  return Next::Stay;
+void StartPanelDrag(PanelId panel, nextstep::Point tip) {
+  const PanelLayout &layout = ShownLayoutOf(panel, s_Menu.values);
+  s_Menu.panel_drag =
+      PanelDrag{.panel = panel, .frame = PanelFrame(layout, s_Menu.values.PanelPlace(panel), ThePicture().Area()), .pressed = tip};
 }
 
 /**
  * @brief Moves the pointer as the mouse moved, and gives the left button's
  *        press to the menu as a click at the pointer's tip, the pointer's
  *        moves with the button held as a drag of the slider the press was
- *        on, and its letting go as the end of the drag. A press on the open
- *        panel's title bar drags the panel instead, wholly inside the
- *        picture, and its letting go keeps where it stands
+ *        on, and its letting go as the end of the drag. A press on a panel's
+ *        title bar brings it to front as the key window and drags it,
+ *        wholly inside the picture, and its letting go keeps where it stands
  *        (`EndPanelDrag()`).
  * @return What the menu asks for after it; `Next::Stay` without a mouse,
  *         after a move alone, while the button is held and the pointer
@@ -769,8 +765,9 @@ Next TakeMouse() {
   switch (mouse.step) {
     case ButtonStep::Pressed: {
       const Target target = TargetAt(s_Menu.input, s_Menu.values, ThePicture().Area(), mouse.tip);
-      if (target.kind == Target::Kind::TitleBar) {
-        return StartPanelDrag(mouse.tip);
+      if (target.kind == Target::Kind::TitleBar && target.panel) {
+        // The panel moves with the pointer's first move.
+        StartPanelDrag(*target.panel, mouse.tip);
       }
       return NextOf(s_Menu.input.Click(target));
     }
@@ -902,12 +899,12 @@ void RunMenu(std::optional<PanelId> panel) {
     // the machine's own tick is paused for the menu. Only a changed text causes
     // a redraw.
     UpdateLiveReadings(prvsly_time());
-    if (s_Menu.input.OpenPanel() == PanelId::Info && LiveReadingsRevision() != s_Menu.live_revision) {
+    if (s_Menu.input.Windows().IsOpen(PanelId::Info) && LiveReadingsRevision() != s_Menu.live_revision) {
       next = std::max(next, Next::Draw);
     }
     // A USB sound device plugged in or removed changes the output while the
     // Sound panel shows it, so its Playing On is read each round it is open.
-    if (s_Menu.input.OpenPanel() == PanelId::Sound && ReadSoundPlaying()) {
+    if (s_Menu.input.Windows().IsOpen(PanelId::Sound) && ReadSoundPlaying()) {
       next = std::max(next, Next::Draw);
     }
     if (next == Next::Close) {

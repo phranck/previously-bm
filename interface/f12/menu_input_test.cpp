@@ -11,9 +11,10 @@
 // list's chosen row taken again, the questions, Restart NeXT's, Eject's and
 // Set Password...'s, whose Return presses nothing and whose Escape is the
 // safe answer, a click on an entry, a control
-// or a question's button, Write Protected withheld from the disk the NeXT
-// starts from, a panel opened for a message, and Choose ROM...'s list of the
-// card's ROMs.
+// or a question's button, several panels open at once with the front one the
+// key window whose entry the menu selects, closed by Escape or their close
+// buttons, Write Protected withheld from the disk the NeXT starts from, a
+// panel opened for a message, and Choose ROM...'s list of the card's ROMs.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -120,15 +121,15 @@ void TestMenu() {
   f12::MenuValues values;
   f12::MenuInput input(values);
   input.Open();
-  Check(input.Where() == f12::Place::Menu && input.Lit() == f12::kNoEntry && !input.OpenPanel(), kName, "the menu has the focus first");
+  Check(input.Where() == f12::Place::Menu && input.Lit() == f12::kNoEntry && !input.KeyPanel(), kName, "the menu has the focus first");
   Press(input, PRVSLY_USAGE_UP);
   Check(input.Lit() == kHide, kName, "the up arrow from the top lights the last entry");
   Check(OpenEntry(input, 0).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel &&
-            input.OpenPanel() == f12::PanelId::Info && input.Focused() == nullptr,
+            input.KeyPanel() == f12::PanelId::Info && input.Focused() == nullptr,
         kName, "Return opens Info, where nothing takes the focus");
   Check(Press(input, PRVSLY_USAGE_TAB).kind == f12::Outcome::Kind::None, kName, "so Tab does nothing there");
   Press(input, PRVSLY_USAGE_ESCAPE);
-  Check(input.Where() == f12::Place::Menu && !input.OpenPanel(), kName, "Escape closes the panel");
+  Check(input.Where() == f12::Place::Menu && !input.KeyPanel(), kName, "Escape closes the panel");
   Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Leave, kName, "and from the menu leaves it");
   input.Open();
   Check(input.Lit() == f12::kNoEntry && OpenEntry(input, kHide).kind == f12::Outcome::Kind::Leave, kName,
@@ -138,7 +139,7 @@ void TestMenu() {
   input.Open();
   Press(input, PRVSLY_USAGE_DOWN);
   input.Show(f12::PanelId::Startup);
-  Check(input.Where() == f12::Place::Panel && input.OpenPanel() == f12::PanelId::Startup && input.Lit() == kStartup,
+  Check(input.Where() == f12::Place::Panel && input.KeyPanel() == f12::PanelId::Startup && input.Lit() == kStartup,
         kName, "a panel opened for a message stands beside the menu, its entry lit");
 }
 
@@ -146,9 +147,9 @@ void TestReopen() {
   f12::MenuValues values;
   f12::MenuInput input(values);
   input.Open();
-  Check(input.Where() == f12::Place::Menu && input.Lit() == f12::kNoEntry && !input.OpenPanel(), kName,
+  Check(input.Where() == f12::Place::Menu && input.Lit() == f12::kNoEntry && !input.KeyPanel(), kName,
         "the menu opens first with no entry lit and no panel");
-  Check(Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None && !input.OpenPanel(), kName,
+  Check(Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None && !input.KeyPanel(), kName,
         "so Return opens nothing");
   Press(input, PRVSLY_USAGE_DOWN);
   Check(input.Lit() == 0, kName, "and the down arrow lights the first entry");
@@ -157,13 +158,13 @@ void TestReopen() {
   const f12::Control *focused = input.Focused();
   Press(input, PRVSLY_USAGE_F12);
   input.Open();
-  Check(input.Where() == f12::Place::Panel && input.OpenPanel() == f12::PanelId::Network && input.Lit() == kNetwork &&
+  Check(input.Where() == f12::Place::Panel && input.KeyPanel() == f12::PanelId::Network && input.Lit() == kNetwork &&
             input.Focused() == focused,
         kName, "a panel open as the menu closed opens again, its entry lit and the focus where it was");
   Press(input, PRVSLY_USAGE_ESCAPE);
   Press(input, PRVSLY_USAGE_ESCAPE);
   input.Open();
-  Check(input.Where() == f12::Place::Menu && input.Lit() == f12::kNoEntry && !input.OpenPanel(), kName,
+  Check(input.Where() == f12::Place::Menu && input.Lit() == f12::kNoEntry && !input.KeyPanel(), kName,
         "a menu left without a panel opens with no entry lit");
   OpenEntry(input, kRestartNext);
   Press(input, PRVSLY_USAGE_F12);
@@ -177,7 +178,7 @@ void TestReopen() {
   Press(input, PRVSLY_USAGE_SPACE);
   Press(input, PRVSLY_USAGE_F12);
   input.Open();
-  Check(!input.Asking() && input.Where() == f12::Place::Panel && input.OpenPanel() == f12::PanelId::Disks && input.Lit() == kDisks,
+  Check(!input.Asking() && input.Where() == f12::Place::Panel && input.KeyPanel() == f12::PanelId::Disks && input.Lit() == kDisks,
         kName, "a question asked over a panel does not come back, the panel under it does");
 }
 
@@ -328,7 +329,7 @@ void TestAdministrationPanel() {
   f12::MenuValues values;
   f12::MenuInput input(values);
   input.Open();
-  Check(OpenEntry(input, kAdministration).kind == f12::Outcome::Kind::Moved && input.OpenPanel() == f12::PanelId::Administration &&
+  Check(OpenEntry(input, kAdministration).kind == f12::Outcome::Kind::Moved && input.KeyPanel() == f12::PanelId::Administration &&
             input.Lit() == kAdministration,
         kName, "Administration..., between Network... and Restart NeXT, opens its panel");
   const bool web_ui = values.On(f12::Setting::WebUi);
@@ -369,14 +370,14 @@ void TestCoolingPanel() {
   Press(input, PRVSLY_USAGE_DOWN);
   Check(input.Lit() == kRestartNext, kName, "without a fan connector the down arrow goes from Administration... to Restart NeXT");
   input.Show(f12::PanelId::Cooling);
-  Check(!input.OpenPanel() && input.Where() == f12::Place::Menu, kName, "and the Cooling panel opens for nothing");
-  Check(input.Click({.kind = f12::Target::Kind::Entry, .entry = kCooling}).kind == f12::Outcome::Kind::None && !input.OpenPanel(), kName,
+  Check(!input.KeyPanel() && input.Where() == f12::Place::Menu, kName, "and the Cooling panel opens for nothing");
+  Check(input.Click({.kind = f12::Target::Kind::Entry, .entry = kCooling}).kind == f12::Outcome::Kind::None && !input.KeyPanel(), kName,
         "nor for a click on its entry");
   values.SetFanChoice(true);
   input.Open();
   Press(input, PRVSLY_USAGE_UP);
   Check(input.Lit() == kHide, kName, "with one the up arrow from the top still lights Hide, the last");
-  Check(OpenEntry(input, kCooling).kind == f12::Outcome::Kind::Moved && input.OpenPanel() == f12::PanelId::Cooling &&
+  Check(OpenEntry(input, kCooling).kind == f12::Outcome::Kind::Moved && input.KeyPanel() == f12::PanelId::Cooling &&
             input.Lit() == kCooling,
         kName, "Cooling..., between Administration... and Restart NeXT, opens its panel");
   Check(input.Focused()->setting == f12::Setting::Fan && values.Choice(f12::Setting::Fan) == 0, kName,
@@ -478,7 +479,7 @@ void TestQuestions() {
             Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None,
         kName, "Set Password... asks first, Cancel focused and Return doing nothing");
   Check(Press(input, PRVSLY_USAGE_SPACE).kind == f12::Outcome::Kind::Moved && !input.Asking() &&
-            input.OpenPanel() == f12::PanelId::Administration,
+            input.KeyPanel() == f12::PanelId::Administration,
         kName, "Cancel keeps the old password, back in the Administration panel");
   input.Click({.kind = f12::Target::Kind::Control, .control = set_password});
   Press(input, PRVSLY_USAGE_TAB);
@@ -505,7 +506,7 @@ void TestEject() {
             input.Asking() == f12::Action::Eject,
         kName, "a click on Eject asks too");
   Check(ActOf(input.Click({.kind = f12::Target::Kind::Acting}), f12::Action::Eject) && input.Where() == f12::Place::Panel &&
-            input.OpenPanel() == f12::PanelId::Disks,
+            input.KeyPanel() == f12::PanelId::Disks,
         kName, "and Eject answered ejects, the Disks panel still open");
 }
 
@@ -567,7 +568,7 @@ void TestClicks() {
   f12::MenuInput input(values);
   input.Open();
   Check(input.Click({.kind = f12::Target::Kind::Entry, .entry = kStartup}).kind == f12::Outcome::Kind::Moved &&
-            input.OpenPanel() == f12::PanelId::Startup && input.Lit() == kStartup && input.Where() == f12::Place::Panel,
+            input.KeyPanel() == f12::PanelId::Startup && input.Lit() == kStartup && input.Where() == f12::Place::Panel,
         kName, "a click on an entry lights it and opens its panel");
   Check(ChangedOf(input.Click(On(f12::PanelId::Startup, f12::Setting::StartFrom, 2)), f12::Setting::StartFrom) &&
             values.Choice(f12::Setting::StartFrom) == 2 && input.Focused()->setting == f12::Setting::StartFrom,
@@ -600,6 +601,76 @@ void TestClicks() {
         "a click on Cancel answers no, back in the panel");
   input.Click({.kind = f12::Target::Kind::Entry, .entry = kRestartNext});
   Check(ActOf(input.Click({.kind = f12::Target::Kind::Acting}), f12::Action::RestartNext), kName, "and one on Restart restarts");
+}
+
+/**
+ * @brief A click on a panel's title bar, its close button or into it.
+ * @param kind `Target::Kind::TitleBar`, `Target::Kind::Close` or
+ *        `Target::Kind::Window`.
+ * @param panel The panel.
+ * @return The click's target.
+ */
+f12::Target OnPanel(f12::Target::Kind kind, f12::PanelId panel) { return {.kind = kind, .panel = panel}; }
+
+/** @brief Several panels open at once, the front one the key window, whose entry the menu selects. */
+void TestKeyWindow() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kStartup);
+  Press(input, PRVSLY_USAGE_TAB);
+  const f12::Control *startup_focus = input.Focused();
+  Check(input.Click({.kind = f12::Target::Kind::Entry, .entry = kNetwork}).kind == f12::Outcome::Kind::Moved &&
+            input.KeyPanel() == f12::PanelId::Network && input.Lit() == kNetwork && input.Windows().IsOpen(f12::PanelId::Startup) &&
+            input.Focused()->setting == f12::Setting::Connection,
+        kName, "a click on another entry opens its panel in front as the key window, the first open behind it, and the menu selects it");
+  Check(input.Click(OnPanel(f12::Target::Kind::Window, f12::PanelId::Startup)).kind == f12::Outcome::Kind::Moved &&
+            input.KeyPanel() == f12::PanelId::Startup && input.Lit() == kStartup && input.Focused() == startup_focus,
+        kName, "a click into the panel behind brings it to the front as the key window, its focus where it was");
+  Check(input.Click(OnPanel(f12::Target::Kind::Window, f12::PanelId::Startup)).kind == f12::Outcome::Kind::None, kName,
+        "a click into the key window brings nothing to the front");
+  Check(input.Click({.kind = f12::Target::Kind::Entry, .entry = kNetwork}).kind == f12::Outcome::Kind::Moved &&
+            input.KeyPanel() == f12::PanelId::Network && input.Lit() == kNetwork,
+        kName, "an open panel's entry brings it to the front as the key window");
+  Check(input.Click(OnPanel(f12::Target::Kind::TitleBar, f12::PanelId::Startup)).kind == f12::Outcome::Kind::Moved &&
+            input.KeyPanel() == f12::PanelId::Startup && input.Lit() == kStartup,
+        kName, "and so does a press on the title bar of a panel behind");
+  Check(input.Click(OnPanel(f12::Target::Kind::TitleBar, f12::PanelId::Startup)).kind == f12::Outcome::Kind::None, kName,
+        "one on the key window's title bar changes nothing");
+  Check(input.Click(OnPanel(f12::Target::Kind::Close, f12::PanelId::Network)).kind == f12::Outcome::Kind::Moved &&
+            !input.Windows().IsOpen(f12::PanelId::Network) && input.KeyPanel() == f12::PanelId::Startup && input.Lit() == kStartup,
+        kName, "the close button of a panel behind closes it, the key window staying");
+  Check(input.Click(OnPanel(f12::Target::Kind::Close, f12::PanelId::Network)).kind == f12::Outcome::Kind::None, kName,
+        "and closes nothing once it is closed");
+  input.Click({.kind = f12::Target::Kind::Entry, .entry = kDisplay});
+  input.Click({.kind = f12::Target::Kind::Entry, .entry = kNetwork});
+  Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel &&
+            input.KeyPanel() == f12::PanelId::Display && input.Lit() == kDisplay,
+        kName, "Escape closes the key window, and the next one in front becomes the key window with its entry selected");
+  Check(input.Click(OnPanel(f12::Target::Kind::Close, f12::PanelId::Display)).kind == f12::Outcome::Kind::Moved &&
+            input.KeyPanel() == f12::PanelId::Startup && input.Lit() == kStartup && input.Where() == f12::Place::Panel,
+        kName, "so does the key window's close button");
+  input.Click({.kind = f12::Target::Kind::Entry, .entry = kRestartNext});
+  Check(input.Where() == f12::Place::Question && input.Lit() == kRestartNext, kName, "an entry's question over the panels selects its entry");
+  Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel && input.Lit() == kStartup,
+        kName, "and Escape, its safe answer, gives the selection back to the key window");
+  input.Click({.kind = f12::Target::Kind::Entry, .entry = kDisks});
+  Press(input, PRVSLY_USAGE_F12);
+  input.Open();
+  Check(input.Where() == f12::Place::Panel && input.KeyPanel() == f12::PanelId::Disks && input.Lit() == kDisks &&
+            input.Windows().FrontToBack().size() == 2,
+        kName, "the menu opens again with its panels as they were, the key window's entry selected");
+  Press(input, PRVSLY_USAGE_ESCAPE);
+  Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Menu && !input.KeyPanel() &&
+            input.Lit() == kStartup,
+        kName, "with the last panel closed the menu has the keys, the closed panel's entry lit");
+  Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Leave, kName, "and Escape leaves it");
+  input.Open();
+  input.Click({.kind = f12::Target::Kind::Entry, .entry = kMachine});
+  input.Click({.kind = f12::Target::Kind::Entry, .entry = kStartup});
+  input.Show(f12::PanelId::Machine);
+  Check(input.KeyPanel() == f12::PanelId::Machine && input.Windows().IsOpen(f12::PanelId::Startup), kName,
+        "a panel opened for a message comes to the front, the others open behind it");
 }
 
 void TestStartDiskProtection() {
@@ -707,7 +778,7 @@ void TestChooserButtons() {
   f12::testing::OpenChooser(input, f12::Action::InsertDisk);
   Check(Press(input, PRVSLY_USAGE_F12).kind == f12::Outcome::Kind::Leave, kName, "F12 leaves the menu");
   input.Open();
-  Check(!input.Choosing() && input.Where() == f12::Place::Panel && input.OpenPanel() == f12::PanelId::Disks, kName,
+  Check(!input.Choosing() && input.Where() == f12::Place::Panel && input.KeyPanel() == f12::PanelId::Disks, kName,
         "and the menu opens again on the Disks panel, without the chooser");
 }
 
@@ -968,6 +1039,7 @@ int main() {
   TestEject();
   TestDisabledButtons();
   TestClicks();
+  TestKeyWindow();
   TestStartDiskProtection();
   TestDrag();
   TestChooserKeys();

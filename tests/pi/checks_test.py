@@ -990,8 +990,8 @@ class ToneCheckTest(MenuWaits):
         state = testloop.SYSTEM_STATE_ROUTE
         waited = events.EVENTS_ROUTE
         first, second = checks.TONES
-        self.assertEqual(self.sent, [state, testloop.USAGE_F12, waited] + [testloop.USAGE_ESCAPE] * checks.ESCAPES_TO_CLOSE
-                         + [waited, testloop.USAGE_F12, waited, (-checks.HOME_DISTANCE, -checks.HOME_DISTANCE, checks.NO_BUTTON)]
+        self.assertEqual(self.sent, [state, testloop.USAGE_F12, waited, testloop.USAGE_ESCAPE, state, testloop.USAGE_F12,
+                                     waited, (-checks.HOME_DISTANCE, -checks.HOME_DISTANCE, checks.NO_BUTTON)]
                          + checks.keys_to_tone(first.tabs) + self.tone_steps()
                          + checks.keys_to_tone(second.tabs, first.tabs) + self.tone_steps()
                          + [testloop.USAGE_F12, waited])
@@ -2237,11 +2237,11 @@ class AdminPasswordCheckTest(MenuWaits):
         return SCREEN_PICTURE
 
     def opened(self):
-        """What open_menu_with_pointer_home() asks for, in order: the keys, and a wait on the state events after each
-        F12 and after the Escapes."""
+        """What open_menu_with_pointer_home() asks for, in order: the keys, a wait on the state events after each F12,
+        and the state read after the one Escape that closes the menu standing alone."""
         waited = events.EVENTS_ROUTE
-        return ([testloop.USAGE_F12, waited] + [testloop.USAGE_ESCAPE] * checks.ESCAPES_TO_CLOSE
-                + [waited, testloop.USAGE_F12, waited, (-checks.HOME_DISTANCE, -checks.HOME_DISTANCE)])
+        return [testloop.USAGE_F12, waited, testloop.USAGE_ESCAPE, testloop.SYSTEM_STATE_ROUTE, testloop.USAGE_F12, waited,
+                (-checks.HOME_DISTANCE, -checks.HOME_DISTANCE)]
 
     def test_a_mismatch_is_refused_a_new_password_is_set_and_the_pis_own_is_set_back(self):
         text = checks.check_admin_password(PI)
@@ -2606,6 +2606,169 @@ class MenuKeysTest(unittest.TestCase):
         closed.assert_called_once()
         self.assertEqual(files.posted, [checks.SETTINGS_ROUTE])
         self.assertEqual(files.files[checks.SETTINGS_ROUTE], SETTINGS_TEXT)
+
+
+# The F12 menu's picture in the key window check, and the frames of Startup and of the Machine panel in it, (left, top,
+# right, bottom), where the layout puts them: one top edge, the Machine panel the taller.
+KEY_WINDOW_PICTURE = (800, 600)
+STARTUP_FRAME = (126, 8, 754, 322)
+MACHINE_FRAME = (126, 8, 754, 458)
+# The frames of Startup and of the Machine panel at the places next4's and next5's settings files held (2026-12-03).
+NEXT4_STARTUP_FRAME = (206, 80, 834, 394)
+NEXT4_MACHINE_FRAME = (204, 15, 832, 582)
+NEXT5_MACHINE_FRAME = (340, 40, 968, 581)
+# The pictures check_key_window() takes in turn once each has changed: Startup alone, the Machine panel over it, Startup
+# after Escape, the Machine panel alone, Startup over it, the Machine panel in front again, Startup after the close
+# button.
+KEY_WINDOW_PICTURES = (b"alone", b"over", b"escaped", b"machine", b"behind", b"front", b"closed")
+# Where the stand-in pointer's tip ends after each click of check_key_window(), in turn.
+KEY_WINDOW_TIPS = ((60, 70), (60, 50), (440, 390), (745, 18))
+
+
+class KeyWindowTest(unittest.TestCase):
+    """The key window part of the menu-keys check compares the pictures of two panels open at once in the order the
+    issue's steps take, and the Escapes close the menu one key window at a time."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.compared = []
+        self.clicked = []
+        self.pressed = []
+        self.differing = None
+
+    def differences(self, first, second, folder, masks=()):
+        """checks.differences() of the crops FIRST and SECOND, noted in COMPARED: one pixel at the DIFFERING-th
+        comparison, counted from 1, and none at the others."""
+        self.compared.append((first, second))
+        return (1, (0, 0, 1, 1)) if len(self.compared) == self.differing else (0, None)
+
+    def click_at(self, host, target, folder, slack=checks.POINTER_SLACK):
+        """checks.click_at(): notes TARGET and SLACK in CLICKED and gives the next of KEY_WINDOW_TIPS."""
+        self.clicked.append((target, slack))
+        return KEY_WINDOW_TIPS[len(self.clicked) - 1]
+
+    def run_check(self, frames=(STARTUP_FRAME, MACHINE_FRAME)):
+        """checks.check_key_window() with the pictures KEY_WINDOW_PICTURES, the panels' frames FRAMES, and the menu,
+        the keys, the mouse and the comparison stood in."""
+        pictures = iter(KEY_WINDOW_PICTURES)
+        with unittest.mock.patch.object(checks, "open_menu_with_pointer_home"), \
+                unittest.mock.patch.object(checks, "steady_picture", return_value=b"menu"), \
+                unittest.mock.patch.object(checks, "changed_steady_picture",
+                                           lambda host, before, what: next(pictures)), \
+                unittest.mock.patch.object(checks, "press_keys", lambda host, keys: self.pressed.append(list(keys))), \
+                unittest.mock.patch.object(testloop, "key", lambda host, usage: self.pressed.append(usage)), \
+                unittest.mock.patch.object(screens, "picture", return_value=KEY_WINDOW_PICTURE + (b"",)), \
+                unittest.mock.patch.object(checks, "panel_frame", side_effect=frames), \
+                unittest.mock.patch.object(checks, "click_at", self.click_at), \
+                unittest.mock.patch.object(checks, "crop", lambda picture, box: (picture, box)), \
+                unittest.mock.patch.object(checks, "differences", self.differences), \
+                unittest.mock.patch.object(checks, "escape_until_closed",
+                                           lambda host: self.pressed.append("escape until closed")), \
+                unittest.mock.patch.object(checks.tempfile, "mkdtemp", return_value=self.folder):
+            return checks.check_key_window(PI)
+
+    def test_the_pictures_are_compared_in_the_order_of_the_steps(self):
+        text = self.run_check()
+        alone, over, escaped, machine, behind, front, closed = KEY_WINDOW_PICTURES
+        whole = (0, 0) + KEY_WINDOW_PICTURE
+        menu = screens.menu_region()
+        self.assertEqual(self.compared, [((alone, whole), (escaped, whole)),
+                                         ((over, MACHINE_FRAME), (machine, MACHINE_FRAME)), ((over, menu), (machine, menu)),
+                                         ((alone, STARTUP_FRAME), (behind, STARTUP_FRAME)), ((alone, menu), (behind, menu)),
+                                         ((machine, MACHINE_FRAME), (front, MACHINE_FRAME)), ((machine, menu), (front, menu)),
+                                         ((alone, whole), (closed, whole))])
+        self.assertEqual(self.pressed, [testloop.keys_to_open(testloop.ENTRY_STARTUP), testloop.USAGE_ESCAPE,
+                                        testloop.USAGE_ESCAPE, [testloop.USAGE_UP, testloop.USAGE_RETURN],
+                                        "escape until closed"])
+        self.assertEqual(self.clicked, [(screens.menu_entry_middle(testloop.ENTRY_MACHINE), checks.POINTER_SLACK),
+                                        (screens.menu_entry_middle(testloop.ENTRY_STARTUP), checks.POINTER_SLACK),
+                                        (checks.uncovered_middle(MACHINE_FRAME, STARTUP_FRAME), checks.CLICK_SLACK),
+                                        (checks.close_button_middle(MACHINE_FRAME), checks.CLICK_SLACK)])
+        self.assertIn("Startup and Machine open at once", text)
+        self.assertFalse(os.path.exists(self.folder))
+
+    def test_a_first_click_that_does_more_than_bring_the_panel_to_the_front_fails_and_keeps_the_pictures(self):
+        self.differing = 6
+        with self.assertRaisesRegex(checks.CheckFailed, "a first click into the Machine panel behind Startup did more"):
+            self.run_check()
+        self.assertTrue(os.path.isdir(self.folder))
+
+    def test_a_machine_panel_startup_covers_fails(self):
+        with self.assertRaisesRegex(checks.CheckFailed, "leaves too little of the Machine panel"):
+            self.run_check((MACHINE_FRAME, MACHINE_FRAME))
+
+    def test_the_click_into_the_panel_behind_aims_at_the_largest_part_left_uncovered_below_its_title_bar(self):
+        self.assertEqual(checks.uncovered_middle(MACHINE_FRAME, STARTUP_FRAME), (440, 390))
+        # next4: Startup leaves strips of 2 pixels at the left, 1 at the right, the part above it below the title bar,
+        # and the part below it, the largest.
+        self.assertEqual(checks.uncovered_middle(NEXT4_MACHINE_FRAME, NEXT4_STARTUP_FRAME), (518, 488))
+        # next5: Startup covers the Machine panel's top left; the part below Startup is larger than the one beside it.
+        self.assertEqual(checks.uncovered_middle(NEXT5_MACHINE_FRAME, STARTUP_FRAME), (654, 451))
+        # A panel in front that leaves only the title bar uncovered leaves nothing to click into.
+        title_bar_bottom = checks.title_bar_bottom(MACHINE_FRAME)
+        self.assertIsNone(checks.uncovered_middle(MACHINE_FRAME, (MACHINE_FRAME[0], title_bar_bottom) + MACHINE_FRAME[2:]))
+        self.assertEqual(title_bar_bottom, 8 + 1 + 1 + 19 + 2)
+
+    def test_the_close_button_s_middle_is_where_the_kernel_draws_it(self):
+        # CloseButtonOf() in interface/nextstep/window.cpp: the bar 2 in from the frame (frame line and ledge), the
+        # 15 pixel button 2 in from the bar's right and centered in its 19 pixel bar.
+        self.assertEqual(checks.close_button_middle(MACHINE_FRAME), (754 - 2 - 2 - 7, 8 + 2 + 2 + 7))
+
+    def test_an_entry_s_middle_lies_inside_its_row_of_the_layout(self):
+        with open(screens.LAYOUT_FILE, encoding="utf-8") as layout_file:
+            left, top, width, height = json.load(layout_file)["menu"]["entries"][testloop.ENTRY_MACHINE]
+        x, y = screens.menu_entry_middle(testloop.ENTRY_MACHINE)
+        self.assertTrue(left < x < left + width and top < y < top + height, (x, y))
+
+    def test_a_kit_measure_is_read_in_pixels_and_an_unknown_one_raises(self):
+        self.assertEqual(screens.kit_pixels("window-button"), 15)
+        with self.assertRaises(KeyError):
+            screens.kit_pixels("no-such-measure")
+
+    def test_a_click_measures_the_pointer_s_scale_on_a_short_way_before_it_aims(self):
+        # As on next4, whose pointer a first move aimed with FIRST_POINTER_SCALE took past the compared part of the
+        # picture on its way to the Machine panel's close button (2026-12-03).
+        aimed = []
+        measured = (0.9, 0.8)
+
+        def pointer_to(host, home, target, folder, slack=checks.POINTER_SLACK, first_scale=None):
+            aimed.append((target, slack, first_scale))
+            return home, target, measured
+        target = checks.close_button_middle(NEXT4_MACHINE_FRAME)
+        with unittest.mock.patch.object(checks, "move"), unittest.mock.patch.object(checks, "click"), \
+                unittest.mock.patch.object(checks, "steady_picture", return_value=b"home"), \
+                unittest.mock.patch.object(checks, "pointer_to", pointer_to):
+            self.assertEqual(checks.click_at(PI, target, self.folder, checks.CLICK_SLACK), target)
+        self.assertEqual(aimed, [((checks.MEASURING_PIXELS, target[1]), checks.POINTER_SLACK, None),
+                                 (target, checks.CLICK_SLACK, measured)])
+
+    def test_the_pointer_s_boxes_move_with_the_cut_out_picture(self):
+        tip = (40, 30)
+        left, top, right, bottom = checks.pointer_box(tip)
+        self.assertEqual(checks.pointer_boxes([tip], (10, 20)), [(left - 10, top - 20, right - 10, bottom - 20)])
+
+    def escapes(self, closing):
+        """The keys escape_until_closed() presses where the menu shows until the CLOSING-th Escape, its waits cut
+        short."""
+        keys = []
+
+        def state(host):
+            """The structured state: the menu shows until the CLOSING-th Escape."""
+            return next_state(menu=len(keys) < closing)
+        with unittest.mock.patch.object(checks, "ESCAPE_WAIT_SECONDS", QUICK_SECONDS), \
+                unittest.mock.patch.object(checks, "ESCAPE_POLL_SECONDS", QUICK_POLL_SECONDS), \
+                unittest.mock.patch.object(testloop, "key", lambda host, usage: keys.append(usage)), \
+                unittest.mock.patch.object(testloop, "system_state", state):
+            checks.escape_until_closed(PI)
+        return keys
+
+    def test_escapes_stop_once_the_menu_no_longer_shows(self):
+        self.assertEqual(self.escapes(2), [testloop.USAGE_ESCAPE] * 2)
+
+    def test_a_menu_that_escapes_do_not_close_fails(self):
+        with self.assertRaisesRegex(checks.CheckFailed, "still showed after %d Escapes" % checks.ESCAPES_TO_CLOSE_MAX):
+            self.escapes(checks.ESCAPES_TO_CLOSE_MAX + 1)
 
 
 class SchedulerTest(QuickWaits):

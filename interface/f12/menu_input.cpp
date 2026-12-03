@@ -132,6 +132,13 @@ std::optional<next::BlankKind> BlankKindShown(const MenuValues &values) {
   return next::BlankKindFor(static_cast<std::size_t>(std::max(values.Choice(Setting::Drive), 0)));
 }
 
+/**
+ * @brief A panel's row in a table by `PanelId`, as each panel's focus.
+ * @param panel The panel, any.
+ * @return Its row, from `0`.
+ */
+constexpr std::size_t RowOf(PanelId panel) { return static_cast<std::size_t>(panel); }
+
 }  // namespace
 
 bool IsShown(const Control &control, const MenuValues &values) {
@@ -254,36 +261,35 @@ void MenuInput::Forget() {
 
 void MenuInput::Open() {
   Forget();
-  if (m_OpenPanel) {
-    m_Place = Place::Panel;
+  if (m_Panels.Key()) {
+    FollowKey();
     return;
   }
   m_Place = Place::Menu;
   m_nLit = kNoEntry;
-  m_nFocus = 0;
 }
 
 void MenuInput::Show(PanelId panel) {
   Forget();
-  m_OpenPanel.reset();
-  m_Place = Place::Menu;
-  const std::span<const Entry> entries = Entries();
-  const auto entry = std::ranges::find_if(entries, [panel](const Entry &each) { return each.opens == panel; });
-  if (entry != entries.end() && IsShown(*entry, *m_pValues)) {
-    m_nLit = static_cast<int>(entry - entries.begin());
-    static_cast<void>(OpenLit());
+  const int entry = EntryOf(panel);
+  if (!IsShown(At(Entries(), static_cast<std::size_t>(entry)), *m_pValues)) {
+    Open();
+    return;
   }
+  m_nLit = entry;
+  static_cast<void>(OpenLit());
 }
 
 const Control *MenuInput::Focused() const {
-  if (m_Place != Place::Panel || !m_OpenPanel) {
+  const std::optional<PanelId> key = m_Panels.Key();
+  if (m_Place != Place::Panel || !key) {
     return nullptr;
   }
-  const Focusable focusable = FocusableOf(PanelOf(*m_OpenPanel), *m_pValues);
+  const Focusable focusable = FocusableOf(PanelOf(*key), *m_pValues);
   if (focusable.count == 0) {
     return nullptr;
   }
-  return At(std::span{focusable.controls}, std::min(m_nFocus, focusable.count - 1));
+  return At(std::span{focusable.controls}, std::min(At(std::span{m_Focus}, RowOf(*key)), focusable.count - 1));
 }
 
 Outcome MenuInput::Key(const KeyPress &key) {
@@ -341,15 +347,41 @@ Outcome MenuInput::OpenLit() {
     return {};
   }
   if (entry.opens) {
-    m_OpenPanel = entry.opens;
-    m_Place = Place::Panel;
-    m_nFocus = 0;
+    // The key window's own entry chosen again changes nothing, yet redraws as
+    // any opening does.
+    static_cast<void>(Raise(*entry.opens));
     return kMoved;
   }
   if (entry.action == Action::Hide) {
     return kLeave;
   }
   return Press(entry.action);
+}
+
+Outcome MenuInput::Raise(PanelId panel) {
+  if (!m_Panels.IsOpen(panel)) {
+    At(std::span{m_Focus}, RowOf(panel)) = 0;
+  }
+  const bool raised = m_Panels.Raise(panel);
+  FollowKey();
+  return raised ? kMoved : Outcome{};
+}
+
+Outcome MenuInput::Close(PanelId panel) {
+  if (!m_Panels.Close(panel)) {
+    return {};
+  }
+  FollowKey();
+  return kMoved;
+}
+
+void MenuInput::FollowKey() {
+  if (const std::optional<PanelId> key = m_Panels.Key()) {
+    m_Place = Place::Panel;
+    m_nLit = EntryOf(*key);
+    return;
+  }
+  m_Place = Place::Menu;
 }
 
 Outcome MenuInput::Press(Action action) {
@@ -371,9 +403,8 @@ Outcome MenuInput::Ask(Action action) {
 
 Outcome MenuInput::PanelKey(const KeyPress &key) {
   if (key.usage == PRVSLY_USAGE_ESCAPE) {
-    m_OpenPanel.reset();
-    m_Place = Place::Menu;
-    return kMoved;
+    const std::optional<PanelId> panel = m_Panels.Key();
+    return panel ? Close(*panel) : Outcome{};
   }
   if (key.usage == PRVSLY_USAGE_TAB) {
     return Walk((key.modifiers & kShift) != 0 ? kBack : kForward);
@@ -419,16 +450,18 @@ Outcome MenuInput::ControlKey(const Control &control, const KeyPress &key) {
 }
 
 Outcome MenuInput::Walk(int step) {
-  if (!m_OpenPanel) {
+  const std::optional<PanelId> key = m_Panels.Key();
+  if (!key) {
     return {};
   }
-  const Focusable focusable = FocusableOf(PanelOf(*m_OpenPanel), *m_pValues);
+  const Focusable focusable = FocusableOf(PanelOf(*key), *m_pValues);
   if (focusable.count == 0) {
     return {};
   }
+  std::size_t &focus = At(std::span{m_Focus}, RowOf(*key));
   const auto count = static_cast<int>(focusable.count);
-  const int at = static_cast<int>(std::min(m_nFocus, focusable.count - 1));
-  m_nFocus = static_cast<std::size_t>((at + count + step) % count);
+  const int at = static_cast<int>(std::min(focus, focusable.count - 1));
+  focus = static_cast<std::size_t>((at + count + step) % count);
   return kMoved;
 }
 
@@ -475,7 +508,7 @@ Outcome MenuInput::CloseChooser(bool act) {
   }
   m_Choosing.reset();
   m_ChooserFocus = ChooserFocus::Choices;
-  m_Place = m_OpenPanel ? Place::Panel : Place::Menu;
+  FollowKey();
   return act ? Outcome{.kind = Outcome::Kind::Act, .action = action} : kMoved;
 }
 
@@ -613,7 +646,7 @@ Outcome MenuInput::ChooserClick(const Target &target) {
 Outcome MenuInput::Answer(bool acting) {
   const Action action = m_Asking.value_or(Action::None);
   m_Asking.reset();
-  m_Place = m_OpenPanel ? Place::Panel : Place::Menu;
+  FollowKey();
   return acting ? Outcome{.kind = Outcome::Kind::Act, .action = action} : kMoved;
 }
 
@@ -629,27 +662,36 @@ Outcome MenuInput::Click(const Target &target) {
   }
   if (target.kind == Target::Kind::Entry && ShownEntriesOf(*m_pValues).RowOf(target.entry)) {
     m_nLit = target.entry;
-    m_Place = Place::Menu;
     return OpenLit();
   }
   if (target.kind == Target::Kind::Control && target.control != nullptr) {
     return ControlClick(*target.control, target.option);
   }
+  if (!target.panel) {
+    return {};
+  }
+  if (target.kind == Target::Kind::Close) {
+    return Close(*target.panel);
+  }
+  if ((target.kind == Target::Kind::TitleBar || target.kind == Target::Kind::Window) && m_Panels.IsOpen(*target.panel)) {
+    return Raise(*target.panel);
+  }
   return {};
 }
 
 Outcome MenuInput::ControlClick(const Control &control, int option) {
-  if (!m_OpenPanel) {
+  const std::optional<PanelId> key = m_Panels.Key();
+  if (!key) {
     return {};
   }
-  const Focusable focusable = FocusableOf(PanelOf(*m_OpenPanel), *m_pValues);
+  const Focusable focusable = FocusableOf(PanelOf(*key), *m_pValues);
   const std::span<const Control *const> controls = std::span{focusable.controls}.first(focusable.count);
   const auto found = std::ranges::find(controls, &control);
   if (found == controls.end()) {
     return {};
   }
   m_Place = Place::Panel;
-  m_nFocus = static_cast<std::size_t>(found - controls.begin());
+  At(std::span{m_Focus}, RowOf(*key)) = static_cast<std::size_t>(found - controls.begin());
   MenuValues &values = *m_pValues;
   if (control.kind == Kind::Switch) {
     return Toggle(values, control);

@@ -3,9 +3,11 @@
  * @brief The F12 menu drawn into its picture, from 800 by 600 to 1120 by
  *        832 (`menu_area.hpp`).
  *
- * The kit's desk, the menu at the upper left with its lit entry, the panel
- * open beside it with every control as the values have it and the keyboard's
- * ring where the input has the focus, and an attention panel over them while
+ * The kit's desk, the menu at the upper left with its lit entry, the panels
+ * open beside it, each where it stands and the key window in front with a
+ * black title bar, the others behind it with a dark gray one, every control
+ * as the values have it and the keyboard's ring where the key window has the
+ * focus, and an attention panel over them while
  * one asks; a message why the NeXT stopped is the desk and its attention
  * panel alone. Every part stands where the approved mockup puts it
  * (`menu_layout.hpp`) and is drawn by `interface/nextstep/` as the admin's
@@ -42,6 +44,12 @@ struct MenuTexts {
   /// the speed, the display, the address, the board. An empty one shows the
   /// mockup's sample in its place, all empty by default.
   std::array<std::string_view, kSettings> readings{};
+  /// The ROM the Machine panel shows beside its ROM choices: the one chosen
+  /// for the machine the panel has chosen, while the Info panel's ROM
+  /// reading (`readings`) names the one the NeXT runs, so both panels open
+  /// at once show each its own. Empty by default, which shows the ROM
+  /// reading there too.
+  std::string_view chosen_rom{};
   /// A note's words given at run time, by the `Setting` the note is bound
   /// to, such as how the admin password's request stands under its first
   /// entry. An empty one shows the mockup's words, all empty by default.
@@ -163,10 +171,10 @@ std::size_t PanelListRowsInView(PanelId panel, Setting setting);
  * @brief Draws the menu as it stands.
  * @param canvas The picture, as large as `MenuArea()` makes it, at least
  *        `kPictureWidth` by `kPictureHeight`: the desk fills it, the menu and
- *        its panel stand at its top left, and a question or a chooser stands
- *        moved by `AttentionOffset()`.
- * @param input Where the focus is: the lit entry, the open panel, the
- *        focused control, the question asked.
+ *        its panels stand at its top left, or each where it was moved to, and
+ *        a question or a chooser stands moved by `AttentionOffset()`.
+ * @param input Where the focus is: the lit entry, the open panels front to
+ *        back, the focused control, the question asked.
  * @param values What each control shows.
  * @param texts What the readings and lists show.
  */

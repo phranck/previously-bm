@@ -115,10 +115,10 @@ void TestShifted() {
 void TestRaised() {
   Picture picture;
   DrawEdge(picture.canvas, {.left = 1, .top = 1, .width = 8, .height = 6}, Edge::Raised);
-  Check(picture.At(1, 1) == kWhite && picture.At(1, 6) == kWhite && picture.At(7, 1) == kWhite, kName,
-        "raised: white on the top and the left, corners included");
-  Check(picture.At(8, 1) == kBlack && picture.At(8, 6) == kBlack && picture.At(4, 6) == kBlack, kName,
-        "raised: black outside on the right and the bottom");
+  Check(picture.At(1, 1) == kWhite && picture.At(1, 5) == kWhite && picture.At(7, 1) == kWhite, kName,
+        "raised: white on the top and the left, the top left corner included");
+  Check(picture.At(8, 1) == kBlack && picture.At(8, 6) == kBlack && picture.At(4, 6) == kBlack && picture.At(1, 6) == kBlack, kName,
+        "raised: black outside on the right and the bottom, which runs to the bottom left corner as NeXTSTEP's does");
   Check(picture.At(7, 2) == kDark && picture.At(4, 5) == kDark, kName, "raised: dark gray inside on the right and the bottom");
   Check(picture.At(2, 2) == kLight && picture.At(4, 3) == kLight && picture.At(0, 0) == kLight, kName,
         "raised: the clear corner, the inside and what is outside the box keep their gray");

@@ -2619,8 +2619,10 @@ NEXT4_MACHINE_FRAME = (204, 15, 832, 582)
 NEXT5_MACHINE_FRAME = (340, 40, 968, 581)
 # The pictures check_key_window() takes in turn once each has changed: Startup alone, the Machine panel over it, Startup
 # after Escape, the Machine panel alone, Startup over it, the Machine panel in front again, Startup after the close
-# button.
-KEY_WINDOW_PICTURES = (b"alone", b"over", b"escaped", b"machine", b"behind", b"front", b"closed")
+# button, Startup with the keys in the menu after F10, Startup after F10 back, the Machine panel over Startup after F10,
+# Up and Return, and Startup after Escape from it.
+KEY_WINDOW_PICTURES = (b"alone", b"over", b"escaped", b"machine", b"behind", b"front", b"closed", b"in_menu", b"back",
+                       b"keyed", b"unkeyed")
 # Where the stand-in pointer's tip ends after each click of check_key_window(), in turn.
 KEY_WINDOW_TIPS = ((60, 70), (60, 50), (440, 390), (745, 18))
 
@@ -2670,23 +2672,33 @@ class KeyWindowTest(unittest.TestCase):
 
     def test_the_pictures_are_compared_in_the_order_of_the_steps(self):
         text = self.run_check()
-        alone, over, escaped, machine, behind, front, closed = KEY_WINDOW_PICTURES
+        alone, over, escaped, machine, behind, front, closed, _, back, keyed, unkeyed = KEY_WINDOW_PICTURES
         whole = (0, 0) + KEY_WINDOW_PICTURE
         menu = screens.menu_region()
         self.assertEqual(self.compared, [((alone, whole), (escaped, whole)),
                                          ((over, MACHINE_FRAME), (machine, MACHINE_FRAME)), ((over, menu), (machine, menu)),
                                          ((alone, STARTUP_FRAME), (behind, STARTUP_FRAME)), ((alone, menu), (behind, menu)),
                                          ((machine, MACHINE_FRAME), (front, MACHINE_FRAME)), ((machine, menu), (front, menu)),
-                                         ((alone, whole), (closed, whole))])
+                                         ((alone, whole), (closed, whole)), ((alone, whole), (back, whole)),
+                                         ((over, whole), (keyed, whole)), ((alone, whole), (unkeyed, whole))])
         self.assertEqual(self.pressed, [testloop.keys_to_open(testloop.ENTRY_STARTUP), testloop.USAGE_ESCAPE,
                                         testloop.USAGE_ESCAPE, [testloop.USAGE_UP, testloop.USAGE_RETURN],
-                                        "escape until closed"])
+                                        testloop.USAGE_F10, testloop.USAGE_F10,
+                                        [testloop.USAGE_F10, testloop.USAGE_UP, testloop.USAGE_RETURN],
+                                        testloop.USAGE_ESCAPE, "escape until closed"])
         self.assertEqual(self.clicked, [(screens.menu_entry_middle(testloop.ENTRY_MACHINE), checks.POINTER_SLACK),
                                         (screens.menu_entry_middle(testloop.ENTRY_STARTUP), checks.POINTER_SLACK),
                                         (checks.uncovered_middle(MACHINE_FRAME, STARTUP_FRAME), checks.CLICK_SLACK),
                                         (checks.close_button_middle(MACHINE_FRAME), checks.CLICK_SLACK)])
         self.assertIn("Startup and Machine open at once", text)
+        self.assertIn("F10, Up and Return opened the Machine panel over Startup with the keyboard alone", text)
         self.assertFalse(os.path.exists(self.folder))
+
+    def test_a_machine_panel_f10_opened_unlike_the_clicked_one_fails_and_keeps_the_pictures(self):
+        self.differing = 10
+        with self.assertRaisesRegex(checks.CheckFailed, "the Machine panel F10, Up and Return opened over Startup is not"):
+            self.run_check()
+        self.assertTrue(os.path.isdir(self.folder))
 
     def test_a_first_click_that_does_more_than_bring_the_panel_to_the_front_fails_and_keeps_the_pictures(self):
         self.differing = 6

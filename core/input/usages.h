@@ -52,7 +52,9 @@
 /** F10: `0x43`. The power key on both emulated keyboards, which asks
  *  NeXTSTEP to shut down (`emulator/previous/input/key_codes.cpp`); the
  *  machine presses it for the NeXT before the Pi switches off or restarts
- *  (`prvsly_next_press_power_key()` in `emulator/previous/input/next_input.h`). */
+ *  (`prvsly_next_press_power_key()` in `emulator/previous/input/next_input.h`).
+ *  In the F12 menu it moves the focus between the key window and the menu
+ *  (`interface/f12/menu_input.hpp`), and the NeXT does not get it there. */
 #define PRVSLY_USAGE_F10          0x43
 /** F12: `0x45`. It opens the F12 menu (`PRVSLY_MENU_KEY` in
  *  `emulator/previous/input/next_input.h`), also over a message, and closes

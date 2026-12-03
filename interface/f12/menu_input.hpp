@@ -5,14 +5,17 @@
  *
  * The menu, a panel or an attention panel has the focus. Several panels stand
  * open at once, the front one the key window (`panel_order.hpp`), which has
- * the focus while any panel is open, and the menu's lit entry is always the
- * key window's. In the menu the arrow keys light an entry and Return opens its
- * panel in front or asks its question; a click on an entry does the same, also
- * while panels are open, and brings an open panel to the front. A click into a
- * panel behind or on its title bar brings it to the front, and its close
- * button closes it. Escape in a panel closes the key window, the next one in
- * front then has the focus, and after the last the menu has it again, its
- * entry still lit; Escape in the menu closes the menu.
+ * the focus while any panel is open, and the menu's lit entry is the key
+ * window's. F10 gives the focus from the key window to the menu, its entry
+ * lit, and back to the key window at the control it had; with no panel open
+ * F10 does nothing. In the menu the arrow keys light an entry and Return,
+ * Right or Space opens its panel in front as the key window or asks its
+ * question; a click on an entry does the same, also while panels are open,
+ * and brings an open panel to the front. A click into a panel behind or on
+ * its title bar brings it to the front, and its close button closes it.
+ * Escape in a panel closes the key window, the next one in front then has the
+ * focus, and after the last the menu has it again, its entry still lit;
+ * Escape in the menu closes the menu.
  * In a panel Tab walks the controls, the arrow keys move a choice, Space
  * turns a switch over or presses a button, which may ask its question
  * first, Return or Space takes a list's chosen row again, and typing goes
@@ -65,7 +68,7 @@ namespace prvsly::f12 {
 
 /** @brief What has the focus. */
 enum class Place : std::uint8_t {
-  Menu,      ///< The menu, one entry lit, while no panel is open. Where the menu opens without a panel.
+  Menu,      ///< The menu, one entry lit: while no panel is open, and after F10 from the key window. Where the menu opens without a panel.
   Panel,     ///< The key window, one of its controls focused, or none on Info.
   Question,  ///< An attention panel, asked before an entry or a button acts.
   Chooser,   ///< An attention panel holding something to choose from: Insert Disk...'s browser, New Blank Disk...'s list of sizes or Choose ROM...'s list of ROMs.
@@ -382,8 +385,9 @@ public:
   /**
    * @brief The entry lit in the menu.
    * @return Its index in `Entries()`, from `0`: the key window's while a
-   *         panel is open and no question of an entry is asked; `kNoEntry`
-   *         while none is lit, as at the start.
+   *         panel has the focus, and the one the arrows lit while the menu
+   *         has it over open panels; the entry's while its question is
+   *         asked; `kNoEntry` while none is lit, as at the start.
    */
   [[nodiscard]] int Lit() const { return m_nLit; }
 
@@ -671,7 +675,8 @@ private:
    * @brief Brings a panel to the front as the key window, opening it with the
    *        focus on its first control where it was not open.
    * @param panel The panel.
-   * @return `Moved`; nothing where it was the key window already.
+   * @return `Moved`; nothing where it was the key window already and had
+   *         the focus.
    */
   Outcome Raise(PanelId panel);
 

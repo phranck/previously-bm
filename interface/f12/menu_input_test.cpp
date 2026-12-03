@@ -13,7 +13,7 @@
 // safe answer, a click on an entry, a control
 // or a question's button, several panels open at once with the front one the
 // key window whose entry the menu selects, closed by Escape or their close
-// buttons, Write Protected withheld from the disk the NeXT starts from, a
+// buttons, F10 between the key window and the menu, Write Protected withheld from the disk the NeXT starts from, a
 // panel opened for a message, and Choose ROM...'s list of the card's ROMs.
 //
 //   make -f scripts/build/host_tests.mk test
@@ -673,6 +673,66 @@ void TestKeyWindow() {
         "a panel opened for a message comes to the front, the others open behind it");
 }
 
+/** @brief F10 takes the keyboard from the key window to the menu and back, so the keyboard alone opens a second panel. */
+void TestMenuFocusKey() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  Check(Press(input, PRVSLY_USAGE_F10).kind == f12::Outcome::Kind::None && input.Where() == f12::Place::Menu &&
+            input.Lit() == f12::kNoEntry,
+        kName, "with no panel open F10 does nothing");
+  OpenEntry(input, kStartup);
+  Press(input, PRVSLY_USAGE_TAB);
+  const f12::Control *startup_focus = input.Focused();
+  Check(Press(input, PRVSLY_USAGE_F10).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Menu &&
+            input.Lit() == kStartup && input.KeyPanel() == f12::PanelId::Startup && input.Focused() == nullptr,
+        kName, "F10 in a panel gives the keys to the menu, the key window's entry lit and the panel still open");
+  Check(Press(input, PRVSLY_USAGE_F10).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel &&
+            input.KeyPanel() == f12::PanelId::Startup && input.Lit() == kStartup && input.Focused() == startup_focus,
+        kName, "F10 in the menu gives them back to the key window, at the control it had");
+  Press(input, PRVSLY_USAGE_F10);
+  Press(input, PRVSLY_USAGE_DOWN);
+  Check(input.Lit() == kDisplay && Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::Moved &&
+            input.Where() == f12::Place::Panel && input.KeyPanel() == f12::PanelId::Display && input.Lit() == kDisplay &&
+            input.Windows().FrontToBack().size() == 2,
+        kName, "in the menu the arrows and Return open a second panel in front as the key window, by the keyboard alone");
+  Press(input, PRVSLY_USAGE_F10);
+  Press(input, PRVSLY_USAGE_UP);
+  Check(Press(input, PRVSLY_USAGE_RIGHT).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel &&
+            input.KeyPanel() == f12::PanelId::Startup && input.Focused() == startup_focus && input.Windows().FrontToBack().size() == 2,
+        kName, "and Right brings an open panel to the front as the key window, its focus where it was");
+  Press(input, PRVSLY_USAGE_F10);
+  Check(Press(input, PRVSLY_USAGE_SPACE).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel &&
+            input.KeyPanel() == f12::PanelId::Startup && input.Focused() == startup_focus,
+        kName, "Space on the key window's own entry gives the keys back to it");
+  Press(input, PRVSLY_USAGE_F10);
+  Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Leave && input.Windows().FrontToBack().size() == 2, kName,
+        "Escape in the menu still closes the menu, the panels open");
+  input.Open();
+  Check(input.Where() == f12::Place::Panel && input.KeyPanel() == f12::PanelId::Startup, kName,
+        "which opens again with the keys in the key window");
+  Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel &&
+            input.KeyPanel() == f12::PanelId::Display && !input.Windows().IsOpen(f12::PanelId::Startup),
+        kName, "Escape in a panel still closes the key window");
+  Press(input, PRVSLY_USAGE_F10);
+  Press(input, PRVSLY_USAGE_DOWN);
+  Press(input, PRVSLY_USAGE_DOWN);
+  Check(Press(input, PRVSLY_USAGE_F10).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel &&
+            input.KeyPanel() == f12::PanelId::Display && input.Lit() == kDisplay,
+        kName, "F10 from another entry lit gives the keys back to the key window, its entry lit again");
+  Press(input, PRVSLY_USAGE_F10);
+  Check(input.Click(OnPanel(f12::Target::Kind::TitleBar, f12::PanelId::Display)).kind == f12::Outcome::Kind::Moved &&
+            input.Where() == f12::Place::Panel && input.KeyPanel() == f12::PanelId::Display,
+        kName, "a click on the key window's title bar from the menu gives it the keys");
+  Press(input, PRVSLY_USAGE_F10);
+  OpenEntry(input, kRestartNext);
+  Check(Press(input, PRVSLY_USAGE_F10).kind == f12::Outcome::Kind::None && input.Where() == f12::Place::Question, kName,
+        "a question takes no F10");
+  Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel &&
+            input.KeyPanel() == f12::PanelId::Display && input.Lit() == kDisplay,
+        kName, "and its Escape gives the keys to the key window");
+}
+
 void TestStartDiskProtection() {
   f12::MenuValues values;
   values.SetChoice(f12::Setting::StartFrom, kStartsFromScsiDisk);
@@ -1040,6 +1100,7 @@ int main() {
   TestDisabledButtons();
   TestClicks();
   TestKeyWindow();
+  TestMenuFocusKey();
   TestStartDiskProtection();
   TestDrag();
   TestChooserKeys();

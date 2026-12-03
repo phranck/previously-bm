@@ -80,7 +80,9 @@ the Pi up to four times and leaves its admin off for five minutes.
                its entry or into it behind the other, that first click doing
                nothing else, and the key window closed by Escape and by its
                close button, the other then the key window with its entry
-               lit; and Hide closing the menu, with the Pi and the NeXT not
+               lit; F10 taking the keys from Startup to the menu and back,
+               and F10, Up and Return opening the Machine panel over it with
+               the keyboard alone; and Hide closing the menu, with the Pi and the NeXT not
                started again;
                both files are then put back where a save wrote them otherwise,
                also where a step failed
@@ -3197,7 +3199,10 @@ def check_key_window(host):
     in ALONE. A click into the part of the Machine panel Startup leaves uncovered (uncovered_middle()) brings the
     Machine panel to the front and does nothing else, as NeXTSTEP's first click into a window that is not the key
     window: its panel and the menu as in MACHINE. A click on its close button closes it and leaves Startup the key
-    window: ALONE again. Escapes close the menu (escape_until_closed()). Only the panel in front and the menu are
+    window: ALONE again. F10 takes the keys from Startup to the menu, which changes the picture, and F10 again gives
+    them back: ALONE again. F10, Up and Return then open the Machine panel over Startup with the keyboard alone, which
+    has to be the picture the click on Machine... showed, and Escape closes it: ALONE again. Escapes close the menu
+    (escape_until_closed()). Only the panel in front and the menu are
     compared where the other panel may show beside it, and each comparison leaves the pointer's boxes out
     (require_same()). Returns the part of the menu-keys line that says so. Raises CheckFailed where a panel is not
     found, where Startup leaves too little of the Machine panel uncovered to click into, and where a picture does not
@@ -3239,11 +3244,24 @@ def check_key_window(host):
     closed = click_at(host, close_button_middle(frame), folder, CLICK_SLACK)
     require_same(alone, changed_steady_picture(host, machine, "Startup after the close button"), whole, [home, closed],
                  folder, "the Machine panel's close button did not close it and leave Startup the key window")
+    testloop.key(host, testloop.USAGE_F10)
+    in_menu = changed_steady_picture(host, alone, "Startup with the keys in the menu after F10")
+    testloop.key(host, testloop.USAGE_F10)
+    require_same(alone, changed_steady_picture(host, in_menu, "Startup after F10 from the menu"), whole, [home, closed],
+                 folder, "F10 from the menu did not give the keys back to Startup")
+    press_keys(host, [testloop.USAGE_F10, testloop.USAGE_UP, testloop.USAGE_RETURN])
+    keyed = changed_steady_picture(host, alone, "the Machine panel over Startup after F10, Up and Return")
+    require_same(over, keyed, whole, [machine_entry, closed], folder,
+                 "the Machine panel F10, Up and Return opened over Startup is not the one a click on its entry opened")
+    testloop.key(host, testloop.USAGE_ESCAPE)
+    require_same(alone, changed_steady_picture(host, keyed, "Startup after Escape from the Machine panel"), whole,
+                 [home, closed], folder, "Escape did not close the Machine panel F10 opened and leave Startup the key window")
     escape_until_closed(host)
     shutil.rmtree(folder)
     return ("Startup and Machine open at once: a click on an entry and into the panel behind brought it to the front, "
             "its first click doing nothing else, Escape and the close button closed the key window and left the other "
-            "the key window with its entry lit")
+            "the key window with its entry lit, F10 took the keys to the menu and back, and F10, Up and Return opened "
+            "the Machine panel over Startup with the keyboard alone")
 
 
 def require_no_restart(host, boot, starts):

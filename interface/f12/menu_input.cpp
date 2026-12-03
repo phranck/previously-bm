@@ -335,6 +335,10 @@ Outcome MenuInput::MenuKey(unsigned usage) {
   if (usage == PRVSLY_USAGE_ESCAPE) {
     return kLeave;
   }
+  if (usage == PRVSLY_USAGE_F10 && m_Panels.Key()) {
+    FollowKey();
+    return kMoved;
+  }
   return {};
 }
 
@@ -362,9 +366,12 @@ Outcome MenuInput::Raise(PanelId panel) {
   if (!m_Panels.IsOpen(panel)) {
     At(std::span{m_Focus}, RowOf(panel)) = 0;
   }
+  const Place before = m_Place;
   const bool raised = m_Panels.Raise(panel);
   FollowKey();
-  return raised ? kMoved : Outcome{};
+  // The key window raised from the menu takes the keys back, which redraws
+  // its title bar.
+  return raised || m_Place != before ? kMoved : Outcome{};
 }
 
 Outcome MenuInput::Close(PanelId panel) {
@@ -408,6 +415,11 @@ Outcome MenuInput::PanelKey(const KeyPress &key) {
   }
   if (key.usage == PRVSLY_USAGE_TAB) {
     return Walk((key.modifiers & kShift) != 0 ? kBack : kForward);
+  }
+  if (key.usage == PRVSLY_USAGE_F10) {
+    // The key window stays in front and keeps its focus for F10 back.
+    m_Place = Place::Menu;
+    return kMoved;
   }
   const Control *control = Focused();
   if (control == nullptr) {

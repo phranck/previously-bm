@@ -1,4 +1,4 @@
-# emulator/previous/network: The NeXT's network kept going on the emulator's thread: SLiRP, the routing table's family, the first frames each way named in the log, Previous's servers' sockets, and the admin's Terminal's connection to the NeXT's Telnet.
+# emulator/previous/network: The NeXT's network kept going on the emulator's thread: SLiRP, the routing table's family, the first frames each way named in the log, Previous's servers' sockets, and the admin's Terminal's connection to the NeXT's Telnet; its tests also run Previous's Ethernet chip.
 
 MODULES += emulator/previous/network
 emulator/previous/network.interface := emulator/previous/network/next_network.h emulator/previous/network/terminal_link.hpp
@@ -26,4 +26,33 @@ $(XDR_TEST_XDR_C): $(call prvsly_patched_copy_inputs,$(XDR_TEST_COPY),slirp/rpc/
 $(OUT)/emulator/previous/network/xdr_test.o: $(XDR_TEST_XDR_C)
 	@mkdir -p $(dir $@)
 	$(CC) -O1 -g -std=gnu11 -Wall -Wextra -Werror $(PRVSLY_SANITIZER_FLAGS) $(emulator/previous/network/server_sockets_test.flags) -c -o $@ $<
+
+# ethernet_test runs Previous's ethernet.c from a copy that has the patches
+# that change it applied, as the build applies them, compiled with Previous's
+# own flags (scripts/build/previous_flags.mk), with the stand-ins of
+# ethernet_test_stubs.c for what it calls in the rest of Previous and SLiRP.
+# The stand-ins see Previous's headers as system headers, so the bar's
+# warnings hold for their own lines alone.
+ETHERNET_TEST_PATCHES := $(call prvsly_patches_changing,ethernet.c)
+ETHERNET_TEST_COPY := $(OUT)/emulator/previous/network/ethernet
+ETHERNET_TEST_C := $(ETHERNET_TEST_COPY)/src/ethernet.c
+ETHERNET_TEST_INCLUDES := -include $(PRVSLY_PREVIOUS_PREFIX) $(PREVIOUS_SOURCE_INCLUDES) -iquote .
+ETHERNET_TEST_OBJECTS := $(OUT)/emulator/previous/network/ethernet.o $(OUT)/emulator/previous/network/ethernet_test_stubs.o
+CUSTOM_TESTS += emulator/previous/network/ethernet_test
+
+$(ETHERNET_TEST_C): $(call prvsly_patched_copy_inputs,$(ETHERNET_TEST_COPY),ethernet.c,$(ETHERNET_TEST_PATCHES))
+	@$(call prvsly_patched_copy,$(ETHERNET_TEST_COPY),ethernet.c,$(ETHERNET_TEST_PATCHES))
+
+$(OUT)/emulator/previous/network/ethernet.o: $(ETHERNET_TEST_C) $(PRVSLY_PREVIOUS_PREFIX) emulator/previous/network/module.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(PREVIOUS_CFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(ETHERNET_TEST_INCLUDES) -c -o $@ $(ETHERNET_TEST_C)
+
+$(OUT)/emulator/previous/network/ethernet_test_stubs.o: emulator/previous/network/ethernet_test_stubs.c $(PRVSLY_PREVIOUS_PREFIX)
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -Wall -Wextra -Werror $(PRVSLY_SANITIZER_FLAGS) -include $(PRVSLY_PREVIOUS_PREFIX) $(patsubst -I,-isystem,$(PREVIOUS_SOURCE_INCLUDES)) -iquote . -c -o $@ $<
+
+$(OUT)/emulator/previous/network/ethernet_test: emulator/previous/network/ethernet_test.cpp $(ETHERNET_TEST_OBJECTS) \
+                                               core/testing/check.hpp emulator/previous/host/ethernet_reading.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -isystem third_party/previous/src/includes -o $@ $< $(ETHERNET_TEST_OBJECTS)
 endif

@@ -661,6 +661,11 @@ BUTTON_SETTLE_SECONDS = 0.5
 FIRST_POINTER_SCALE = 0.57
 # The moves the pointer gets to reach the title bar: `5`.
 POINTER_MOVES = 5
+# How far, in pixels across and down, click_at() takes the pointer at most to measure how far it moves for the mouse's
+# units before it aims at its target: `100`. A first move aimed with FIRST_POINTER_SCALE took next4's pointer past the
+# compared part of the picture on its way to a close button 822 pixels across (2026-12-03), and a move this short stays
+# inside it at twice that scale.
+MEASURING_PIXELS = 100
 # How far below the title bar's top the pointer is aimed, in pixels: `8`, the bar's middle.
 POINTER_DROP = 8
 # The share of the title bar from its left end at which the pointer is aimed: a third, left of the title's text.
@@ -2257,10 +2262,10 @@ def grab_title_bar(host, folder):
     return after, bar, tip
 
 
-def pointer_to(host, home, target, folder, slack=POINTER_SLACK):
+def pointer_to(host, home, target, folder, slack=POINTER_SLACK, first_scale=(FIRST_POINTER_SCALE, FIRST_POINTER_SCALE)):
     """Takes HOST's pointer from the top left corner, where it is in the screenshot HOME, to TARGET, (x, y), in up to
     POINTER_MOVES moves, each by the pixels still to go over the pixels a mouse unit moved it so far, which start at
-    FIRST_POINTER_SCALE. Returns the screenshot with the pointer there, its tip, and the pixels a unit moved it, as
+    FIRST_SCALE, (across, down). Returns the screenshot with the pointer there, its tip, and the pixels a unit moved it, as
     (across, down). Raises CheckFailed where the pointer does not move or does not get within SLACK of TARGET (near()),
     POINTER_SLACK by default.
 
@@ -2268,7 +2273,7 @@ def pointer_to(host, home, target, folder, slack=POINTER_SLACK):
     is left out of a comparison, and a pointer that moved by little lies wholly inside it, so only its outline over a
     black title bar would show, and nothing outside the box. The differences are files in FOLDER."""
     home_tip = tip = (0, 0)
-    scale = [FIRST_POINTER_SCALE, FIRST_POINTER_SCALE]
+    scale = list(first_scale)
     for _ in range(POINTER_MOVES):
         asked = [round((target[axis] - tip[axis]) / scale[axis]) for axis in (0, 1)]
         move(host, asked[0], asked[1])
@@ -3114,11 +3119,16 @@ def close_button_middle(frame):
 
 
 def click_at(host, target, folder, slack=POINTER_SLACK):
-    """Clicks HOST's F12 menu at TARGET, (x, y) in its picture: the pointer is taken into the picture's top left corner,
-    the picture taken once it is steady (steady_picture()), the pointer taken to TARGET from there (pointer_to(), within
-    SLACK) and the left button clicked (click()). Returns the pointer's tip. The pictures are files in FOLDER."""
+    """Clicks HOST's F12 menu at TARGET, (x, y) in its picture. The pointer is taken into the picture's top left corner
+    and, once the picture is steady (steady_picture()), toward TARGET by at most MEASURING_PIXELS across and down
+    (pointer_to()), which measures how far it moves for the mouse's units. It is taken into the corner again and from
+    there to TARGET with that measure (pointer_to(), within SLACK), and the left button is clicked (click()). Returns
+    the pointer's tip. The pictures are files in FOLDER."""
+    measuring = tuple(min(edge, MEASURING_PIXELS) for edge in target)
     move(host, -HOME_DISTANCE, -HOME_DISTANCE, step=HOME_STEP)
-    _, tip, _ = pointer_to(host, steady_picture(host), target, folder, slack)
+    _, _, scale = pointer_to(host, steady_picture(host), measuring, folder)
+    move(host, -HOME_DISTANCE, -HOME_DISTANCE, step=HOME_STEP)
+    _, tip, _ = pointer_to(host, steady_picture(host), target, folder, slack, scale)
     click(host)
     return tip
 

@@ -2726,6 +2726,23 @@ class KeyWindowTest(unittest.TestCase):
         with self.assertRaises(KeyError):
             screens.kit_pixels("no-such-measure")
 
+    def test_a_click_measures_the_pointer_s_scale_on_a_short_way_before_it_aims(self):
+        # As on next4, whose pointer a first move aimed with FIRST_POINTER_SCALE took past the compared part of the
+        # picture on its way to the Machine panel's close button (2026-12-03).
+        aimed = []
+        measured = (0.9, 0.8)
+
+        def pointer_to(host, home, target, folder, slack=checks.POINTER_SLACK, first_scale=None):
+            aimed.append((target, slack, first_scale))
+            return home, target, measured
+        target = checks.close_button_middle(NEXT4_MACHINE_FRAME)
+        with unittest.mock.patch.object(checks, "move"), unittest.mock.patch.object(checks, "click"), \
+                unittest.mock.patch.object(checks, "steady_picture", return_value=b"home"), \
+                unittest.mock.patch.object(checks, "pointer_to", pointer_to):
+            self.assertEqual(checks.click_at(PI, target, self.folder, checks.CLICK_SLACK), target)
+        self.assertEqual(aimed, [((checks.MEASURING_PIXELS, target[1]), checks.POINTER_SLACK, None),
+                                 (target, checks.CLICK_SLACK, measured)])
+
     def test_the_pointer_s_boxes_move_with_the_cut_out_picture(self):
         tip = (40, 30)
         left, top, right, bottom = checks.pointer_box(tip)

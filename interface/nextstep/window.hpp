@@ -44,10 +44,11 @@ inline constexpr int kAttentionNameSize =
 /// token. Whatever a panel covers reaches this far past its frame.
 inline constexpr int kPanelShadowOffset = 4;
 
-/** @brief Whether a window is the one in front. */
+/** @brief Which of NeXTSTEP's three title bars a window wears. */
 enum class WindowState {
-  Active,    ///< In front: a black bar (`kit::kTitleActive`).
-  Inactive,  ///< Behind another: a dark gray bar (`kit::kTitleInactive`).
+  Key,       ///< The window typing goes to: a black face lit light gray (`kit::kTitleKey...`).
+  Main,      ///< The window commands act on while a panel is key: a dark gray face (`kit::kTitleMain...`).
+  Ordinary,  ///< Every other window: a light gray face lit white, a black title (`kit::kTitleOrdinary...`).
 };
 
 /**

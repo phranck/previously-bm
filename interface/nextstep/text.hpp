@@ -1,9 +1,10 @@
 /**
  * @file text.hpp
- * @brief Text in the admin's face, TeX Gyre Heros, drawn smoothed.
+ * @brief Text in the admin's face, TeX Gyre Heros, drawn smoothed or in one bit.
  *
  * The menu sets its text as the admin does (`design/kit/base.css`): TeX
- * Gyre Heros, Regular or Bold, at a size in pixels to the em, smoothed. The
+ * Gyre Heros, Regular or Bold, at a size in pixels to the em, smoothed, and
+ * a window's title in one bit, which the kit draws unsmoothed. The
  * faces are the admin's own files (`prvsly_kit_faces.hpp`,
  * `scripts/build/kit_faces.py`), rasterized by stb_truetype
  * (`third_party/stb/stb_truetype.h`), each glyph at its place to the
@@ -36,6 +37,12 @@ enum class Weight {
   Bold,     ///< `texgyreheros-bold.otf`: titles, menu headers, the current entry.
 };
 
+/** @brief How a glyph's edge is drawn. */
+enum class Rendering {
+  Smoothed,  ///< Each pixel takes the share of it the glyph covers, as the admin draws its text.
+  OneBit,    ///< Each pixel takes the color where the glyph covers half of it or more, and nothing else, as NeXTSTEP draws a window's title.
+};
+
 /** @brief How text is set. */
 struct TextStyle {
   /// Its weight; `Weight::Regular` by default.
@@ -45,6 +52,8 @@ struct TextStyle {
   int size = kit::kTextSize;
   /// Its color, `0xRRGGBB`; `kit::kBlack` by default.
   std::uint32_t color = kit::kBlack;
+  /// How its glyphs' edges are drawn; `Rendering::Smoothed` by default.
+  Rendering rendering = Rendering::Smoothed;
 };
 
 /** @brief Where a text's baseline begins. */
@@ -161,7 +170,7 @@ std::string_view NextLine(std::string_view &rest, const TextStyle &style, float 
 std::size_t WrapParagraph(std::string_view text, const TextStyle &style, float room, std::span<std::string_view> lines);
 
 /**
- * @brief Draws a text, smoothed.
+ * @brief Draws a text, smoothed or in one bit as its style says.
  * @param canvas Where; what falls outside it is left out.
  * @param origin Where the text's baseline begins.
  * @param text UTF-8; a malformed sequence is the face's glyph for U+FFFD.

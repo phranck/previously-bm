@@ -73,6 +73,20 @@ class TokensTest(unittest.TestCase):
         self.assertNotIn("kScaled", found)
         self.assertNotIn("kLoop", found)
 
+    def test_color_references(self):
+        """A reference to a color is that color's constant, after the colors,
+        so a property naming a color declared below it compiles; a reference
+        to anything else is left out."""
+        found = kit_tokens.tokens(""":root {
+          --bar-face: var(--black);
+          --black: #000000;
+          --picture: url("parts/x.png");
+          --bar-picture: var(--picture);
+          --bar-none: var(--none);
+        }""")
+        self.assertEqual(found["kBarFace"][:2], ("std::uint32_t", "kBlack"))
+        self.assertEqual(list(found), ["kBlack", "kBarFace"])
+
     def test_color_stops(self):
         """A vertical gradient of hard color stops is its stops, after the
         colors it names, and one that blends anywhere is left out."""

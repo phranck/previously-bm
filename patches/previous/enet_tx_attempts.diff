@@ -1,0 +1,78 @@
+--- a/src/ethernet.c
++++ b/src/ethernet.c
+@@ -329,6 +329,9 @@
+ } receiver_state;
+ 
+ static bool tx_done;
++/* Previously: the attempts a Turbo's transmitter has made to send its frame
++   while it has no network, 0 while it makes none (new_enet_io()). */
++static int tx_failed_attempts = 0;
+ static bool rx_chain;
+ static int old_size;
+ static int en_state;
+@@ -629,6 +632,13 @@
+ }
+ 
+ /* AT&T ethernet controller for turbo systems */
++/* Previously: the attempts after which the transmitter gives a frame up and
++   reports 16 collisions, one at each check of new_enet_io(). Sixteen
++   collisions take the chip at least that long, and NeXTSTEP's BOOTP client
++   loses its wakeup when the report interrupts it between its check of the
++   timeout and its sleep, about 100 cycles that come some 50 microseconds
++   after the frame's DMA (#359). */
++#define ENET_TX_ATTEMPTS 16
+ #define TXMODE_ENABLE   0x80
+ #define RXMODE_ENABLE   0x80
+ #define TXMODE_LOOP     0x02
+@@ -754,15 +764,24 @@
+     
+     /* Send packet */
+     if (enet.tx_mode&TXMODE_ENABLE) {
+-        if (enet.tx_status&TXSTAT_NET_BUSY) {
++        if (tx_failed_attempts > 0) {
++            /* Previously: one more attempt, the last of them reported */
++            tx_failed_attempts++;
++            if (tx_failed_attempts >= ENET_TX_ATTEMPTS) {
++                Log_Printf(LOG_EN_LEVEL, "[EN] Ethernet disconnected. 16 collisions in a row!");
++                tx_failed_attempts = 0;
++                enet_tx_interrupt(TXSTAT_16COLLS);
++                enet_tx_interrupt(TXSTAT_READY);
++            }
++        } else if (enet.tx_status&TXSTAT_NET_BUSY) {
+             /* Wait until network is free */
+             Log_Printf(LOG_EN_LEVEL, "[EN] Network is busy. Transmission delayed.");
+         } else {
+             dma_enet_read_memory();
+             if (enet_tx_buffer.size>0) {
+                 if (en_state == EN_DISCONNECTED) {
+-                    Log_Printf(LOG_EN_LEVEL, "[EN] Ethernet disconnected. 16 collisions in a row!");
+-                    enet_tx_interrupt(TXSTAT_16COLLS);
++                    /* Previously: the first attempt, reported after the last */
++                    tx_failed_attempts = 1;
+                 } else {
+                     Statusbar_BlinkLed(DEVICE_LED_ENET);
+                     Log_Printf(LOG_EN_LEVEL, "[EN] Sending packet to %02X:%02X:%02X:%02X:%02X:%02X",
+@@ -771,9 +790,14 @@
+                     enet_send(enet_tx_buffer.data, enet_tx_buffer.size);
+                 }
+                 enet_tx_buffer.size=0;
+-                enet_tx_interrupt(TXSTAT_READY);
++                if (tx_failed_attempts == 0) {
++                    enet_tx_interrupt(TXSTAT_READY);
++                }
+             }
+         }
++    } else {
++        /* Previously: a transmitter switched off makes no more attempts */
++        tx_failed_attempts = 0;
+     }
+ }
+ 
+@@ -799,6 +823,7 @@
+ void enet_reset(void) {
+     if (enet.reset&EN_RESET) {
+         enet.tx_status=ConfigureParams.System.bTurbo?0:TXSTAT_READY;
++        tx_failed_attempts = 0;
+     } else {
+         /* Start SLIRP/PCAP */
+         if (ConfigureParams.Ethernet.bEthernetConnected) {

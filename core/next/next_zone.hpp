@@ -3,12 +3,12 @@
  * @brief Writes a time zone into NeXTSTEP's `localtime` on a disk image, while
  *        the switch that applies the Pi's zone to NeXTSTEP is on.
  *
- * NeXTSTEP reads its zone from `/private/etc/zoneinfo/localtime`, which is a
- * hard link to one of the zone files beside it: `US/Pacific` on a fresh
- * NeXTSTEP, the chosen zone's file once one is chosen in NeXTSTEP's
- * Preferences, whose `/usr/lib/Preferences/set_time_zone` links it anew. A
- * write goes over the contents of that one file, so the file `localtime` is
- * linked to holds the zone as well. Pure computation over an `ImageStorage`
+ * NeXTSTEP reads its zone from `/private/etc/zoneinfo/localtime`. On a fresh
+ * NeXTSTEP it is a hard link to `US/Pacific`. Once a zone is chosen in
+ * NeXTSTEP's Preferences, whose `/usr/lib/Preferences/set_time_zone` links it
+ * anew, it is a symbolic link to `/etc/zoneinfo/<zone>`, which
+ * `FindNextFile()` follows. Either way a write goes over the contents of the
+ * chosen zone's file, so that file holds the zone as well. Pure computation over an `ImageStorage`
  * (`next_ufs.hpp`), so `core/next/next_zone_test.cpp` tests it on the host.
  *
  * This file is part of Previously. See LICENSE for licensing details.

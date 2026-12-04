@@ -5,14 +5,15 @@
  * A NeXT hard disk image starts with a disk label (`dlV3`) that names the
  * root partition. The partition holds a 4.3BSD UFS, big endian, whose first
  * superblock lies 8 KiB into it. `FindNextFile()` follows a path from the
- * root directory and says where the first bytes of a small file are in the
- * image, so a file's contents can be replaced in place without the file
+ * root directory, following symbolic links on the way, and says where the
+ * first bytes of a small file are in the image, so a file's contents can be replaced in place without the file
  * system being mounted. Nothing in the file system changes but those bytes:
  * no inode, no block map and no directory is written.
  *
  * Only what the NeXT's own disks use is understood: label version 3, a
  * superblock with the magic `0x011954`, directories and files whose blocks
- * are among the inode's twelve direct ones. Pure computation over an
+ * are among the inode's twelve direct ones, and symbolic links whose target
+ * is in the inode (Mach's fast links) or in their first block. Pure computation over an
  * `ImageStorage`, so `core/next/next_ufs_test.cpp` tests it on the host with
  * a small image built in memory.
  *
@@ -77,11 +78,16 @@ inline constexpr std::uint32_t kFileBlockBytesMax = 8192;
  * @brief Finds a small file by its path in the root partition of a NeXT disk
  *        image.
  *
+ * A symbolic link on the path, at its end included, is followed: an absolute
+ * target from the root, a relative one from the directory the link is in.
+ * The file found is the one the last link points to, as NeXTSTEP opens it.
+ *
  * Nothing is written, and nothing is found where the image has no `dlV3`
  * label, no UFS in the partition the label names as root, a directory or file
  * on the path that is not there, a directory component that is not a
- * directory, a final component that is not a regular file, or a file that is
- * empty or larger than one block (`kFileBlockBytesMax`).
+ * directory, a final component that is not a regular file, a file that is
+ * empty or larger than one block (`kFileBlockBytesMax`), more than eight
+ * links on the way, or a path longer than `1024` bytes after a link.
  *
  * @param image The image.
  * @param path A path from the root, with `/` between its names, as

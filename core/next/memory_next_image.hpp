@@ -115,6 +115,14 @@ inline constexpr std::uint32_t kTestDirectoryBytes = 512;
 inline constexpr std::uint16_t kTestDirectoryMode = 0x41ED;
 /// The mode of a regular file, `-rw-r--r--`: `0x81A4`.
 inline constexpr std::uint16_t kTestFileMode = 0x81A4;
+/// The mode of a symbolic link, `lrwxrwxrwx`: `0xA1FF`.
+inline constexpr std::uint16_t kTestLinkMode = 0xA1FF;
+/// Where an inode holds its flags: byte `100` (`di_icflags` of Mach's `dinode`).
+inline constexpr std::size_t kTestInodeFlagsPlace = 100;
+/// The flag of a link whose target is in the inode, from byte `40` on: `1` (`IC_FASTLINK`).
+inline constexpr std::uint32_t kTestFastLinkFlag = 1;
+/// The longest target a fast link holds in its inode: `60` bytes, the direct and indirect block numbers.
+inline constexpr std::size_t kTestFastLinkBytesMax = 60;
 /// The inode of the root directory: `2`.
 inline constexpr std::uint32_t kTestRootInode = 2;
 /// The image's bytes: the label's sector, the front, and the groups.
@@ -216,6 +224,19 @@ inline void PutTestLabelAndSuperblock(MemoryNextImage &image) {
 }
 
 /**
+ * @brief An inode's bytes in the image.
+ * @param image The image.
+ * @param number The inode's number, below `kTestGroups * kTestInodesPerGroup`.
+ * @return Its `kTestInodeBytes` bytes.
+ */
+[[nodiscard]] inline std::span<std::byte> TestInodeBytes(MemoryNextImage &image, std::uint32_t number) {
+  const std::uint32_t group = number / kTestInodesPerGroup;
+  const std::uint32_t in_group = number % kTestInodesPerGroup;
+  const std::uint64_t place = TestFragmentPlace(group * kTestFragmentsPerGroup + kTestInodeBlockFragment) + std::uint64_t{in_group} * kTestInodeBytes;
+  return image.Bytes().subspan(place, kTestInodeBytes);
+}
+
+/**
  * @brief Writes an inode.
  * @param image The image.
  * @param number The inode's number, below `kTestGroups * kTestInodesPerGroup`.
@@ -224,10 +245,7 @@ inline void PutTestLabelAndSuperblock(MemoryNextImage &image) {
  * @param fragment The fragment of its first direct block.
  */
 inline void PutTestInode(MemoryNextImage &image, std::uint32_t number, std::uint16_t mode, std::uint64_t size, std::uint32_t fragment) {
-  const std::uint32_t group = number / kTestInodesPerGroup;
-  const std::uint32_t in_group = number % kTestInodesPerGroup;
-  const std::uint64_t place = TestFragmentPlace(group * kTestFragmentsPerGroup + kTestInodeBlockFragment) + std::uint64_t{in_group} * kTestInodeBytes;
-  const std::span<std::byte> inode = image.Bytes().subspan(place, kTestInodeBytes);
+  const std::span<std::byte> inode = TestInodeBytes(image, number);
   StoreBigEndian<std::uint16_t>(inode, kTestInodeModePlace, mode);
   StoreBigEndian<std::uint64_t>(inode, kTestInodeSizePlace, size);
   StoreBigEndian<std::uint32_t>(inode, kTestInodeDirectPlace, fragment);
@@ -266,6 +284,32 @@ inline void PutTestFile(MemoryNextImage &image, std::uint32_t number, std::uint3
   PutTestInode(image, number, kTestFileMode, contents.size(), fragment);
   std::ranges::transform(contents, image.Bytes().subspan(TestFragmentPlace(fragment)).begin(),
                          [](char character) { return static_cast<std::byte>(character); });
+}
+
+/**
+ * @brief Writes a symbolic link whose target is in its inode, as NeXTSTEP writes a short one.
+ * @param image The image.
+ * @param number The link's inode.
+ * @param target Where it points, at most `kTestFastLinkBytesMax` characters.
+ */
+inline void PutTestFastLink(MemoryNextImage &image, std::uint32_t number, std::string_view target) {
+  PutTestInode(image, number, kTestLinkMode, target.size(), 0);
+  const std::span<std::byte> inode = TestInodeBytes(image, number);
+  std::ranges::transform(target, inode.subspan(kTestInodeDirectPlace, kTestFastLinkBytesMax).begin(),
+                         [](char character) { return static_cast<std::byte>(character); });
+  StoreBigEndian<std::uint32_t>(inode, kTestInodeFlagsPlace, kTestFastLinkFlag);
+}
+
+/**
+ * @brief Writes a symbolic link whose target is in a block, as a link without the fast flag keeps it.
+ * @param image The image.
+ * @param number The link's inode.
+ * @param fragment Where its block is.
+ * @param target Where it points, at most `kTestBlockBytes` characters.
+ */
+inline void PutTestBlockLink(MemoryNextImage &image, std::uint32_t number, std::uint32_t fragment, std::string_view target) {
+  PutTestFile(image, number, fragment, target);
+  PutTestInode(image, number, kTestLinkMode, target.size(), fragment);
 }
 
 }  // namespace prvsly::next

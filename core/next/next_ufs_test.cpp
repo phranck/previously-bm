@@ -5,8 +5,10 @@
 // in a small image built in memory: a file by its path, in the first and in a
 // later cylinder group, names that are not there, what is not a directory or
 // a regular file, a file that is empty or larger than a block, a deleted
-// entry of the same name, and images with no label, a label with no root
-// partition, no UFS, or that end too soon.
+// entry of the same name, symbolic links on the way and at the end (with the
+// target in the inode or in a block, absolute or relative, a loop, a link to
+// nothing), and images with no label, a label with no root partition, no UFS,
+// or that end too soon.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -34,7 +36,9 @@ namespace {
 using prvsly::StoreBigEndian;
 using prvsly::next::FindNextFile;
 using prvsly::next::MemoryNextImage;
+using prvsly::next::PutTestBlockLink;
 using prvsly::next::PutTestDirectory;
+using prvsly::next::PutTestFastLink;
 using prvsly::next::PutTestInode;
 using prvsly::next::PutTestLabelAndSuperblock;
 using prvsly::next::TestFragmentPlace;
@@ -61,6 +65,15 @@ constexpr std::uint32_t kEtcInode = 4;
 constexpr std::uint32_t kLocaltimeInode = 5;
 constexpr std::uint32_t kBigInode = 6;
 constexpr std::uint32_t kEmptyInode = 7;
+/// The symbolic links: `/etc` to `private/etc`, and in it `zone` to
+/// `/etc/localtime`, `block` to `localtime` with the target in a block, `up` to
+/// `../etc/localtime`, `loop` to itself, and `nowhere` to `missing`.
+constexpr std::uint32_t kEtcLinkInode = 8;
+constexpr std::uint32_t kZoneLinkInode = 9;
+constexpr std::uint32_t kBlockLinkInode = 10;
+constexpr std::uint32_t kUpLinkInode = 11;
+constexpr std::uint32_t kLoopLinkInode = 12;
+constexpr std::uint32_t kNowhereLinkInode = 13;
 /// An inode in the second cylinder group.
 constexpr std::uint32_t kLaterGroupInode = kTestInodesPerGroup + 8;
 
@@ -69,6 +82,7 @@ constexpr std::uint32_t kRootFragment = 32;
 constexpr std::uint32_t kPrivateFragment = 33;
 constexpr std::uint32_t kEtcFragment = 34;
 constexpr std::uint32_t kLocaltimeFragment = 40;
+constexpr std::uint32_t kBlockLinkFragment = 48;
 constexpr std::uint32_t kLaterGroupFragment = kTestFragmentsPerGroup + 40;
 constexpr std::uint32_t kLocaltimeBytes = 100;
 constexpr std::uint32_t kBigBytes = kTestBlockBytes + 1;
@@ -90,7 +104,7 @@ void PutFileSystem(MemoryNextImage &image) {
   // /private/etc/localtime, /private/etc/big, /private/etc/empty, and
   // /private/etc/later in the second group, beside a deleted `localtime`.
   PutTestInode(image, kTestRootInode, kTestDirectoryMode, kTestDirectoryBytes, kRootFragment);
-  PutTestDirectory(image, kRootFragment, {{kTestRootInode, "."}, {kTestRootInode, ".."}, {kPrivateInode, "private"}});
+  PutTestDirectory(image, kRootFragment, {{kTestRootInode, "."}, {kTestRootInode, ".."}, {kPrivateInode, "private"}, {kEtcLinkInode, "etc"}});
   PutTestInode(image, kPrivateInode, kTestDirectoryMode, kTestDirectoryBytes, kPrivateFragment);
   PutTestDirectory(image, kPrivateFragment, {{kPrivateInode, "."}, {kTestRootInode, ".."}, {kEtcInode, "etc"}});
   PutTestInode(image, kEtcInode, kTestDirectoryMode, kTestDirectoryBytes, kEtcFragment);
@@ -102,7 +116,18 @@ void PutFileSystem(MemoryNextImage &image) {
                     {kBigInode, "big"},
                     {kEmptyInode, "empty"},
                     {kLaterGroupInode, "later"},
+                    {kZoneLinkInode, "zone"},
+                    {kBlockLinkInode, "block"},
+                    {kUpLinkInode, "up"},
+                    {kLoopLinkInode, "loop"},
+                    {kNowhereLinkInode, "nowhere"},
                     {kLocaltimeInode, "localtime.x"}});
+  PutTestFastLink(image, kEtcLinkInode, "private/etc");
+  PutTestFastLink(image, kZoneLinkInode, "/etc/localtime");
+  PutTestBlockLink(image, kBlockLinkInode, kBlockLinkFragment, "localtime");
+  PutTestFastLink(image, kUpLinkInode, "../etc/localtime");
+  PutTestFastLink(image, kLoopLinkInode, "loop");
+  PutTestFastLink(image, kNowhereLinkInode, "missing");
   PutTestInode(image, kLocaltimeInode, kTestFileMode, kLocaltimeBytes, kLocaltimeFragment);
   PutTestInode(image, kBigInode, kTestFileMode, kBigBytes, kLocaltimeFragment);
   PutTestInode(image, kEmptyInode, kTestFileMode, 0, kLocaltimeFragment);
@@ -141,6 +166,24 @@ void TestNotFound() {
   Check(!FindNextFile(image, "/private/etc/" + std::string(256, 'x')), kName, "a name longer than 255 characters is not found");
 }
 
+void TestLinks() {
+  MemoryNextImage image;
+  PutFileSystem(image);
+  const auto through = FindNextFile(image, "/etc/localtime");
+  Check(through.has_value() && through->offset == LocaltimeOffset() && through->size == kLocaltimeBytes, kName,
+        "a relative link on the way, as `/etc` to `private/etc`, is followed from the directory it is in");
+  const auto absolute = FindNextFile(image, "/private/etc/zone");
+  Check(absolute.has_value() && absolute->offset == LocaltimeOffset(), kName,
+        "a link at the end to an absolute path, through another link, gives the file it points to, as Preferences leaves `localtime`");
+  const auto block = FindNextFile(image, "/private/etc/block");
+  Check(block.has_value() && block->offset == LocaltimeOffset(), kName, "a link whose target is in a block, not in its inode, is followed");
+  const auto up = FindNextFile(image, "/etc/up");
+  Check(up.has_value() && up->offset == LocaltimeOffset(), kName, "a relative link through `..` is followed");
+  Check(!FindNextFile(image, "/private/etc/loop"), kName, "a link that leads back to itself is given up, not followed forever");
+  Check(!FindNextFile(image, "/private/etc/nowhere"), kName, "a link to a name that isn't there gives nothing");
+  Check(!FindNextFile(image, "/etc"), kName, "a link to a directory is not a file");
+}
+
 void TestBadImages() {
   MemoryNextImage blank;
   Check(!FindNextFile(blank, "/private/etc/localtime"), kName, "an image of zeros has no label");
@@ -173,6 +216,7 @@ void TestBadImages() {
 int main() {
   TestFinds();
   TestNotFound();
+  TestLinks();
   TestBadImages();
   return prvsly::test::Finish();
 }

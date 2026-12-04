@@ -695,6 +695,18 @@ class BoinkTest(unittest.TestCase):
             with self.assertRaises(checks.CheckFailed):
                 checks.open_backspace(PI, "folder")
 
+    def test_the_file_menu_shows_where_its_title_bar_is_black(self):
+        width, height = 220, 20
+        grey = b"\x80\x80\x80"
+        rows = [bytearray(grey * width) for _ in range(height)]
+        shown_rows = [bytearray(row) for row in rows]
+        title = shown_rows[checks.FILE_MENU_TITLE_ROW]
+        first, last = checks.FILE_MENU_TITLE_COLUMNS
+        title[first * checks.PIXEL_BYTES:last * checks.PIXEL_BYTES] = checks.BLACK * (last - first)
+        header = b"P6\n%d %d\n255\n" % (width, height)
+        self.assertTrue(checks.file_menu_shown(header + b"".join(shown_rows)))
+        self.assertFalse(checks.file_menu_shown(header + b"".join(rows)))
+
     def test_command_is_let_go_where_the_letter_fails(self):
         with unittest.mock.patch.object(testloop, "key") as pressed, \
                 unittest.mock.patch.object(testloop, "type_text", side_effect=testloop.TestLoopError("gone")):

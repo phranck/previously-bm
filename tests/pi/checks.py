@@ -655,6 +655,10 @@ BACKSPACE_START_SECONDS = 15
 # Q, which with it quits the active application.
 USAGE_LEFT_GUI = 0xE3
 QUIT_LETTER = "q"
+# Where the File submenu's black title bar stands while the submenu shows, in pixels on the screen: row `10`, from
+# column `130` to `200`, right of its title "File" and of the main menu, which ends at column 92.
+FILE_MENU_TITLE_ROW = 10
+FILE_MENU_TITLE_COLUMNS = (130, 200)
 
 # The fewest bytes the window the admin offers a connection may hold: `64240`, 44 segments of 1460 bytes, the most a
 # window holds without window scaling, which Circle's TCP doesn't offer, and what the Pi's stack offers
@@ -3449,9 +3453,11 @@ def check_load(host):
 
 def click_on_workspace(host, target, folder):
     """Clicks HOST's left button with the pointer at TARGET, (x, y) on NeXTSTEP's screen: the pointer taken into the
-    top left corner and from there to TARGET (pointer_to()). The pictures are files in FOLDER."""
+    top left corner, the screen left to settle (settled_screenshot()), as a click before may still be drawing and a
+    change of its own would pass for the pointer, and the pointer taken from there to TARGET (pointer_to()). The
+    pictures are files in FOLDER."""
     move(host, -HOME_DISTANCE, -HOME_DISTANCE, step=HOME_STEP)
-    pointer_to(host, testloop.screenshot(host), target, folder)
+    pointer_to(host, settled_screenshot(host, folder), target, folder)
     click(host)
 
 
@@ -3486,11 +3492,27 @@ def open_backspace(host, folder):
         raise CheckFailed("the screen stands still after BackSpace.app was opened; pictures in %s" % folder)
 
 
+def file_menu_shown(ppm):
+    """Whether the screenshot PPM shows the Workspace's File submenu: its title bar black from end to end of
+    FILE_MENU_TITLE_COLUMNS on FILE_MENU_TITLE_ROW."""
+    row = screens.region_rows(ppm, (FILE_MENU_TITLE_COLUMNS[0], FILE_MENU_TITLE_ROW, FILE_MENU_TITLE_COLUMNS[1],
+                                    FILE_MENU_TITLE_ROW + 1))[0]
+    return row == BLACK * (FILE_MENU_TITLE_COLUMNS[1] - FILE_MENU_TITLE_COLUMNS[0])
+
+
+def close_file_menu(host, folder):
+    """Closes the Workspace's File submenu on HOST with a click on its item where the settled screen shows it
+    (file_menu_shown()), and leaves the screen as it is where it does not. The pictures are files in FOLDER."""
+    move(host, -HOME_DISTANCE, -HOME_DISTANCE, step=HOME_STEP)
+    if file_menu_shown(settled_screenshot(host, folder)):
+        click_on_workspace(host, WORKSPACE_FILE_ITEM, folder)
+
+
 def check_boink(host):
     """BackSpace's Boink run for BOINK_SECONDS (open_backspace()): the cores' load meanwhile, and NeXTSTEP's speed and
     the i860's share between a reading of the structured state just after it started and one just before it is quit.
-    BackSpace is then quit with Command-Q, and the Workspace's File menu, which File > Open left open, is closed with a
-    click on its item, also where a step failed: `Boink for 120 s: cores ...`."""
+    BackSpace is then quit with Command-Q, and the Workspace's File menu, which File > Open left open, is closed where
+    it shows (close_file_menu()), also where a step failed: `Boink for 120 s: cores ...`."""
     folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % "boink")
     open_backspace(host, folder)
     try:
@@ -3504,7 +3526,7 @@ def check_boink(host):
     finally:
         command_key(host, QUIT_LETTER)
         time.sleep(BACKSPACE_START_SECONDS)
-        click_on_workspace(host, WORKSPACE_FILE_ITEM, folder)
+        close_file_menu(host, folder)
     shutil.rmtree(folder)
     return "Boink for %d s: cores %s; %s" % (ran, loads_text(loads), speed_text(shares_between(before, after)))
 

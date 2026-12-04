@@ -286,7 +286,7 @@ public:
    * @param target_path The other file's path, as the link is to hold it.
    * @return `true` once the name leads to the file; `false` otherwise.
    */
-  [[nodiscard]] bool Point(std::string_view name_path, std::string_view target_path) {
+  [[nodiscard]] bool Point(std::string_view name_path, std::string_view target_path) {  // NOLINT(bugprone-easily-swappable-parameters): a name and the file it is to lead to, as `PointNextName()` has them
     const std::optional<Reached> target = Walk(target_path, true);
     const std::optional<Reached> name = Walk(name_path, false);
     if (!target.has_value() || !name.has_value() || (target->inode.mode & kModeTypeMask) != kModeRegular || name->entry == 0) {
@@ -398,20 +398,20 @@ private:
     }
     std::array<std::byte, sizeof(std::uint32_t)> number{};
     StoreBigEndian<std::uint32_t>(number, 0, target.number);
-    return WriteLinks(target.number, static_cast<std::uint16_t>(target.inode.links + 1U)) && m_Image->Write(name.entry, number) &&
-           WriteLinks(name.number, static_cast<std::uint16_t>(name.inode.links - 1U));
+    return WriteLinks(target, static_cast<std::uint16_t>(target.inode.links + 1U)) && m_Image->Write(name.entry, number) &&
+           WriteLinks(name, static_cast<std::uint16_t>(name.inode.links - 1U));
   }
 
   /**
    * @brief Writes how many directory entries name an inode.
-   * @param number The inode.
+   * @param file The inode, as a walk reached it.
    * @param links The count.
    * @return `true` once it is written.
    */
-  [[nodiscard]] bool WriteLinks(std::uint32_t number, std::uint16_t links) {
+  [[nodiscard]] bool WriteLinks(const Reached &file, std::uint16_t links) {
     std::array<std::byte, sizeof(std::uint16_t)> count{};
     StoreBigEndian<std::uint16_t>(count, 0, links);
-    return m_Image->Write(InodePlace(number) + kInodeLinksPlace, count);
+    return m_Image->Write(InodePlace(file.number) + kInodeLinksPlace, count);
   }
 
   /**
@@ -606,7 +606,7 @@ std::optional<FileExtent> FindNextFile(ImageStorage &image, std::string_view pat
   return volume.Find(path);
 }
 
-bool PointNextName(ImageStorage &image, std::string_view name_path, std::string_view target_path) {
+bool PointNextName(ImageStorage &image, std::string_view name_path, std::string_view target_path) {  // NOLINT(bugprone-easily-swappable-parameters): a name and what it is to lead to, as the header has them
   Volume volume{image};
   return volume.Open() && volume.Point(name_path, target_path);
 }

@@ -110,6 +110,8 @@ constexpr std::uint64_t kBytesPerKib = 1024;
 constexpr unsigned kReportSeconds = 10;
 /// The wait, over and over, without a display: `1000000` microseconds, 1 s.
 constexpr unsigned kNoDisplaySleepUs = 1000000;
+/// How the log's line of the gaps begins (`ReportGaps()`): `"gaps:"`.
+constexpr std::string_view kGapsLead = "gaps:";
 /// Milliseconds in a second, for a gap the log hears: `1000.0`.
 constexpr double kMillisecondsPerSecond = 1000.0;
 /// The machine's address as text: `48` bytes with its NUL.
@@ -402,21 +404,37 @@ void NoteGap(prvsly::machine::GapTally &tally, const char *what, double now) {
 }
 
 /**
- * @brief Adds a tally's figures to the speed line, where it has a gap:
- *        `"; frame gap 17/33/105 ms 1 long"`, the median, the 99th percentile
- *        and the longest gap, and the gaps of
- *        `prvsly::machine::kLongGapSeconds` and more.
- * @param line The speed line.
+ * @brief Adds a tally's figures to the gaps' line, where it has a gap:
+ *        `" frame 17/33/105 ms 1 long"`, the median, the 99th percentile and
+ *        the longest gap, and the gaps of `prvsly::machine::kLongGapSeconds`
+ *        and more.
+ * @param line The gaps' line.
  * @param tally The tally, which starts anew.
  * @param what `"frame"` or `"tick"`.
  */
-void ReportGaps(prvsly::TextLine &line, prvsly::machine::GapTally &tally, const char *what) {
+void AddGaps(prvsly::TextLine &line, prvsly::machine::GapTally &tally, const char *what) {
   const prvsly::machine::GapFigures figures = tally.Take();
   if (figures.count == 0) {
     return;
   }
-  line << "; " << what << " gap " << figures.median_ms << '/' << figures.p99_ms << '/' << figures.longest_ms
-       << " ms " << figures.long_count << " long";
+  line << ' ' << what << ' ' << figures.median_ms << '/' << figures.p99_ms << '/' << figures.longest_ms << " ms "
+       << figures.long_count << " long";
+}
+
+/**
+ * @brief Logs the gaps between the frames shown and between the ticks since
+ *        the last report, on a line of their own after the speed's, which
+ *        leaves them no room: `"gaps: frame 17/33/105 ms 1 long tick 5/7/82
+ *        ms 1 long"` (`AddGaps()`). Nothing where neither has a gap.
+ */
+void ReportGaps() {
+  prvsly::TextLine line;
+  line << kGapsLead;
+  AddGaps(line, s_Front.frame_gaps, "frame");
+  AddGaps(line, s_Front.tick_gaps, "tick");
+  if (line.View() != kGapsLead) {
+    prvsly_log(line.CString());
+  }
 }
 
 /** @brief Shows the NeXT's picture again after a panel of the front end took
@@ -555,11 +573,9 @@ void ShowAdmin(double now) {
  * flipped since the last report, `"; flips "` follows with the flips one
  * refresh after the flip before, those in the same refresh, whose frame the
  * screen never showed, and those two or more refreshes later, which showed
- * the old frame again: `"; flips 598 next 0 same 1 later"`. Last come the
- * gaps between the frames shown and between the ticks, each as the median,
- * the 99th percentile and the longest gap in milliseconds and the count of
- * pauses (`ReportGaps()`): `"; frame gap 17/33/105 ms 1 long; tick gap
- * 5/7/82 ms 1 long"`.
+ * the old frame again: `"; flips 598 next 0 same 1 later"`. A line of
+ * their own follows with the gaps between the frames shown and between the
+ * ticks (`ReportGaps()`).
  *
  * The speed is how fast the NeXT ran from the last report's reading of the
  * speed's counters to @p reading, in percent of the real machine's speed
@@ -617,9 +633,8 @@ void ReportSpeed(double now, const prvsly::machine::SpeedReading &reading) {
     line << "; flips " << shown.flips_next << " next " << shown.flips_same << " same " << shown.flips_later
          << " later";
   }
-  ReportGaps(line, s_Front.frame_gaps, "frame");
-  ReportGaps(line, s_Front.tick_gaps, "tick");
   prvsly_log(line.CString());
+  ReportGaps();
   s_Front.speed_since = now;
 }
 

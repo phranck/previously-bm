@@ -8,9 +8,9 @@
  * end notes the time of each frame it shows and of each tick on core 1
  * (`emulator/previous/machine/front_end.cpp`), logs each gap of
  * `kLongGapSeconds` and more at once, so its time stands in the log, and
- * adds the figures to the speed line every 10 s. A long frame gap without a
- * long tick gap comes from the NeXT, which drew nothing new; one with it is a
- * stall of core 1.
+ * logs the figures on a line of their own after the speed line every 10 s.
+ * A long frame gap without a long tick gap comes from the NeXT, which drew
+ * nothing new; one with it is a stall of core 1.
  *
  * Only the emulator's thread notes and takes. Pure, the host tests
  * (`gap_tally_test.cpp`) cover it.

@@ -268,6 +268,21 @@ constexpr std::uint32_t AddToDouble(std::uint32_t source1, std::uint32_t source2
 
 /** @brief An FP add without the D bit: `fadd.ss f0,f0,f0`, which `DualFloatingAdd()` is with it. */
 constexpr std::uint32_t kFloatingAdd = 0x48000030U;
+
+/** @brief Encodes `fadd.ss fsrc1,fsrc2,fdest`, `kFloatingAdd` with its registers. */
+constexpr std::uint32_t FloatingAdd(std::uint32_t source1, std::uint32_t source2, std::uint32_t destination) {
+  return kFloatingAdd | (source1 << 11) | (source2 << 21) | (destination << 16);
+}
+
+/** @brief The D bit of a floating-point instruction, which asks for the dual-instruction mode: bit 9, `0x200`. */
+constexpr std::uint32_t kDualBit = 1U << 9;
+
+/** @brief Sets the D bit (`kDualBit`) of a floating-point instruction, so `fadd` becomes `d.fadd`. @param insn The instruction. @return The instruction with its D bit set. */
+constexpr std::uint32_t Dual(std::uint32_t insn) { return insn | kDualBit; }
+
+/** @brief `d.fnop`, the dual-instruction mode's no-op: `0xb0000200`, which keeps the mode on where it is on. */
+constexpr std::uint32_t kDualFloatingNop = 0xb0000200U;
+
 /** @brief `trap r0,r0,r0`, which always takes the instruction trap. */
 constexpr std::uint32_t kTrap = 0x44000000U;
 /** @brief `lock`, which this decoder does not know, so it takes the instruction trap. */
@@ -1297,7 +1312,7 @@ void PutRamInstruction(Memory &memory, std::uint32_t address, std::uint32_t inst
  *        without.
  *
  * The reset vector branches to `kRamCode`, and so does every trap. Each round counts in `r5`, stores and loads the
- * count, passes a pair with a floating-point add, which is never plain, and overwrites the instruction at
+ * count, passes a pair with a floating-point add, and overwrites the instruction at
  * `kPatchedOffset`, which adds to `r11`, with a load of the count into `r12`. The two have different primary opcodes, so
  * a decoded pair that outlives its refetch runs the wrong handler. Once `r5` reaches the limit in `r6` it empties the instruction
  * cache with ITI, raises the limit by three and starts again; at `r5` equal to `r13` it takes the instruction trap.
@@ -2936,7 +2951,7 @@ std::unique_ptr<NdI860> TranslatedProgram(Memory &memory, bool translated) {
 
 /**
  * @brief Whether two snapshots, each taken after the same step, are alike: both absent, or both there with the same
- *        fault, registers and history of cycles.
+ *        fault, integer and floating-point registers, writers of the floating-point registers and history of cycles.
  */
 bool SameSnapshot(const std::optional<I860Snapshot> &reference, const std::optional<I860Snapshot> &translated) {
   if (reference.has_value() != translated.has_value()) {
@@ -2946,7 +2961,13 @@ bool SameSnapshot(const std::optional<I860Snapshot> &reference, const std::optio
     return true;
   }
   bool same = reference->fault == translated->fault && reference->fir == translated->fir && reference->psr == translated->psr &&
-              reference->cycle == translated->cycle && reference->registers == translated->registers;
+              reference->cycle == translated->cycle && reference->registers == translated->registers &&
+              reference->float_registers == translated->float_registers;
+  for (std::size_t index = 0; index < reference->float_writes.size(); ++index) {
+    const auto &one = reference->float_writes.at(index);
+    const auto &other = translated->float_writes.at(index);
+    same = same && one.address == other.address && one.cycle == other.cycle;
+  }
   for (std::size_t index = 0; index < kI860PairHistory; ++index) {
     const auto &one = reference->pairs.at(index);
     const auto &other = translated->pairs.at(index);
@@ -3258,6 +3279,299 @@ void TestBatchesInOneCall() {
   }
 }
 
+/** @brief The way a core of `TestFloatingPairs()` runs its plain and dual pairs. */
+enum class PairPath {
+  kGeneral,     ///< Every pair the general way, fetched and decoded each cycle: `NdI860::UseDecodedPairs()` off.
+  kDecoded,     ///< Plain and dual pairs from their decoded form, without translated blocks: `NdI860::UseTranslation()` off.
+  kTranslated,  ///< Plain pairs as translated blocks where they are hot outside the dual-instruction mode, the others from their decoded form.
+};
+
+/**
+ * @brief Builds the program `TestFloatingPairs()` runs and a core to run it on one of the three paths.
+ *
+ * The trap vector clears PSR, counts the trap in `r25` and branches to `kRamCode`, so an interrupt that PSR.IM lets in
+ * starts the round again with PSR.IM clear. Each round counts in `r5` and makes a single from its low three bits in
+ * `f8`. It compares `f8` with `f6` by `pfgt`, which sets CC for the `bc` after it, and runs `fadd`, `fadd.sd`, `faddp`,
+ * `fix` and `fmlow` without their D bit. It then writes PSR three ways, with PSR.KNF set in odd rounds:
+ *
+ * - `st.c` in the high slot, followed by a pair whose low `fadd` PSR.KNF skips.
+ * - `st.c` in the low slot with an `fadd` in the high slot, a pair that is never plain.
+ * - `st.c` with a `btne` back to the `fadd` of the pair before, three times, which ends a block with a taken branch into
+ *   it. This `st.c` also sets PSR.IM in the rounds where bit 1 of `r5` is set.
+ *
+ * Last, it clears PSR and runs in the dual-instruction mode, each pair a `d.fadd`, `d.pfgt` or `d.fnop` beside a core
+ * instruction: a `bc` that the `d.pfgt` beside it decides, a `btne` loop of three rounds, and a `br` whose delay slot
+ * is a pair. Three `fadd` without their D bit leave the mode, and a `br` goes back. Each round counts in `r28`.
+ *
+ * @param memory The memory, empty; the program is written into it.
+ * @param path The way the core runs its plain and dual pairs.
+ * @return The core, reset, with CS8 off and the program's registers set.
+ */
+std::unique_ptr<NdI860> FloatingProgram(Memory &memory, PairPath path) {
+  /// The single `2.5` in `f6`, which `f8` passes in some rounds and not in others.
+  constexpr std::uint32_t kComparedSingle = 0x40200000U;
+  /// The PSR register as `st.c` encodes it.
+  constexpr auto kPsr = static_cast<std::uint32_t>(Control::Psr);
+  memory.Instruction(kResetPc, StoreControl(0, kPsr));
+  memory.Instruction(kResetPc + 4, AddImmediate(1, 25, 25));
+  memory.Instruction(kResetPc + 8, BranchIndirect(2));
+  memory.Instruction(kResetPc + 12, kNoOperation);
+  const std::array<std::uint32_t, 58> program{
+      AddImmediate(1, 5, 5),                                 // 0x00
+      IntegerConstant(kOpcodeAnd, 7, 5, 14),                 // 0x04
+      IntegerConstant(kOpcodeShiftLeft, 20, 14, 22),         // 0x08
+      OrHigh(0x4000, 22, 22),                                // 0x0c, a single from 2.0 to 3.75
+      IntegerToFloat(22, 8),                                 // 0x10
+      AddImmediate(3, 0, 21),                                // 0x14, the rounds of the loop at 0x68
+      CompareGreater(8, 6, 0),                               // 0x18, CC where f8 is above 2.5
+      kNoOperation,                                          // 0x1c
+      BranchIfCondition(2),                                  // 0x20, to the high slot at 0x2c
+      FloatingAdd(8, 12, 12),                                // 0x24
+      AddImmediate(1, 23, 23),                               // 0x28
+      AddToDouble(8, 6, 16),                                 // 0x2c
+      AddPixels(8, 12, 14),                                  // 0x30
+      Fix(12, 18, false, false, false),                      // 0x34
+      MultiplyLow(16, 14, 20),                               // 0x38
+      kNoOperation,                                          // 0x3c
+      IntegerConstant(kOpcodeAnd, 1, 5, 24),                 // 0x40
+      IntegerConstant(kOpcodeShiftLeft, 15, 24, 24),         // 0x44, PSR.KNF in odd rounds
+      IntegerConstant(kOpcodeAnd, 2, 5, 26),                 // 0x48
+      IntegerConstant(kOpcodeShiftLeft, 3, 26, 26),          // 0x4c, PSR.IM where bit 1 is set
+      Or(24, 26, 16),                                        // 0x50
+      StoreControl(24, kPsr),                                // 0x54, in the high slot
+      FloatingAdd(8, 12, 12),                                // 0x58, skipped under PSR.KNF
+      AddImmediate(1, 27, 27),                               // 0x5c
+      StoreControl(24, kPsr),                                // 0x60, in the low slot
+      FloatingAdd(6, 12, 12),                                // 0x64, in the same pair
+      FloatingAdd(6, 20, 20),                                // 0x68
+      AddImmediate(0xffff, 21, 21),                          // 0x6c
+      StoreControl(16, kPsr),                                // 0x70
+      BranchIfNotEqual(21, 0, -4),                           // 0x74, to 0x68
+      StoreControl(0, kPsr),                                 // 0x78, PSR.IM clear before the dual-instruction mode
+      AddImmediate(3, 0, 30),                                // 0x7c, the rounds of the loop at 0xa0
+      AddImmediate(1, 28, 28),                               // 0x80, a plain pair a block may begin at
+      kNoOperation,                                          // 0x84
+      Dual(FloatingAdd(8, 12, 12)),                          // 0x88, asks for the dual-instruction mode
+      AddImmediate(1, 28, 28),                               // 0x8c
+      Dual(CompareGreater(8, 6, 0)),                         // 0x90, CC where f8 is above 2.5
+      BranchIfCondition(2),                                  // 0x94, to 0xa0
+      Dual(FloatingAdd(6, 12, 12)),                          // 0x98
+      AddImmediate(0x10, 28, 28),                            // 0x9c
+      Dual(FloatingAdd(6, 20, 20)),                          // 0xa0
+      AddImmediate(0xffff, 30, 30),                          // 0xa4
+      kDualFloatingNop,                                      // 0xa8
+      BranchIfNotEqual(30, 0, -4),                           // 0xac, to 0xa0
+      kDualFloatingNop,                                      // 0xb0
+      Branch(4),                                             // 0xb4, to 0xc8, its delay slot the pair at 0xb8
+      Dual(FloatingAdd(8, 12, 12)),                          // 0xb8
+      AddImmediate(1, 28, 28),                               // 0xbc
+      FloatingAdd(6, 12, 12),                                // 0xc0, never runs
+      AddImmediate(0x100, 28, 28),                           // 0xc4, never runs
+      FloatingAdd(8, 20, 20),                                // 0xc8, leaves the dual-instruction mode
+      kNoOperation,                                          // 0xcc
+      kFloatingAdd,                                          // 0xd0
+      kNoOperation,                                          // 0xd4
+      kFloatingAdd,                                          // 0xd8
+      kNoOperation,                                          // 0xdc
+      Branch(-57),                                           // 0xe0, to 0x00
+      kNoOperation,                                          // 0xe4, the delay slot
+  };
+  for (std::size_t index = 0; index < program.size(); ++index) {
+    PutRamInstruction(memory, kRamCode + static_cast<std::uint32_t>(index * 4), program.at(index));
+  }
+  auto core = std::make_unique<NdI860>(memory);
+  core->UseDecodedPairs(path != PairPath::kGeneral);
+  core->UseTranslation(path == PairPath::kTranslated);
+  core->WriteControl(Control::Dirbase, 0);
+  core->WriteInteger(2, kRamCode);
+  core->WriteInteger(5, 0);
+  core->WriteInteger(25, 0);
+  core->WriteFloat32Bits(6, kComparedSingle);
+  return core;
+}
+
+/** @brief Whether two cores hold the same bits in every floating-point register, `f0` to `f31`. */
+bool SameFloats(const NdI860 &reference, const NdI860 &other) {
+  /// How many single floating-point registers there are: `32`.
+  constexpr std::size_t kFloatRegisters = 32;
+  bool same = true;
+  for (std::size_t index = 0; index < kFloatRegisters; ++index) {
+    same = same && reference.ReadFloat32Bits(index) == other.ReadFloat32Bits(index);
+  }
+  return same;
+}
+
+/**
+ * @brief Checks that floating-point pairs with their D bit and without run from their decoded form and as translated
+ *        blocks as the general way runs them, in and out of the dual-instruction mode, with PSR.KNF and PSR.IM set by the last cycle of a block, after every batch of 1, 7,
+ *        16 and 64 cycles, with the interrupt line high through a window of cycles.
+ */
+void TestFloatingPairs() {
+  /// How many cycles each run executes: `6000`, many rounds as blocks before, in and after the window.
+  constexpr int kCycles = 6000;
+  /// The first cycle whose batch has the interrupt line high: `2000`.
+  constexpr int kInterruptFrom = 2000;
+  /// The first cycle after the window whose batch has it low again: `4000`.
+  constexpr int kInterruptUntil = 4000;
+  /// The rounds a run passes at the least, so that PSR.KNF and PSR.IM were set in some and clear in others: `8`.
+  constexpr std::uint32_t kLeastRounds = 8;
+  for (const PairPath path : {PairPath::kDecoded, PairPath::kTranslated}) {
+    for (const int batch : {1, 7, 16, 64}) {
+      Memory reference_memory;
+      Memory other_memory;
+      const auto reference = FloatingProgram(reference_memory, PairPath::kGeneral);
+      const auto other = FloatingProgram(other_memory, path);
+      bool same = true;
+      int failed_at = -1;
+      for (int number = 0; number * batch < kCycles && same; ++number) {
+        const bool interrupt = number * batch >= kInterruptFrom && number * batch < kInterruptUntil;
+        reference->SetExternalInterrupt(interrupt);
+        other->SetExternalInterrupt(interrupt);
+        reference->RunCycles(batch);
+        other->RunCycles(batch);
+        same = SameRun(*reference, reference_memory, *other, other_memory) && SameFloats(*reference, *other) &&
+               reference->Fingerprint() == other->Fingerprint() && SameSnapshot(reference->TakeSnapshot(), other->TakeSnapshot());
+        if (!same) {
+          failed_at = number * batch;
+        }
+      }
+      const bool translated = path == PairPath::kTranslated;
+      const std::string where = std::string(translated ? "as translated blocks, " : "from their decoded form, ") + "in batches of " + std::to_string(batch) +
+                                (failed_at < 0 ? "" : ", first apart after cycle " + std::to_string(failed_at));
+      Check(same, kName, ("floating-point pairs run as the general way runs them, " + where).c_str());
+      Check(other->ReadInteger(25) > 1 && other->ReadInteger(5) > kLeastRounds && other->ReadInteger(28) > kLeastRounds && (!translated || other->TranslatedBlocks() > 0), kName,
+            ("the program passed its rounds, took the interrupt and, as blocks, was translated, " + where).c_str());
+    }
+  }
+}
+
+/** @brief The bit of `fiadd`'s extended opcode that makes it `fisub`: `0x4`. */
+constexpr std::uint32_t kIntegerSubtractBit = 0x4U;
+/** @brief The source and result precision bits of a floating-point instruction, both set for `.dd`: `0x180`. */
+constexpr std::uint32_t kDoublePrecisionBits = 0x180U;
+/** @brief The P bit of a floating-point instruction, which makes it the pipelined form: `0x400`. */
+constexpr std::uint32_t kPipelinedBit = 0x400U;
+
+/**
+ * @brief Encodes `fiadd` or `fisub` in `.ss` or `.dd`, scalar or pipelined: `[p]fi{add,sub}.{ss,dd} fsrc1,fsrc2,fdest`.
+ * @param subtract Whether it is `fisub`, which subtracts `fsrc2` from `fsrc1`.
+ * @param wide Whether it is `.dd`, on 64-bit register pairs.
+ * @param pipelined Whether it is the pipelined form, through the graphics pipeline.
+ * @param source1 `fsrc1`.
+ * @param source2 `fsrc2`.
+ * @param destination `fdest`.
+ * @return The instruction word.
+ */
+constexpr std::uint32_t FloatInteger(bool subtract, bool wide, bool pipelined, std::uint32_t source1, std::uint32_t source2, std::uint32_t destination) {
+  return 0x48000049U | (subtract ? kIntegerSubtractBit : 0U) | (wide ? kDoublePrecisionBits : 0U) | (pipelined ? kPipelinedBit : 0U) | (source1 << 11) |
+         (source2 << 21) | (destination << 16);
+}
+
+/**
+ * @brief Builds the program `TestFloatingIntegerArithmetic()` runs and a core to run it on one of the three paths.
+ *
+ * The trap vector branches to `kRamCode`. Each round counts in `r5`, makes four words that change from round to round,
+ * the last with the high half of a double NaN, and moves them into `f4` to `f7` with `ixfr`. It then runs `fiadd` and
+ * `fisub` in every form: `.ss` and `.dd`, scalar and pipelined, each source order, results into `f0` and `f1`, a
+ * pipelined `.ss` after a `.dd` and the other way round, so the graphics pipeline hands on results of both precisions,
+ * and `.dd` and pipelined forms on odd registers. After `r6` rounds it raises `r6` and takes the instruction trap.
+ *
+ * @param memory The memory, empty; the program is written into it.
+ * @param path The way the core runs its plain pairs.
+ * @return The core, reset, with CS8 off and the program's registers set.
+ */
+std::unique_ptr<NdI860> FloatingIntegerProgram(Memory &memory, PairPath path) {
+  /// The value `r20` starts from: `0x9e3779b9`, whose sums carry in some rounds and not in others.
+  constexpr std::uint32_t kSeed = 0x9e3779b9U;
+  /// The high half of a double quiet NaN, which `orh` puts above the count in `r23`: `0x7ff8`.
+  constexpr std::uint16_t kNanHigh = 0x7ff8;
+  /// The rounds before the first trap, and the rounds `r6` rises by after each: `20`.
+  constexpr std::uint32_t kRounds = 20;
+  memory.Instruction(kResetPc, BranchIndirect(2));
+  memory.Instruction(kResetPc + 4, kNoOperation);
+  const std::array<std::uint32_t, 34> program{
+      AddImmediate(1, 5, 5),                                        // 0x00
+      IntegerConstant(kOpcodeShiftLeft, 7, 20, 21),                 // 0x04
+      Integer(kOpcodeAddUnsigned, 21, 20, 20),                      // 0x08
+      Integer(kOpcodeAddUnsigned, 5, 20, 20),                       // 0x0c
+      Integer(kOpcodeSubtractUnsigned, 20, 22, 22),                 // 0x10
+      OrHigh(kNanHigh, 5, 23),                                      // 0x14
+      IntegerToFloat(20, 4),                                        // 0x18
+      IntegerToFloat(21, 5),                                        // 0x1c
+      IntegerToFloat(22, 6),                                        // 0x20
+      IntegerToFloat(23, 7),                                        // 0x24
+      FloatInteger(false, false, false, 4, 5, 8),                   // 0x28, fiadd.ss
+      FloatInteger(true, false, false, 5, 4, 9),                    // 0x2c, fisub.ss, the other order
+      FloatInteger(false, true, false, 4, 6, 10),                   // 0x30, fiadd.dd
+      FloatInteger(true, true, false, 6, 4, 12),                    // 0x34, fisub.dd, the NaN's bits first
+      FloatInteger(false, false, true, 4, 5, 14),                   // 0x38, pfiadd.ss
+      FloatInteger(false, true, true, 4, 6, 16),                    // 0x3c, pfiadd.dd, a single out
+      FloatInteger(true, false, true, 5, 6, 18),                    // 0x40, pfisub.ss, a double out
+      FloatInteger(true, true, true, 6, 10, 20),                    // 0x44, pfisub.dd, a single out
+      FloatInteger(false, false, false, 4, 5, 0),                   // 0x48, into f0
+      FloatInteger(true, false, false, 4, 5, 1),                    // 0x4c, into f1
+      FloatInteger(false, true, false, 4, 6, 0),                    // 0x50, into the pair f0 and f1
+      FloatInteger(false, true, true, 8, 12, 0),                    // 0x54, a double out into f0
+      FloatInteger(false, false, true, 8, 9, 1),                    // 0x58, pipelined into f1
+      FloatInteger(false, true, false, 5, 6, 22),                   // 0x5c, .dd on an odd register
+      FloatInteger(true, false, true, 8, 9, 25),                    // 0x60, pipelined into an odd register
+      FloatInteger(false, true, true, 12, 16, 26),                  // 0x64, pfiadd.dd after a .ss out
+      BranchIfNotEqual(5, 6, -27),                                  // 0x68, to 0x00
+      kNoOperation,                                                 // 0x6c
+      AddImmediate(kRounds, 6, 6),                                  // 0x70
+      kNoOperation,                                                 // 0x74
+      kIllegalInstruction,                                          // 0x78
+      kNoOperation,                                                 // 0x7c
+      Branch(-33),                                                  // 0x80, never runs
+      kNoOperation,                                                 // 0x84
+  };
+  for (std::size_t index = 0; index < program.size(); ++index) {
+    PutRamInstruction(memory, kRamCode + static_cast<std::uint32_t>(index * 4), program.at(index));
+  }
+  auto core = std::make_unique<NdI860>(memory);
+  core->UseDecodedPairs(path != PairPath::kGeneral);
+  core->UseTranslation(path == PairPath::kTranslated);
+  core->WriteControl(Control::Dirbase, 0);
+  core->WriteInteger(2, kRamCode);
+  core->WriteInteger(5, 0);
+  core->WriteInteger(6, kRounds);
+  core->WriteInteger(20, kSeed);
+  return core;
+}
+
+/**
+ * @brief Checks that `fiadd` and `fisub` in every form run in translated blocks as the general way runs them, the
+ *        registers' bits, `fsr`, the effects and the writers of each register a snapshot names, after every batch of 1,
+ *        7, 16 and 64 cycles.
+ */
+void TestFloatingIntegerArithmetic() {
+  /// How many cycles each run executes: `3000`, many rounds as blocks and several traps.
+  constexpr int kCycles = 3000;
+  /// The rounds a run passes at the least: `40`, past two traps.
+  constexpr std::uint32_t kLeastRounds = 40;
+  for (const int batch : {1, 7, 16, 64}) {
+    Memory reference_memory;
+    Memory translated_memory;
+    const auto reference = FloatingIntegerProgram(reference_memory, PairPath::kGeneral);
+    const auto translated = FloatingIntegerProgram(translated_memory, PairPath::kTranslated);
+    bool same = true;
+    int failed_at = -1;
+    for (int number = 0; number * batch < kCycles && same; ++number) {
+      reference->RunCycles(batch);
+      translated->RunCycles(batch);
+      same = SameRun(*reference, reference_memory, *translated, translated_memory) && SameFloats(*reference, *translated) &&
+             reference->Fingerprint() == translated->Fingerprint() && SameSnapshot(reference->TakeSnapshot(), translated->TakeSnapshot());
+      if (!same) {
+        failed_at = number * batch;
+      }
+    }
+    const std::string where = "in batches of " + std::to_string(batch) + (failed_at < 0 ? "" : ", first apart after cycle " + std::to_string(failed_at));
+    Check(same, kName, ("fiadd and fisub run in translated blocks as the general way runs them, " + where).c_str());
+    Check(translated->ReadInteger(5) > kLeastRounds && translated->TranslatedBlocks() > 0 && translated->Faults().counts != I860Faults{}.counts, kName,
+          ("the program passed its rounds and traps as blocks, " + where).c_str());
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -3280,6 +3594,8 @@ int main() {
   TestTranslatedBlocksAfterRefill();
   TestRefillDropsOnlyCoveringBlocks();
   TestBatchesInOneCall();
+  TestFloatingPairs();
+  TestFloatingIntegerArithmetic();
   TestDualAndDelayedCall();
   TestDataEndiannessAndWidths();
   TestWideFloatingPointLayout();

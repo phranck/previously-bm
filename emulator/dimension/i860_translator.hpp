@@ -13,10 +13,14 @@
  * end does not go on (`NdI860::RunBatches()`), counts itself in
  * `m_CyclesRun`, writes its entry in `m_PairHistory` and executes its instructions. The integer instructions the
  * NeXTdimension ROM's memory test runs most (`addu`, `subu`, `subs`, `shl`, `and`, `or`, `orh`, with and without a
- * constant) and its branches that take no delay slot (`bte`, `btne`, `bc`, `bnc`) are translated inline. Every other
- * instruction calls the handler of its decoded pair, the function the interpreter calls. A set trap or branch after a
- * call ends the cycle in `NdI860::TranslatedCycleEnds()`, as `StepPair()` ends it, and the block returns. A branch to a
- * cycle of the same block continues there, so a loop runs within its block until the batch's cycles are used up.
+ * constant) and its branches that take no delay slot (`bte`, `btne`, `bc`, `bnc`) are translated inline, and so are
+ * `fiadd` and `fisub`, the floating-point instructions NeXTSTEP runs most outside the dual-instruction mode, in `.ss`
+ * and `.dd`, scalar and pipelined, where every register lies whole in the register file. Every other instruction, the
+ * other floating-point ones without their D bit among them, calls the handler of its decoded pair, the function the
+ * interpreter calls. A set trap or branch after a call ends the cycle in `NdI860::TranslatedCycleEnds()`, as
+ * `StepPair()` ends it, and the block returns. A branch to a cycle of the same block continues there, so a loop runs
+ * within its block until the batch's cycles are used up. In the cycle that ends a block, a taken branch leaves it as
+ * the fall-through path does, since the other instruction may have set PSR.KNF or PSR.IM.
  *
  * Blocks stay valid while the instruction cache entries they cover do. A block covers the run of entries from its
  * entry's to its last cycle's, at most `kMostBlockCycles`. A refill of an entry (`Refilled()`) drops the blocks that
@@ -68,8 +72,10 @@ public:
    * @brief Runs the block that begins at the core's PC, and translates one where a cycle has begun there often enough.
    *
    * The caller has found what `NdI860::StepPair<true>()` needs for the cycle at the PC: its pair in the instruction
-   * cache at `index` and plain, the dual-instruction mode off with no instruction asking for it, and the external
-   * interrupt low for every batch of the call, and `m_PairsRecorded` below `m_BatchEnd`.
+   * cache at `index` and plain, the dual-instruction mode off with no instruction asking for it, PSR.KNF clear, the
+   * external interrupt low or PSR.IM clear, and `m_PairsRecorded` below `m_BatchEnd`. Only the cycle that ends a block
+   * can set PSR.KNF or PSR.IM, so both hold for every cycle of the block, and the caller takes the interrupt after it
+   * (`NdI860::TakeExternalInterrupt()`).
    *
    * The block runs until `m_BatchEnd`. Where it reaches a batch end after an effect (`m_BatchStartEffects` below
    * `m_Effects`) and before `m_RoundEnd`, it moves the batch on as `NdI860::RunBatches()` does and goes on.

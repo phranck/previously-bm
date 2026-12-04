@@ -148,6 +148,10 @@ public:
   void ExtractBits32(A64Register target, A64Register source, std::uint32_t lsb, std::uint32_t width);
   /** @brief `rev wd, wn`, which reverses the four bytes. @param target The register written. @param source The register read. */
   void ReverseBytes32(A64Register target, A64Register source);
+  /** @brief `rev xd, xn`, which reverses the eight bytes. @param target The register written. @param source The register read. */
+  void ReverseBytes64(A64Register target, A64Register source);
+  /** @brief `sub wd, wn, wm`, which leaves the flags as they are. @param target The register written. @param first The first operand. @param second The second, subtracted from it. */
+  void Subtract32(A64Register target, A64Register first, A64Register second);
   /** @brief `lslv wd, wn, wm`, a shift by `wm` modulo `32`. @param target The register written. @param value The value shifted. @param amount The amount. */
   void ShiftLeftVariable32(A64Register target, A64Register value, A64Register amount);
   /** @brief `and wd, wn, #(2^bits - 1)`, which keeps the low bits. @param target The register written. @param source The register read. @param bits `1` to `31`. */

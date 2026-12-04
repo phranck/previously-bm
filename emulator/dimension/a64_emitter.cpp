@@ -74,6 +74,10 @@ constexpr std::uint32_t kExclusiveOrShifted32 = 0x4A000000U;
 constexpr std::uint32_t kUnsignedBitFieldMove32 = 0x53000000U;
 /// `rev wd, wn`.
 constexpr std::uint32_t kReverseBytes32 = 0x5AC00800U;
+/// `rev xd, xn`.
+constexpr std::uint32_t kReverseBytes64 = 0xDAC00C00U;
+/// `sub wd, wn, wm`.
+constexpr std::uint32_t kSubtract32 = 0x4B000000U;
 /// `lslv wd, wn, wm`.
 constexpr std::uint32_t kShiftLeftVariable32 = 0x1AC02000U;
 /// `and wd, wn, #bitmask` with `N`, `immr` and `imms` all `0`; `immr` goes into bits 16 to 21 and `imms` into 10 to 15.
@@ -324,6 +328,12 @@ void A64Emitter::ExtractBits32(A64Register target, A64Register source, std::uint
 }
 
 void A64Emitter::ReverseBytes32(A64Register target, A64Register source) { Word(kReverseBytes32 | Registers(target, source, 0)); }
+
+void A64Emitter::ReverseBytes64(A64Register target, A64Register source) { Word(kReverseBytes64 | Registers(target, source, 0)); }
+
+void A64Emitter::Subtract32(A64Register target, A64Register first, A64Register second) {
+  Word(kSubtract32 | Registers(target, first, second));
+}
 
 void A64Emitter::ShiftLeftVariable32(A64Register target, A64Register value, A64Register amount) {
   Word(kShiftLeftVariable32 | Registers(target, value, amount));

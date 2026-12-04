@@ -665,6 +665,62 @@ class MenuTest(MenuWaits):
                 pressed.assert_not_called()
 
 
+class BoinkTest(unittest.TestCase):
+    """The boink check opens BackSpace.app, selected by its name in the Demos folder on the File Viewer's shelf, with
+    File > Open, and lets
+    NeXTSTEP's Command go wherever its key's request fails."""
+
+    def test_backspace_is_opened_by_the_shelf_its_name_and_file_open(self):
+        bar = (446, 119, 594)
+        with unittest.mock.patch.object(checks, "move"), \
+                unittest.mock.patch.object(testloop, "screenshot", side_effect=[b"home", b"first", b"second"]), \
+                unittest.mock.patch.object(checks, "title_bar", return_value=bar), \
+                unittest.mock.patch.object(checks, "click_on_workspace") as clicked, \
+                unittest.mock.patch.object(checks, "settled_screenshot"), \
+                unittest.mock.patch.object(testloop, "type_text") as typed, \
+                unittest.mock.patch.object(checks.time, "sleep"), \
+                unittest.mock.patch.object(checks, "screen_only", side_effect=lambda picture: picture), \
+                unittest.mock.patch.object(checks, "differences", return_value=(1, None)):
+            checks.open_backspace(PI, "folder")
+        shelf = (bar[0] + checks.DEMOS_SHELF_OFFSET[0], bar[1] + checks.DEMOS_SHELF_OFFSET[1])
+        self.assertEqual([call.args[1] for call in clicked.call_args_list],
+                         [shelf, shelf, checks.WORKSPACE_FILE_ITEM, checks.FILE_OPEN_ITEM])
+        typed.assert_called_once_with(PI, checks.BACKSPACE_NAME)
+
+    def test_a_still_screen_after_the_open_fails(self):
+        with unittest.mock.patch.object(checks, "move"), \
+                unittest.mock.patch.object(testloop, "screenshot", return_value=b"same"), \
+                unittest.mock.patch.object(checks, "title_bar", return_value=(0, 0, 400)), \
+                unittest.mock.patch.object(checks, "click_on_workspace"), \
+                unittest.mock.patch.object(checks, "settled_screenshot"), \
+                unittest.mock.patch.object(testloop, "type_text"), \
+                unittest.mock.patch.object(checks.time, "sleep"), \
+                unittest.mock.patch.object(checks, "screen_only", side_effect=lambda picture: picture), \
+                unittest.mock.patch.object(checks, "differences", return_value=(0, None)):
+            with self.assertRaises(checks.CheckFailed):
+                checks.open_backspace(PI, "folder")
+
+    def test_the_file_menu_shows_where_its_title_bar_is_black(self):
+        width, height = 220, 20
+        grey = b"\x80\x80\x80"
+        rows = [bytearray(grey * width) for _ in range(height)]
+        shown_rows = [bytearray(row) for row in rows]
+        title = shown_rows[checks.FILE_MENU_TITLE_ROW]
+        first, last = checks.FILE_MENU_TITLE_COLUMNS
+        title[first * checks.PIXEL_BYTES:last * checks.PIXEL_BYTES] = checks.BLACK * (last - first)
+        header = b"P6\n%d %d\n255\n" % (width, height)
+        self.assertTrue(checks.file_menu_shown(header + b"".join(shown_rows)))
+        self.assertFalse(checks.file_menu_shown(header + b"".join(rows)))
+
+    def test_command_is_let_go_where_the_letter_fails(self):
+        with unittest.mock.patch.object(testloop, "key") as pressed, \
+                unittest.mock.patch.object(testloop, "type_text", side_effect=testloop.TestLoopError("gone")):
+            with self.assertRaises(testloop.TestLoopError):
+                checks.command_key(PI, checks.QUIT_LETTER)
+        self.assertEqual([call.args[1:] for call in pressed.call_args_list],
+                         [(checks.USAGE_LEFT_GUI, testloop.KEY_PRESSED), (checks.USAGE_LEFT_GUI, testloop.KEY_RELEASED)])
+
+
 class FanSettingsTest(unittest.TestCase):
     """The menu check reads the fan's settings from the settings file as the Cooling panel shows them, turns them one
     step, and knows the keys between two of them; its settings and values are the ones settings.h defines."""

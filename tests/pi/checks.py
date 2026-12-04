@@ -5,13 +5,14 @@ after each start of a series where one is asked for.
     checks.py HOST [--kernel FILE] [--starts N] [CHECK...] --who NAME
 
 Without a CHECK it runs cores, menu, info-lamps, drag, load, window and scheduler, in that
-order. network, usb, tone, admin-password, menu-keys, card-hold, log-hold, listed-files,
+order. network, usb, tone, admin-password, menu-keys, boink, card-hold, log-hold, listed-files,
 machine-roms, restart, restart-sign-in, address, panel-place, utcp, wifi, arm-boost, cpu-clock, terminal,
 software-download, system-fetch, held-restore, admin-client, kiosk-stop, poweroff and start-guard
 run only where they are named:
 network and usb are for a start (--starts), tone plays two tones through the Pi's sound,
 admin-password changes the admin's password for a while, menu-keys changes and
-saves a value of each panel of the F12 menu for a while, card-hold has the
+saves a value of each panel of the F12 menu for a while, boink runs BackSpace's
+Boink for BOINK_SECONDS, card-hold has the
 emulator's core hold the card for seconds at a time, log-hold has the core that
 writes the log file wait for seconds at a time while the profiler records, listed-files rewrites the
 files the admin uploads and puts them back, machine-roms changes the machine in
@@ -93,6 +94,14 @@ the Pi up to four times and leaves its admin off for five minutes.
                move every LOAD_PACE_SECONDS, with the window's size, the
                moves a second, the cores' load meanwhile, and NeXTSTEP's
                speed and the i860's share over exactly the drag
+    boink      BackSpace.app opened from the Demos folder on the File
+               Viewer's shelf with the Workspace's File > Open, its last
+               module running, Boink on the test Pis, the screen changing
+               while it runs, for BOINK_SECONDS: the cores' load meanwhile,
+               and NeXTSTEP's speed and the i860's share; BackSpace is then
+               quit with Command-Q and the Workspace's File menu closed again;
+               the log's speed lines and pauses of that time hold the gaps
+               between frames and ticks
     window     the window the admin offers a new TCP connection, which has to
                hold WINDOW_BYTES_MIN bytes or more, read from the Mac's side
                of the connection with macOS's TCP_CONNECTION_INFO
@@ -377,16 +386,17 @@ import client_test  # noqa: E402 - importable only once the line above has put t
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
 # the start logs, usb follows it, as it reads lines of the start that come before them, and scheduler is the last, as
 # its count holds what every check before it caused, a restart included.
-ALL_CHECKS = ("network", "usb", "cores", "menu", "info-lamps", "tone", "admin-password", "menu-keys", "drag", "load", "window", "card-hold",
+ALL_CHECKS = ("network", "usb", "cores", "menu", "info-lamps", "tone", "admin-password", "menu-keys", "drag", "load", "boink", "window", "card-hold",
               "log-hold", "listed-files", "machine-roms", "restart", "restart-sign-in", "address", "panel-place", "utcp",
               "wifi", "arm-boost", "cpu-clock", "terminal",
               "software-download", "system-fetch", "held-restore", "admin-client", "kiosk-stop", "poweroff", "start-guard",
               "scheduler")
-# The checks that run where none is named: all but network, usb, tone, admin-password, menu-keys, card-hold, log-hold, listed-files,
+# The checks that run where none is named: all but network, usb, tone, admin-password, menu-keys, boink, card-hold, log-hold, listed-files,
 # machine-roms, restart, restart-sign-in, address, panel-place, utcp, wifi, arm-boost, cpu-clock, terminal, software-download,
 # system-fetch, held-restore,
 # admin-client, kiosk-stop, poweroff and start-guard. tone plays sound on the Pi, admin-password changes the admin's password for a while,
-# menu-keys changes and saves a value of each panel of the F12 menu for a while, card-hold has the emulator's core hold
+# menu-keys changes and saves a value of each panel of the F12 menu for a while, boink runs a demo for two minutes,
+# card-hold has the emulator's core hold
 # the card for seconds while it pings the Pi, log-hold has the core that writes the log file wait for seconds while the
 # profiler records, listed-files rewrites the files the admin uploads and puts them back,
 # machine-roms changes the machine in previous.cfg and puts the file back, restart-sign-in starts the Pi three times,
@@ -626,6 +636,30 @@ LOAD_SWING = (120, 40)
 # During the drag the admin answered in 50 ms with that kernel and in 85 ms with the one of 2026-11-14, in the median,
 # so both keep the pace.
 LOAD_PACE_SECONDS = 0.1
+
+# How long the boink check lets BackSpace's Boink run, in seconds: `120`, twelve of the log's speed lines.
+BOINK_SECONDS = 120
+# Where the boink check clicks the Demos folder, the third icon of the shelf on the test Pis' NeXTSTEP, in pixels from
+# the File Viewer's title bar's left end and top (title_bar()). The first click brings the viewer to the front, the
+# second opens the folder.
+DEMOS_SHELF_OFFSET = (251, 53)
+# What the boink check types into the File Viewer once it shows /NextDeveloper/Demos, which selects BackSpace.app
+# however many applications that folder holds: its name.
+BACKSPACE_NAME = "BackSpace"
+# The Workspace's main menu stands in the top left corner, and its File item opens a submenu to its right whose first
+# item is Open, in pixels on the screen.
+WORKSPACE_FILE_ITEM = (30, 51)
+FILE_OPEN_ITEM = (120, 31)
+# How long BackSpace has to open its window and start Boink, and to quit, in seconds: `15`.
+BACKSPACE_START_SECONDS = 15
+# The key that is NeXTSTEP's Command, the left GUI key (kNextLeftCommand in emulator/previous/input/key_codes.cpp), and
+# Q, which with it quits the active application.
+USAGE_LEFT_GUI = 0xE3
+QUIT_LETTER = "q"
+# Where the File submenu's black title bar stands while the submenu shows, in pixels on the screen: row `10`, from
+# column `130` to `200`, right of its title "File" and of the main menu, which ends at column 92.
+FILE_MENU_TITLE_ROW = 10
+FILE_MENU_TITLE_COLUMNS = (130, 200)
 
 # The fewest bytes the window the admin offers a connection may hold: `64240`, 44 segments of 1460 bytes, the most a
 # window holds without window scaling, which Circle's TCP doesn't offer, and what the Pi's stack offers
@@ -1099,7 +1133,7 @@ NO_STARTS = 0
 # window, card-hold, log-hold and scheduler read the admin and the log rather than NeXTSTEP, tone and admin-password read the F12
 # menu's picture, which shows in place of NeXTSTEP's while the machine's tick is paused for the menu (RunMenu() in
 # interface/f12/front/menu_front.cpp), and restart shuts NeXTSTEP down, so none of them waits.
-QUIET_CHECKS = ("cores", "menu", "drag", "load")
+QUIET_CHECKS = ("cores", "menu", "drag", "load", "boink")
 # How long NeXTSTEP has to have run at full speed to count as quiet, in seconds: `20`. After its Workspace showed,
 # NeXTSTEP was quiet for up to 11 s, then busy for 10 to 15 s, and quiet at full speed from then on, on next4 and next5
 # in eight starts (2026-11-17), so a window of 20 s takes in part of that busy stretch wherever it begins.
@@ -3416,6 +3450,88 @@ def check_load(host):
     loads = mean_loads(reader.stop())
     return "window %dx%d dragged for %d s at %.1f moves a second: cores %s; %s" % (
         bar[2], height, dragged, moves, loads_text(loads), speed_text(shares_between(before, after)))
+
+
+def click_on_workspace(host, target, folder):
+    """Clicks HOST's left button with the pointer at TARGET, (x, y) on NeXTSTEP's screen: the pointer taken into the
+    top left corner, the screen left to settle (settled_screenshot()), as a click before may still be drawing and a
+    change of its own would pass for the pointer, and the pointer taken from there to TARGET (pointer_to()). The
+    pictures are files in FOLDER."""
+    move(host, -HOME_DISTANCE, -HOME_DISTANCE, step=HOME_STEP)
+    pointer_to(host, settled_screenshot(host, folder), target, folder)
+    click(host)
+
+
+def command_key(host, letter):
+    """Presses LETTER's key on HOST with NeXTSTEP's Command held (USAGE_LEFT_GUI), and lets Command go afterwards, also
+    where the letter's request fails."""
+    testloop.key(host, USAGE_LEFT_GUI, testloop.KEY_PRESSED)
+    try:
+        testloop.type_text(host, letter)
+    finally:
+        testloop.key(host, USAGE_LEFT_GUI, testloop.KEY_RELEASED)
+
+
+def open_backspace(host, folder):
+    """Opens BackSpace.app on HOST from the Demos folder on the File Viewer's shelf (DEMOS_SHELF_OFFSET), selected by
+    its name typed into the viewer (BACKSPACE_NAME), with the Workspace's File > Open (WORKSPACE_FILE_ITEM,
+    FILE_OPEN_ITEM), and waits BACKSPACE_START_SECONDS for it to start. The File Viewer has to be the topmost window,
+    as its title bar is the first title_bar() finds. Raises CheckFailed where there is no File Viewer, and where the
+    screen then stands still, as a running Boink changes it all the time. The pictures are files in FOLDER."""
+    move(host, -HOME_DISTANCE, -HOME_DISTANCE, step=HOME_STEP)
+    bar = title_bar(testloop.screenshot(host))
+    if bar is None:
+        raise CheckFailed("no title bar on the screen: a File Viewer has to be open on the Workspace")
+    shelf = (bar[0] + DEMOS_SHELF_OFFSET[0], bar[1] + DEMOS_SHELF_OFFSET[1])
+    click_on_workspace(host, shelf, folder)
+    click_on_workspace(host, shelf, folder)
+    settled_screenshot(host, folder)
+    testloop.type_text(host, BACKSPACE_NAME)
+    click_on_workspace(host, WORKSPACE_FILE_ITEM, folder)
+    click_on_workspace(host, FILE_OPEN_ITEM, folder)
+    time.sleep(BACKSPACE_START_SECONDS)
+    first = testloop.screenshot(host)
+    if differences(screen_only(first), screen_only(testloop.screenshot(host)), folder)[0] == 0:
+        raise CheckFailed("the screen stands still after BackSpace.app was opened; pictures in %s" % folder)
+
+
+def file_menu_shown(ppm):
+    """Whether the screenshot PPM shows the Workspace's File submenu: its title bar black from end to end of
+    FILE_MENU_TITLE_COLUMNS on FILE_MENU_TITLE_ROW."""
+    row = screens.region_rows(ppm, (FILE_MENU_TITLE_COLUMNS[0], FILE_MENU_TITLE_ROW, FILE_MENU_TITLE_COLUMNS[1],
+                                    FILE_MENU_TITLE_ROW + 1))[0]
+    return row == BLACK * (FILE_MENU_TITLE_COLUMNS[1] - FILE_MENU_TITLE_COLUMNS[0])
+
+
+def close_file_menu(host, folder):
+    """Closes the Workspace's File submenu on HOST with a click on its item where the settled screen shows it
+    (file_menu_shown()), and leaves the screen as it is where it does not. The pictures are files in FOLDER."""
+    move(host, -HOME_DISTANCE, -HOME_DISTANCE, step=HOME_STEP)
+    if file_menu_shown(settled_screenshot(host, folder)):
+        click_on_workspace(host, WORKSPACE_FILE_ITEM, folder)
+
+
+def check_boink(host):
+    """BackSpace's Boink run for BOINK_SECONDS (open_backspace()): the cores' load meanwhile, and NeXTSTEP's speed and
+    the i860's share between a reading of the structured state just after it started and one just before it is quit.
+    BackSpace is then quit with Command-Q, and the Workspace's File menu, which File > Open left open, is closed where
+    it shows (close_file_menu()), also where a step failed: `Boink for 120 s: cores ...`."""
+    folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % "boink")
+    open_backspace(host, folder)
+    try:
+        reader = CoreReader(host).start()
+        before = testloop.system_state(host)
+        started = time.monotonic()
+        time.sleep(BOINK_SECONDS)
+        after = testloop.system_state(host)
+        ran = time.monotonic() - started
+        loads = mean_loads(reader.stop())
+    finally:
+        command_key(host, QUIT_LETTER)
+        time.sleep(BACKSPACE_START_SECONDS)
+        close_file_menu(host, folder)
+    shutil.rmtree(folder)
+    return "Boink for %d s: cores %s; %s" % (ran, loads_text(loads), speed_text(shares_between(before, after)))
 
 
 def offered_window(info):
@@ -6833,7 +6949,7 @@ def run_check(host, who, name):
 # The checks that need only the Pi, by their name on the command line.
 CHECKS = {"network": check_network, "usb": check_usb, "cores": check_cores, "menu": check_menu, "info-lamps": check_info_lamps, "tone": check_tone,
           "admin-password": check_admin_password, "menu-keys": check_menu_keys, "drag": check_drag,
-          "load": check_load, "window": check_window, "card-hold": check_card_hold,
+          "load": check_load, "boink": check_boink, "window": check_window, "card-hold": check_card_hold,
           "log-hold": check_log_hold,
           "listed-files": check_listed_files, "machine-roms": check_machine_roms, "scheduler": check_scheduler}
 # The checks that need the session as well, by their name on the command line: they shut NeXTSTEP down and start the

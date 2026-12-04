@@ -6,7 +6,7 @@
  * A Pi 5 has two HDMI ports. A NeXTcube whose NeXTdimension's picture is the
  * console has a second screen, the cube's MegaPixel Display, and the second
  * display shows it. Every other NeXT has one screen, and the second display
- * shows a black picture with one centered line saying so
+ * shows a black picture with two centered lines saying so
  * (`prvsly_front_draw_second_notice()` in `front_calls.h`). The front end
  * asks this once a frame (`emulator/previous/machine/front_end.cpp`), from the
  * chosen machine alone, so a change of the machine in the menu changes what

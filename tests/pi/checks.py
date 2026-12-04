@@ -3554,12 +3554,14 @@ def taken_hold(host):
     REASON_CARD_HOLD_PENDING means the hold asked for before is not taken yet, after which the check waits
     CARD_HOLD_PENDING_SECONDS; either way the hold is asked for again, CARD_HOLD_TRIES times in all. Returns the hold,
     as (start, end) in seconds since the epoch from just before the request to the end of the read, and the seconds the
-    read waited. Raises CheckFailed where no try gave a hold that was taken, and passes any other refusal on."""
+    read waited. The end is the start plus the monotonic time since then, so the span never comes out shorter than the
+    wait inside it where the wall clock ticks apart from the monotonic one. Raises CheckFailed where no try gave a hold
+    that was taken, and passes any other refusal on."""
     path = "%s?%s" % (CARD_HOLD_ROUTE, urllib.parse.urlencode({CARD_HOLD_MS_KEY: CARD_HOLD_MS}))
     least = CARD_HOLD_SHARE_MIN * CARD_HOLD_MS / MILLISECONDS_PER_SECOND
     early, pending = [], 0
     for _ in range(CARD_HOLD_TRIES):
-        start = time.time()
+        start, started = time.time(), time.monotonic()
         try:
             testloop.request(host, path, b"", "POST")
         except testloop.Refused as refusal:
@@ -3570,9 +3572,10 @@ def taken_hold(host):
             continue
         read = time.monotonic()
         testloop.firmware_config(host)
-        waited = time.monotonic() - read
+        finished = time.monotonic()
+        waited = finished - read
         if waited >= least:
-            return (start, time.time()), waited
+            return (start, start + finished - started), waited
         early.append(waited)
     raise CheckFailed("the emulator's core took no hold of %d ms in %d tries: %d reads of config.txt came back after "
                       "%s s, sooner than %.2f s, and %d holds were refused as pending" % (

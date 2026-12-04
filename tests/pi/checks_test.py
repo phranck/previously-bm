@@ -5424,6 +5424,9 @@ LONGEST_TRIP = 9.0
 # hold that was taken waits, in seconds: `0.06`, more than the hold.
 QUICK_HOLD_MS = 50
 TAKEN_READ_SECONDS = 0.06
+# The wall clock in CardHoldTest's test of a wall clock that lags the monotonic one, in seconds since the epoch: `100.0`,
+# where it stands still while the read waits.
+STILL_WALL_CLOCK = 100.0
 
 
 def ping_series(start=TEST_PING_START, seconds=TEST_PING_SECONDS, leave_out=None, longest=None):
@@ -5550,6 +5553,12 @@ class CardHoldTest(unittest.TestCase):
         self.assertGreaterEqual(end - start, waited)
         self.assertEqual(self.posts, [("%s?%s=%d" % (checks.CARD_HOLD_ROUTE, checks.CARD_HOLD_MS_KEY, QUICK_HOLD_MS),
                                        b"", "POST")])
+
+    def test_the_hold_spans_the_wait_where_the_wall_clock_lags(self):
+        with unittest.mock.patch.object(checks.time, "time", return_value=STILL_WALL_CLOCK):
+            (start, end), waited = checks.taken_hold(PI)
+        self.assertEqual(start, STILL_WALL_CLOCK)
+        self.assertGreaterEqual(end - start, waited)
 
     def test_an_early_read_and_a_pending_hold_are_tried_again(self):
         self.reads = [False]

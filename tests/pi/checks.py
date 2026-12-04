@@ -639,12 +639,13 @@ LOAD_PACE_SECONDS = 0.1
 
 # How long the boink check lets BackSpace's Boink run, in seconds: `120`, twelve of the log's speed lines.
 BOINK_SECONDS = 120
-# Where the boink check clicks, in pixels from the File Viewer's title bar's left end and top (title_bar()): the Demos
-# folder, the third icon of the shelf on the test Pis' NeXTSTEP, and in the icon view below, once the viewer shows
-# /NextDeveloper/Demos, BackSpace.app, its first icon. The first click on the shelf brings the viewer to the front, the
+# Where the boink check clicks the Demos folder, the third icon of the shelf on the test Pis' NeXTSTEP, in pixels from
+# the File Viewer's title bar's left end and top (title_bar()). The first click brings the viewer to the front, the
 # second opens the folder.
 DEMOS_SHELF_OFFSET = (251, 53)
-BACKSPACE_ICON_OFFSET = (99, 246)
+# What the boink check types into the File Viewer once it shows /NextDeveloper/Demos, which selects BackSpace.app
+# however many applications that folder holds: its name.
+BACKSPACE_NAME = "BackSpace"
 # The Workspace's main menu stands in the top left corner, and its File item opens a submenu to its right whose first
 # item is Open, in pixels on the screen.
 WORKSPACE_FILE_ITEM = (30, 51)
@@ -3472,10 +3473,11 @@ def command_key(host, letter):
 
 
 def open_backspace(host, folder):
-    """Opens BackSpace.app on HOST from the Demos folder on the File Viewer's shelf (DEMOS_SHELF_OFFSET,
-    BACKSPACE_ICON_OFFSET) with the Workspace's File > Open (WORKSPACE_FILE_ITEM, FILE_OPEN_ITEM), and waits
-    BACKSPACE_START_SECONDS for it to start. Raises CheckFailed where there is no File Viewer, and where the screen
-    then stands still, as a running Boink changes it all the time. The pictures are files in FOLDER."""
+    """Opens BackSpace.app on HOST from the Demos folder on the File Viewer's shelf (DEMOS_SHELF_OFFSET), selected by
+    its name typed into the viewer (BACKSPACE_NAME), with the Workspace's File > Open (WORKSPACE_FILE_ITEM,
+    FILE_OPEN_ITEM), and waits BACKSPACE_START_SECONDS for it to start. The File Viewer has to be the topmost window,
+    as its title bar is the first title_bar() finds. Raises CheckFailed where there is no File Viewer, and where the
+    screen then stands still, as a running Boink changes it all the time. The pictures are files in FOLDER."""
     move(host, -HOME_DISTANCE, -HOME_DISTANCE, step=HOME_STEP)
     bar = title_bar(testloop.screenshot(host))
     if bar is None:
@@ -3483,7 +3485,8 @@ def open_backspace(host, folder):
     shelf = (bar[0] + DEMOS_SHELF_OFFSET[0], bar[1] + DEMOS_SHELF_OFFSET[1])
     click_on_workspace(host, shelf, folder)
     click_on_workspace(host, shelf, folder)
-    click_on_workspace(host, (bar[0] + BACKSPACE_ICON_OFFSET[0], bar[1] + BACKSPACE_ICON_OFFSET[1]), folder)
+    settled_screenshot(host, folder)
+    testloop.type_text(host, BACKSPACE_NAME)
     click_on_workspace(host, WORKSPACE_FILE_ITEM, folder)
     click_on_workspace(host, FILE_OPEN_ITEM, folder)
     time.sleep(BACKSPACE_START_SECONDS)

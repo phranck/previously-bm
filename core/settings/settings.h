@@ -259,7 +259,8 @@
  * Circle's zone by it (`SetTimeZone` in
  * `boards/raspberry-pi/network/clock.cpp`); with `network` off it is not
  * read. The emulator reads it as the NeXT starts, network or not, and
- * writes that zone into the hard disks' NeXTSTEP
+ * writes that zone into the hard disks' NeXTSTEP until a zone is chosen in
+ * NeXTSTEP's Preferences
  * (`ApplyGuestTimeZone` in `emulator/previous/machine/guest_zone.cpp`). A zone `1440` minutes or more from UTC is not set
  * (`kTimeZoneMinutesLimit` in `core/network/time_zone.hpp`). The F12 menu's
  * Network panel offers UTC-12 to UTC+14, `-720` to `840`, and a change takes

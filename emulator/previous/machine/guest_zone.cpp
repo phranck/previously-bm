@@ -1,12 +1,14 @@
 /**
  * @file guest_zone.cpp
  * @brief Puts the Pi's time zone into the NeXT's disk, so NeXTSTEP shows the
- *        time where the Pi is: see `machine_internal.hpp`.
+ *        time where the Pi is until a zone is chosen in NeXTSTEP: see
+ *        `machine_internal.hpp`.
  *
  * Previous hands the guest UTC (`emulator/previous/network/slirp_calls.cpp`),
  * and NeXTSTEP shows it in the zone of `/private/etc/zoneinfo/localtime`. This
  * writes the fixed zone of the `timezone` setting over that file's contents
- * in the disk image (`core/next/next_ufs.hpp`, `NextZoneFile()` in
+ * in the disk image while it is still the image's own (`WriteNextZone()` in
+ * `core/next/next_zone.hpp`, `NextZoneFile()` in
  * `core/network/time_zone.hpp`) before the NeXT first reads the disk.
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -14,6 +16,7 @@
 
 #include "core/network/time_zone.hpp"
 #include "core/next/next_ufs.hpp"
+#include "core/next/next_zone.hpp"
 #include "core/settings/settings.h"
 #include "core/storage/open_file.hpp"
 #include "core/text/text_line.hpp"
@@ -29,10 +32,6 @@
 #include <configuration.h>
 
 namespace {
-
-/// Where NeXTSTEP keeps its time zone in its root file system:
-/// `"/private/etc/zoneinfo/localtime"`.
-constexpr const char *kZonePath = "/private/etc/zoneinfo/localtime";
 
 /**
  * @brief A disk image on the card, opened for reading and changing in place,
@@ -68,22 +67,37 @@ private:
 };
 
 /**
- * @brief Writes the zone file over the contents of the disk's `localtime`.
+ * @brief Writes the zone file into the disk's `localtime` while it is still
+ *        the image's own.
  * @param disk The hard disk's settings, one that is inserted and not write
  *        protected.
  * @param zone The zone file's bytes.
- * @return `true` if the disk held `localtime` and now has the zone in it;
- *         `false` if the image did not open, held no `localtime`, its file is
- *         shorter than the zone, or the write failed. The file's bytes after
- *         the zone are left as they were: the zone file says how long it is.
+ * @return What `next::WriteNextZone()` did; `next::NextZoneWrite::kNotWritten`
+ *         as well where the image did not open.
  */
-bool WriteZone(const SCSIDISK &disk, std::span<const std::byte> zone) {
+prvsly::next::NextZoneWrite WriteZone(const SCSIDISK &disk, std::span<const std::byte> zone) {
   ImageFile image{static_cast<const char *>(disk.szImageName)};
   if (!image.IsOpen()) {
-    return false;
+    return prvsly::next::NextZoneWrite::kNotWritten;
   }
-  const auto file = prvsly::next::FindNextFile(image, kZonePath);
-  return file.has_value() && file->size >= zone.size() && image.Write(file->offset, zone);
+  return prvsly::next::WriteNextZone(image, zone);
+}
+
+/**
+ * @brief The log's words for what a write did, before the image's name.
+ * @param write What `WriteZone()` did.
+ * @return The words, ending in a space.
+ */
+const char *ZoneWriteWords(prvsly::next::NextZoneWrite write) {
+  switch (write) {
+    case prvsly::next::NextZoneWrite::kWritten:
+      return "NeXTSTEP's time zone is the Pi's, in ";
+    case prvsly::next::NextZoneWrite::kChosenInNextstep:
+      return "NeXTSTEP keeps the time zone chosen in it, in ";
+    case prvsly::next::NextZoneWrite::kNotWritten:
+      break;
+  }
+  return "no NeXTSTEP time zone to set in ";
 }
 
 }  // namespace
@@ -103,8 +117,7 @@ void ApplyGuestTimeZone() {
       continue;
     }
     TextLine line;
-    line << (WriteZone(disk, std::span<const std::byte>{file}.first(bytes)) ? "NeXTSTEP's time zone is the Pi's, in " : "no NeXTSTEP time zone to set in ")
-         << static_cast<const char *>(disk.szImageName);
+    line << ZoneWriteWords(WriteZone(disk, std::span<const std::byte>{file}.first(bytes))) << static_cast<const char *>(disk.szImageName);
     prvsly_log(line.CString());
   }
 }

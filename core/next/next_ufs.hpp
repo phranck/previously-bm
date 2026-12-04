@@ -1,19 +1,22 @@
 /**
  * @file next_ufs.hpp
- * @brief Finds a file in the UFS of a NeXT disk image.
+ * @brief Finds a file in the UFS of a NeXT disk image, and points a name at
+ *        another file.
  *
  * A NeXT hard disk image starts with a disk label (`dlV3`) that names the
  * root partition. The partition holds a 4.3BSD UFS, big endian, whose first
  * superblock lies 8 KiB into it. `FindNextFile()` follows a path from the
  * root directory, following symbolic links on the way, and says where the
- * first bytes of a small file are in the image, so a file's contents can be replaced in place without the file
- * system being mounted. Nothing in the file system changes but those bytes:
- * no inode, no block map and no directory is written.
+ * first bytes of a small file are in the image. `PointNextName()` makes a
+ * name lead to another file that is already there. Neither needs the file
+ * system mounted, and neither takes or frees a block or an inode, so no
+ * block map, cylinder group or superblock changes.
  *
  * Only what the NeXT's own disks use is understood: label version 3, a
  * superblock with the magic `0x011954`, directories and files whose blocks
  * are among the inode's twelve direct ones, and symbolic links whose target
- * is in the inode (Mach's fast links) or in their first block. Pure computation over an
+ * is in the inode (Mach's fast links) or in their first block. Pure
+ * computation over an
  * `ImageStorage`, so `core/next/next_ufs_test.cpp` tests it on the host with
  * a small image built in memory.
  *
@@ -96,6 +99,34 @@ inline constexpr std::uint32_t kFileBlockBytesMax = 8192;
  * @return The file's place, or nothing.
  */
 [[nodiscard]] std::optional<FileExtent> FindNextFile(ImageStorage &image, std::string_view path);
+
+/**
+ * @brief Makes a name in the root partition of a NeXT disk image lead to
+ *        another regular file that is already there, as `ln -sf` or `ln -f`
+ *        would, without taking or freeing a block or an inode.
+ *
+ * Links on the way to either are followed, and one at the end of
+ * @p target_path; the name itself is not followed. No file's contents
+ * change. Where the name is a fast symbolic link, its inode takes
+ * @p target_path as its new target and size, as NeXTSTEP's Preferences relink
+ * `localtime`. Where it is a regular file, its directory entry takes the
+ * target's inode, the target's count of entries goes up by one and the old
+ * file's goes down by one, as a hard link made anew leaves them. A name
+ * already leading to the target stays as it is.
+ *
+ * @param image The image.
+ * @param name_path The name's path from the root, as `FindNextFile()` takes
+ *        one.
+ * @param target_path The other file's path, which a link holds as it is: an
+ *        absolute one, or one relative to the name's directory.
+ * @return `true` once the name leads to the file; `false` where nothing was
+ *         written because the image or either path is not as
+ *         `FindNextFile()` needs, the target is not a regular file, the name
+ *         is the root or neither a fast link nor a regular file, the target
+ *         path is longer than a fast link holds (`60` bytes), or a count
+ *         would leave its range; `false` as well where a write failed.
+ */
+[[nodiscard]] bool PointNextName(ImageStorage &image, std::string_view name_path, std::string_view target_path);
 
 }  // namespace prvsly::next
 

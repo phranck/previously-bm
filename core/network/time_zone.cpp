@@ -73,6 +73,22 @@ TextLine ZoneAbbreviation(int minutes_east) {
   return name << minutes;
 }
 
+/**
+ * @brief Copies a name and its NUL.
+ * @param name The name.
+ * @param out Where it goes, any size.
+ * @return The name's length; `0` if it doesn't fit with its NUL.
+ */
+std::size_t CopyName(const TextLine &name, std::span<char> out) {
+  const std::string_view text = name.View();
+  if (text.size() >= out.size()) {
+    return 0;
+  }
+  std::copy(text.begin(), text.end(), out.begin());
+  At(out, text.size()) = '\0';
+  return text.size();
+}
+
 }  // namespace
 
 bool TimeZoneValid(int minutes_east) { return std::abs(minutes_east) < kTimeZoneMinutesLimit; }
@@ -90,13 +106,19 @@ std::size_t PosixTimeZone(int minutes_east, std::span<char> out) {
     name << '0';
   }
   name << minutes;
-  const std::string_view text = name.View();
-  if (text.size() >= out.size()) {
+  return CopyName(name, out);
+}
+
+std::size_t NextZoneName(int minutes_east, std::span<char> out) {
+  if (!TimeZoneValid(minutes_east) || minutes_east % static_cast<int>(kMinutesPerHour) != 0) {
     return 0;
   }
-  std::copy(text.begin(), text.end(), out.begin());
-  At(out, text.size()) = '\0';
-  return text.size();
+  TextLine name;
+  name << kGmt;
+  if (minutes_east != 0) {
+    name << (minutes_east > 0 ? '+' : '-') << static_cast<unsigned>(std::abs(minutes_east)) / kMinutesPerHour;
+  }
+  return CopyName(name, out);
 }
 
 std::size_t NextZoneFile(int minutes_east, std::span<std::byte> out) {

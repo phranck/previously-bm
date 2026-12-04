@@ -97,6 +97,8 @@ inline constexpr std::uint32_t kTestUfsMagic = 0x011954U;
 inline constexpr std::uint32_t kTestInodeBytes = 128;
 /// Where an inode holds its mode: byte `0`.
 inline constexpr std::size_t kTestInodeModePlace = 0;
+/// Where an inode holds how many directory entries name it: byte `2` (`di_nlink`).
+inline constexpr std::size_t kTestInodeLinksPlace = 2;
 /// Where an inode holds its size: byte `8`.
 inline constexpr std::size_t kTestInodeSizePlace = 8;
 /// Where an inode holds the fragment of its first direct block: byte `40`.
@@ -249,6 +251,26 @@ inline void PutTestInode(MemoryNextImage &image, std::uint32_t number, std::uint
   StoreBigEndian<std::uint16_t>(inode, kTestInodeModePlace, mode);
   StoreBigEndian<std::uint64_t>(inode, kTestInodeSizePlace, size);
   StoreBigEndian<std::uint32_t>(inode, kTestInodeDirectPlace, fragment);
+}
+
+/**
+ * @brief Writes how many directory entries name an inode.
+ * @param image The image.
+ * @param number The inode.
+ * @param links The count.
+ */
+inline void PutTestLinkCount(MemoryNextImage &image, std::uint32_t number, std::uint16_t links) {
+  StoreBigEndian<std::uint16_t>(TestInodeBytes(image, number), kTestInodeLinksPlace, links);
+}
+
+/**
+ * @brief How many directory entries name an inode, as its inode says.
+ * @param image The image.
+ * @param number The inode.
+ * @return The count.
+ */
+[[nodiscard]] inline std::uint16_t TestLinkCount(MemoryNextImage &image, std::uint32_t number) {
+  return LoadBigEndian<std::uint16_t>(TestInodeBytes(image, number), kTestInodeLinksPlace);
 }
 
 /**

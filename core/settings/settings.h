@@ -271,10 +271,11 @@
 #define PRVSLY_SETTING_TIMEZONE_DEFAULT 0
 /** The key of the switch that applies the time zone to NeXTSTEP:
  *  `"timezone_nextstep"`, read by `prvsly_setting_on()` once as the emulator
- *  starts. On writes the `timezone` setting's zone into each hard disk's
- *  NeXTSTEP before the NeXT starts (`ApplyGuestTimeZone` in
- *  `emulator/previous/machine/guest_zone.cpp`), over a zone chosen in
- *  NeXTSTEP's Preferences; off leaves NeXTSTEP's own zone as it is. The Pi's
+ *  starts. On points each hard disk's NeXTSTEP at its own file of the
+ *  `timezone` setting's zone before the NeXT starts (`ApplyGuestTimeZone` in
+ *  `emulator/previous/machine/guest_zone.cpp`), in place of a zone chosen in
+ *  NeXTSTEP's Preferences, whose file stays as it is; off leaves NeXTSTEP's
+ *  own zone as it is. The Pi's
  *  own clocks follow `timezone` either way. The F12 menu's Network panel
  *  writes `PRVSLY_SWITCH_ON` or `PRVSLY_SWITCH_OFF` from its Apply to NeXTSTEP
  *  switch (`interface/f12/front/menu_front.cpp`), and a change takes effect

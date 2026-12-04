@@ -1,12 +1,14 @@
 //
 // next_zone_test.cpp
 //
-// Tests writing a time zone into NeXTSTEP's `localtime` (core/next/next_zone.hpp)
-// in a small image built in memory, where `localtime` is linked to the zone a
-// person chose in NeXTSTEP's Preferences, by a hard link as on a fresh
-// NeXTSTEP or a symbolic one as Preferences leaves it: with the switch off the
-// image keeps that zone, with it on the zone goes over it, and an image
-// without `localtime`, or whose `localtime` is too short, is left alone.
+// Tests pointing NeXTSTEP's `localtime` at NeXTSTEP's own file of the Pi's
+// zone (core/next/next_zone.hpp) in a small image built in memory, where
+// `localtime` leads to the zone a person chose in NeXTSTEP's Preferences, by a
+// hard link as on a fresh NeXTSTEP or a symbolic one as Preferences leaves it:
+// with the switch off the image keeps that zone, with it on `localtime` leads
+// to `GMT+1` while every zone file stays byte for byte as it was, and an image
+// without NeXTSTEP's file of the zone, with another zone in a file of that
+// name, or without `localtime` is left alone.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -16,9 +18,11 @@
 #include "core/next/next_zone.hpp"
 
 #include "core/next/memory_next_image.hpp"
+#include "core/next/next_ufs.hpp"
 #include "core/testing/check.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -28,15 +32,21 @@
 
 namespace {
 
+using prvsly::next::FindNextFile;
 using prvsly::next::MemoryNextImage;
-using prvsly::next::NextZoneWrite;
+using prvsly::next::NextZoneChange;
+using prvsly::next::PointNextName;
 using prvsly::next::PutTestDirectory;
 using prvsly::next::PutTestFastLink;
 using prvsly::next::PutTestFile;
 using prvsly::next::PutTestInode;
 using prvsly::next::PutTestLabelAndSuperblock;
+using prvsly::next::PutTestLinkCount;
+using prvsly::next::SetNextZone;
 using prvsly::next::TestFragmentPlace;
-using prvsly::next::WriteNextZone;
+using prvsly::next::TestLinkCount;
+using prvsly::next::kNextZonePath;
+using prvsly::next::kTestBlockBytes;
 using prvsly::next::kTestDirectoryBytes;
 using prvsly::next::kTestDirectoryMode;
 using prvsly::next::kTestRootInode;
@@ -51,13 +61,14 @@ constexpr std::uint32_t kPrivateInode = 3;
 constexpr std::uint32_t kEtcInode = 4;
 /// The inode of `/private/etc/zoneinfo`.
 constexpr std::uint32_t kZoneinfoInode = 5;
-/// The inode of `CET`, the zone chosen in NeXTSTEP's Preferences, which
-/// `localtime` is linked to.
+/// The inode of `CET`, the zone chosen in NeXTSTEP's Preferences.
 constexpr std::uint32_t kCetInode = 6;
 /// The inode of `/etc`, a symbolic link to `private/etc` as on NeXTSTEP.
 constexpr std::uint32_t kEtcLinkInode = 7;
 /// The inode of `localtime` where it is a symbolic link to `/etc/zoneinfo/CET`.
 constexpr std::uint32_t kLocaltimeLinkInode = 8;
+/// The inode of `GMT+1`, NeXTSTEP's own file of the zone an hour east.
+constexpr std::uint32_t kGmtPlus1Inode = 9;
 
 /// The fragment of the root directory's block.
 constexpr std::uint32_t kRootFragment = 32;
@@ -69,17 +80,21 @@ constexpr std::uint32_t kEtcFragment = 34;
 constexpr std::uint32_t kZoneinfoFragment = 35;
 /// The fragment of `CET`'s contents.
 constexpr std::uint32_t kCetFragment = 40;
+/// The fragment of `GMT+1`'s contents.
+constexpr std::uint32_t kGmtPlus1Fragment = 48;
 
-/// The bytes of `CET` in the test image: `600`, longer than any zone
-/// `NextZoneFile()` makes, as NeXTSTEP's own zone files are.
+/// The bytes of `CET` in the test image: `600`, as long as a zone file with
+/// daylight saving is.
 constexpr std::size_t kCetBytes = 600;
 /// The bytes of a zone file standing in for one `NextZoneFile()` makes: `59`,
 /// `kNextZoneFileBytesMax`.
 constexpr std::size_t kZoneBytes = 59;
 /// The byte `CET`'s stand-in contents are made of.
 constexpr char kCetFill = 'C';
-/// The byte the Pi's stand-in zone is made of.
-constexpr std::byte kZoneFill{0x11};
+/// The byte the Pi's stand-in zone is made of, which `GMT+1` holds.
+constexpr char kZoneFill = '1';
+/// The name of NeXTSTEP's file of the Pi's zone.
+constexpr std::string_view kZoneName = "GMT+1";
 
 /** @brief How `localtime` is in the test image. */
 enum class Localtime {
@@ -106,9 +121,9 @@ std::uint32_t LocaltimeInode(Localtime localtime) {
 }
 
 /**
- * @brief Makes an image with `/private/etc/zoneinfo/CET`, `/etc` linked to
- *        `private/etc`, and `localtime` linked to `CET`, as NeXTSTEP's
- *        Preferences link a chosen zone.
+ * @brief Makes an image with `/private/etc/zoneinfo/CET` and `GMT+1`, `/etc`
+ *        linked to `private/etc`, and `localtime` leading to `CET`, as
+ *        NeXTSTEP's Preferences link a chosen zone.
  * @param image The image, blank.
  * @param localtime How `localtime` is.
  */
@@ -123,73 +138,111 @@ void PutZoneinfo(MemoryNextImage &image, Localtime localtime) {
   PutTestDirectory(image, kEtcFragment, {{kEtcInode, "."}, {kPrivateInode, ".."}, {kZoneinfoInode, "zoneinfo"}});
   PutTestInode(image, kZoneinfoInode, kTestDirectoryMode, kTestDirectoryBytes, kZoneinfoFragment);
   PutTestDirectory(image, kZoneinfoFragment,
-                   {{kZoneinfoInode, "."}, {kEtcInode, ".."}, {kCetInode, "CET"}, {LocaltimeInode(localtime), "localtime"}});
+                   {{kZoneinfoInode, "."}, {kEtcInode, ".."}, {kCetInode, "CET"}, {kGmtPlus1Inode, "GMT+1"}, {LocaltimeInode(localtime), "localtime"}});
   PutTestFile(image, kCetInode, kCetFragment, std::string(kCetBytes, kCetFill));
+  PutTestLinkCount(image, kCetInode, localtime == Localtime::kHardLink ? 2 : 1);
+  PutTestFile(image, kGmtPlus1Inode, kGmtPlus1Fragment, std::string(kZoneBytes, kZoneFill));
+  PutTestLinkCount(image, kGmtPlus1Inode, 1);
   PutTestFastLink(image, kLocaltimeLinkInode, "/etc/zoneinfo/CET");
 }
 
 /**
- * @brief Whether `CET` still holds what NeXTSTEP's Preferences put there.
- * @param image The image.
- * @return `true` if every one of its bytes is `kCetFill`.
+ * @brief The Pi's stand-in zone file, the bytes `GMT+1` holds.
+ * @return Its bytes.
  */
-bool KeepsChosenZone(MemoryNextImage &image) {
-  return std::ranges::all_of(image.Bytes().subspan(TestFragmentPlace(kCetFragment), kCetBytes),
-                             [](std::byte byte) { return byte == static_cast<std::byte>(kCetFill); });
+std::vector<std::byte> PiZone() { return std::vector<std::byte>(kZoneBytes, static_cast<std::byte>(kZoneFill)); }
+
+/**
+ * @brief Whether every zone file's block is byte for byte as it was.
+ * @param before The image's bytes before.
+ * @param image The image now.
+ * @return `true` if `CET`'s and `GMT+1`'s blocks are unchanged.
+ */
+bool ZoneFilesKept(const std::vector<std::byte> &before, MemoryNextImage &image) {
+  return std::ranges::all_of(std::array{kCetFragment, kGmtPlus1Fragment}, [&](std::uint32_t fragment) {
+    const auto place = static_cast<std::size_t>(TestFragmentPlace(fragment));
+    return std::ranges::equal(std::span{before}.subspan(place, kTestBlockBytes), image.Bytes().subspan(place, kTestBlockBytes));
+  });
 }
 
 /**
- * @brief Whether `localtime` starts with a zone, its other bytes as they were.
+ * @brief Whether `localtime` leads to a zone file.
  * @param image The image.
- * @param zone The zone's bytes.
- * @return `true` if it does.
+ * @param fragment The zone file's fragment.
+ * @return `true` if `FindNextFile()` finds `localtime` there.
  */
-bool HoldsZone(MemoryNextImage &image, std::span<const std::byte> zone) {
-  const std::span<const std::byte> bytes = image.Bytes().subspan(TestFragmentPlace(kCetFragment), kCetBytes);
-  return std::ranges::equal(bytes.first(zone.size()), zone) &&
-         std::ranges::all_of(bytes.subspan(zone.size()), [](std::byte byte) { return byte == static_cast<std::byte>(kCetFill); });
+bool LeadsTo(MemoryNextImage &image, std::uint32_t fragment) {
+  const auto file = FindNextFile(image, kNextZonePath);
+  return file.has_value() && file->offset == TestFragmentPlace(fragment);
 }
+
+/**
+ * @brief The image's bytes.
+ * @param image The image.
+ * @return A copy of them.
+ */
+std::vector<std::byte> Copy(MemoryNextImage &image) { return {image.Bytes().begin(), image.Bytes().end()}; }
 
 void TestSwitchOff() {
   for (const Localtime localtime : {Localtime::kHardLink, Localtime::kSymbolicLink}) {
     MemoryNextImage image;
     PutZoneinfo(image, localtime);
-    const std::vector<std::byte> zone(kZoneBytes, kZoneFill);
-    Check(WriteNextZone(image, false, zone) == NextZoneWrite::kLeftToNextstep, kName, "with the switch off, NeXTSTEP keeps its own zone");
-    Check(KeepsChosenZone(image), kName, "and the zone chosen in NeXTSTEP's Preferences stays as it was");
+    const std::vector<std::byte> before = Copy(image);
+    Check(SetNextZone(image, false, kZoneName, PiZone()) == NextZoneChange::kLeftToNextstep, kName, "with the switch off, NeXTSTEP keeps its own zone");
+    Check(std::ranges::equal(before, image.Bytes()), kName, "and the image stays byte for byte as it was");
   }
 }
 
-void TestSwitchOn() {
+void TestSwitchOnSymbolicLink() {
   MemoryNextImage image;
-  PutZoneinfo(image, Localtime::kHardLink);
-  const std::vector<std::byte> zone(kZoneBytes, kZoneFill);
-  Check(WriteNextZone(image, true, zone) == NextZoneWrite::kWritten, kName, "with the switch on, localtime takes the Pi's zone");
-  Check(HoldsZone(image, zone), kName, "over the zone chosen in NeXTSTEP, at the file's start, the bytes after it as they were");
-  MemoryNextImage linked;
-  PutZoneinfo(linked, Localtime::kSymbolicLink);
-  Check(WriteNextZone(linked, true, zone) == NextZoneWrite::kWritten && HoldsZone(linked, zone), kName,
-        "a localtime that Preferences left as a symbolic link takes the Pi's zone too, in the zone file it points to");
+  PutZoneinfo(image, Localtime::kSymbolicLink);
+  const std::vector<std::byte> before = Copy(image);
+  Check(SetNextZone(image, true, kZoneName, PiZone()) == NextZoneChange::kSet, kName,
+        "with the switch on, a localtime that Preferences left as a symbolic link is set");
+  Check(LeadsTo(image, kGmtPlus1Fragment), kName, "and leads to NeXTSTEP's own GMT+1");
+  Check(ZoneFilesKept(before, image), kName, "while CET, the zone chosen in Preferences, and GMT+1 stay byte for byte as they were");
+  Check(PointNextName(image, kNextZonePath, "/etc/zoneinfo/CET") && LeadsTo(image, kCetFragment) && ZoneFilesKept(before, image), kName,
+        "and choosing CET again leads to CET as it was");
 }
 
-void TestNotWritten() {
-  const std::vector<std::byte> zone(kZoneBytes, kZoneFill);
+void TestSwitchOnHardLink() {
+  MemoryNextImage image;
+  PutZoneinfo(image, Localtime::kHardLink);
+  const std::vector<std::byte> before = Copy(image);
+  Check(SetNextZone(image, true, kZoneName, PiZone()) == NextZoneChange::kSet, kName, "with the switch on, a localtime that is a hard link is set");
+  Check(LeadsTo(image, kGmtPlus1Fragment), kName, "and leads to NeXTSTEP's own GMT+1");
+  Check(ZoneFilesKept(before, image), kName, "while CET and GMT+1 stay byte for byte as they were");
+  Check(TestLinkCount(image, kCetInode) == 1 && TestLinkCount(image, kGmtPlus1Inode) == 2, kName,
+        "CET is named once less and GMT+1 once more, as fsck counts them");
+  Check(SetNextZone(image, true, kZoneName, PiZone()) == NextZoneChange::kSet && TestLinkCount(image, kGmtPlus1Inode) == 2, kName,
+        "a second start finds it set and counts nothing twice");
+}
+
+void TestNotSet() {
+  MemoryNextImage no_file;
+  PutZoneinfo(no_file, Localtime::kSymbolicLink);
+  std::vector<std::byte> before = Copy(no_file);
+  Check(SetNextZone(no_file, true, "GMT+14", PiZone()) == NextZoneChange::kNoZoneFile && std::ranges::equal(before, no_file.Bytes()), kName,
+        "a zone NeXTSTEP has no file for leaves the image alone");
+  Check(SetNextZone(no_file, true, "", PiZone()) == NextZoneChange::kNoZoneFile && std::ranges::equal(before, no_file.Bytes()), kName,
+        "so does a zone with no name, one with minutes past the hour");
+  std::vector<std::byte> other = PiZone();
+  other.back() = std::byte{0};
+  Check(SetNextZone(no_file, true, kZoneName, other) == NextZoneChange::kNoZoneFile && std::ranges::equal(before, no_file.Bytes()), kName,
+        "and a file of the zone's name that holds another zone");
   MemoryNextImage no_localtime;
   PutZoneinfo(no_localtime, Localtime::kMissing);
-  Check(WriteNextZone(no_localtime, true, zone) == NextZoneWrite::kNotWritten && KeepsChosenZone(no_localtime), kName,
+  before = Copy(no_localtime);
+  Check(SetNextZone(no_localtime, true, kZoneName, PiZone()) == NextZoneChange::kNotSet && std::ranges::equal(before, no_localtime.Bytes()), kName,
         "an image without localtime is left alone");
-  MemoryNextImage short_file;
-  PutZoneinfo(short_file, Localtime::kHardLink);
-  const std::vector<std::byte> longer(kCetBytes + 1, kZoneFill);
-  Check(WriteNextZone(short_file, true, longer) == NextZoneWrite::kNotWritten && KeepsChosenZone(short_file), kName,
-        "a zone longer than localtime is not written");
 }
 
 }  // namespace
 
 int main() {
   TestSwitchOff();
-  TestSwitchOn();
-  TestNotWritten();
+  TestSwitchOnSymbolicLink();
+  TestSwitchOnHardLink();
+  TestNotSet();
   return prvsly::test::Finish();
 }

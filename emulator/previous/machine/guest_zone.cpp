@@ -5,10 +5,11 @@
  *
  * Previous hands the guest UTC (`emulator/previous/network/slirp_calls.cpp`),
  * and NeXTSTEP shows it in the zone of `/private/etc/zoneinfo/localtime`. This
- * writes the fixed zone of the `timezone` setting over that file's contents
- * in the disk image while `timezone_nextstep` is on (`WriteNextZone()` in
- * `core/next/next_zone.hpp`, `NextZoneFile()` in
- * `core/network/time_zone.hpp`) before the NeXT first reads the disk.
+ * points that name at NeXTSTEP's own file of the `timezone` setting's zone,
+ * such as `GMT+1`, in the disk image while `timezone_nextstep` is on
+ * (`SetNextZone()` in `core/next/next_zone.hpp`, `NextZoneName()` and
+ * `NextZoneFile()` in `core/network/time_zone.hpp`), before the NeXT first
+ * reads the disk. No zone file's contents change.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -27,6 +28,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 #include <configuration.h>
 
@@ -66,39 +68,43 @@ private:
 };
 
 /**
- * @brief Writes the zone file into the disk's `localtime` while the switch is
- *        on.
+ * @brief Points the disk's `localtime` at NeXTSTEP's own file of the zone
+ *        while the switch is on.
  * @param disk The hard disk's settings, one that is inserted and not write
  *        protected.
  * @param applied The switch (`PRVSLY_SETTING_TIMEZONE_NEXTSTEP`): `false`
  *        leaves the image unopened.
+ * @param zone_name The name of NeXTSTEP's file of the zone; empty where it has
+ *        none.
  * @param zone The zone file's bytes.
- * @return What `next::WriteNextZone()` did; `next::NextZoneWrite::kNotWritten`
- *         as well where the image did not open.
+ * @return What `next::SetNextZone()` did; `next::NextZoneChange::kNotSet` as
+ *         well where the image did not open.
  */
-prvsly::next::NextZoneWrite WriteZone(const SCSIDISK &disk, bool applied, std::span<const std::byte> zone) {
+prvsly::next::NextZoneChange SetZone(const SCSIDISK &disk, bool applied, std::string_view zone_name, std::span<const std::byte> zone) {
   if (!applied) {
-    return prvsly::next::NextZoneWrite::kLeftToNextstep;
+    return prvsly::next::NextZoneChange::kLeftToNextstep;
   }
   ImageFile image{static_cast<const char *>(disk.szImageName)};
   if (!image.IsOpen()) {
-    return prvsly::next::NextZoneWrite::kNotWritten;
+    return prvsly::next::NextZoneChange::kNotSet;
   }
-  return prvsly::next::WriteNextZone(image, applied, zone);
+  return prvsly::next::SetNextZone(image, applied, zone_name, zone);
 }
 
 /**
- * @brief The log's words for what a write did, before the image's name.
- * @param write What `WriteZone()` did.
+ * @brief The log's words for what `SetZone()` did, before the image's name.
+ * @param change What it did.
  * @return The words, ending in a space.
  */
-const char *ZoneWriteWords(prvsly::next::NextZoneWrite write) {
-  switch (write) {
-    case prvsly::next::NextZoneWrite::kWritten:
+const char *ZoneChangeWords(prvsly::next::NextZoneChange change) {
+  switch (change) {
+    case prvsly::next::NextZoneChange::kSet:
       return "NeXTSTEP's time zone is the Pi's, in ";
-    case prvsly::next::NextZoneWrite::kLeftToNextstep:
+    case prvsly::next::NextZoneChange::kLeftToNextstep:
       return "NeXTSTEP keeps its own time zone, as Apply to NeXTSTEP is off, in ";
-    case prvsly::next::NextZoneWrite::kNotWritten:
+    case prvsly::next::NextZoneChange::kNoZoneFile:
+      return "NeXTSTEP has no zone file of its own for the Pi's time zone, so it keeps its zone, in ";
+    case prvsly::next::NextZoneChange::kNotSet:
       break;
   }
   return "no NeXTSTEP time zone to set in ";
@@ -117,12 +123,14 @@ void ApplyGuestTimeZone() {
     prvsly_log("the time zone setting is not one NeXTSTEP can show");
     return;
   }
+  std::array<char, kNextZoneNameBytesMax> name{};
+  const std::string_view zone_name{name.data(), NextZoneName(minutes_east, name)};
   for (const SCSIDISK &disk : ConfigureParams.SCSI.target) {
     if (disk.nDeviceType != SD_HARDDISK || !disk.bDiskInserted || disk.bWriteProtected) {
       continue;
     }
     TextLine line;
-    line << ZoneWriteWords(WriteZone(disk, applied, std::span<const std::byte>{file}.first(bytes))) << static_cast<const char *>(disk.szImageName);
+    line << ZoneChangeWords(SetZone(disk, applied, zone_name, std::span<const std::byte>{file}.first(bytes))) << static_cast<const char *>(disk.szImageName);
     prvsly_log(line.CString());
   }
 }

@@ -7,7 +7,8 @@
 // a regular file, a file that is empty or larger than a block, a deleted
 // entry of the same name, symbolic links on the way and at the end (with the
 // target in the inode or in a block, absolute or relative, a loop, a link to
-// nothing), and images with no label, a label with no root partition, no UFS,
+// nothing), a name pointed at another file through a fast link or a hard
+// link with the files' contents and counts checked, and images with no label, a label with no root partition, no UFS,
 // or that end too soon.
 //
 //   make -f scripts/build/host_tests.mk test
@@ -35,6 +36,9 @@ namespace {
 
 using prvsly::StoreBigEndian;
 using prvsly::next::FindNextFile;
+using prvsly::next::PointNextName;
+using prvsly::next::PutTestLinkCount;
+using prvsly::next::TestLinkCount;
 using prvsly::next::MemoryNextImage;
 using prvsly::next::PutTestBlockLink;
 using prvsly::next::PutTestDirectory;
@@ -184,6 +188,74 @@ void TestLinks() {
   Check(!FindNextFile(image, "/etc"), kName, "a link to a directory is not a file");
 }
 
+/**
+ * @brief The test image's bytes, to compare a whole image before and after.
+ * @param image The image.
+ * @return A copy of them.
+ */
+std::vector<std::byte> Copy(MemoryNextImage &image) { return {image.Bytes().begin(), image.Bytes().end()}; }
+
+/**
+ * @brief Whether the contents of `localtime` and `later` are as the test image has them.
+ * @param before The image's bytes before.
+ * @param image The image now.
+ * @return `true` if both files' blocks are byte for byte as before.
+ */
+bool ContentsKept(const std::vector<std::byte> &before, MemoryNextImage &image) {
+  const auto same = [&](std::uint32_t fragment) {
+    const auto place = static_cast<std::ptrdiff_t>(TestFragmentPlace(fragment));
+    return std::ranges::equal(std::span{before}.subspan(static_cast<std::size_t>(place), kTestBlockBytes),
+                              image.Bytes().subspan(static_cast<std::size_t>(place), kTestBlockBytes));
+  };
+  return same(kLocaltimeFragment) && same(kLaterGroupFragment);
+}
+
+void TestPointFastLink() {
+  MemoryNextImage image;
+  PutFileSystem(image);
+  const std::vector<std::byte> before = Copy(image);
+  Check(PointNextName(image, "/private/etc/zone", "/etc/later"), kName, "a fast link is pointed at another file");
+  const auto now = FindNextFile(image, "/private/etc/zone");
+  Check(now.has_value() && now->offset == TestFragmentPlace(kLaterGroupFragment), kName, "and leads to it");
+  Check(ContentsKept(before, image), kName, "and no file's contents change, neither the old target's nor the new one's");
+  Check(PointNextName(image, "/private/etc/zone", "/private/etc/localtime") && FindNextFile(image, "/private/etc/zone")->offset == LocaltimeOffset(),
+        kName, "a longer target than before replaces the shorter one");
+}
+
+void TestPointHardLink() {
+  MemoryNextImage image;
+  PutFileSystem(image);
+  PutTestLinkCount(image, kLocaltimeInode, 2);
+  PutTestLinkCount(image, kLaterGroupInode, 1);
+  const std::vector<std::byte> before = Copy(image);
+  Check(PointNextName(image, "/private/etc/localtime", "/etc/later"), kName, "a hard link is pointed at another file");
+  const auto now = FindNextFile(image, "/private/etc/localtime");
+  Check(now.has_value() && now->offset == TestFragmentPlace(kLaterGroupFragment), kName, "and leads to it");
+  Check(TestLinkCount(image, kLocaltimeInode) == 1 && TestLinkCount(image, kLaterGroupInode) == 2, kName,
+        "the old file is named once less, the new one once more");
+  Check(ContentsKept(before, image) && FindNextFile(image, "/private/etc/localtime.x")->offset == LocaltimeOffset(), kName,
+        "no file's contents change, and the old file's other name still leads to it");
+  Check(PointNextName(image, "/private/etc/localtime", "/private/etc/later") && TestLinkCount(image, kLaterGroupInode) == 2, kName,
+        "a name already leading to the file stays as it is");
+}
+
+void TestPointRefused() {
+  MemoryNextImage image;
+  PutFileSystem(image);
+  PutTestLinkCount(image, kLocaltimeInode, 1);
+  const std::vector<std::byte> before = Copy(image);
+  Check(!PointNextName(image, "/private/etc/zone", "/private/etc/missing"), kName, "a target that isn't there is refused");
+  Check(!PointNextName(image, "/private/etc/zone", "/private/etc"), kName, "so is a target that is a directory");
+  Check(!PointNextName(image, "/private/etc/zone", "/private" + std::string(60, '/') + "etc/localtime"), kName,
+        "and a target path longer than a fast link holds, though it leads to a file");
+  Check(!PointNextName(image, "/private/etc/block", "/private/etc/later"), kName, "a link with its target in a block is not changed");
+  Check(!PointNextName(image, "/private/etc", "/private/etc/later") && !PointNextName(image, "/", "/private/etc/later"), kName,
+        "a directory or the root is not pointed elsewhere");
+  Check(!PointNextName(image, "/private/etc/missing", "/private/etc/later"), kName, "nor is a name that isn't there made");
+  Check(!PointNextName(image, "/private/etc/later", "/private/etc/localtime"), kName, "a file whose count of names is 0 is not counted below it");
+  Check(std::ranges::equal(before, image.Bytes()), kName, "and none of these changes a byte");
+}
+
 void TestBadImages() {
   MemoryNextImage blank;
   Check(!FindNextFile(blank, "/private/etc/localtime"), kName, "an image of zeros has no label");
@@ -217,6 +289,9 @@ int main() {
   TestFinds();
   TestNotFound();
   TestLinks();
+  TestPointFastLink();
+  TestPointHardLink();
+  TestPointRefused();
   TestBadImages();
   return prvsly::test::Finish();
 }

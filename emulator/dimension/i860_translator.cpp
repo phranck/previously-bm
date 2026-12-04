@@ -729,7 +729,7 @@ private:
    * @param source The host register with the bits, its `w` or `x` view; it keeps them.
    * @param pc The instruction's address, the writer a snapshot names.
    */
-  void StoreFloatBits(std::uint32_t number, bool wide, A64Register source, std::uint32_t pc) {
+  void StoreFloatBits(std::uint32_t number, bool wide, A64Register source, std::uint32_t pc) {  // NOLINT(bugprone-easily-swappable-parameters): the register, its width, the bits, then the writer, as `set_fregval_*()` and `NoteFloatWrite()` take them.
     if (wide ? number == kZeroPair : number < kFirstWrittenFloat) {
       if (wide) {
         m_Code->StoreDouble(kA64Zero, kFields, DoubleOffset(number));

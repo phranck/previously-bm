@@ -454,7 +454,7 @@ private:
   /// The dual-instruction mode's no-op, `d.fnop`: `0xb0000200`, which keeps the mode on where it is on (`MarkDualInstruction()`).
   static constexpr std::uint32_t kDualNop = 0xb0000200U;
   /// The D bit of a floating-point instruction, which asks for the dual-instruction mode: bit 9, `0x200` (`HasDualBit()`).
-  static constexpr std::uint32_t kDualBit = 1U << 9;
+  static constexpr std::uint32_t kDualBit = 0x200U;
   /// The address the i860 starts at after a reset and enters at every trap: `0xffffff00`, the last 256 bytes of its address space. `reset_i860()` and `HandleTrap()` set `m_pc` to it.
   static constexpr std::uint32_t kTrapVector = 0xffffff00U;
   /// The bits of a shift count the i860 uses: the low five, `0x1f`, as section 7.8 of Intel's i860 Programmer's Reference Manual takes shift counts modulo 32. `insn_shl()`, `insn_shr()`, `insn_shra()` and their constant forms mask their count with it, so no count of 32 or more and no negative constant reaches the C++ shift.

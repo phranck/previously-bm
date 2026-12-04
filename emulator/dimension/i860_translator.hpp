@@ -13,9 +13,11 @@
  * end does not go on (`NdI860::RunBatches()`), counts itself in
  * `m_CyclesRun`, writes its entry in `m_PairHistory` and executes its instructions. The integer instructions the
  * NeXTdimension ROM's memory test runs most (`addu`, `subu`, `subs`, `shl`, `and`, `or`, `orh`, with and without a
- * constant) and its branches that take no delay slot (`bte`, `btne`, `bc`, `bnc`) are translated inline. Every other
- * instruction, a floating-point one without its D bit among them, calls the handler of its decoded pair, the function
- * the interpreter calls. A set trap or branch after a call ends the cycle in `NdI860::TranslatedCycleEnds()`, as
+ * constant) and its branches that take no delay slot (`bte`, `btne`, `bc`, `bnc`) are translated inline, and so are
+ * `fiadd` and `fisub`, the floating-point instructions NeXTSTEP runs most outside the dual-instruction mode, in `.ss`
+ * and `.dd`, scalar and pipelined, where every register lies whole in the register file. Every other instruction, the
+ * other floating-point ones without their D bit among them, calls the handler of its decoded pair, the function the
+ * interpreter calls. A set trap or branch after a call ends the cycle in `NdI860::TranslatedCycleEnds()`, as
  * `StepPair()` ends it, and the block returns. A branch to a cycle of the same block continues there, so a loop runs
  * within its block until the batch's cycles are used up. In the cycle that ends a block, a taken branch leaves it as
  * the fall-through path does, since the other instruction may have set PSR.KNF or PSR.IM.

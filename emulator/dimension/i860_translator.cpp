@@ -3,8 +3,8 @@
  * @brief How `I860Translator` forms a block, writes its AArch64 code and runs it: see `i860_translator.hpp`.
  *
  * A block's code keeps what it reaches in the callee-saved registers `x19` to `x28` (`Context`) and works in the
- * scratch registers `w9` to `w14` and `x16`, which every handler call may change. It keeps no i860 register in a host
- * register: each instruction loads its sources from `m_iregs` and stores its result there, so a handler finds every
+ * scratch registers `x9` to `x16`, which every handler call may change. It keeps no i860 register in a host register:
+ * each instruction loads its sources from `m_iregs` or `m_frg` and stores its result there, so a handler finds every
  * register where the interpreter keeps it.
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -58,7 +58,9 @@ constexpr A64Register kControl = 12;
 constexpr A64Register kCcBit = 13;
 /// `w14`: the new EPSR.OF.
 constexpr A64Register kOfBit = 14;
-/// `x16`: the function a call goes to.
+/// `x15`: the result the graphics pipeline hands on to a pipelined `fiadd` or `fisub`'s destination.
+constexpr A64Register kHandedOn = 15;
+/// `x16`: the function a call goes to, and the address of a floating-point register's writer (`m_FloatWrites`).
 constexpr A64Register kCallee = 16;
 /// `x0`: a call's first argument, and the block's `Context`.
 constexpr A64Register kArgument0 = 0;
@@ -136,6 +138,7 @@ enum Opcode : std::uint32_t {  // NOLINT(cppcoreguidelines-use-enum-class): its 
   kOpUnknown06 = 0x06,             ///< An opcode the i860 lacks, which traps.
   kOpStoreControl = 0x0E,          ///< `st.c`, which may change the PSR, `dirbase` and the instruction cache.
   kOpBranchIndirect = 0x10,        ///< `bri`.
+  kOpFloating = 0x12,              ///< The floating-point escape, whose low seven bits name the instruction (`kFloatOpcodeMask`).
   kOpTrap = 0x11,                  ///< `trap`.
   kOpCoreEscape = 0x13,            ///< The core escape: `calli`, `intovr`, `lock`, `unlock`.
   kOpBranchNotEqual = 0x14,        ///< `btne isrc1, isrc2, sbroff`.
@@ -170,15 +173,65 @@ enum Opcode : std::uint32_t {  // NOLINT(cppcoreguidelines-use-enum-class): its 
 
 /** @brief How the code executes an instruction. */
 enum class Treatment : std::uint8_t {
-  kCall,    ///< It calls the instruction's handler, after which the cycle goes on.
-  kEnding,  ///< It calls the handler, and the block ends after the cycle: the handler may leave the fall-through path or change what the block assumes.
-  kInline,  ///< Integer arithmetic, written out.
-  kBranch,  ///< A branch without a delay slot, written out; it ends its cycle.
+  kCall,          ///< It calls the instruction's handler, after which the cycle goes on.
+  kEnding,        ///< It calls the handler, and the block ends after the cycle: the handler may leave the fall-through path or change what the block assumes.
+  kInline,        ///< Integer arithmetic, written out.
+  kBranch,        ///< A branch without a delay slot, written out; it ends its cycle.
+  kFloatInteger,  ///< `fiadd` or `fisub` in a form `IsInlineFloatInteger()` accepts, written out.
 };
+
+/// The bits of a floating-point instruction that name it within the escape: the low seven, `0x7f`.
+constexpr std::uint32_t kFloatOpcodeMask = 0x7FU;
+/// `fiadd` and `pfiadd` in either precision, by those bits: `0x49`.
+constexpr std::uint32_t kFloatIntegerAdd = 0x49U;
+/// `fisub` and `pfisub`, by those bits: `0x4d`, `kFloatIntegerAdd` with `kFloatIntegerSubtractBit`.
+constexpr std::uint32_t kFloatIntegerSubtract = 0x4DU;
+/// The bit that makes `fiadd` `fisub`: `0x4`, which subtracts `fsrc2` from `fsrc1`.
+constexpr std::uint32_t kFloatIntegerSubtractBit = 0x4U;
+/// The source precision bit S and the result precision bit R: `0x180`, both set for `.dd` and both clear for `.ss`.
+constexpr std::uint32_t kFloatPrecisionBits = 0x180U;
+/// The P bit, which makes an instruction the pipelined form: `0x400`.
+constexpr std::uint32_t kFloatPipelinedBit = 0x400U;
+/// FSR.IRP, the graphics pipeline's result precision that a pipelined `fiadd` or `fisub` copies into `fsr`: bit `27`.
+constexpr std::uint32_t kFsrIrpBit = 27;
+/// The number of the last floating-point register, from which the register file counts down (`NdI860::m_frg`): `31`.
+constexpr std::uint32_t kLastFloatRegister = 31;
+/// The single-precision registers that always read `0` and take no write: `f0` and `f1`, so those below `2`.
+constexpr std::uint32_t kFirstWrittenFloat = 2;
+/// The double pair of `f0` and `f1`, which always reads `0` and takes no write: `0`.
+constexpr std::uint32_t kZeroPair = 0;
+
+/**
+ * @brief Whether the code writes a floating-point instruction out: `fiadd` or `fisub`, `.ss` or `.dd`, scalar or
+ *        pipelined, where every register lies whole in the register file.
+ *
+ * A `.dd` takes even registers only, and a pipelined form an even destination, which the graphics pipeline may write in
+ * either precision. Every other form, `.sd` and `.ds` among them, calls its handler.
+ *
+ * @param word The instruction, its primary opcode the floating-point escape.
+ * @return `true` where the code writes it out.
+ */
+bool IsInlineFloatInteger(std::uint32_t word) {
+  const std::uint32_t opcode = word & kFloatOpcodeMask;
+  if (opcode != kFloatIntegerAdd && opcode != kFloatIntegerSubtract) {
+    return false;
+  }
+  const std::uint32_t precision = word & kFloatPrecisionBits;
+  if (precision != 0 && precision != kFloatPrecisionBits) {
+    return false;
+  }
+  const bool wide = precision != 0;
+  const bool pipelined = (word & kFloatPipelinedBit) != 0;
+  constexpr std::uint32_t kOddRegister = 1;
+  const auto even = [word](unsigned shift) { return ((word >> shift) & kOddRegister) == 0; };
+  return (!wide || (even(kSource1Shift) && even(kSource2Shift))) && (!(wide || pipelined) || even(kDestinationShift));
+}
 
 /** @brief How an instruction is executed, by its primary opcode. @param word The instruction. @return Its treatment. */
 Treatment TreatmentOf(std::uint32_t word) {
   switch ((word >> kOpcodeShift) & kOpcodeMask) {
+    case kOpFloating:
+      return IsInlineFloatInteger(word) ? Treatment::kFloatInteger : Treatment::kCall;
     case kOpAddUnsigned:
     case kOpAddUnsignedConst:
     case kOpSubtractUnsigned:
@@ -260,6 +313,11 @@ struct Layout {
   std::uint32_t batch_end = 0;        ///< `m_BatchEnd`, a double word.
   std::uint32_t round_end = 0;        ///< `m_RoundEnd`, a double word.
   std::uint32_t batch_cycles = 0;     ///< `m_BatchCycles`, a double word.
+  std::uint32_t float_file = 0;       ///< `m_frg`, the floating-point register file, aligned as a double word.
+  std::uint32_t fsr = 0;              ///< `m_cregs[CR_FSR]`.
+  std::uint32_t graphics_value = 0;   ///< `m_G.val`, a double word.
+  std::uint32_t graphics_double = 0;  ///< `m_G.stat.irp`, a byte.
+  std::uintptr_t float_writes = 0;    ///< The address of `m_FloatWrites`, which lies beyond the reach of an offset.
 };
 
 /** @brief One instruction of a cycle. */
@@ -474,6 +532,9 @@ private:
         case Treatment::kBranch:
           WriteBranch(instruction, m_EndsAfter && index + 1 == m_Cycles->size());
           break;
+        case Treatment::kFloatInteger:
+          WriteFloatInteger(instruction);
+          break;
         case Treatment::kCall:
         case Treatment::kEnding:
           WriteCall(instruction);
@@ -636,6 +697,122 @@ private:
     }
   }
 
+  /** @brief The offset of a single-precision register from `m_iregs`, as `get_fregval_s()` finds it. @param number The register, `0` to `31`. @return The offset. */
+  [[nodiscard]] std::uint32_t SingleOffset(std::uint32_t number) const {
+    return m_Layout.float_file + ((kLastFloatRegister - number) * static_cast<std::uint32_t>(sizeof(std::uint32_t)));
+  }
+
+  /** @brief The offset of a double-precision pair from `m_iregs`, as `get_fregval_d()` finds it. @param number The pair's even number, `0` to `30`. @return The offset, a multiple of eight. */
+  [[nodiscard]] std::uint32_t DoubleOffset(std::uint32_t number) const { return SingleOffset(number + 1); }
+
+  /**
+   * @brief Loads a floating-point register's bits into a host register, in the host's byte order.
+   * @param target The host register: its `w` view for a single, its `x` view for a double.
+   * @param number The register, or the double pair's even number.
+   * @param wide Whether it is a double pair.
+   */
+  void LoadFloatBits(A64Register target, std::uint32_t number, bool wide) {
+    if (wide) {
+      m_Code->LoadDouble(target, kFields, DoubleOffset(number));
+      m_Code->ReverseBytes64(target, target);
+    } else {
+      m_Code->LoadWord(target, kFields, SingleOffset(number));
+      m_Code->ReverseBytes32(target, target);
+    }
+  }
+
+  /**
+   * @brief Writes bits into a floating-point register as `set_fregval_s()` or `set_fregval_d()` does: zeros into `f0`
+   *        and `f1`, and otherwise the bits, most significant byte first, with the writer noted (`NoteFloatWrite()`).
+   * @param number The register, or the double pair's even number.
+   * @param wide Whether it is a double pair.
+   * @param source The host register with the bits, its `w` or `x` view; it keeps them.
+   * @param pc The instruction's address, the writer a snapshot names.
+   */
+  void StoreFloatBits(std::uint32_t number, bool wide, A64Register source, std::uint32_t pc) {
+    if (wide ? number == kZeroPair : number < kFirstWrittenFloat) {
+      if (wide) {
+        m_Code->StoreDouble(kA64Zero, kFields, DoubleOffset(number));
+      } else {
+        m_Code->StoreWord(kA64Zero, kFields, SingleOffset(number));
+      }
+      return;
+    }
+    if (wide) {
+      m_Code->ReverseBytes64(kFirst, source);
+      m_Code->StoreDouble(kFirst, kFields, DoubleOffset(number));
+    } else {
+      m_Code->ReverseBytes32(kFirst, source);
+      m_Code->StoreWord(kFirst, kFields, SingleOffset(number));
+    }
+    // NoteFloatWrite(): the instruction's address and the cycle count `Flush()` would store, for each register.
+    m_Code->MoveConstant64(kCallee, m_Layout.float_writes + (number * sizeof(I860FloatWrite)));
+    m_Code->MoveConstant32(kFirst, pc);
+    m_Code->AddRegister64(kSecond, kPairs, kCyclesOffset);
+    const std::uint32_t count = wide ? 2 : 1;
+    for (std::uint32_t entry = 0; entry < count; ++entry) {
+      const auto at = static_cast<std::uint32_t>(entry * sizeof(I860FloatWrite));
+      m_Code->StoreWord(kFirst, kCallee, at + static_cast<std::uint32_t>(offsetof(I860FloatWrite, address)));
+      m_Code->StoreDouble(kSecond, kCallee, at + static_cast<std::uint32_t>(offsetof(I860FloatWrite, cycle)));
+    }
+  }
+
+  /**
+   * @brief Writes `fiadd` or `fisub` out, as `insn_fiadd_sub()` executes it: an effect counted as `decode_escape()`
+   *        counts it, the sum or difference of the registers' bits as integers, and for the scalar form the result into
+   *        `fdest`. The pipelined form copies its precision into FSR.IRP, writes `fdest` from the graphics pipeline in
+   *        the precision the stage holds, and puts its result into the stage.
+   * @param slot The instruction, one `IsInlineFloatInteger()` accepts.
+   */
+  void WriteFloatInteger(const Slot &slot) {
+    const std::uint32_t word = slot.word;
+    const bool wide = (word & kFloatPrecisionBits) != 0;
+    const bool pipelined = (word & kFloatPipelinedBit) != 0;
+    const std::uint32_t destination = (word >> kDestinationShift) & kRegisterMask;
+    m_Code->LoadDouble(kFirst, kFields, m_Layout.effects);
+    m_Code->AddImmediate64(kFirst, kFirst, 1);
+    m_Code->StoreDouble(kFirst, kFields, m_Layout.effects);
+    LoadFloatBits(kFirst, (word >> kSource1Shift) & kRegisterMask, wide);
+    LoadFloatBits(kSecond, (word >> kSource2Shift) & kRegisterMask, wide);
+    const bool subtract = (word & kFloatIntegerSubtractBit) != 0;
+    if (wide) {
+      if (subtract) {
+        m_Code->SubtractRegister64(kResult, kFirst, kSecond);
+      } else {
+        m_Code->AddRegister64(kResult, kFirst, kSecond);
+      }
+    } else if (subtract) {
+      m_Code->Subtract32(kResult, kFirst, kSecond);
+    } else {
+      m_Code->AddShifted32(kResult, kFirst, kSecond, 0);
+    }
+    if (!pipelined) {
+      StoreFloatBits(destination, wide, kResult, slot.pc);
+      return;
+    }
+    m_Code->MoveConstant32(kCcBit, wide ? 1U : 0U);
+    WriteControlBit(m_Layout.fsr, kCcBit, kFsrIrpBit);
+    const A64Label handed_double = m_Code->NewLabel();
+    const A64Label handed_on = m_Code->NewLabel();
+    m_Code->LoadByte(kControl, kFields, m_Layout.graphics_double);
+    m_Code->BranchIfNotZero32(kControl, handed_double);
+    m_Code->LoadWord(kHandedOn, kFields, m_Layout.graphics_value);
+    StoreFloatBits(destination, false, kHandedOn, slot.pc);
+    m_Code->Branch(handed_on);
+    m_Code->Bind(handed_double);
+    m_Code->LoadDouble(kHandedOn, kFields, m_Layout.graphics_value);
+    StoreFloatBits(destination, true, kHandedOn, slot.pc);
+    m_Code->Bind(handed_on);
+    // A single result leaves the stage's other four bytes as they are, as `m_G.val.s` does.
+    if (wide) {
+      m_Code->StoreDouble(kResult, kFields, m_Layout.graphics_value);
+    } else {
+      m_Code->StoreWord(kResult, kFields, m_Layout.graphics_value);
+    }
+    m_Code->MoveConstant32(kControl, wide ? 1U : 0U);
+    m_Code->StoreByte(kControl, kFields, m_Layout.graphics_double);
+  }
+
   /**
    * @brief Writes a call of an instruction's handler, as `StepPair<true>()` makes it: the counters and `m_pc` stored
    *        first, the cycle ended in `NdI860::TranslatedCycleEnds()` where the handler set a trap or the PC, and the
@@ -788,7 +965,14 @@ bool I860Translator::Translate(NdI860 &core, std::size_t key) {
       .batch_end = double_offset(&core.m_BatchEnd),
       .round_end = double_offset(&core.m_RoundEnd),
       .batch_cycles = double_offset(&core.m_BatchCycles),
+      .float_file = double_offset(&core.m_frg[0]),
+      .fsr = offset(&core.m_cregs[NdI860::CR_FSR], kLargestWordOffset),
+      .graphics_value = double_offset(&core.m_G.val),
+      .graphics_double = offset(&core.m_G.stat.irp, kLargestByteOffset),
+      .float_writes = reinterpret_cast<std::uintptr_t>(core.m_FloatWrites.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the code writes the entries at their address.
   };
+  // The last single-precision register's word lies in reach as well.
+  reachable = reachable && layout.float_file + (kLastFloatRegister * sizeof(std::uint32_t)) <= kLargestWordOffset;
   if (!reachable) {
     return false;
   }

@@ -10,7 +10,8 @@
 // panel only on a board with a fan connector, an entry cleared, a
 // list's chosen row taken again, the questions, Restart NeXT's, Eject's and
 // Set Password...'s, whose Return presses nothing and whose Escape is the
-// safe answer, a click on an entry, a control
+// safe answer, the time zone's pop-up list by keys and by the pointer and its
+// map, a click on an entry, a control
 // or a question's button, several panels open at once with the front one the
 // key window whose entry the menu selects, closed by Escape or their close
 // buttons, F10 between the key window and the menu, Write Protected withheld from the disk the NeXT starts from, a
@@ -24,6 +25,7 @@
 #include "interface/f12/menu_input.hpp"
 
 #include "core/input/usages.h"
+#include "core/network/time_zone_table.hpp"
 #include "core/network/wifi_config.hpp"
 #include "core/network/wifi_scan.hpp"
 #include "core/next/next_blanks.hpp"
@@ -291,15 +293,7 @@ void TestEntries() {
   OpenEntry(input, kNetwork);
   Check(input.Focused()->setting == f12::Setting::Connection, kName, "the Network panel focuses the connection first");
   Press(input, PRVSLY_USAGE_TAB);
-  Check(input.Focused()->setting == f12::Setting::TimeZone && ChangedOf(Press(input, PRVSLY_USAGE_RIGHT), f12::Setting::TimeZone),
-        kName, "Tab goes from the connection to the time zone, which the arrows step");
-  Press(input, PRVSLY_USAGE_TAB);
-  const bool zone_applied = values.On(f12::Setting::TimeZoneNextstep);
-  Check(input.Focused()->setting == f12::Setting::TimeZoneNextstep && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::TimeZoneNextstep) &&
-            values.On(f12::Setting::TimeZoneNextstep) != zone_applied,
-        kName, "Tab goes on to Apply to NeXTSTEP, which Space turns over");
-  Press(input, PRVSLY_USAGE_TAB);
-  Check(Press(input, PRVSLY_USAGE_DOWN).kind == f12::Outcome::Kind::None && Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None,
+  Check(input.Focused()->setting == f12::Setting::WifiNetwork && Press(input, PRVSLY_USAGE_DOWN).kind == f12::Outcome::Kind::None && Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None,
         kName, "an empty list of networks takes no arrow and no Return");
   values.SetRows(f12::Setting::WifiNetwork, 3);
   Check(ChangedOf(Press(input, PRVSLY_USAGE_DOWN), f12::Setting::WifiNetwork), kName, "a filled one does");
@@ -327,6 +321,18 @@ void TestEntries() {
   }
   Check(input.Focused()->setting == f12::Setting::WifiCountry && values.Text(f12::Setting::WifiCountry).size() == prvsly::kWifiCountryBytes,
         kName, "Return goes on to the country, which takes two letters");
+  Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->action == f12::Action::ScanWifi, kName, "Tab goes on over the password to Scan");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::TimeZone && Press(input, PRVSLY_USAGE_DOWN).kind == f12::Outcome::Kind::Moved &&
+            input.PopUp() == input.Focused() && Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Moved && input.PopUp() == nullptr,
+        kName, "and from Wi-Fi to the time zone under it, whose list the down arrow brings up and Escape takes away");
+  Press(input, PRVSLY_USAGE_TAB);
+  const bool zone_applied = values.On(f12::Setting::TimeZoneNextstep);
+  Check(input.Focused()->setting == f12::Setting::TimeZoneNextstep && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::TimeZoneNextstep) &&
+            values.On(f12::Setting::TimeZoneNextstep) != zone_applied,
+        kName, "Tab goes on to Apply to NeXTSTEP, which Space turns over");
 }
 
 /** @brief Administration... opens its panel, whose switches and entries Tab walks in the mockup's order. */
@@ -1032,7 +1038,7 @@ void TestDrag() {
   Check(input.Drag(On(f12::PanelId::Machine, f12::Setting::MouseSpeed, 2)).kind == f12::Outcome::Kind::None && input.Drag({}).kind == f12::Outcome::Kind::None &&
             input.Drag(On(f12::PanelId::Machine, f12::Setting::Memory, -1)).kind == f12::Outcome::Kind::None && mouse != nullptr,
         kName, "it moves no other control, and a pointer on no step leaves the knob");
-  input.Release();
+  input.Release({});
   Check(input.Dragging() == nullptr && input.Drag(On(f12::PanelId::Machine, f12::Setting::Memory, 4)).kind == f12::Outcome::Kind::None &&
             values.Choice(f12::Setting::Memory) == 0,
         kName, "letting go ends the drag");
@@ -1041,6 +1047,82 @@ void TestDrag() {
   static_cast<void>(input.Click(On(f12::PanelId::Machine, f12::Setting::Memory, 2)));
   input.Open();
   Check(input.Dragging() == nullptr, kName, "and the menu opened again starts without one");
+}
+
+/**
+ * @brief A target on a row of the pop-up list that is up.
+ * @param row The row, from `0`; `-1` for a pixel off the list.
+ * @return The target.
+ */
+f12::Target OnRow(int row) { return {.kind = f12::Target::Kind::PopUpRow, .option = row}; }
+
+/** @brief The time zone's pop-up list by the keyboard, by a press held over it, by a click once it is up, and the map's click. */
+void TestPopUp() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kNetwork);
+  const f12::Control *zone = f12::ControlOf(f12::PanelId::Network, f12::Setting::TimeZone);
+  for (std::size_t tab = 0; tab < f12::kMaxFocusable && input.Focused() != zone; ++tab) {
+    Press(input, PRVSLY_USAGE_TAB);
+  }
+  const auto last = static_cast<int>(prvsly::kNamedZones.size()) - 1;
+  constexpr int kChosen = 13;
+  values.SetChoice(f12::Setting::TimeZone, kChosen);
+  Check(input.Focused() == zone && Press(input, PRVSLY_USAGE_SPACE).kind == f12::Outcome::Kind::Moved && input.PopUp() == zone &&
+            input.PopUpLit() == std::size_t{kChosen},
+        kName, "Space brings the list up with the chosen city lit");
+  Press(input, PRVSLY_USAGE_DOWN);
+  const std::optional<std::size_t> below = input.PopUpLit();
+  Press(input, PRVSLY_USAGE_UP);
+  Press(input, PRVSLY_USAGE_UP);
+  Check(below == std::size_t{kChosen + 1} && input.PopUpLit() == std::size_t{kChosen - 1}, kName, "the arrows light the row below and above");
+  Press(input, PRVSLY_USAGE_END);
+  const std::optional<std::size_t> end = input.PopUpLit();
+  Press(input, PRVSLY_USAGE_DOWN);
+  Check(end == static_cast<std::size_t>(last) && input.PopUpLit() == std::size_t{0}, kName, "End lights the last row, and down from it comes round to the first");
+  Press(input, PRVSLY_USAGE_UP);
+  Check(input.PopUpLit() == static_cast<std::size_t>(last), kName, "and up from the first to the last");
+  Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Moved && input.PopUp() == nullptr &&
+            values.Choice(f12::Setting::TimeZone) == kChosen,
+        kName, "Escape takes the list away and chooses nothing");
+  Press(input, PRVSLY_USAGE_RETURN);
+  Press(input, PRVSLY_USAGE_HOME);
+  Check(ChangedOf(Press(input, PRVSLY_USAGE_RETURN), f12::Setting::TimeZone) && input.PopUp() == nullptr &&
+            values.Choice(f12::Setting::TimeZone) == 0,
+        kName, "Return brings it up, Home lights the first row and Return chooses it");
+  Press(input, PRVSLY_USAGE_DOWN);
+  Check(Press(input, PRVSLY_USAGE_TAB).kind == f12::Outcome::Kind::Moved && input.PopUp() == nullptr && input.Focused() == zone &&
+            values.Choice(f12::Setting::TimeZone) == 0,
+        kName, "Tab takes it away too, the focus staying on the pop-up list");
+  Press(input, PRVSLY_USAGE_DOWN);
+  Check(ChangedOf(input.Click(OnRow(3)), f12::Setting::TimeZone) && values.Choice(f12::Setting::TimeZone) == 3 && input.PopUp() == nullptr,
+        kName, "a click on a row of a list the keyboard brought up chooses it");
+  Press(input, PRVSLY_USAGE_DOWN);
+  Check(input.Click(OnRow(-1)).kind == f12::Outcome::Kind::Moved && input.PopUp() == nullptr && values.Choice(f12::Setting::TimeZone) == 3,
+        kName, "and one off it takes it away");
+
+  Check(input.Click(On(f12::PanelId::Network, f12::Setting::TimeZone, -1)).kind == f12::Outcome::Kind::Moved && input.PopUp() == zone &&
+            input.PopUpLit() == std::size_t{3},
+        kName, "a press on the button holds the list up, the chosen city lit");
+  Check(input.Drag(OnRow(5)).kind == f12::Outcome::Kind::Moved && input.PopUpLit() == std::size_t{5} &&
+            input.Drag(OnRow(5)).kind == f12::Outcome::Kind::None && input.Drag(OnRow(-1)).kind == f12::Outcome::Kind::Moved &&
+            !input.PopUpLit(),
+        kName, "the row under the pointer is lit as it moves, none off the list");
+  Check(ChangedOf(input.Release(OnRow(7)), f12::Setting::TimeZone) && values.Choice(f12::Setting::TimeZone) == 7 && input.PopUp() == nullptr,
+        kName, "letting go over a row chooses it");
+  static_cast<void>(input.Click(On(f12::PanelId::Network, f12::Setting::TimeZone, -1)));
+  Check(input.Release(OnRow(-1)).kind == f12::Outcome::Kind::Moved && input.PopUp() == nullptr && values.Choice(f12::Setting::TimeZone) == 7,
+        kName, "letting go off the list chooses nothing");
+
+  Check(ChangedOf(input.Click(On(f12::PanelId::Network, f12::Setting::TimeZone, static_cast<int>(prvsly::kUtcZone))), f12::Setting::TimeZone) &&
+            values.Choice(f12::Setting::TimeZone) == static_cast<int>(prvsly::kUtcZone) && input.PopUp() == nullptr,
+        kName, "a click on the map chooses the zone it picks, with no list");
+  values.ClearChoice(f12::Setting::TimeZone);
+  Press(input, PRVSLY_USAGE_DOWN);
+  Check(input.PopUpLit() == std::size_t{0}, kName, "an older fixed zone, no city chosen, lights the first row");
+  Press(input, PRVSLY_USAGE_ESCAPE);
+  Check(values.Choice(f12::Setting::TimeZone) == f12::kNoChoice, kName, "and Escape leaves it as it was");
 }
 
 void TestOffered() {
@@ -1108,6 +1190,7 @@ int main() {
   TestMenuFocusKey();
   TestStartDiskProtection();
   TestDrag();
+  TestPopUp();
   TestChooserKeys();
   TestChooserButtons();
   TestChooserClicks();

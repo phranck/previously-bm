@@ -181,6 +181,10 @@ $(OBJS): | $(PREVIOUS_HEADERS_MADE)
 # not zlib's.
 $(OBJ)/core/png/%.o: CPPFLAGS += -isystem $(ZLIB)
 
+# NeXTSTEP's zone files are checked with zlib's CRC-32 before its localtime
+# is pointed at one (core/next/next_zone.cpp), for the same reason.
+$(OBJ)/core/next/%.o: CPPFLAGS += -isystem $(ZLIB)
+
 # The disk systems' archives are read with the LZMA SDK's decoder and checked
 # with zlib's CRC-32, both in Previous's library; their headers are included
 # as a system's for the same reason (interface/admin-setup/).

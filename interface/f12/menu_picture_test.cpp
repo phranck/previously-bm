@@ -11,7 +11,8 @@
 // on Cancel first, a disabled button and Write Protected disabled for the
 // disk the NeXT starts from, the shelf of boards with the processor each has
 // and the models the chosen one doesn't come in disabled, the keyboard's
-// ring round a button and the time zone, a reading cut where its field ends, the drawing
+// ring round a button and the time zone's pop-up list, the map's band of the
+// zone chosen and of an older fixed offset, the list of cities up, a reading cut where its field ends, the drawing
 // of the board in the Info panel's portrait, its cores' rows of lamps and
 // the load's chart, Choose ROM...'s panel with the
 // card's ROMs and the machine's picture, a message on the desk alone, the
@@ -34,9 +35,11 @@
 #include "interface/f12/menu_layout.hpp"
 #include "interface/f12/panel_place.hpp"
 #include "interface/f12/test_layout.hpp"
+#include "interface/f12/zone_map.hpp"
 
 #include "core/input/usages.h"
 #include "core/memory/span_at.hpp"
+#include "core/network/time_zone_table.hpp"
 #include "core/next/next_choices.hpp"
 #include "core/next/next_folder.hpp"
 #include "core/testing/check.hpp"
@@ -727,16 +730,59 @@ void TestSliderFigures() {
   Check(figure.width > 0 && inked, kName, "a slider's figure stands at the left of its column, right after the slider");
 }
 
+/**
+ * @brief The columns of the Network panel's map a band covers, the map's
+ *        whole height.
+ * @param band The band; one past the map's right end is cut there.
+ * @return Its box in the mockup's picture.
+ */
+f12::Box BandBox(f12::MapBand band) {
+  const f12::PanelLayout &network = f12::LayoutOf(f12::PanelId::Network);
+  const f12::Box map = std::ranges::find_if(network.parts, [](const f12::Part &part) { return part.kind == f12::PartKind::Map; })->inner;
+  const float width = std::min(static_cast<float>(band.width), map.width - static_cast<float>(band.left));
+  return {.left = map.left + static_cast<float>(band.left), .top = map.top, .width = width, .height = map.height};
+}
+
 void TestTimeZone() {
+  // Berlin and Honolulu, an hour east of UTC and ten west, whose bands lie
+  // apart from each other and from UTC's.
+  constexpr std::size_t kBerlin = 13;
+  constexpr std::size_t kHonolulu = 1;
+  constexpr int kIndia = 330;
   f12::MenuValues values;
   f12::MenuInput input(values);
   input.Open();
   OpenEntry(input, kNetwork);
+  const f12::Box city = BoxOf(f12::LayoutOf(f12::PanelId::Network), f12::PartKind::PopUp, f12::Setting::TimeZone, -1);
+  values.SetChoice(f12::Setting::TimeZone, static_cast<int>(prvsly::kUtcZone));
+  const Picture utc = Draw(input, values);
+  values.SetChoice(f12::Setting::TimeZone, static_cast<int>(kBerlin));
+  const Picture berlin = Draw(input, values);
+  Check(prvsly::kNamedZones.at(kBerlin).name == "Europe/Berlin" && prvsly::kNamedZones.at(kHonolulu).name == "Pacific/Honolulu" &&
+            DifferIn(utc, berlin, BandBox(f12::ZoneBand(kBerlin))) && DifferIn(utc, berlin, BandBox(f12::ZoneBand(prvsly::kUtcZone))) &&
+            !DifferIn(utc, berlin, BandBox(f12::ZoneBand(kHonolulu))) && DifferIn(utc, berlin, city),
+        kName, "another city lights its own band instead of UTC's, leaves the others, and names itself on the pop-up list");
+  values.ClearChoice(f12::Setting::TimeZone);
+  values.SetFixedZoneMinutes(kIndia);
+  const Picture fixed = Draw(input, values);
+  Check(DifferIn(berlin, fixed, BandBox(f12::OffsetBand(kIndia))) && DifferIn(berlin, fixed, city), kName,
+        "an older fixed offset lights the hour it lies in and names itself as an offset from UTC");
   const Picture connection = Draw(input, values);
-  Press(input, PRVSLY_USAGE_TAB);
-  const Picture zone = Draw(input, values);
-  Check(DifferIn(connection, zone, Around(BoxOf(f12::LayoutOf(f12::PanelId::Network), f12::PartKind::Reading, f12::Setting::TimeZone, -1))),
-        kName, "the keyboard's ring goes round the time zone while it steps, one Tab after the connection");
+  const f12::Control *zone = f12::ControlOf(f12::PanelId::Network, f12::Setting::TimeZone);
+  for (std::size_t tab = 0; tab < f12::kMaxFocusable && input.Focused() != zone; ++tab) {
+    Press(input, PRVSLY_USAGE_TAB);
+  }
+  const Picture focused = Draw(input, values);
+  Check(input.Focused() == zone && DifferIn(connection, focused, Around(city)), kName,
+        "the keyboard's ring goes round the pop-up list once Tab reaches it");
+  values.SetChoice(f12::Setting::TimeZone, static_cast<int>(kBerlin));
+  const Picture closed = Draw(input, values);
+  Press(input, PRVSLY_USAGE_DOWN);
+  const std::optional<f12::PopUpShown> shown = f12::PopUpShownOf(input, values, {.width = f12::kPictureWidth, .height = f12::kPictureHeight});
+  const Picture open = Draw(input, values);
+  Check(shown.has_value() && DifferIn(closed, open, RectBox(shown->list)) && shown->list.top >= 0 &&
+            shown->list.top + shown->list.height <= f12::kPictureHeight,
+        kName, "the down arrow brings the list of cities up over the picture, inside it");
 }
 
 void TestLongReading() {

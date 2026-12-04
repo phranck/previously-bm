@@ -24,6 +24,7 @@
 
 #include <array>
 #include <atomic>
+#include <ctime>
 
 namespace prvsly {
 
@@ -37,9 +38,6 @@ constexpr const char *kNtpServer = "pool.ntp.org";
 constexpr const char *kTimeZoneVariable = "TZ";
 /// Seconds between two looks at whether the network is running: `1`.
 constexpr unsigned kWaitSeconds = 1;
-/// Room for the time zone's POSIX name and its NUL: `16` bytes, more than
-/// the longest name's `9`, such as `"UTC-14:00"`.
-constexpr std::size_t kTimeZoneNameBytes = 16;
 
 /// Whether the time came from NTP once (`ClockSet()`); `false` at the start. The clock's task writes it and the admin's tasks read it, so it is atomic.
 std::atomic<bool> g_ClockSet{false};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one clock's state, see above
@@ -99,6 +97,10 @@ private:
     }
     g_ClockSet.store(true);
     LogLine(kNetworkLogSource, LogNotice) << "Time set from NTP: " << seconds << " s since 1970, UTC";
+    // Circle's zone is the offset of a moment, which daylight saving moves.
+    if (!FollowTimeZone()) {
+      LogLine(kNetworkLogSource, LogWarning) << "Cannot set Circle's time zone";
+    }
     return true;
   }
 
@@ -107,13 +109,22 @@ private:
 
 }  // namespace
 
-bool SetTimeZone(int minutes_east) {
-  std::array<char, kTimeZoneNameBytes> name{};
-  if (PosixTimeZone(minutes_east, name) == 0 || _setenv_r(_REENT, kTimeZoneVariable, name.data(), 1) != 0) {
+bool FollowTimeZone() {
+  const std::time_t now = std::time(nullptr);
+  std::tm local{};
+  if (localtime_r(&now, &local) == nullptr) {
+    return false;
+  }
+  return CTimer::Get()->SetTimeZone(LocalMinutesEast(local, now)) != FALSE;
+}
+
+bool SetTimeZone(const TimeZoneSetting &zone) {
+  std::array<char, kTimeZoneRuleBytesMax> rule{};
+  if (TimeZoneRule(zone, rule) == 0 || _setenv_r(_REENT, kTimeZoneVariable, rule.data(), 1) != 0) {
     return false;
   }
   _tzset_r(_REENT);
-  return CTimer::Get()->SetTimeZone(minutes_east) != FALSE;
+  return FollowTimeZone();
 }
 
 void StartClock(CNetSubSystem *network) {

@@ -1,0 +1,351 @@
+{
+ "width": 576,
+ "height": 218,
+ "zones": [
+  {
+   "city": "Pago Pago",
+   "name": "Pacific/Pago_Pago",
+   "point": [
+    14,
+    150
+   ],
+   "band": [
+    12,
+    24
+   ]
+  },
+  {
+   "city": "Honolulu",
+   "name": "Pacific/Honolulu",
+   "point": [
+    35,
+    93
+   ],
+   "band": [
+    36,
+    24
+   ]
+  },
+  {
+   "city": "Anchorage",
+   "name": "America/Anchorage",
+   "point": [
+    48,
+    30
+   ],
+   "band": [
+    60,
+    24
+   ]
+  },
+  {
+   "city": "Los Angeles",
+   "name": "America/Los_Angeles",
+   "point": [
+    98,
+    73
+   ],
+   "band": [
+    84,
+    24
+   ]
+  },
+  {
+   "city": "Denver",
+   "name": "America/Denver",
+   "point": [
+    120,
+    64
+   ],
+   "band": [
+    108,
+    24
+   ]
+  },
+  {
+   "city": "Chicago",
+   "name": "America/Chicago",
+   "point": [
+    147,
+    60
+   ],
+   "band": [
+    132,
+    24
+   ]
+  },
+  {
+   "city": "New York",
+   "name": "America/New_York",
+   "point": [
+    169,
+    62
+   ],
+   "band": [
+    156,
+    24
+   ]
+  },
+  {
+   "city": "Santiago",
+   "name": "America/Santiago",
+   "point": [
+    174,
+    181
+   ],
+   "band": [
+    180,
+    24
+   ]
+  },
+  {
+   "city": "São Paulo",
+   "name": "America/Sao_Paulo",
+   "point": [
+    213,
+    165
+   ],
+   "band": [
+    204,
+    24
+   ]
+  },
+  {
+   "city": "South Georgia",
+   "name": "Atlantic/South_Georgia",
+   "point": [
+    229,
+    214
+   ],
+   "band": [
+    228,
+    24
+   ]
+  },
+  {
+   "city": "Azores",
+   "name": "Atlantic/Azores",
+   "point": [
+    246,
+    67
+   ],
+   "band": [
+    252,
+    24
+   ]
+  },
+  {
+   "city": "UTC",
+   "name": "Etc/UTC",
+   "point": null,
+   "band": [
+    276,
+    24
+   ]
+  },
+  {
+   "city": "London",
+   "name": "Europe/London",
+   "point": [
+    287,
+    45
+   ],
+   "band": [
+    276,
+    24
+   ]
+  },
+  {
+   "city": "Berlin",
+   "name": "Europe/Berlin",
+   "point": [
+    309,
+    43
+   ],
+   "band": [
+    300,
+    24
+   ]
+  },
+  {
+   "city": "Cairo",
+   "name": "Africa/Cairo",
+   "point": [
+    337,
+    79
+   ],
+   "band": [
+    324,
+    24
+   ]
+  },
+  {
+   "city": "Moscow",
+   "name": "Europe/Moscow",
+   "point": [
+    348,
+    38
+   ],
+   "band": [
+    348,
+    24
+   ]
+  },
+  {
+   "city": "Tehran",
+   "name": "Asia/Tehran",
+   "point": [
+    370,
+    70
+   ],
+   "band": [
+    360,
+    24
+   ]
+  },
+  {
+   "city": "Dubai",
+   "name": "Asia/Dubai",
+   "point": [
+    376,
+    87
+   ],
+   "band": [
+    372,
+    24
+   ]
+  },
+  {
+   "city": "Karachi",
+   "name": "Asia/Karachi",
+   "point": [
+    395,
+    88
+   ],
+   "band": [
+    396,
+    24
+   ]
+  },
+  {
+   "city": "Kolkata",
+   "name": "Asia/Kolkata",
+   "point": [
+    429,
+    91
+   ],
+   "band": [
+    408,
+    24
+   ]
+  },
+  {
+   "city": "Dhaka",
+   "name": "Asia/Dhaka",
+   "point": [
+    432,
+    89
+   ],
+   "band": [
+    420,
+    24
+   ]
+  },
+  {
+   "city": "Bangkok",
+   "name": "Asia/Bangkok",
+   "point": [
+    448,
+    105
+   ],
+   "band": [
+    444,
+    24
+   ]
+  },
+  {
+   "city": "Beijing",
+   "name": "Asia/Shanghai",
+   "point": [
+    474,
+    64
+   ],
+   "band": [
+    468,
+    24
+   ]
+  },
+  {
+   "city": "Tokyo",
+   "name": "Asia/Tokyo",
+   "point": [
+    511,
+    70
+   ],
+   "band": [
+    492,
+    24
+   ]
+  },
+  {
+   "city": "Sydney",
+   "name": "Australia/Sydney",
+   "point": [
+    529,
+    182
+   ],
+   "band": [
+    516,
+    24
+   ]
+  },
+  {
+   "city": "Nouméa",
+   "name": "Pacific/Noumea",
+   "point": [
+    554,
+    163
+   ],
+   "band": [
+    540,
+    24
+   ]
+  },
+  {
+   "city": "Auckland",
+   "name": "Pacific/Auckland",
+   "point": [
+    567,
+    186
+   ],
+   "band": [
+    564,
+    24
+   ]
+  },
+  {
+   "city": "Tonga",
+   "name": "Pacific/Tongatapu",
+   "point": [
+    7,
+    161
+   ],
+   "band": [
+    12,
+    24
+   ]
+  },
+  {
+   "city": "Kiritimati",
+   "name": "Pacific/Kiritimati",
+   "point": [
+    36,
+    125
+   ],
+   "band": [
+    36,
+    24
+   ]
+  }
+ ]
+}

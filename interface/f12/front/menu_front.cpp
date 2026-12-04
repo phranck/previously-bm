@@ -16,6 +16,7 @@
 #include "core/input/us_layout.hpp"
 #include "core/input/usages.h"
 #include "core/memory/span_at.hpp"
+#include "core/network/time_zone_table.hpp"
 #include "core/next/next_choices.hpp"
 #include "core/next/next_folder.hpp"
 #include "core/next/next_images.hpp"
@@ -576,9 +577,14 @@ void ApplyChange(Setting changed) {
       WriteFanSetting(ChosenFanSetting(values));
       break;
     case Setting::TimeZone: {
-      TextLine minutes;
-      minutes << TimeZoneMinutes(values.Choice(changed));
-      SetSetting(PRVSLY_SETTING_TIMEZONE, minutes.CString());
+      // The zone's name in tzdata, which the Pi's clock and the emulator read
+      // as they start (`ReadTimeZone()`).
+      const int choice = values.Choice(changed);
+      if (choice != kNoChoice && static_cast<std::size_t>(choice) < kNamedZones.size()) {
+        TextLine name;
+        name << At(std::span{kNamedZones}, static_cast<std::size_t>(choice)).name;
+        SetSetting(PRVSLY_SETTING_TIMEZONE, name.CString());
+      }
       break;
     }
     case Setting::TimeZoneNextstep:
@@ -756,13 +762,15 @@ void StartPanelDrag(PanelId panel, nextstep::Point tip) {
  * @brief Moves the pointer as the mouse moved, and gives the left button's
  *        press to the menu as a click at the pointer's tip, the pointer's
  *        moves with the button held as a drag of the slider the press was
- *        on, and its letting go as the end of the drag. A press on a panel's
+ *        on or through the pop-up list it holds up, and its letting go as the
+ *        end of the drag, which chooses the list's row under the pointer. A
+ *        press on a panel's
  *        title bar brings it to front as the key window and drags it,
  *        wholly inside the picture, and its letting go keeps where it stands
  *        (`EndPanelDrag()`).
  * @return What the menu asks for after it; `Next::Stay` without a mouse,
  *         after a move alone, while the button is held and the pointer
- *         still, and after the button let go.
+ *         still, and after the button let go over nothing it ends.
  */
 Next TakeMouse() {
   const MouseStep mouse = ThePicture().TakeMouse();
@@ -783,8 +791,7 @@ Next TakeMouse() {
       return NextOf(s_Menu.input.Drag(DragTargetAt(s_Menu.input, s_Menu.values, ThePicture().Area(), mouse.tip)));
     case ButtonStep::Released:
       EndPanelDrag();
-      s_Menu.input.Release();
-      break;
+      return NextOf(s_Menu.input.Release(TargetAt(s_Menu.input, s_Menu.values, ThePicture().Area(), mouse.tip)));
     case ButtonStep::None:
       break;
   }

@@ -62,7 +62,7 @@ KINDS = {
     "thing": "Thing", "list": "List", "reading": "Reading", "row-label": "RowLabel", "label": "Label",
     "entry": "Entry", "button": "Button", "note": "Note", "portrait": "Portrait", "icon": "Icon",
     "name": "Name", "line": "Line", "pane": "Pane", "subtitle": "Subtitle", "browser": "Browser",
-    "leds": "Leds", "chart": "Chart",
+    "leds": "Leds", "chart": "Chart", "popup": "PopUp", "map": "Map",
 }
 # What the boxes of a part are, by the key in LAYOUT that holds them.
 BOXES = {"rows": "rows", "marks": "slot and name", "lamps": "lamps"}

@@ -89,6 +89,16 @@
   /* The figure of a slider that can't be used, gray as a disabled switch's
      words (design/kit/switches.css). */
   .slid .figure.disabled { color: var(--dark); }
+
+  /* The world map the time zone is chosen on, in a sunken bezel whose inner
+     line lies on the padding, so every pixel of the map shows. The band of
+     the zone chosen is lit half way to white, the share
+     scripts/build/world_map.py lights the kernel's band by. */
+  .world-map { position: relative; justify-self: center; padding: 1px; line-height: 0; }
+  .world-map img { display: block; }
+  .world-map .band { position: absolute; top: 1px; height: 218px; background: rgb(255 255 255 / 50%); pointer-events: none; }
+  /* The city's pop-up list at the left, the switch at the right. */
+  .zone-row { display: flex; align-items: center; justify-content: space-between; }
 </style>
 </head>
 <body>
@@ -371,10 +381,9 @@
 <nx-window data-f12="Network" name="f12-network" title="Network" fixed y="8" w="628" closed>
   <div class="stack">
     <div class="pair"><b>Address</b><nx-field data-f12="Address">10.0.0.159 on Ethernet</nx-field></div>
-    <!-- Connection over Time, and Wi-Fi beside both. The second row takes
-         whatever Wi-Fi needs beyond the first, so the taller column sets the
-         bottom edge of both. -->
-    <div class="columns" style="grid-template-columns: 200px 1fr; grid-template-rows: auto 1fr">
+    <!-- Connection beside Wi-Fi, the taller one setting the bottom edge of
+         both. -->
+    <div class="columns" style="grid-template-columns: 200px 1fr">
       <fieldset class="group">
         <legend>Connection</legend>
         <div class="one-column">
@@ -384,17 +393,6 @@
         </div>
       </fieldset>
       <fieldset class="group">
-        <legend>Time</legend>
-        <!-- The switch writes the zone into NeXTSTEP as the NeXT starts; off,
-             the default, leaves the zone chosen in NeXTSTEP as it is (#150). -->
-        <div class="stack" style="gap: var(--reading-gap)">
-          <div class="fields">
-            <nx-row><label>Time Zone</label><nx-field data-f12="TimeZone">UTC+1</nx-field></nx-row>
-          </div>
-          <label class="two-state"><input type="checkbox" class="switch" data-f12="TimeZoneNextstep"><span>Apply to NeXTSTEP</span></label>
-        </div>
-      </fieldset>
-      <fieldset class="group" style="grid-column: 2; grid-row: 1 / span 2">
         <legend>Wi-Fi</legend>
         <div class="stack" style="gap: var(--reading-gap)">
           <nx-scroller class="networks"><div class="options" id="networks" tabindex="0" data-f12="WifiNetwork"></div></nx-scroller>
@@ -407,6 +405,21 @@
         </div>
       </fieldset>
     </div>
+    <!-- The time zone is chosen on the world map, the band of the zone chosen
+         lit, or from the pop-up list of cities under it, as in the Date & Time
+         control panel of the classic Mac OS (#743). The switch writes the zone
+         into NeXTSTEP as the NeXT starts; off, the default, leaves the zone
+         chosen in NeXTSTEP as it is (#150). -->
+    <fieldset class="group">
+      <legend>Time Zone</legend>
+      <div class="stack" style="gap: var(--reading-gap)">
+        <div class="world-map sunken" id="world-map" data-f12="TimeZone"><img src="map/world-map.png" alt="The world" width="576" height="218"><div class="band"></div><div class="band"></div></div>
+        <div class="zone-row">
+          <nx-popup id="zone-city" data-f12="TimeZone"></nx-popup>
+          <label class="two-state"><input type="checkbox" class="switch" data-f12="TimeZoneNextstep"><span>Apply to NeXTSTEP</span></label>
+        </div>
+      </div>
+    </fieldset>
   </div>
   <p class="note">Previously takes connection and time zone changes after it restarts.</p>
 </nx-window>
@@ -563,6 +576,59 @@ fill(byId("networks"), [["Brandstätter", "secure, strong"], ["Bodensee-Gast", "
     signal.textContent = strength;
     option.append(label, signal);
   });
+
+/* The Network panel's time zone: the map lights the chosen zone's band, and
+   the pop-up list below it names the same zone by a city. A click on the map
+   chooses the city nearest to it, the map's ends meeting at the date line, and
+   a city chosen from the list moves the band. Both read interface/f12/map/,
+   which tools/time-zones/generate.py writes. */
+const ZONE_CHOSEN = "Europe/Berlin";
+const zoneMap = byId("world-map");
+const zoneCity = byId("zone-city");
+fetch("map/zones.json").then((response) => response.json()).then(({ width, zones }) => {
+  const [inside, wrapped] = zoneMap.querySelectorAll(".band");
+  /* Lights the band of the zone named, the part past the map's right end at
+     its left end. */
+  const showZone = (name) => {
+    const [left, span] = zones.find((zone) => zone.name === name).band;
+    const past = Math.max(0, left + span - width);
+    inside.style.left = `${left + 1}px`;
+    inside.style.width = `${span - past}px`;
+    wrapped.style.left = "1px";
+    wrapped.style.width = `${past}px`;
+  };
+  zoneCity.offer(zones.map((zone) => ({ value: zone.name, label: zone.city })), ZONE_CHOSEN);
+  /* The button is as wide as it is with its longest city, as NeXTSTEP gives
+     a pop-up list a frame of its own, so the choice never changes its width.
+     A hidden panel lays nothing out, so every hidden element around the
+     button is shown while it is measured and hidden again before the page
+     paints. */
+  const button = zoneCity.querySelector(".popup-button");
+  const hiddenAround = [];
+  for (let element = button; element; element = element.parentElement) {
+    if (element.hidden) hiddenAround.push(element);
+  }
+  hiddenAround.forEach((element) => { element.hidden = false; });
+  const widest = Math.max(...zones.map((zone) => {
+    zoneCity.label.textContent = zone.city;
+    return button.getBoundingClientRect().width;
+  }));
+  hiddenAround.forEach((element) => { element.hidden = true; });
+  button.style.minWidth = `${Math.ceil(widest)}px`;
+  zoneCity.drawLabel();
+  showZone(ZONE_CHOSEN);
+  zoneCity.addEventListener("nx-pick", (event) => showZone(event.detail.value));
+  zoneMap.querySelector("img").addEventListener("click", (event) => {
+    const distance = ([column, row]) => {
+      const across = Math.abs(column - event.offsetX);
+      return Math.hypot(Math.min(across, width - across), row - event.offsetY);
+    };
+    const nearest = zones.filter((zone) => zone.point)
+      .reduce((best, zone) => (distance(zone.point) < distance(best.point) ? zone : best));
+    zoneCity.offer(zoneCity.choices, nearest.name);
+    showZone(nearest.name);
+  });
+});
 
 /* The three machines as icons, and the models each comes in, in the order of
    the radio buttons beside them: Standard, Turbo, Color, Turbo Color. A model

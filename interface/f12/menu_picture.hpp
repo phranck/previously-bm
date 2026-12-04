@@ -7,8 +7,8 @@
  * open beside it, each where it stands and the key window in front with a
  * black title bar, the others behind it with a dark gray one, every control
  * as the values have it and the keyboard's ring where the key window has the
- * focus, and an attention panel over them while
- * one asks; a message why the NeXT stopped is the desk and its attention
+ * focus, a pop-up list over everything while it is up, and an attention
+ * panel over them while one asks; a message why the NeXT stopped is the desk and its attention
  * panel alone. Every part stands where the approved mockup puts it
  * (`menu_layout.hpp`) and is drawn by `interface/nextstep/` as the admin's
  * kit draws it. The front end shows the picture in place of the NeXT's
@@ -166,6 +166,25 @@ std::size_t ChooserRowsInView(const PanelLayout &layout);
  * @return The whole rows its box shows; `0` for a panel without such a list.
  */
 std::size_t PanelListRowsInView(PanelId panel, Setting setting);
+
+/** @brief The pop-up list that is up, where the picture draws it and a click
+ *         finds its rows. */
+struct PopUpShown {
+  nextstep::Rect list{};                       ///< Where the list stands in the picture; nothing by default.
+  std::span<const std::string_view> rows{};    ///< Its rows, the options its control offers now; none by default.
+};
+
+/**
+ * @brief The pop-up list that is up (`MenuInput::PopUp()`), over its button
+ *        in the key window wherever that panel stands.
+ * @param input Which list is up and the key window.
+ * @param values The values, for the choice its chosen row lies over the
+ *        button by and where the panel stands.
+ * @param area The picture's size, from `MenuArea()`, which the list is held
+ *        inside (`nextstep::PopUpListRect()`).
+ * @return The list; none while no list is up.
+ */
+std::optional<PopUpShown> PopUpShownOf(const MenuInput &input, const MenuValues &values, MenuSize area);
 
 /**
  * @brief Draws the menu as it stands.

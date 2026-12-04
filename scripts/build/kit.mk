@@ -6,8 +6,9 @@
 # come the F12 menu's layout (f12_layout.py), out of the approved mockup as
 # WebKit lays it out (docs/f12-mockup/layout.json), the parts of NeXTSTEP's
 # screen the kernel looks for (screen_parts.py), the NeXTdimension's ROM
-# (dimension_rom.py), and the boot screen's photos of the NeXT
-# (boot_photos.py), out of interface/boot/photos/. Every build that compiles
+# (dimension_rom.py), the boot screen's photos of the NeXT
+# (boot_photos.py), out of interface/boot/photos/, and the Network panel's
+# map of the world (world_map.py), out of interface/f12/map/. Every build that compiles
 # interface/nextstep/ puts the folder on its include path and makes the
 # headers before it compiles; "make check" makes them before clang-tidy reads
 # the sources that include them.
@@ -34,8 +35,9 @@ PRVSLY_F12_LAYOUT := $(PRVSLY_GENERATED)/prvsly_f12_layout.hpp
 PRVSLY_SCREEN_PARTS := $(PRVSLY_GENERATED)/prvsly_screen_parts.hpp
 PRVSLY_DIMENSION_ROM := $(PRVSLY_GENERATED)/prvsly_dimension_rom.hpp
 PRVSLY_BOOT_PHOTOS := $(PRVSLY_GENERATED)/prvsly_boot_photos.hpp
+PRVSLY_WORLD_MAP := $(PRVSLY_GENERATED)/prvsly_world_map.hpp
 PRVSLY_KIT_HEADERS := $(PRVSLY_KIT_TOKENS) $(PRVSLY_KIT_EDGES) $(PRVSLY_KIT_PICTURES) $(PRVSLY_KIT_FACES) $(PRVSLY_KIT_METERS) $(PRVSLY_F12_LAYOUT) \
-                      $(PRVSLY_SCREEN_PARTS) $(PRVSLY_DIMENSION_ROM) $(PRVSLY_BOOT_PHOTOS)
+                      $(PRVSLY_SCREEN_PARTS) $(PRVSLY_DIMENSION_ROM) $(PRVSLY_BOOT_PHOTOS) $(PRVSLY_WORLD_MAP)
 # What each header is made from besides its own script: the files of the
 # interface it reads, so a change to one makes the headers again.
 PRVSLY_KIT_INPUTS := scripts/build/interface_kit.py $(shell find admin/web -type f)
@@ -76,5 +78,10 @@ $(PRVSLY_DIMENSION_ROM): scripts/build/dimension_rom.py scripts/build/admin_file
 
 $(PRVSLY_BOOT_PHOTOS): scripts/build/boot_photos.py scripts/build/kit_pictures.py scripts/build/kit_tokens.py \
                        $(wildcard interface/boot/photos/*.png)
+	@echo "  GEN   $@"
+	@python3 $< $@
+
+$(PRVSLY_WORLD_MAP): scripts/build/world_map.py scripts/build/kit_pictures.py scripts/build/kit_tokens.py \
+                     interface/f12/map/world-map.png interface/f12/map/zones.json
 	@echo "  GEN   $@"
 	@python3 $< $@

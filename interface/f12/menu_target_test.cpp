@@ -7,7 +7,9 @@
 // option, a thing on a shelf, a slider's step, a list's row, a button,
 // nothing on a label, a control not there now or a model the board doesn't
 // come in, and while a question is asked only its two buttons, where the
-// picture draws them; the key window's title bar, and a moved panel's parts
+// picture draws them; the time zone's pop-up list and its map, which picks
+// the nearest city's zone, and while its list is up only the list's rows; the
+// key window's title bar, and a moved panel's parts
 // where it stands now; and with several panels open, the front one under
 // the pointer: a close button, a title bar, and a panel behind the key
 // window as a whole.
@@ -24,12 +26,14 @@
 #include "interface/f12/panel_place.hpp"
 #include "interface/f12/test_layout.hpp"
 
+#include "core/network/time_zone_table.hpp"
 #include "core/testing/check.hpp"
 #include "interface/nextstep/browser.hpp"
 #include "interface/nextstep/scroller.hpp"
 #include "interface/nextstep/window.hpp"
 
 #include "prvsly_kit_tokens.hpp"
+#include "prvsly_world_map.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -57,6 +61,8 @@ constexpr int kRestartNext = 9;  ///< As `kMachine`.
 constexpr int kLastMemory = 4;
 /// The first optical drive's row in the Disks panel's list.
 constexpr int kOpticalDrive = 7;
+/// Berlin's place in `prvsly::kNamedZones` and on the map.
+constexpr std::size_t kBerlin = 13;
 /// The mockup's picture, which every part's layout is measured in.
 constexpr f12::MenuSize kMockup{.width = f12::kPictureWidth, .height = f12::kPictureHeight};
 /// The largest picture, on a display of `1920` by `1080`.
@@ -182,11 +188,21 @@ void TestMoreControls() {
   Check(f12::TargetAt(input, values, kMockup, Middle(BoxOf(network, f12::PartKind::Entry, f12::Setting::WifiName, -1))).control ==
             f12::ControlOf(f12::PanelId::Network, f12::Setting::WifiName),
         kName, "one on an entry lands on it");
-  Check(f12::TargetAt(input, values, kMockup, Middle(BoxOf(network, f12::PartKind::Reading, f12::Setting::TimeZone, -1))).control ==
-                f12::ControlOf(f12::PanelId::Network, f12::Setting::TimeZone) &&
+  const f12::Target city = f12::TargetAt(input, values, kMockup, Middle(BoxOf(network, f12::PartKind::PopUp, f12::Setting::TimeZone, -1)));
+  Check(city.control == f12::ControlOf(f12::PanelId::Network, f12::Setting::TimeZone) && city.option == -1 &&
             f12::TargetAt(input, values, kMockup, Middle(BoxOf(network, f12::PartKind::Reading, f12::Setting::Address, -1))).kind ==
                 f12::Target::Kind::None,
-        kName, "one on the time zone lands on it, one on the address on nothing");
+        kName, "one on the time zone's pop-up list lands on it with no city, one on the address on nothing");
+  const auto map = std::ranges::find_if(network.parts, [](const f12::Part &part) { return part.kind == f12::PartKind::Map; });
+  const kit::MapZone &berlin = kit::kWorldMapZones.at(kBerlin);
+  const f12::Target zone = f12::TargetAt(
+      input, values, kMockup,
+      {.column = static_cast<int>(map->inner.left) + berlin.column, .row = static_cast<int>(map->inner.top) + berlin.row});
+  Check(berlin.name == "Europe/Berlin" && zone.control == city.control && zone.option == static_cast<int>(kBerlin), kName,
+        "one on the map at Berlin lands on the time zone with Berlin's zone");
+  Check(f12::TargetAt(input, values, kMockup, {.column = static_cast<int>(map->box.left), .row = static_cast<int>(map->box.top)}).kind ==
+            f12::Target::Kind::None,
+        kName, "and one on the map's sunken edge on nothing");
   const f12::Box list = BoxOf(network, f12::PartKind::List, f12::Setting::WifiNetwork, -1);
   values.SetRows(f12::Setting::WifiNetwork, 3);
   const f12::Target bar = f12::TargetAt(input, values, kMockup, {.column = static_cast<int>(list.left) + 4, .row = static_cast<int>(list.top) + 8});
@@ -294,6 +310,27 @@ void TestLargerPicture() {
         "and so do a panel's parts");
 }
 
+void TestPopUpList() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  Open(input, values, kNetwork);
+  const f12::PanelLayout &network = f12::LayoutOf(f12::PanelId::Network);
+  input.Click(f12::TargetAt(input, values, kMockup, Middle(BoxOf(network, f12::PartKind::PopUp, f12::Setting::TimeZone, -1))));
+  const std::optional<f12::PopUpShown> shown = f12::PopUpShownOf(input, values, kMockup);
+  Check(input.PopUp() == f12::ControlOf(f12::PanelId::Network, f12::Setting::TimeZone) && shown.has_value() &&
+            shown->rows.size() == prvsly::kNamedZones.size(),
+        kName, "a press on the pop-up list brings its list of every city up");
+  const prvsly::nextstep::Point third{.column = shown->list.left + 10, .row = shown->list.top + (2 * kit::kRow) + 3};
+  const f12::Target row = f12::TargetAt(input, values, kMockup, third);
+  Check(row.kind == f12::Target::Kind::PopUpRow && row.option == 2 &&
+            f12::DragTargetAt(input, values, kMockup, third).option == 2,
+        kName, "a pixel on its third row lands on that row, pressed or dragged over");
+  const f12::Target off = f12::TargetAt(input, values, kMockup, Middle(f12::MenuEntryBoxes()[kMachine]));
+  Check(!f12::Contains(shown->list, Middle(f12::MenuEntryBoxes()[kMachine])) && off.kind == f12::Target::Kind::PopUpRow && off.option == -1,
+        kName, "and one off it, on the menu's entry, on no row rather than on the entry");
+}
+
 void TestDrag() {
   f12::MenuValues values;
   f12::MenuInput input(values);
@@ -317,7 +354,7 @@ void TestDrag() {
   values.SetRows(f12::Setting::Memory, 3);
   Check(f12::DragTargetAt(input, values, kMockup, {.column = f12::kPictureWidth - 1, .row = 0}).option == 2, kName,
         "a slider that offers three steps ends on its third");
-  input.Release();
+  input.Release({});
   Check(f12::DragTargetAt(input, values, kMockup, {.column = f12::kPictureWidth - 1, .row = 0}).kind == f12::Target::Kind::None, kName,
         "once let go, no target");
 }
@@ -517,6 +554,7 @@ int main() {
   TestDisabled();
   TestQuestion();
   TestLargerPicture();
+  TestPopUpList();
   TestDrag();
   TestMovedPanel();
   TestMovedDrag();

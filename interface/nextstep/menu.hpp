@@ -46,6 +46,27 @@ struct MenuEntry {
 };
 
 /**
+ * @brief How wide one entry is laid out, before its cell is put on pixels.
+ * @param entry The entry; its words and shortcut decide the width.
+ * @return Its width to a fraction, its cell's edges included: the words and
+ *         the shortcut between the entry's insets. A menu is as wide as its
+ *         widest entry and a pop-up list's as its widest row (`popup.hpp`).
+ */
+[[nodiscard]] float EntryWidth(const MenuEntry &entry);
+
+/**
+ * @brief Draws one entry: its cell, white where it is lit, its words at the
+ *        left and its shortcut at the right.
+ * @param canvas Where; what falls outside it is left out.
+ * @param cell The cell, `kit::kRow` tall, its raised edge on its outermost
+ *        pixels.
+ * @param right The inner right edge of the column of cells, to a fraction,
+ *        which the shortcut ends at.
+ * @param entry The entry.
+ */
+void DrawMenuEntry(Canvas &canvas, const Rect &cell, float right, const MenuEntry &entry);
+
+/**
  * @brief How wide a menu is drawn.
  * @param entries Its entries; their words and shortcuts decide the width,
  *        its title doesn't.

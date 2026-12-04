@@ -55,8 +55,17 @@ const parts = (selector) => page.evaluate((selector) => {
     // A window's title bar and its close box are the kit's, which the kernel
     // draws itself from the window's frame and title.
     if (element.closest('.titlebar')) continue;
+    // A pop-up list and a map are one part each: the kernel draws the
+    // pop-up's label, mark and list and the map's picture and band itself.
+    if (!element.matches('nx-popup, .world-map') && element.closest('nx-popup, .world-map')) continue;
     const key = element.dataset.f12 ?? '';
-    if (element.matches('nx-scroller.browser')) {
+    if (element.matches('nx-popup')) {
+      // A pop-up list: its button as its box.
+      add({ kind: 'popup', box: box(element.querySelector('.popup-button')), key });
+    } else if (element.matches('.world-map')) {
+      // A map: its sunken bezel as its box, the picture inside as its content.
+      add({ kind: 'map', box: box(element), key, content: box(element.querySelector('img')) });
+    } else if (element.matches('nx-scroller.browser')) {
       add({ kind: 'browser', box: box(element), key });
     } else if (element.matches('fieldset.group')) {
       const legend = element.querySelector(':scope > legend');

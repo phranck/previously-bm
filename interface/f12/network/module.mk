@@ -9,7 +9,7 @@ interface/f12/network.tests := interface/f12/network/network_panel_test
 # The panel, the values it fills and the list's rows, which the menu's drawing gives (interface/f12/drawing_sources),
 # each source once, as the drawing's and the admin's settings' share some.
 interface/f12/network/network_panel_test.sources = $(sort interface/f12/network/network_panel_test.cpp interface/f12/network/network_panel.cpp \
-  interface/f12/menu_settings.cpp core/cooling/fan_policy.cpp core/settings/settings_table.cpp interface/f12/wifi_file.cpp $(interface/f12/drawing_sources) core/network/wifi_config.cpp \
+  interface/f12/menu_settings.cpp core/cooling/fan_policy.cpp core/settings/settings_table.cpp interface/f12/wifi_file.cpp $(interface/f12/drawing_sources) core/network/time_zone.cpp core/network/wifi_config.cpp \
   core/storage/open_file.cpp core/storage/shared_files.cpp core/text/span_writer.cpp interface/admin-machine/previous_config.cpp \
   $(interface/admin-machine/settings_sources))
 # stb_truetype's header as a system's, as interface/f12's tests have it.

@@ -78,7 +78,7 @@ std::optional<std::int64_t> CardMachineStore::ChangedAt(admin::StoredFile file) 
   local.tm_hour = modified.hour;
   local.tm_min = modified.minute;
   local.tm_sec = modified.second;
-  local.tm_isdst = 0;  // `PosixTimeZone()` names a zone without summer time
+  local.tm_isdst = -1;  // the zone's rule says whether summer time was on (`TimeZoneRule()`)
   const std::time_t seconds = std::mktime(&local);
   if (seconds == kMktimeFailed) {
     return std::nullopt;

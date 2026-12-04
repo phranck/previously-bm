@@ -253,22 +253,25 @@
 #define PRVSLY_SETTING_NETWORK_DEFAULT PRVSLY_NETWORK_OFF
 /** @} */
 
-/** @name The time zone, as minutes east of UTC.
+/** @name The time zone, as the name of a zone in tzdata.
  *
- * The Pi reads it once, as the network starts, and sets the C library's and
- * Circle's zone by it (`SetTimeZone` in
+ * One of the zones the F12 menu's Network panel offers, as `"Europe/Berlin"`
+ * (`kNamedZones` in `core/network/time_zone_table.hpp`); a whole number of
+ * minutes east of UTC, which the setting held before, is a fixed zone of that
+ * offset, and anything else UTC (`ReadTimeZone()` in
+ * `core/network/time_zone.hpp`). The Pi reads it once, as the network starts,
+ * and sets the C library's zone to its rule, daylight saving included, and
+ * Circle's to the offset of the moment (`SetTimeZone` in
  * `boards/raspberry-pi/network/clock.cpp`); with `network` off it is not
- * read. The emulator reads it as the NeXT starts, network or not, and
- * writes that zone into the hard disks' NeXTSTEP while
- * `PRVSLY_SETTING_TIMEZONE_NEXTSTEP` is on
- * (`ApplyGuestTimeZone` in `emulator/previous/machine/guest_zone.cpp`). A zone `1440` minutes or more from UTC is not set
- * (`kTimeZoneMinutesLimit` in `core/network/time_zone.hpp`). The F12 menu's
- * Network panel offers UTC-12 to UTC+14, `-720` to `840`, and a change takes
- * effect after a reboot. */
+ * read. The emulator reads it as the NeXT starts, network or not, and points
+ * the hard disks' NeXTSTEP at its own file of that zone while
+ * `PRVSLY_SETTING_TIMEZONE_NEXTSTEP` is on (`ApplyGuestTimeZone` in
+ * `emulator/previous/machine/guest_zone.cpp`). A change takes effect after a
+ * reboot. */
 /** @{ */
 #define PRVSLY_SETTING_TIMEZONE "timezone"        /**< The key: `"timezone"`. */
-/** Without the setting, or with one that isn't a whole number: `0`, UTC. */
-#define PRVSLY_SETTING_TIMEZONE_DEFAULT 0
+/** Without the setting: `"Etc/UTC"`, UTC. */
+#define PRVSLY_SETTING_TIMEZONE_DEFAULT "Etc/UTC"
 /** The key of the switch that applies the time zone to NeXTSTEP:
  *  `"timezone_nextstep"`, read by `prvsly_setting_on()` once as the emulator
  *  starts. On points each hard disk's NeXTSTEP at its own file of the

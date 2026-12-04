@@ -2466,10 +2466,21 @@ class MenuKeysTest(unittest.TestCase):
     def test_a_key_the_file_did_not_hold_is_named_unset_with_the_value_it_came_back_to(self):
         # As on next5, whose settings file held no timezone before the check (2026-11-26).
         def turn(files, value, arrow, number):
-            files.files[checks.SETTINGS_ROUTE] = SETTINGS_TEXT + (b"timezone=-60\n" if number == 1 else b"timezone=0\n")
+            files.files[checks.SETTINGS_ROUTE] = SETTINGS_TEXT + (b"timezone=Atlantic/Azores\n" if number == 1
+                                                                  else b"timezone=Etc/UTC\n")
         self.stand_in(turn)
         timezone = next(value for value in checks.MENU_VALUES if value.key == "timezone")
-        self.assertEqual(checks.check_value(PI, timezone), "Network: timezone unset to -60 and back to 0")
+        self.assertEqual(checks.check_value(PI, timezone), "Network: timezone unset to Atlantic/Azores and back to Etc/UTC")
+
+    def test_a_pop_up_list_is_opened_and_its_lit_row_chosen_with_return(self):
+        timezone = next(value for value in checks.MENU_VALUES if value.key == "timezone")
+        with unittest.mock.patch.object(checks, "open_menu_alone"), unittest.mock.patch.object(checks, "close_menu"), \
+                unittest.mock.patch.object(checks, "press_keys") as pressed:
+            checks.turn_value(PI, timezone, testloop.USAGE_UP)
+        self.assertEqual(pressed.call_args.args[1],
+                         testloop.keys_to_open(testloop.ENTRY_NETWORK)
+                         + [checks.SHIFT_TAB] * checks.SHIFT_TABS_TO_TIME_ZONE
+                         + [testloop.USAGE_SPACE, testloop.USAGE_UP, testloop.USAGE_RETURN])
 
     def test_a_reading_of_part_of_the_file_is_not_taken(self):
         # As on next4, where a reading while Previous wrote previous.cfg held its first lines only.

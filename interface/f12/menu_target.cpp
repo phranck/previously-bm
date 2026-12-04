@@ -12,7 +12,9 @@
 #include "interface/f12/menu_picture.hpp"
 #include "interface/f12/menu_structure.hpp"
 #include "interface/f12/panel_place.hpp"
+#include "interface/f12/zone_map.hpp"
 #include "interface/nextstep/browser.hpp"
+#include "interface/nextstep/popup.hpp"
 #include "interface/nextstep/scrolled_list.hpp"
 #include "interface/nextstep/slider.hpp"
 #include "interface/nextstep/window.hpp"
@@ -101,9 +103,17 @@ Target PartTarget(PanelId panel, const MenuValues &values, const Part &part, nex
     case PartKind::Switch:
     case PartKind::Entry:
     case PartKind::Figure:
-    case PartKind::Reading:
-      // A reading is clicked only where it is the time zone, which steps.
+    case PartKind::PopUp:
       return Clicked(ControlOf(panel, part.setting), kNoOption, values);
+    case PartKind::Map: {
+      // Only the map itself picks a zone, not its bezel.
+      const nextstep::Rect map = Snapped(part.inner);
+      if (!Contains(map, pixel)) {
+        return {};
+      }
+      const std::size_t zone = NearestZone({.column = pixel.column - map.left, .row = pixel.row - map.top});
+      return Clicked(ControlOf(panel, part.setting), static_cast<int>(zone), values);
+    }
     case PartKind::Slider: {
       const Control *control = ControlOf(panel, part.setting);
       return control == nullptr ? Target{} : Clicked(control, SliderStep(part, *control, values, pixel), values);
@@ -286,9 +296,30 @@ std::optional<Target> WindowTarget(const MenuInput &input, const MenuValues &val
   return PanelTarget(panel, values, layout, InLayout(layout, frame, pixel));
 }
 
+/**
+ * @brief What lies under a pixel while a pop-up list is up: its row there.
+ * @param input Which list is up.
+ * @param values The values, for its rows and where it stands.
+ * @param area The picture's size, from `MenuArea()`.
+ * @param pixel The pixel, in the picture.
+ * @return `PopUpRow` with the row, `-1` for a pixel off the list; none while
+ *         no list is up.
+ */
+std::optional<Target> PopUpTarget(const MenuInput &input, const MenuValues &values, MenuSize area, nextstep::Point pixel) {
+  const std::optional<PopUpShown> shown = PopUpShownOf(input, values, area);
+  if (!shown) {
+    return std::nullopt;
+  }
+  const std::optional<std::size_t> row = nextstep::PopUpRowAt(shown->list, shown->rows.size(), pixel);
+  return Target{.kind = Target::Kind::PopUpRow, .option = row ? static_cast<int>(*row) : kNoOption};
+}
+
 }  // namespace
 
 Target DragTargetAt(const MenuInput &input, const MenuValues &values, MenuSize area, nextstep::Point pixel) {
+  if (const std::optional<Target> row = PopUpTarget(input, values, area, pixel)) {
+    return *row;
+  }
   const Control *dragged = input.Dragging();
   const std::optional<PanelId> panel = input.KeyPanel();
   if (dragged == nullptr || !panel) {
@@ -307,6 +338,9 @@ Target DragTargetAt(const MenuInput &input, const MenuValues &values, MenuSize a
 Target TargetAt(const MenuInput &input, const MenuValues &values, MenuSize area, nextstep::Point pixel) {
   const nextstep::Point offset = AttentionOffset(area);
   const nextstep::Point in_mockup{.column = pixel.column - offset.column, .row = pixel.row - offset.row};
+  if (const std::optional<Target> row = PopUpTarget(input, values, area, pixel)) {
+    return *row;
+  }
   if (const std::optional<Action> asking = input.Asking()) {
     return QuestionTarget(*asking, in_mockup);
   }

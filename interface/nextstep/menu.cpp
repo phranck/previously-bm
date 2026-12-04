@@ -35,12 +35,11 @@ constexpr TextStyle kTitleStyle{.weight = Weight::Bold, .size = kit::kTextSize, 
  *         `kit::kMenuWidthMin`.
  */
 float LaidOutWidth(std::span<const MenuEntry> entries) {
-  float widest = 0.0F;
+  float widest = static_cast<float>(kit::kMenuWidthMin);
   for (const MenuEntry &entry : entries) {
-    widest = std::max(widest, TextWidth(entry.text, kEntryStyle) + TextWidth(entry.key, kEntryStyle));
+    widest = std::max(widest, EntryWidth(entry));
   }
-  const auto around = static_cast<float>(kit::kEntryInsetStart + kit::kEntryInsetEnd + (kSides * kit::kEdgeBorder));
-  return std::max(static_cast<float>(kit::kMenuWidthMin), widest + around);
+  return widest;
 }
 
 /**
@@ -84,21 +83,14 @@ void DrawTitle(Canvas &canvas, const Rect &cell, std::string_view title) {
   }
 }
 
-/** @brief Where an entry lies. */
-struct EntryPlace {
-  Rect cell{};      ///< Its cell, `kit::kRow` tall; nothing by default.
-  float right = 0;  ///< The cells' inner right edge, to a fraction.
-};
+}  // namespace
 
-/**
- * @brief Draws one entry: its cell, white where it is lit, its words and its
- *        shortcut.
- * @param canvas Where.
- * @param place Where it lies.
- * @param entry The entry.
- */
-void DrawEntry(Canvas &canvas, const EntryPlace &place, const MenuEntry &entry) {
-  const Rect &cell = place.cell;
+float EntryWidth(const MenuEntry &entry) {
+  const auto around = static_cast<float>(kit::kEntryInsetStart + kit::kEntryInsetEnd + (kSides * kit::kEdgeBorder));
+  return TextWidth(entry.text, kEntryStyle) + TextWidth(entry.key, kEntryStyle) + around;
+}
+
+void DrawMenuEntry(Canvas &canvas, const Rect &cell, float right, const MenuEntry &entry) {
   DrawCell(canvas, cell, entry.state == EntryState::Lit ? kit::kWhite : kit::kLight);
   // The words' line is the kit's, centered between the edge's top line and
   // the padding along the cell's foot: the edge's inner line and twice the
@@ -112,12 +104,10 @@ void DrawEntry(Canvas &canvas, const EntryPlace &place, const MenuEntry &entry) 
   DrawText(canvas, {.column = static_cast<float>(cell.left + kit::kEdgeBorder + kit::kEntryInsetStart), .row = baseline}, entry.text,
            words);
   if (!entry.key.empty()) {
-    const float column = place.right - static_cast<float>(kit::kEntryInsetEnd) - TextWidth(entry.key, words);
+    const float column = right - static_cast<float>(kit::kEntryInsetEnd) - TextWidth(entry.key, words);
     DrawText(canvas, {.column = column, .row = baseline}, entry.key, words);
   }
 }
-
-}  // namespace
 
 int MenuWidth(std::span<const MenuEntry> entries) { return static_cast<int>(std::lround(LaidOutWidth(entries))); }
 
@@ -130,8 +120,7 @@ void DrawMenu(Canvas &canvas, Point top_left, std::string_view title, std::span<
   const float right = static_cast<float>(top_left.column) + LaidOutWidth(entries) - static_cast<float>(kit::kEdgeBorder);
   for (std::size_t index = 0; index < entries.size(); ++index) {
     const int top = top_left.row + kit::kMenuTitle + (kit::kRow * static_cast<int>(index));
-    DrawEntry(canvas, {.cell = {.left = top_left.column, .top = top, .width = width, .height = kit::kRow}, .right = right},
-              At(entries, index));
+    DrawMenuEntry(canvas, {.left = top_left.column, .top = top, .width = width, .height = kit::kRow}, right, At(entries, index));
   }
 }
 

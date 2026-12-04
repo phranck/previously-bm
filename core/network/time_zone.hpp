@@ -3,18 +3,22 @@
  * @brief The time zone setting as the C library takes it, and as NeXTSTEP's
  *        zone file holds it.
  *
- * The settings keep the time zone as minutes east of UTC
- * (`PRVSLY_SETTING_TIMEZONE` in `core/settings/settings.h`), which the menu
- * offers from UTC-12 to UTC+14, `-720` to `840`; the C library's
- * `localtime()` reads it from `TZ`, in POSIX's form, whose sign is the
- * other way round: UTC+1 is `"UTC-1:00"`. The Pi sets both its clocks' zone
- * from it as the network starts (`SetTimeZone` in
+ * The settings keep the time zone as the name of a zone in tzdata, as
+ * `"Europe/Berlin"` (`PRVSLY_SETTING_TIMEZONE` in `core/settings/settings.h`),
+ * one of the cities the F12 menu offers (`kNamedZones` in
+ * `time_zone_table.hpp`). A whole number of minutes east of UTC, which the
+ * setting held before, still reads as a fixed zone of that offset
+ * (`ReadTimeZone()`). The C library's `localtime()` reads the zone from `TZ`,
+ * in POSIX's form with its daylight saving (`TimeZoneRule()`), whose sign is
+ * the other way round: UTC+1 is `"UTC-1:00"`. The Pi sets both its clocks'
+ * zone from it as the network starts (`SetTimeZone` in
  * `boards/raspberry-pi/network/clock.cpp`, called by `StartNetwork` in
  * `link.cpp`). NeXTSTEP shows the time in the zone of its own file, which
- * the emulator points at NeXTSTEP's own file of the same zone as the NeXT
- * starts, while the switch `timezone_nextstep` is on (`NextZoneName()`,
- * `NextZoneFile()`, `emulator/previous/machine/guest_zone.cpp`). Pure
- * computation, so `core/network/time_zone_test.cpp` tests it on the host.
+ * the emulator points at NeXTSTEP's own file of the zone as the NeXT starts,
+ * while the switch `timezone_nextstep` is on (`NamedZone::next_file`,
+ * `NextZoneName()`, `NextZoneFile()`,
+ * `emulator/previous/machine/guest_zone.cpp`). Pure computation, so
+ * `core/network/time_zone_test.cpp` tests it on the host.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -22,14 +26,20 @@
 #ifndef PRVSLY_CORE_NETWORK_TIME_ZONE_HPP_
 #define PRVSLY_CORE_NETWORK_TIME_ZONE_HPP_
 
+#include "core/network/time_zone_table.hpp"
+
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <ctime>
+#include <optional>
 #include <span>
+#include <string_view>
 
 namespace prvsly {
 
-/// Minutes in an hour: `60`. The zone's name gives the offset's hours and
-/// its minutes past them, and the F12 menu's Network panel steps through the
-/// zones by whole hours.
+/// Minutes in an hour: `60`. A fixed zone's name gives the offset's hours
+/// and its minutes past them.
 inline constexpr unsigned kMinutesPerHour = 60;
 
 /// The most minutes a time zone may lie from UTC, either way, less one:
@@ -63,6 +73,72 @@ inline constexpr int kTimeZoneMinutesLimit = 24 * 60;
  *         or the name doesn't fit.
  */
 std::size_t PosixTimeZone(int minutes_east, std::span<char> out);
+
+/// The most bytes `PosixTimeZone()` writes: `10`, for `"UTC-23:59"` with its
+/// NUL.
+inline constexpr std::size_t kPosixTimeZoneBytesMax = 10;
+
+/** @brief The zone the `timezone` setting names. */
+struct TimeZoneSetting {
+  /// The zone's place among `kNamedZones`; none for a fixed zone, whose
+  /// offset `fixed_minutes` holds. UTC, `kUtcZone`, by default.
+  std::optional<std::size_t> named = kUtcZone;
+  /// A fixed zone's offset, minutes east of UTC, `TimeZoneValid()` and not
+  /// `0`; `0` by default and for a named zone.
+  int fixed_minutes = 0;
+};
+
+/**
+ * @brief The zone a `timezone` setting names.
+ * @param text The setting's value, any.
+ * @return The named zone whose name it is, byte for byte; for a whole number
+ *         of minutes east of UTC that is `TimeZoneValid()`, the fixed zone of
+ *         that offset, and UTC itself, `kUtcZone`, for `0`; UTC for anything
+ *         else, an empty text included.
+ */
+[[nodiscard]] TimeZoneSetting ReadTimeZone(std::string_view text);
+
+/**
+ * @brief The most bytes `TimeZoneRule()` writes, the NUL included.
+ * @return The longest of `kNamedZones`' rules and its NUL, or
+ *         `kPosixTimeZoneBytesMax` where that is longer.
+ */
+consteval std::size_t TimeZoneRuleBytesMax() {
+  std::size_t longest = kPosixTimeZoneBytesMax;
+  for (const NamedZone &zone : kNamedZones) {
+    longest = std::max(longest, zone.rule.size() + 1);
+  }
+  return longest;
+}
+
+/// Room for every rule `TimeZoneRule()` writes and its NUL.
+inline constexpr std::size_t kTimeZoneRuleBytesMax = TimeZoneRuleBytesMax();
+
+/**
+ * @brief A zone as POSIX's `TZ` takes it, which the Pi sets `TZ` to
+ *        (`SetTimeZone` in `boards/raspberry-pi/network/clock.cpp`).
+ * @param zone The zone.
+ * @param out Where the rule and its NUL go, any size;
+ *        `kTimeZoneRuleBytesMax` bytes hold every rule.
+ * @return The rule's length: a named zone's `NamedZone::rule`, a fixed
+ *         zone's `PosixTimeZone()`; `0` where it doesn't fit, or the zone is
+ *         neither.
+ */
+std::size_t TimeZoneRule(const TimeZoneSetting &zone, std::span<char> out);
+
+/**
+ * @brief How far a local time lies east of UTC.
+ *
+ * Circle's clock takes the zone as a fixed offset
+ * (`CTimer::SetTimeZone()`), which the Pi sets to the offset of the moment
+ * from the C library's `localtime()` and sets anew as the time comes from
+ * NTP, so it follows daylight saving.
+ *
+ * @param local The local time `localtime()` gave for @p utc_seconds.
+ * @param utc_seconds The moment, seconds since 1970-01-01 00:00 UTC.
+ * @return Minutes east of UTC, rounded toward zero.
+ */
+[[nodiscard]] int LocalMinutesEast(const std::tm &local, std::int64_t utc_seconds);
 
 /// The most bytes `NextZoneName()` writes: `7`, for `"GMT+23"` with its NUL.
 inline constexpr std::size_t kNextZoneNameBytesMax = 7;

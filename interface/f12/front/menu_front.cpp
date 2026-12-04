@@ -545,7 +545,8 @@ void WriteFanSetting(const FanSetting &setting) {
  *        boot screen and how long it stands, the web UI (the `admin` setting), its address at each
  *        start (`admin_address`), UTCP (`utcp`), the fan's mode and
  *        temperatures at the kernel's next look at the temperature
- *        (`WriteFanSetting()`), and the time zone for the next start. A change of an admin password entry brings the password's
+ *        (`WriteFanSetting()`), and the time zone and whether it applies to NeXTSTEP
+ *        (`timezone_nextstep`) for the next start. A change of an admin password entry brings the password's
  *        rule back under New Password while no request runs, and is saved
  *        nowhere. The NeXT's settings, the connection and the Wi-Fi file wait
  *        for the menu to close (`Finish()`), as a network chosen from the
@@ -580,6 +581,9 @@ void ApplyChange(Setting changed) {
       SetSetting(PRVSLY_SETTING_TIMEZONE, minutes.CString());
       break;
     }
+    case Setting::TimeZoneNextstep:
+      SetSetting(PRVSLY_SETTING_TIMEZONE_NEXTSTEP, values.On(changed) ? PRVSLY_SWITCH_ON : PRVSLY_SWITCH_OFF);
+      break;
     case Setting::PictureSize: {
       TextLine scale;
       scale << Fixed{.value = PictureSizeScale(values.Choice(changed)), .decimals = kScaleDecimals};

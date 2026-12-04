@@ -15,6 +15,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -88,6 +89,12 @@ constexpr std::uint32_t kInodeBytes = 128;
 constexpr std::uint32_t kRootInode = 2;
 /// Where an inode holds its mode: byte `0`, a big-endian 16-bit number.
 constexpr std::size_t kInodeModePlace = 0;
+/// Where it holds how many directory entries name it: byte `2`, a big-endian
+/// 16-bit number (`di_nlink`).
+constexpr std::size_t kInodeLinksPlace = 2;
+/// The most directory entries one inode may have: `32767` (`LINK_MAX` of
+/// 4.3BSD).
+constexpr std::uint16_t kLinksPerInodeMax = 32767;
 /// Where it holds its size in bytes: byte `8`, a big-endian 64-bit number.
 constexpr std::size_t kInodeSizePlace = 8;
 /// Where it holds the fragments of its direct blocks: byte `40`, twelve
@@ -101,6 +108,28 @@ constexpr std::uint16_t kModeTypeMask = 0xF000U;
 constexpr std::uint16_t kModeDirectory = 0x4000U;
 /// The type of a regular file: `0x8000`.
 constexpr std::uint16_t kModeRegular = 0x8000U;
+/// The type of a symbolic link: `0xA000`.
+constexpr std::uint16_t kModeLink = 0xA000U;
+/// Where an inode holds its flags: byte `100`, a big-endian 32-bit number
+/// (`di_icflags` of Mach's `dinode`, which NeXTSTEP's UFS has).
+constexpr std::size_t kInodeFlagsPlace = 100;
+/// The flag of a link whose target is in the inode, over its block numbers
+/// from byte `40` on, rather than in a block: `1` (`IC_FASTLINK`). NeXTSTEP
+/// writes every short link so, `/etc` and the `localtime` Preferences leaves
+/// among them.
+constexpr std::uint32_t kFastLinkFlag = 1U;
+/// Where a fast link's target is in the inode: byte `40`, where the block
+/// numbers are otherwise.
+constexpr std::size_t kFastLinkPlace = kInodeDirectPlace;
+/// The longest target a fast link holds: `60` bytes, the twelve direct and
+/// three indirect block numbers.
+constexpr std::size_t kFastLinkBytesMax = 60;
+/// The longest path followed, a link's target with what is left of the path
+/// after it included: `1024` bytes (`MAXPATHLEN` of 4.3BSD).
+constexpr std::size_t kPathBytesMax = 1024;
+/// The links one search follows at most, so a loop of links ends: `8`
+/// (`MAXSYMLINKS` of 4.3BSD).
+constexpr std::size_t kLinksMax = 8;
 
 /// The bytes of a directory entry before its name: `8`, the inode as a
 /// big-endian 32-bit number, the entry's length as a 16-bit one and the
@@ -116,6 +145,37 @@ constexpr std::size_t kEntryAlignment = 4;
 constexpr std::size_t kNameBytesMax = 255;
 /// What separates the names of a path: `'/'`.
 constexpr char kPathSeparator = '/';
+
+/** @brief A path built in place: a link's target joined with what is left of the path after the link. */
+struct PathText {
+  std::array<char, kPathBytesMax> characters{};  ///< The path's characters; all `'\0'` by default.
+  std::size_t length = 0;                         ///< How many of them are the path; `0` by default.
+
+  /**
+   * @brief The path.
+   * @return Its characters, valid until it is joined anew.
+   */
+  [[nodiscard]] std::string_view View() const { return {characters.data(), length}; }
+};
+
+/**
+ * @brief Joins a link's target and the rest of the path after the link.
+ * @param target The target; it does not lie in @p out.
+ * @param rest What is left of the path; it does not lie in @p out.
+ * @param out Where the joined path goes.
+ * @return `false` if it is longer than `kPathBytesMax`, and @p out is then
+ *         unspecified.
+ */
+bool JoinPath(std::string_view target, std::string_view rest, PathText &out) {
+  if (target.size() + 1 + rest.size() > out.characters.size()) {
+    return false;
+  }
+  const auto after_target = std::ranges::copy(target, out.characters.begin()).out;
+  *after_target = kPathSeparator;
+  std::ranges::copy(rest, std::next(after_target));
+  out.length = target.size() + 1 + rest.size();
+  return true;
+}
 
 /**
  * @brief Whether bytes spell a text.
@@ -145,8 +205,24 @@ struct Geometry {
 /** @brief An inode, as far as the search needs it. */
 struct Inode {
   std::uint16_t mode = 0;                           ///< The mode: the file's type in `kModeTypeMask`'s bits; `0` by default.
+  std::uint16_t links = 0;                          ///< How many directory entries name it; `0` by default.
   std::uint64_t size = 0;                           ///< The size in bytes; `0` by default.
   std::array<std::uint32_t, kDirectBlocks> direct{};  ///< The fragments of the direct blocks; `0` for none, and by default.
+  std::uint32_t flags = 0;                            ///< The flags, `kFastLinkFlag` among them; `0` by default.
+  std::array<std::byte, kFastLinkBytesMax> fast_link{};  ///< The bytes a fast link's target is in; all `0` by default.
+};
+
+/** @brief A name found in a directory: the inode it goes by, and where its entry is. */
+struct Entry {
+  std::uint32_t number = 0;  ///< The inode's number; `0` by default.
+  std::uint64_t place = 0;   ///< Where the entry starts, in bytes from the image's start, or from its block's start in `FindInBlock()`; `0` by default.
+};
+
+/** @brief Where a path leads: the inode, and the entry that named it. */
+struct Reached {
+  std::uint32_t number = 0;  ///< The inode's number; `0` by default.
+  Inode inode{};             ///< The inode.
+  std::uint64_t entry = 0;   ///< Where the entry that named it starts in the image; `0` for the root, which no entry names, and by default.
 };
 
 /** @brief The root partition of an image, opened to look files up in. */
@@ -192,10 +268,61 @@ public:
    * @return The file's place, or nothing: see `FindNextFile()`.
    */
   [[nodiscard]] std::optional<FileExtent> Find(std::string_view path) {
-    Inode current;
-    if (!ReadInode(kRootInode, current)) {
+    const std::optional<Reached> reached = Walk(path, true);
+    if (!reached.has_value()) {
       return std::nullopt;
     }
+    const Inode &file = reached->inode;
+    const std::uint32_t first = At(std::span{file.direct}, 0);
+    if ((file.mode & kModeTypeMask) != kModeRegular || file.size == 0 || file.size > m_Geometry.block_bytes || first == 0) {
+      return std::nullopt;
+    }
+    return FileExtent{.offset = FragmentOffset(first), .size = file.size};
+  }
+
+  /**
+   * @brief Makes a name lead to another file: see `PointNextName()`.
+   * @param name_path The name's path.
+   * @param target_path The other file's path, as the link is to hold it.
+   * @return `true` once the name leads to the file; `false` otherwise.
+   */
+  [[nodiscard]] bool Point(std::string_view name_path, std::string_view target_path) {  // NOLINT(bugprone-easily-swappable-parameters): a name and the file it is to lead to, as `PointNextName()` has them
+    const std::optional<Reached> target = Walk(target_path, true);
+    const std::optional<Reached> name = Walk(name_path, false);
+    if (!target.has_value() || !name.has_value() || (target->inode.mode & kModeTypeMask) != kModeRegular || name->entry == 0) {
+      return false;
+    }
+    const std::uint16_t type = name->inode.mode & kModeTypeMask;
+    if (type == kModeLink && (name->inode.flags & kFastLinkFlag) != 0) {
+      return WriteFastLink(name->number, target_path);
+    }
+    return type == kModeRegular && Relink(*name, *target);
+  }
+
+private:
+  /**
+   * @brief Follows a path from the root.
+   *
+   * A symbolic link on the way is followed, and one at the end where
+   * @p follow_last says so: an absolute target from the root, a relative one
+   * from the directory the link is in.
+   *
+   * @param path The path; names between `'/'`, which may start with one.
+   * @param follow_last Whether a link the path ends in is followed.
+   * @return Where it leads; nothing if a name on it is not there, a name
+   *         before the last is not a directory, more than `kLinksMax` links
+   *         are on the way, a link's target cannot be read or makes the path
+   *         longer than `kPathBytesMax`, or the image ends too soon.
+   */
+  [[nodiscard]] std::optional<Reached> Walk(std::string_view path, bool follow_last) {
+    Reached root{.number = kRootInode};
+    if (!ReadInode(kRootInode, root.inode)) {
+      return std::nullopt;
+    }
+    Reached reached = root;
+    // Each link joins its target with the rest into the buffer the rest is not in.
+    std::array<PathText, 2> joined{};
+    std::size_t links = 0;
     while (!path.empty()) {
       const std::size_t end = std::min(path.find(kPathSeparator), path.size());
       const std::string_view name = path.substr(0, end);
@@ -203,19 +330,90 @@ public:
       if (name.empty()) {
         continue;
       }
-      const std::optional<std::uint32_t> number = Lookup(current, name);
-      if (!number.has_value() || !ReadInode(*number, current)) {
+      const Reached parent = reached;
+      const std::optional<Entry> entry = Lookup(parent.inode, name);
+      if (!entry.has_value()) {
         return std::nullopt;
       }
+      reached = Reached{.number = entry->number, .entry = entry->place};
+      if (!ReadInode(entry->number, reached.inode)) {
+        return std::nullopt;
+      }
+      const bool last = path.find_first_not_of(kPathSeparator) == std::string_view::npos;
+      if ((reached.inode.mode & kModeTypeMask) != kModeLink || (last && !follow_last)) {
+        continue;
+      }
+      std::array<char, kPathBytesMax> target_characters{};
+      const std::optional<std::string_view> target = ReadLink(reached.inode, target_characters);
+      ++links;
+      PathText &next = At(std::span{joined}, links % joined.size());
+      if (links > kLinksMax || !target.has_value() || !JoinPath(*target, path, next)) {
+        return std::nullopt;
+      }
+      reached = target->starts_with(kPathSeparator) ? root : parent;
+      path = next.View();
     }
-    const std::uint32_t first = At(std::span{current.direct}, 0);
-    if ((current.mode & kModeTypeMask) != kModeRegular || current.size == 0 || current.size > m_Geometry.block_bytes || first == 0) {
-      return std::nullopt;
-    }
-    return FileExtent{.offset = FragmentOffset(first), .size = current.size};
+    return reached;
   }
 
-private:
+  /**
+   * @brief Writes a fast link's target in its inode, the rest of the inode's
+   *        target bytes zero, and its size.
+   * @param number The link's inode.
+   * @param target The target, at most `kFastLinkBytesMax` characters.
+   * @return `true` once both are written; `false` if the target is longer or
+   *         a write failed.
+   */
+  [[nodiscard]] bool WriteFastLink(std::uint32_t number, std::string_view target) {
+    if (target.empty() || target.size() > kFastLinkBytesMax) {
+      return false;
+    }
+    std::array<std::byte, kFastLinkBytesMax> characters{};
+    std::ranges::transform(target, characters.begin(), [](char character) { return static_cast<std::byte>(character); });
+    std::array<std::byte, sizeof(std::uint64_t)> size{};
+    StoreBigEndian<std::uint64_t>(size, 0, target.size());
+    const std::uint64_t inode = InodePlace(number);
+    return m_Image->Write(inode + kFastLinkPlace, characters) && m_Image->Write(inode + kInodeSizePlace, size);
+  }
+
+  /**
+   * @brief Makes a directory entry name another inode, and counts the
+   *        entries of both anew.
+   *
+   * The target's count goes up before the entry changes and the old inode's
+   * goes down after it, so a write that stops half way leaves a count too
+   * high, which `fsck` mends, and never one too low.
+   *
+   * @param name The entry and the regular file it names now.
+   * @param target The file it is to name.
+   * @return `true` once it does; `false` if a count would leave its range or a
+   *         write failed.
+   */
+  [[nodiscard]] bool Relink(const Reached &name, const Reached &target) {
+    if (name.number == target.number) {
+      return true;
+    }
+    if (name.inode.links == 0 || target.inode.links >= kLinksPerInodeMax) {
+      return false;
+    }
+    std::array<std::byte, sizeof(std::uint32_t)> number{};
+    StoreBigEndian<std::uint32_t>(number, 0, target.number);
+    return WriteLinks(target, static_cast<std::uint16_t>(target.inode.links + 1U)) && m_Image->Write(name.entry, number) &&
+           WriteLinks(name, static_cast<std::uint16_t>(name.inode.links - 1U));
+  }
+
+  /**
+   * @brief Writes how many directory entries name an inode.
+   * @param file The inode, as a walk reached it.
+   * @param links The count.
+   * @return `true` once it is written.
+   */
+  [[nodiscard]] bool WriteLinks(const Reached &file, std::uint16_t links) {
+    std::array<std::byte, sizeof(std::uint16_t)> count{};
+    StoreBigEndian<std::uint16_t>(count, 0, links);
+    return m_Image->Write(InodePlace(file.number) + kInodeLinksPlace, count);
+  }
+
   /**
    * @brief Whether a label starts with `kLabelMagic`.
    * @param label The label's bytes.
@@ -263,12 +461,11 @@ private:
   }
 
   /**
-   * @brief Reads an inode.
+   * @brief Where an inode is in the image.
    * @param number The inode's number.
-   * @param inode Where it goes.
-   * @return `true` once it is read; `false` if the image ends before it.
+   * @return Its place in bytes from the image's start.
    */
-  [[nodiscard]] bool ReadInode(std::uint32_t number, Inode &inode) {
+  [[nodiscard]] std::uint64_t InodePlace(std::uint32_t number) const {
     const Geometry &geometry = m_Geometry;
     const std::uint32_t group = number / geometry.inodes_per_group;
     const std::uint32_t in_group = number % geometry.inodes_per_group;
@@ -276,28 +473,75 @@ private:
     const std::uint64_t group_start =
         static_cast<std::uint64_t>(geometry.fragments_per_group) * group + static_cast<std::uint64_t>(geometry.group_offset) * (group & ~geometry.group_mask);
     const std::uint64_t block_fragment = group_start + geometry.inode_block + static_cast<std::uint64_t>(in_group / inodes_per_block) * geometry.fragments_per_block;
+    return FragmentOffset(block_fragment) + static_cast<std::uint64_t>(in_group % inodes_per_block) * kInodeBytes;
+  }
+
+  /**
+   * @brief Reads an inode.
+   * @param number The inode's number.
+   * @param inode Where it goes.
+   * @return `true` once it is read; `false` if the image ends before it.
+   */
+  [[nodiscard]] bool ReadInode(std::uint32_t number, Inode &inode) {
     std::array<std::byte, kInodeBytes> raw{};
-    if (!m_Image->Read(FragmentOffset(block_fragment) + static_cast<std::uint64_t>(in_group % inodes_per_block) * kInodeBytes, raw)) {
+    if (!m_Image->Read(InodePlace(number), raw)) {
       return false;
     }
     const std::span<const std::byte> bytes{raw};
     inode.mode = LoadBigEndian<std::uint16_t>(bytes, kInodeModePlace);
+    inode.links = LoadBigEndian<std::uint16_t>(bytes, kInodeLinksPlace);
     inode.size = LoadBigEndian<std::uint64_t>(bytes, kInodeSizePlace);
     for (std::size_t index = 0; index < kDirectBlocks; ++index) {
       At(std::span{inode.direct}, index) = LoadBigEndian<std::uint32_t>(bytes, kInodeDirectPlace + index * sizeof(std::uint32_t));
     }
+    inode.flags = LoadBigEndian<std::uint32_t>(bytes, kInodeFlagsPlace);
+    std::ranges::copy(bytes.subspan(kFastLinkPlace, kFastLinkBytesMax), inode.fast_link.begin());
     return true;
+  }
+
+  /**
+   * @brief Reads a symbolic link's target.
+   * @param link The link's inode.
+   * @param out Where the target's characters go.
+   * @return The target, in @p out; nothing if it is empty, longer than
+   *         @p out, longer than its inode or its block holds, or the image
+   *         ends before its block.
+   */
+  [[nodiscard]] std::optional<std::string_view> ReadLink(const Inode &link, std::span<char> out) {
+    if (link.size == 0 || link.size > out.size()) {
+      return std::nullopt;
+    }
+    const auto length = static_cast<std::size_t>(link.size);
+    std::span<const std::byte> bytes;
+    if ((link.flags & kFastLinkFlag) != 0) {
+      if (length > kFastLinkBytesMax) {
+        return std::nullopt;
+      }
+      bytes = std::span{link.fast_link}.first(length);
+    } else {
+      const std::uint32_t first = At(std::span{link.direct}, 0);
+      if (first == 0 || length > m_Geometry.block_bytes) {
+        return std::nullopt;
+      }
+      const std::span<std::byte> block = m_Block.Span().first(length);
+      if (!m_Image->Read(FragmentOffset(first), block)) {
+        return std::nullopt;
+      }
+      bytes = block;
+    }
+    std::ranges::transform(bytes, out.begin(), [](std::byte byte) { return static_cast<char>(std::to_integer<unsigned char>(byte)); });
+    return std::string_view{out.data(), length};
   }
 
   /**
    * @brief Looks a name up in a directory.
    * @param directory The directory's inode.
    * @param name The name, at most `kNameBytesMax` characters.
-   * @return The inode the name goes by; nothing if the inode is not a
-   *         directory, the name is not in its direct blocks, or the image ends
-   *         before them.
+   * @return The inode the name goes by and where its entry is; nothing if the
+   *         inode is not a directory, the name is not in its direct blocks, or
+   *         the image ends before them.
    */
-  [[nodiscard]] std::optional<std::uint32_t> Lookup(const Inode &directory, std::string_view name) {
+  [[nodiscard]] std::optional<Entry> Lookup(const Inode &directory, std::string_view name) {
     if ((directory.mode & kModeTypeMask) != kModeDirectory || name.size() > kNameBytesMax) {
       return std::nullopt;
     }
@@ -315,8 +559,8 @@ private:
       if (!m_Image->Read(FragmentOffset(fragment), block)) {
         return std::nullopt;
       }
-      if (const std::optional<std::uint32_t> number = FindInBlock(block, name)) {
-        return number;
+      if (const std::optional<Entry> entry = FindInBlock(block, name)) {
+        return Entry{.number = entry->number, .place = FragmentOffset(fragment) + entry->place};
       }
     }
     return std::nullopt;
@@ -326,9 +570,10 @@ private:
    * @brief Looks a name up in a directory's block.
    * @param block The block's bytes, or its first bytes where the directory ends.
    * @param name The name.
-   * @return The inode the name goes by, or nothing.
+   * @return The inode the name goes by and where its entry is in the block,
+   *         or nothing.
    */
-  static std::optional<std::uint32_t> FindInBlock(std::span<const std::byte> block, std::string_view name) {
+  static std::optional<Entry> FindInBlock(std::span<const std::byte> block, std::string_view name) {
     std::size_t place = 0;
     while (place + kEntryHeaderBytes <= block.size()) {
       const std::uint32_t number = LoadBigEndian<std::uint32_t>(block, place);
@@ -339,7 +584,7 @@ private:
       }
       if (number != 0 && name_bytes == name.size() && kEntryHeaderBytes + name_bytes <= entry_bytes &&
           Spell(block.subspan(place + kEntryHeaderBytes, name_bytes), name)) {
-        return number;
+        return Entry{.number = number, .place = place};
       }
       place += entry_bytes;
     }
@@ -359,6 +604,11 @@ std::optional<FileExtent> FindNextFile(ImageStorage &image, std::string_view pat
     return std::nullopt;
   }
   return volume.Find(path);
+}
+
+bool PointNextName(ImageStorage &image, std::string_view name_path, std::string_view target_path) {  // NOLINT(bugprone-easily-swappable-parameters): a name and what it is to lead to, as the header has them
+  Volume volume{image};
+  return volume.Open() && volume.Point(name_path, target_path);
 }
 
 }  // namespace prvsly::next

@@ -63,7 +63,8 @@ enum class Effect : std::uint8_t {
   /// optical disk or a floppy: what a disk change does depends on the drive.
   RestartsNextForHardDisk,
   /// Previously takes the change after it restarts: the sound output, the
-  /// boot screen, the Network panel's connection and time zone, and the
+  /// boot screen, the Network panel's connection, time zone and whether it
+  /// applies to NeXTSTEP, and the
   /// Administration panel's web UI and its address are read once, as it
   /// starts, and the firmware reads the Machine panel's ARM boost from
   /// `config.txt` as the Pi starts. The Administration panel's UTCP and the
@@ -169,6 +170,7 @@ enum class Setting : std::uint8_t {
   Utcp,                  ///< The UTCP endpoint in every build, on or off.
   AdminAddress,          ///< The admin's address shown at each start, on or off.
   TimeZone,              ///< The time zone, UTC-12 to UTC+14.
+  TimeZoneNextstep,      ///< Whether the time zone is applied to NeXTSTEP as it starts, on or off.
   WifiNetwork,           ///< The Wi-Fi network chosen from those in reach.
   WifiName,              ///< The Wi-Fi network's name.
   WifiPassword,          ///< Its password.

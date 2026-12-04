@@ -11,8 +11,9 @@
  * from it as the network starts (`SetTimeZone` in
  * `boards/raspberry-pi/network/clock.cpp`, called by `StartNetwork` in
  * `link.cpp`). NeXTSTEP shows the time in the zone of its own file, which
- * the emulator writes from the same setting as the NeXT starts
- * (`NextZoneFile()`, `emulator/previous/machine/guest_zone.cpp`). Pure
+ * the emulator points at NeXTSTEP's own file of the same zone as the NeXT
+ * starts, while the switch `timezone_nextstep` is on (`NextZoneName()`,
+ * `NextZoneFile()`, `emulator/previous/machine/guest_zone.cpp`). Pure
  * computation, so `core/network/time_zone_test.cpp` tests it on the host.
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -62,6 +63,28 @@ inline constexpr int kTimeZoneMinutesLimit = 24 * 60;
  *         or the name doesn't fit.
  */
 std::size_t PosixTimeZone(int minutes_east, std::span<char> out);
+
+/// The most bytes `NextZoneName()` writes: `7`, for `"GMT+23"` with its NUL.
+inline constexpr std::size_t kNextZoneNameBytesMax = 7;
+
+/**
+ * @brief The name of NeXTSTEP's own zone file for a zone, in
+ *        `/private/etc/zoneinfo`: `"GMT"` for UTC itself, `"GMT+1"` for an
+ *        hour east, `"GMT-8"` for eight hours west.
+ *
+ * NeXTSTEP 3.3 has such a file for UTC and for every whole hour from UTC-12
+ * to UTC+13, and each holds byte for byte what `NextZoneFile()` makes for its
+ * zone. A zone with minutes past the hour has no name. Whether a disk has the
+ * file is for the caller to find out.
+ *
+ * @param minutes_east Minutes east of UTC, any.
+ * @param out Where the name and its NUL go, any size; `kNextZoneNameBytesMax`
+ *        bytes hold every name.
+ * @return The name's length, from `3` to `6`; `0` if the zone isn't
+ *         `TimeZoneValid()`, has minutes past the hour, or the name doesn't
+ *         fit.
+ */
+std::size_t NextZoneName(int minutes_east, std::span<char> out);
 
 /// The most bytes a zone file of NeXTSTEP's takes: `59`, for a zone whose
 /// abbreviation is `"GMT+HHMM"` with its NUL. The zone `GMT` itself takes

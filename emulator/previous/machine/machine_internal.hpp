@@ -64,12 +64,17 @@ void StartupSettings();
 
 /**
  * @brief Puts the Pi's time zone (the `timezone` setting) into the hard disks
- *        the NeXT starts from, so NeXTSTEP shows the time where the Pi is.
+ *        the NeXT starts from while the switch `timezone_nextstep` is on, so
+ *        NeXTSTEP shows the time where the Pi is.
  *
- * It writes a fixed zone over the contents of `/private/etc/zoneinfo/localtime`
- * in each inserted hard disk image that is not write protected and has that
- * file (`guest_zone.cpp`); the log hears which disks it did, and which had no
- * such file. A zone chosen in NeXTSTEP is replaced by the Pi's at each call.
+ * With the switch on, it points `/private/etc/zoneinfo/localtime` at
+ * NeXTSTEP's own file of the zone, such as `GMT+1`, in each inserted hard
+ * disk image that is not write protected and has both (`guest_zone.cpp`,
+ * `next::SetNextZone()`), in place of a zone chosen in NeXTSTEP's
+ * Preferences. No zone file's contents change, so the zone chosen before can
+ * be chosen again. With it off, the default, NeXTSTEP keeps its own zone. The
+ * log hears which disks took the Pi's zone, which kept their own, which have
+ * no file of NeXTSTEP's for it, and which had no `localtime`.
  * The images must not be open yet, so the run calls it once, before the NeXT
  * first starts.
  */

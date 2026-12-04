@@ -6,7 +6,7 @@
 // zones Circle can't set refused, and a name that doesn't fit cut off
 // rather than written past its buffer. And the zone file of NeXTSTEP's: the
 // very bytes of its own GMT-8, the offset and the abbreviation of other
-// zones, and the files refused.
+// zones, and the files refused. And the names of NeXTSTEP's own zone files.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -144,6 +144,29 @@ void TestNextZoneFileLimits() {
   Check(prvsly::NextZoneFile(60, file) == prvsly::kNextZoneFileBytesMax, name, "the longest file is kNextZoneFileBytesMax");
 }
 
+/**
+ * @brief The name of a zone's file, or what came back for one without.
+ * @param minutes_east Minutes east of UTC.
+ * @param out Where the name goes.
+ * @return The name, or "" if NextZoneName() gave 0.
+ */
+std::string_view ZoneName(int minutes_east, std::array<char, kNameBytes> &out) {
+  return prvsly::NextZoneName(minutes_east, out) == 0 ? std::string_view{} : std::string_view{out.data()};
+}
+
+void TestNextZoneName() {
+  const char *name = "next zone name";
+  std::array<char, kNameBytes> out{};
+  Check(ZoneName(0, out) == "GMT" && ZoneName(60, out) == "GMT+1" && ZoneName(-8 * 60, out) == "GMT-8", name,
+        "UTC is GMT, an hour east GMT+1, eight hours west GMT-8, as NeXTSTEP names its files");
+  Check(ZoneName(-12 * 60, out) == "GMT-12" && ZoneName(14 * 60, out) == "GMT+14", name, "two digits at the menu's ends");
+  Check(ZoneName(5 * 60 + 30, out).empty() && ZoneName(-(3 * 60 + 45), out).empty(), name, "a zone with minutes past the hour has no name");
+  Check(ZoneName(24 * 60, out).empty(), name, "nor has a zone that isn't valid");
+  std::array<char, prvsly::kNextZoneNameBytesMax> longest{};
+  Check(prvsly::NextZoneName(-23 * 60, longest) == 6 && prvsly::NextZoneName(-23 * 60, std::span<char>{longest}.first(6)) == 0, name,
+        "the longest name fits kNextZoneNameBytesMax, and a name that doesn't fit with its NUL gives 0");
+}
+
 }  // namespace
 
 int main() {
@@ -151,5 +174,6 @@ int main() {
   TestLimits();
   TestNextZoneFile();
   TestNextZoneFileLimits();
+  TestNextZoneName();
   return prvsly::test::Finish();
 }

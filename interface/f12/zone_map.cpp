@@ -30,13 +30,13 @@ constexpr int kMinutesAround = kHoursAround * static_cast<int>(kMinutesPerHour);
 constexpr int kBandWidth = kit::kWorldMapWidth / kHoursAround;
 static_assert(kit::kWorldMapWidth % kHoursAround == 0, "a band is a whole number of columns");
 /// The bits of a byte of the land's mask: `8`.
-constexpr int kMaskBits = 8;
+constexpr std::size_t kMaskBits = 8;
 /// A channel's largest value: `255`, white's.
 constexpr std::uint32_t kChannelMax = 0xFF;
 /// The bits of a channel in `0xRRGGBB`: `8`.
-constexpr int kChannelBits = 8;
+constexpr std::uint32_t kChannelBits = 8;
 /// The channels of a color: red, green and blue.
-constexpr int kChannels = 3;
+constexpr std::uint32_t kChannels = 3;
 
 /**
  * @brief Whether the map's zones are `kNamedZones`, in their order.
@@ -65,16 +65,23 @@ static_assert(kUtcZone < kNamedZones.size(), "UTC is one of the zones");
  * @param color The color, `0xRRGGBB`.
  * @return Each channel halfway to white, a half rounded up as WebKit
  *         blends it: `0x004400` becomes `0x80A280`.
+ *
+ * Only the compiler runs it, for `kLitSea` and `kLitLand`.
  */
-constexpr std::uint32_t Lit(std::uint32_t color) {
+consteval std::uint32_t Lit(std::uint32_t color) {
   std::uint32_t lit = 0;
-  for (int channel = 0; channel < kChannels; ++channel) {
-    const int shift = channel * kChannelBits;
+  for (std::uint32_t channel = 0; channel < kChannels; ++channel) {
+    const std::uint32_t shift = channel * kChannelBits;
     const std::uint32_t value = (color >> shift) & kChannelMax;
     lit |= ((value + kChannelMax + 1U) / 2U) << shift;
   }
   return lit;
 }
+
+/// The sea in the lit band: `kWorldMapSea` lit as the mockup's band lights it (`Lit()`).
+constexpr std::uint32_t kLitSea = Lit(kit::kWorldMapSea);
+/// The land in the lit band: `kWorldMapLand` lit as `kLitSea`, `0x80A280`.
+constexpr std::uint32_t kLitLand = Lit(kit::kWorldMapLand);
 
 /**
  * @brief Whether a column of the map lies in a band, the band's part past the
@@ -95,9 +102,9 @@ constexpr bool InBand(int column, MapBand band) {
  * @return `true` where the mask's bit for it is set.
  */
 bool IsLand(int column, int row) {
-  const auto index = static_cast<std::size_t>((row * kit::kWorldMapWidth) + column);
+  const std::size_t index = (static_cast<std::size_t>(row) * static_cast<std::size_t>(kit::kWorldMapWidth)) + static_cast<std::size_t>(column);
   const std::uint8_t byte = At(std::span{kit::kWorldMapMask}, index / kMaskBits);
-  return ((byte >> (index % kMaskBits)) & 1U) != 0;
+  return ((static_cast<unsigned>(byte) >> (index % kMaskBits)) & 1U) != 0;
 }
 
 }  // namespace
@@ -137,8 +144,8 @@ std::size_t NearestZone(nextstep::Point pixel) {
 }
 
 void DrawZoneMap(nextstep::Canvas &canvas, nextstep::Point top_left, MapBand band) {
-  const std::array<std::uint16_t, 2> sea{nextstep::Color565(kit::kWorldMapSea), nextstep::Color565(Lit(kit::kWorldMapSea))};
-  const std::array<std::uint16_t, 2> land{nextstep::Color565(kit::kWorldMapLand), nextstep::Color565(Lit(kit::kWorldMapLand))};
+  const std::array<std::uint16_t, 2> sea{nextstep::Color565(kit::kWorldMapSea), nextstep::Color565(kLitSea)};
+  const std::array<std::uint16_t, 2> land{nextstep::Color565(kit::kWorldMapLand), nextstep::Color565(kLitLand)};
   for (int column = 0; column < kit::kWorldMapWidth; ++column) {
     const std::size_t lit = InBand(column, band) ? 1 : 0;
     for (int row = 0; row < kit::kWorldMapHeight; ++row) {

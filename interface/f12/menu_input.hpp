@@ -23,7 +23,14 @@
  * (`Enabled`) takes neither the focus nor a click;
  * in a question Escape is the safe answer and Space presses the button with
  * the focus. A press on a slider starts a drag of it, which the pointer moving
- * with the button held carries on and the button letting go ends. In Insert Disk...'s panel the arrow keys move through the card's
+ * with the button held carries on and the button letting go ends. A pop-up
+ * list comes up over its button: a press holds it up, the pointer lights the
+ * row under it, and the button letting go over a row chooses it; Return,
+ * Space or an up or down arrow brings it up for the keyboard, whose arrows
+ * then walk its rows and come round at the ends, Home and End go to the first
+ * and the last, Return or Space choose, and Escape or Tab take it away, as
+ * the kit's `nx-popup` does. A click on the Network panel's map chooses the
+ * zone of the city nearest to it. In Insert Disk...'s panel the arrow keys move through the card's
  * folders as NeXTSTEP's Open panel does (`core/next/next_browser.hpp`), Return
  * presses Insert while a disk image is chosen and Tab walks the browser and
  * the two buttons. In New Blank Disk...'s panel the up and down keys move the
@@ -246,6 +253,9 @@ struct Target {
     /// does nothing to the control under it, as NeXTSTEP's first click into a
     /// window that is not the key window does.
     Window,
+    /// Anywhere while a pop-up list is up (`MenuInput::PopUp()`): its row
+    /// under the pointer, `option`, or `-1` for a pixel off the list.
+    PopUpRow,
   };
   Kind kind = Kind::None;  ///< What it is; nothing by default.
   /// With `Kind::Entry`, its index in `Entries()`; `-1` otherwise and by
@@ -254,8 +264,10 @@ struct Target {
   /// With `Kind::Control`, the control; none otherwise and by default.
   const Control *control = nullptr;
   /// With `Kind::Control`, what the click picks: the radio button's option,
-  /// the thing, the list's row or the slider's step, from `0`; `-1` where it
-  /// picks none, as on a switch, a button or an entry, and by default.
+  /// the thing, the list's row, the slider's step or, on the Network panel's
+  /// map, the zone of the city nearest to it, from `0`; `-1` where it picks
+  /// none, as on a switch, a button, an entry or a pop-up list's button, and
+  /// by default. With `Kind::PopUpRow`, the row, `-1` for none.
   int option = -1;
   /// With `ChoiceRow` and `ChoiceArrow`, the browser's column, from `0`; `-1`
   /// otherwise and by default.
@@ -354,27 +366,51 @@ public:
 
   /**
    * @brief Takes the pointer moving with the left button held, which drags
-   *        the slider a press started on.
+   *        the slider a press started on, or lights the row of the pop-up
+   *        list a press holds up that the pointer is over.
    *
    * The knob follows the pointer step by step, whether or not the pointer is
    * still over the slider.
    *
-   * @param target The step the pointer's column is on, as `DragTargetAt()`
-   *        in `menu_target.hpp` gives it: the dragged control and its step.
-   * @return `Changed` where the step is another; nothing where it is the
-   *         same, where no drag is on, and for a target of another control or
-   *         no step.
+   * @param target As `DragTargetAt()` in `menu_target.hpp` gives it: the step
+   *        the pointer's column is on, the dragged control and its step; or
+   *        the list's row under the pointer, `-1` off it.
+   * @return `Changed` where the step is another; `Moved` where another row,
+   *         or none, is lit now; nothing where it is the same, where no drag
+   *         is on and no list held up, and for a target of another control
+   *         or no step.
    */
   Outcome Drag(const Target &target);
 
-  /** @brief Takes the left button letting go, which ends a drag wherever the pointer is. */
-  void Release() { m_pDragging = nullptr; }
+  /**
+   * @brief Takes the left button letting go, which ends a drag wherever the
+   *        pointer is, and chooses the row of a pop-up list a press held up
+   *        that the pointer is over, taking the list away.
+   * @param target What lies under the pointer (`TargetAt()`).
+   * @return `Changed` where a row of a held list chose another option;
+   *         `Moved` where a held list went away choosing nothing new; nothing
+   *         otherwise.
+   */
+  Outcome Release(const Target &target);
 
   /**
    * @brief The slider being dragged.
    * @return It; none while no drag is on, which is until a press on a slider.
    */
   [[nodiscard]] const Control *Dragging() const { return m_pDragging; }
+
+  /**
+   * @brief The pop-up list that is up.
+   * @return Its control, in the key window; none while no list is up.
+   */
+  [[nodiscard]] const Control *PopUp() const { return m_pPopUp; }
+
+  /**
+   * @brief The row of the pop-up list that is lit.
+   * @return It, from `0`: the one under the pointer or the keyboard; none
+   *         while the pointer is off a held list and while no list is up.
+   */
+  [[nodiscard]] std::optional<std::size_t> PopUpLit() const { return m_PopUpLit; }
 
   /**
    * @brief What has the focus.
@@ -557,6 +593,33 @@ private:
   Outcome PanelKey(const KeyPress &key);
 
   /**
+   * @brief A key while a pop-up list is up for the keyboard.
+   * @param usage The key's usage.
+   * @return What it did; every key other than those the list answers does
+   *         nothing while it is up.
+   */
+  Outcome PopUpKey(unsigned usage);
+
+  /**
+   * @brief Brings a pop-up list up, its chosen row lit, or its first where
+   *        none of its options is chosen (`kNoChoice`).
+   * @param control The pop-up list.
+   * @param held `true` for a press, which keeps it up while the button is
+   *        held; `false` for the keyboard, which keeps it up until a key or a
+   *        click takes it away.
+   * @return `Moved`.
+   */
+  Outcome OpenPopUp(const Control &control, bool held);
+
+  /**
+   * @brief Takes the pop-up list away, choosing a row of it.
+   * @param chosen The row chosen; none chooses nothing.
+   * @return `Changed` where the row is another option than the one chosen,
+   *         `Moved` otherwise.
+   */
+  Outcome ClosePopUp(std::optional<std::size_t> chosen);
+
+  /**
    * @brief A key while a question has the focus.
    * @param usage The key's usage.
    * @return What it did.
@@ -694,7 +757,8 @@ private:
   void FollowKey();
 
   /** @brief Lets go of what stands over a panel or the menu for one opening
-   *         only: the question asked, the chooser open and the slider dragged. */
+   *         only: the question asked, the chooser open, the slider dragged and
+   *         the pop-up list up. */
   void Forget();
 
   /**
@@ -732,6 +796,9 @@ private:
   const Control *m_pDragging = nullptr;  ///< The slider a press started a drag of; none at the start and once let go.
   std::optional<Action> m_Choosing;      ///< The chooser open; none at the start.
   ChooserFocus m_ChooserFocus = ChooserFocus::Choices;  ///< What has the focus in the chooser; what it chooses from at the start.
+  const Control *m_pPopUp = nullptr;       ///< The pop-up list up; none at the start and once taken away.
+  std::optional<std::size_t> m_PopUpLit;   ///< Its row lit; none at the start.
+  bool m_bPopUpHeld = false;               ///< Whether a press holds it up rather than the keyboard; `false` at the start.
   next::RowChoice m_Sizes;                 ///< New Blank Disk...'s chosen size and first row shown; nothing chosen at the top at the start.
   next::BlankKind m_BlankKind = next::BlankKind::HardDisk;  ///< The kind of blank disk its list offers; the hard disks at the start.
   std::size_t m_nSizeRows = 1;             ///< The rows its list shows at once, from `1`; `1` until set.

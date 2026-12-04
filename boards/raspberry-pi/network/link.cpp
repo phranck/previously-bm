@@ -300,7 +300,7 @@ void StartNetwork(const CardSettings &settings) {
     LogLine(kNetworkLogSource, LogNotice) << "No network chosen";
     return;
   }
-  if (!SetTimeZone(settings.Integer(PRVSLY_SETTING_TIMEZONE, PRVSLY_SETTING_TIMEZONE_DEFAULT))) {
+  if (!SetTimeZone(ReadTimeZone(settings.Text(PRVSLY_SETTING_TIMEZONE, PRVSLY_SETTING_TIMEZONE_DEFAULT)))) {
     LogLine(kNetworkLogSource, LogWarning) << "Cannot set the time zone";
   }
   // Circle reads it when a connection is made, so it is set before the stack exists.

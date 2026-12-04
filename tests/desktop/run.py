@@ -33,7 +33,6 @@ Only Python's standard library is needed (docs/adr/0008).
 """
 
 import concurrent.futures
-import mmap
 import os
 import re
 import shutil
@@ -179,11 +178,10 @@ SWITCHED_OFF = 7300
 SWITCH_ON = 7400
 STARTING = 7500
 WORKSPACE_AGAIN = 13400
-# The Pi's time zone the Workspace test sets, UTC+5:30, and the abbreviation
-# of the zone file the NeXT is given for it. No zone file of NeXTSTEP's own
-# has that abbreviation, so finding it in the disk shows the Pi's zone got there.
-WORKSPACE_TIME_ZONE_MINUTES = 330
-WORKSPACE_ZONE_ABBREVIATION = b"GMT+0530\x00"
+# The Pi's time zone the Workspace test sets, with Apply to NeXTSTEP on, so
+# the NeXT's disk gets its localtime pointed at NeXTSTEP's own CET before the
+# NeXT starts (ApplyGuestTimeZone() in emulator/previous/machine/guest_zone.cpp).
+WORKSPACE_COMMAND_LINE = "timezone=Europe/Berlin timezone_nextstep=1"
 
 # [System] settings as Previous's Configuration_SetSystemDefaults() makes
 # them for each machine.
@@ -269,12 +267,6 @@ def white_pixels(ppm):
     pixels = parts[PPM_HEADER_LINES]
     channels = (pixels[0::BYTES_PER_PIXEL], pixels[1::BYTES_PER_PIXEL], pixels[2::BYTES_PER_PIXEL])
     return sum(1 for pixel in zip(*channels) if pixel == WHITE)
-
-
-def image_contains(path, needle):
-    """True if the file PATH holds the bytes NEEDLE."""
-    with open(path, "rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as image:
-        return image.find(needle) >= 0
 
 
 def section_line(section, line):
@@ -827,7 +819,6 @@ def test_workspace(simulator, results, image):
     # costs no time and no space until it is written to.
     if subprocess.run(["cp", "-c", image, disk], check=False, stderr=subprocess.DEVNULL).returncode != 0:
         shutil.copy(image, disk)
-    had_zone = image_contains(disk, WORKSPACE_ZONE_ABBREVIATION)
     script = ("%d shot before.ppm\n%d shot up.ppm\n" % (WORKSPACE_NOT_YET, WORKSPACE_UP) +
               keys([(USAGE_F10, POWER_KEY), (USAGE_RETURN, POWER_PANEL_RETURN)]) +
               "%d shot off.ppm\n" % SWITCHED_OFF + key(USAGE_RETURN, SWITCH_ON) +
@@ -835,11 +826,10 @@ def test_workspace(simulator, results, image):
     workspace = simulator.run(name, script, CUBE_TURBO + "[Boot]\nnBootDevice = 1\nbEnableDRAMTest = FALSE\n"
                                  "[HardDisk]\nszImageName0 = %s\nnDeviceType0 = 1\nbDiskInserted0 = TRUE\n"
                                  "[Ethernet]\nbEthernetConnected = TRUE\n" % disk,
-                                 command_line="timezone=%d" % WORKSPACE_TIME_ZONE_MINUTES, seconds=DISK_TEST_SECONDS)
+                                 command_line=WORKSPACE_COMMAND_LINE, seconds=DISK_TEST_SECONDS)
     results.check(workspace.logged(r"SCSI disk 0: Insert .*disk\.img"), name, "the NeXT has the disk")
-    results.check(not had_zone and workspace.logged(r"NeXTSTEP's time zone is the Pi's, in .*disk\.img") and
-                  image_contains(disk, WORKSPACE_ZONE_ABBREVIATION), name,
-                  "the Pi's time zone is in the NeXT's disk before the NeXT starts, and was not in the copy")
+    results.check(workspace.logged(r"NeXTSTEP's time zone is the Pi's, in .*disk\.img"), name,
+                  "NeXTSTEP is pointed at the Pi's time zone in the NeXT's disk before the NeXT starts")
     results.check(not screens.shows(workspace.read("before.ppm"), "workspace") and
                   screens.shows(workspace.read("up.ppm"), "workspace"), name,
                   "the Workspace is up by frame %d, and was not at %d" % (WORKSPACE_UP, WORKSPACE_NOT_YET))

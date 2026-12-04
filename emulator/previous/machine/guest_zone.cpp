@@ -6,10 +6,12 @@
  * Previous hands the guest UTC (`emulator/previous/network/slirp_calls.cpp`),
  * and NeXTSTEP shows it in the zone of `/private/etc/zoneinfo/localtime`. This
  * points that name at NeXTSTEP's own file of the `timezone` setting's zone,
- * such as `GMT+1`, in the disk image while `timezone_nextstep` is on
- * (`SetNextZone()` in `core/next/next_zone.hpp`, `NextZoneName()` and
- * `NextZoneFile()` in `core/network/time_zone.hpp`), before the NeXT first
- * reads the disk. No zone file's contents change.
+ * such as `CET` for Berlin (`NamedZone::next_file` in
+ * `core/network/named_zone.hpp`) or `GMT+1` for a fixed zone an hour east
+ * (`NextZoneName()` and `NextZoneFile()` in `core/network/time_zone.hpp`), in
+ * the disk image while `timezone_nextstep` is on (`SetNextZone()` in
+ * `core/next/next_zone.hpp`), before the NeXT first reads the disk. No zone
+ * file's contents change.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -27,6 +29,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -74,13 +77,12 @@ private:
  *        protected.
  * @param applied The switch (`PRVSLY_SETTING_TIMEZONE_NEXTSTEP`): `false`
  *        leaves the image unopened.
- * @param zone_name The name of NeXTSTEP's file of the zone; empty where it has
+ * @param file NeXTSTEP's file of the zone; one without a name where it has
  *        none.
- * @param zone The zone file's bytes.
  * @return What `next::SetNextZone()` did; `next::NextZoneChange::kNotSet` as
  *         well where the image did not open.
  */
-prvsly::next::NextZoneChange SetZone(const SCSIDISK &disk, bool applied, std::string_view zone_name, std::span<const std::byte> zone) {
+prvsly::next::NextZoneChange SetZone(const SCSIDISK &disk, bool applied, const prvsly::next::ZoneFileFacts &file) {
   if (!applied) {
     return prvsly::next::NextZoneChange::kLeftToNextstep;
   }
@@ -88,7 +90,7 @@ prvsly::next::NextZoneChange SetZone(const SCSIDISK &disk, bool applied, std::st
   if (!image.IsOpen()) {
     return prvsly::next::NextZoneChange::kNotSet;
   }
-  return prvsly::next::SetNextZone(image, applied, zone_name, zone);
+  return prvsly::next::SetNextZone(image, applied, file);
 }
 
 /**
@@ -103,7 +105,7 @@ const char *ZoneChangeWords(prvsly::next::NextZoneChange change) {
     case prvsly::next::NextZoneChange::kLeftToNextstep:
       return "NeXTSTEP keeps its own time zone, as Apply to NeXTSTEP is off, in ";
     case prvsly::next::NextZoneChange::kNoZoneFile:
-      return "NeXTSTEP has no zone file of its own for the Pi's time zone, so it keeps its zone, in ";
+      return "NeXTSTEP has no zone file of its own for the Pi's time zone, or the disk's is not the one NeXTSTEP ships, so it keeps its zone, in ";
     case prvsly::next::NextZoneChange::kNotSet:
       break;
   }
@@ -115,22 +117,26 @@ const char *ZoneChangeWords(prvsly::next::NextZoneChange change) {
 namespace prvsly::machine {
 
 void ApplyGuestTimeZone() {
-  const int minutes_east = prvsly_setting_int(PRVSLY_SETTING_TIMEZONE, PRVSLY_SETTING_TIMEZONE_DEFAULT);
+  const TimeZoneSetting zone = ReadTimeZone(prvsly_setting_text(PRVSLY_SETTING_TIMEZONE, PRVSLY_SETTING_TIMEZONE_DEFAULT));
   const bool applied = prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_TIMEZONE_NEXTSTEP, nullptr), PRVSLY_SETTING_TIMEZONE_NEXTSTEP_DEFAULT);
-  std::array<std::byte, kNextZoneFileBytesMax> file{};
-  const std::size_t bytes = NextZoneFile(minutes_east, file);
-  if (bytes == 0) {
-    prvsly_log("the time zone setting is not one NeXTSTEP can show");
-    return;
+  // A named zone carries NeXTSTEP's file and its facts; a fixed one is
+  // NeXTSTEP's GMT file of its offset, whose bytes NextZoneFile() makes.
+  std::array<std::byte, kNextZoneFileBytesMax> fixed_file{};
+  std::array<char, kNextZoneNameBytesMax> fixed_name{};
+  next::ZoneFileFacts file{};
+  if (zone.named) {
+    const NamedZone &named = kNamedZones.at(*zone.named);
+    file = {.name = named.next_file, .bytes = named.next_bytes, .crc = named.next_crc};
+  } else {
+    const std::size_t bytes = NextZoneFile(zone.fixed_minutes, fixed_file);
+    file = next::FactsOf({fixed_name.data(), NextZoneName(zone.fixed_minutes, fixed_name)}, std::span<const std::byte>{fixed_file}.first(bytes));
   }
-  std::array<char, kNextZoneNameBytesMax> name{};
-  const std::string_view zone_name{name.data(), NextZoneName(minutes_east, name)};
   for (const SCSIDISK &disk : ConfigureParams.SCSI.target) {
     if (disk.nDeviceType != SD_HARDDISK || !disk.bDiskInserted || disk.bWriteProtected) {
       continue;
     }
     TextLine line;
-    line << ZoneChangeWords(SetZone(disk, applied, zone_name, std::span<const std::byte>{file}.first(bytes))) << static_cast<const char *>(disk.szImageName);
+    line << ZoneChangeWords(SetZone(disk, applied, file)) << static_cast<const char *>(disk.szImageName);
     prvsly_log(line.CString());
   }
 }

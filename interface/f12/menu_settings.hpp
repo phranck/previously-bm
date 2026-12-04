@@ -23,6 +23,7 @@
 #define PRVSLY_INTERFACE_F12_MENU_SETTINGS_HPP_
 
 #include "core/cooling/fan_policy.hpp"
+#include "core/network/time_zone.hpp"
 #include "core/network/wifi_config.hpp"
 #include "core/settings/settings.h"
 #include "core/text/text_line.hpp"
@@ -336,32 +337,14 @@ void FollowChange(Setting changed, MenuValues &values);
  */
 [[nodiscard]] const char *ConnectionValue(int choice);
 
-/**
- * @brief The Network panel's time zone step for a `timezone`.
- * @param minutes_east The setting, minutes east of UTC, any.
- * @return The step of the nearest whole hour, half an hour rounding away
- *         from UTC: `0` for `kTimeZoneHoursMin` to `kTimeZoneHoursMax -
- *         kTimeZoneHoursMin` for `kTimeZoneHoursMax`; outside them, the
- *         nearer end.
- */
-[[nodiscard]] int TimeZoneChoice(int minutes_east);
-
-/**
- * @brief The `timezone` a step of the time zone sets.
- * @param choice The step; outside, the nearer end.
- * @return Minutes east of UTC, whole hours from `kTimeZoneHoursMin` to
- *         `kTimeZoneHoursMax`.
- */
-[[nodiscard]] int TimeZoneMinutes(int choice);
-
 /** @brief What the Network panel shows of Previously's settings and the
  *         Wi-Fi file as the menu opens. */
 struct NetworkSettings {
   /// `network`, not `NULL`; `PRVSLY_SETTING_NETWORK_DEFAULT`, off, by default.
   const char *connection = PRVSLY_SETTING_NETWORK_DEFAULT;
-  /// `timezone`, minutes east of UTC; `PRVSLY_SETTING_TIMEZONE_DEFAULT`, UTC,
-  /// by default.
-  int time_zone = PRVSLY_SETTING_TIMEZONE_DEFAULT;
+  /// `timezone` as `ReadTimeZone()` reads it: one of `kNamedZones`, or a
+  /// fixed offset an older setting names; UTC, `kUtcZone`, by default.
+  TimeZoneSetting time_zone{};
   /// `timezone_nextstep`, whether the time zone is written into NeXTSTEP as
   /// the NeXT starts, as `prvsly_setting_on()` reads it: `true` for on,
   /// `false` for off; `PRVSLY_SETTING_TIMEZONE_NEXTSTEP_DEFAULT`, off, by
@@ -376,9 +359,12 @@ struct NetworkSettings {
  * @brief Fills the Network panel's values from the settings and the Wi-Fi
  *        file.
  * @param settings What they say.
- * @param values Where the values go: the connection, the time zone, whether
- *        it applies to NeXTSTEP, and the Wi-Fi network's name, password and country. A text longer than its
- *        entry holds (`Control::length_max`, `kTextMax` at most) shows empty.
+ * @param values Where the values go: the connection; the time zone, its
+ *        city chosen for a named zone, none chosen and the offset kept
+ *        (`MenuValues::SetFixedZoneMinutes()`) for a fixed one; whether it
+ *        applies to NeXTSTEP; and the Wi-Fi network's name, password and
+ *        country. A text longer than its entry holds (`Control::length_max`,
+ *        `kTextMax` at most) shows empty.
  */
 void ShowNetworkSettings(const NetworkSettings &settings, MenuValues &values);
 

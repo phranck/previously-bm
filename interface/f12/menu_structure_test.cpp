@@ -16,6 +16,7 @@
 
 #include "interface/f12/menu_structure.hpp"
 
+#include "core/network/time_zone_table.hpp"
 #include "core/next/next_choices.hpp"
 #include "core/settings/settings.h"
 #include "core/testing/check.hpp"
@@ -188,17 +189,17 @@ void TestCooling() {
         kName, "On from 40 °C to 80 °C and Off from 35 °C to 75 °C, usable while the fan switches on and off");
 }
 
-/** @brief The Network panel keeps the address, Connection, the time zone with its switch for NeXTSTEP and Wi-Fi, and none of the switches that moved. */
+/** @brief The Network panel keeps the address, Connection, Wi-Fi and the time zone with its switch for NeXTSTEP, and none of the switches that moved. */
 void TestNetworkGroups() {
   const f12::Panel &network = f12::PanelOf(f12::PanelId::Network);
-  constexpr std::array<std::string_view, 4> kLegends{"", "Connection", "Time", "Wi-Fi"};
+  constexpr std::array<std::string_view, 4> kLegends{"", "Connection", "Wi-Fi", "Time Zone"};
   Check(std::ranges::equal(network.groups, kLegends, {}, &f12::Group::legend), kName,
-        "the Network panel's groups: the address, Connection, Time and Wi-Fi");
-  const std::optional<f12::Group> time = GroupOf(f12::PanelId::Network, "Time");
+        "the Network panel's groups: the address, Connection, Wi-Fi and Time Zone");
+  const std::optional<f12::Group> time = GroupOf(f12::PanelId::Network, "Time Zone");
   Check(time && time->controls.size() == 2 && time->controls[0].setting == f12::Setting::TimeZone &&
             time->controls[1].kind == f12::Kind::Switch && time->controls[1].setting == f12::Setting::TimeZoneNextstep &&
             time->controls[1].label == "Apply to NeXTSTEP",
-        kName, "Time holds the time zone, and under it the switch that applies it to NeXTSTEP");
+        kName, "Time Zone holds the time zone, and under it the switch that applies it to NeXTSTEP");
   bool moved = true;
   for (const f12::Group &group : network.groups) {
     moved = moved && std::ranges::none_of(group.controls, [](const f12::Control &control) {
@@ -286,9 +287,9 @@ void TestChoices() {
   Check(options(f12::Setting::StartFrom) == 5 && options(f12::Setting::PictureSize) == 5 &&
             options(f12::Setting::Resolution) == 4 && options(f12::Setting::Volume) == 11 &&
             options(f12::Setting::Output) == 4 && options(f12::Setting::Connection) == 3 &&
-            options(f12::Setting::TimeZone) == 27 && options(f12::Setting::Drive) == 10,
+            options(f12::Setting::TimeZone) == prvsly::kNamedZones.size() && options(f12::Setting::Drive) == 10,
         kName, "five start devices, five picture sizes, four modes, eleven volumes, four outputs, three connections, "
-               "27 time zones and ten drives");
+               "a city for each named time zone and ten drives");
   const std::optional<f12::Control> boot = Changing(f12::Setting::BootScreen);
   Check(boot && boot->kind == f12::Kind::Switch && options(f12::Setting::BootScreen) == 0, kName,
         "the boot screen is a switch, on or off");
@@ -303,9 +304,10 @@ void TestChoices() {
   }
   Check(startup_holds_it, kName, "both stand in the Startup panel's Boot Screen group");
   const std::optional<f12::Control> zone = Changing(f12::Setting::TimeZone);
-  Check(zone && zone->kind == f12::Kind::Stepper && zone->options.front() == "UTC-12" && zone->options[12] == "UTC" &&
-            zone->options.back() == "UTC+14",
-        kName, "the time zone steps from UTC-12 through UTC to UTC+14");
+  Check(zone && zone->kind == f12::Kind::PopUp && zone->options.front() == prvsly::kNamedZones.front().city &&
+            zone->options[prvsly::kUtcZone] == prvsly::kNamedZones.at(prvsly::kUtcZone).city &&
+            zone->options.back() == prvsly::kNamedZones.back().city,
+        kName, "the time zone is a pop-up list of the named zones' cities");
   bool sliders = true;
   EachControl([&](const f12::Panel &, const f12::Control &control) {
     sliders = sliders && (control.kind == f12::Kind::Slider) == (control.ticks.size() == control.options.size() &&

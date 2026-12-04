@@ -10,12 +10,14 @@
 
 #include "core/memory/big_endian.hpp"
 #include "core/memory/span_at.hpp"
+#include "core/numbers/whole_number.hpp"
 #include "core/text/text_line.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <ctime>
 #include <span>
 #include <string_view>
 
@@ -23,9 +25,9 @@ namespace prvsly {
 
 namespace {
 
-/// `10`: minutes after the hour below it take a leading zero, so they
+/// Minutes after the hour below `kDecimalBase` take a leading zero, so they
 /// always have two digits.
-constexpr unsigned kDecimalBase = 10;
+constexpr auto kTwoDigits = static_cast<unsigned>(kDecimalBase);
 /// The zone's name before its offset: `"UTC"`.
 constexpr std::string_view kUtc = "UTC";
 /// Seconds in a minute: `60`. The zone file holds the offset in seconds.
@@ -63,24 +65,71 @@ TextLine ZoneAbbreviation(int minutes_east) {
   const unsigned hours = offset / kMinutesPerHour;
   const unsigned minutes = offset % kMinutesPerHour;
   name << (minutes_east > 0 ? '+' : '-');
-  if (hours < kDecimalBase) {
+  if (hours < kTwoDigits) {
     name << '0';
   }
   name << hours;
-  if (minutes < kDecimalBase) {
+  if (minutes < kTwoDigits) {
     name << '0';
   }
   return name << minutes;
 }
 
+/// Seconds in an hour and in a day.
+constexpr std::int64_t kSecondsPerHour = std::int64_t{kSecondsPerMinute} * kMinutesPerHour;
+constexpr std::int64_t kSecondsPerDay = 24 * kSecondsPerHour;  ///< As `kSecondsPerHour`.
+/// `std::tm::tm_year` counts from `1900`.
+constexpr std::int64_t kTmFirstYear = 1900;
+/// The days of the proleptic Gregorian calendar's 400 years: `146097`, after
+/// which its days of the week and its leap years repeat.
+constexpr std::int64_t kDaysPerEra = 146097;
+/// The years of an era: `400`.
+constexpr std::int64_t kYearsPerEra = 400;
+/// The days of a year that is no leap year: `365`.
+constexpr std::int64_t kDaysPerYear = 365;
+/// Every fourth year is a leap year, but every hundredth not, unless it is a
+/// four hundredth (`kYearsPerEra`).
+constexpr std::int64_t kLeapEvery = 4;
+constexpr std::int64_t kNoLeapEvery = 100;  ///< As `kLeapEvery`.
+/// The months before March, the start of the year the days are counted in, so
+/// the leap day ends it: `2`.
+constexpr std::int64_t kMonthsBeforeMarch = 2;
+/// The months of a year.
+constexpr std::int64_t kMonthsPerYear = 12;
+/// The days from the 1st of March to the 1st of a month `months` after it are
+/// `(kMonthDaysFactor * months + kMonthDaysOffset) / kMonthDaysDivisor`, the
+/// months of 31 and 30 days alternating as they do from March.
+constexpr std::int64_t kMonthDaysFactor = 153;
+constexpr std::int64_t kMonthDaysOffset = 2;   ///< As `kMonthDaysFactor`.
+constexpr std::int64_t kMonthDaysDivisor = 5;  ///< As `kMonthDaysFactor`.
+/// The days from 0000-03-01 to 1970-01-01: `719468`.
+constexpr std::int64_t kDaysTo1970 = 719468;
+
+/**
+ * @brief The days from 1970-01-01 to a day of the proleptic Gregorian
+ *        calendar, after Howard Hinnant's `days_from_civil`.
+ * @param local The day: its year, month and day of the month.
+ * @return The days, negative before 1970.
+ */
+std::int64_t DaysSince1970(const std::tm &local) {
+  const std::int64_t month = std::int64_t{local.tm_mon} + 1;
+  const std::int64_t year = std::int64_t{local.tm_year} + kTmFirstYear - (month <= kMonthsBeforeMarch ? 1 : 0);
+  const std::int64_t era = (year >= 0 ? year : year - (kYearsPerEra - 1)) / kYearsPerEra;
+  const std::int64_t year_of_era = year - (era * kYearsPerEra);
+  const std::int64_t months_from_march = (month + (month > kMonthsBeforeMarch ? -(kMonthsBeforeMarch + 1) : kMonthsPerYear - kMonthsBeforeMarch - 1));
+  const std::int64_t day_of_year = ((kMonthDaysFactor * months_from_march) + kMonthDaysOffset) / kMonthDaysDivisor + local.tm_mday - 1;
+  const std::int64_t day_of_era =
+      (year_of_era * kDaysPerYear) + (year_of_era / kLeapEvery) - (year_of_era / kNoLeapEvery) + day_of_year;
+  return (era * kDaysPerEra) + day_of_era - kDaysTo1970;
+}
+
 /**
  * @brief Copies a name and its NUL.
- * @param name The name.
+ * @param text The name.
  * @param out Where it goes, any size.
  * @return The name's length; `0` if it doesn't fit with its NUL.
  */
-std::size_t CopyName(const TextLine &name, std::span<char> out) {
-  const std::string_view text = name.View();
+std::size_t CopyName(std::string_view text, std::span<char> out) {
   if (text.size() >= out.size()) {
     return 0;
   }
@@ -93,6 +142,34 @@ std::size_t CopyName(const TextLine &name, std::span<char> out) {
 
 bool TimeZoneValid(int minutes_east) { return std::abs(minutes_east) < kTimeZoneMinutesLimit; }
 
+TimeZoneSetting ReadTimeZone(std::string_view text) {
+  const auto named = std::ranges::find(kNamedZones, text, &NamedZone::name);
+  if (named != kNamedZones.end()) {
+    return {.named = static_cast<std::size_t>(named - kNamedZones.begin())};
+  }
+  const std::optional<int> minutes = WholeNumber<int>(text);
+  if (minutes && *minutes != 0 && TimeZoneValid(*minutes)) {
+    return {.named = std::nullopt, .fixed_minutes = *minutes};
+  }
+  return {};
+}
+
+std::size_t TimeZoneRule(const TimeZoneSetting &zone, std::span<char> out) {
+  if (!zone.named) {
+    return PosixTimeZone(zone.fixed_minutes, out);
+  }
+  if (*zone.named >= kNamedZones.size()) {
+    return 0;
+  }
+  return CopyName(At(std::span{kNamedZones}, *zone.named).rule, out);
+}
+
+int LocalMinutesEast(const std::tm &local, std::int64_t utc_seconds) {
+  const std::int64_t local_seconds = (DaysSince1970(local) * kSecondsPerDay) + (std::int64_t{local.tm_hour} * kSecondsPerHour) +
+                                     (std::int64_t{local.tm_min} * kSecondsPerMinute) + local.tm_sec;
+  return static_cast<int>((local_seconds - utc_seconds) / kSecondsPerMinute);
+}
+
 std::size_t PosixTimeZone(int minutes_east, std::span<char> out) {
   if (!TimeZoneValid(minutes_east)) {
     return 0;
@@ -102,11 +179,11 @@ std::size_t PosixTimeZone(int minutes_east, std::span<char> out) {
   TextLine name;
   // POSIX counts west of UTC as positive.
   name << kUtc << (minutes_east > 0 ? '-' : '+') << offset / kMinutesPerHour << ':';
-  if (minutes < kDecimalBase) {
+  if (minutes < kTwoDigits) {
     name << '0';
   }
   name << minutes;
-  return CopyName(name, out);
+  return CopyName(name.View(), out);
 }
 
 std::size_t NextZoneName(int minutes_east, std::span<char> out) {
@@ -118,7 +195,7 @@ std::size_t NextZoneName(int minutes_east, std::span<char> out) {
   if (minutes_east != 0) {
     name << (minutes_east > 0 ? '+' : '-') << static_cast<unsigned>(std::abs(minutes_east)) / kMinutesPerHour;
   }
-  return CopyName(name, out);
+  return CopyName(name.View(), out);
 }
 
 std::size_t NextZoneFile(int minutes_east, std::span<std::byte> out) {

@@ -7,6 +7,10 @@
 // rather than written past its buffer. And the zone file of NeXTSTEP's: the
 // very bytes of its own GMT-8, the offset and the abbreviation of other
 // zones, and the files refused. And the names of NeXTSTEP's own zone files.
+// And the setting as it names a zone of the table or, as it did before, a
+// fixed offset; each zone's rule, which the host's C library reads with its
+// daylight saving as the Pi's does; the table in its order; and how far a
+// local time lies east of UTC.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -16,10 +20,16 @@
 #include "core/network/time_zone.hpp"
 #include "core/testing/check.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <ctime>
+#include <optional>
+#include <set>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace {
@@ -45,7 +55,7 @@ void TestNames() {
   Check(Name(60, out) == "UTC-1:00" && Name(-300, out) == "UTC+5:00", name, "an hour east is -1, five hours west +5");
   Check(Name(330, out) == "UTC-5:30" && Name(-570, out) == "UTC+9:30", name, "half hours");
   Check(Name(0, out) == "UTC+0:00" && Name(5, out) == "UTC-0:05", name, "UTC itself, and minutes below ten with a zero");
-  Check(Name(14 * 60, out) == "UTC-14:00" && Name(-12 * 60, out) == "UTC+12:00", name, "the menu's ends, UTC+14 and UTC-12");
+  Check(Name(14 * 60, out) == "UTC-14:00" && Name(-12 * 60, out) == "UTC+12:00", name, "the furthest zones there are, UTC+14 and UTC-12");
 }
 
 void TestLimits() {
@@ -132,7 +142,7 @@ void TestNextZoneFile() {
         "UTC itself is the 54 bytes of GMT");
   std::array<std::byte, prvsly::kNextZoneFileBytesMax> limit_file{};
   Check(Abbreviation(ZoneFile(14 * 60, limit_file)) == "GMT+1400" && Abbreviation(ZoneFile(-12 * 60, limit_file)) == "GMT-1200", name,
-        "the menu's ends, UTC+14 and UTC-12");
+        "the furthest zones there are, UTC+14 and UTC-12");
 }
 
 void TestNextZoneFileLimits() {
@@ -159,12 +169,149 @@ void TestNextZoneName() {
   std::array<char, kNameBytes> out{};
   Check(ZoneName(0, out) == "GMT" && ZoneName(60, out) == "GMT+1" && ZoneName(-8 * 60, out) == "GMT-8", name,
         "UTC is GMT, an hour east GMT+1, eight hours west GMT-8, as NeXTSTEP names its files");
-  Check(ZoneName(-12 * 60, out) == "GMT-12" && ZoneName(14 * 60, out) == "GMT+14", name, "two digits at the menu's ends");
+  Check(ZoneName(-12 * 60, out) == "GMT-12" && ZoneName(14 * 60, out) == "GMT+14", name, "two digits at the furthest zones");
   Check(ZoneName(5 * 60 + 30, out).empty() && ZoneName(-(3 * 60 + 45), out).empty(), name, "a zone with minutes past the hour has no name");
   Check(ZoneName(24 * 60, out).empty(), name, "nor has a zone that isn't valid");
   std::array<char, prvsly::kNextZoneNameBytesMax> longest{};
   Check(prvsly::NextZoneName(-23 * 60, longest) == 6 && prvsly::NextZoneName(-23 * 60, std::span<char>{longest}.first(6)) == 0, name,
         "the longest name fits kNextZoneNameBytesMax, and a name that doesn't fit with its NUL gives 0");
+}
+
+/**
+ * @brief The place of a city's zone among `kNamedZones`.
+ * @param city The city.
+ * @return Its place; the table's size where it has none.
+ */
+std::size_t ZoneOf(std::string_view city) {
+  const auto found = std::ranges::find(prvsly::kNamedZones, city, &prvsly::NamedZone::city);
+  return static_cast<std::size_t>(found - prvsly::kNamedZones.begin());
+}
+
+void TestReadTimeZone() {
+  const char *name = "read time zone";
+  const prvsly::TimeZoneSetting berlin = prvsly::ReadTimeZone("Europe/Berlin");
+  Check(berlin.named == ZoneOf("Berlin") && berlin.fixed_minutes == 0, name, "a zone's name is that zone");
+  const prvsly::TimeZoneSetting fixed = prvsly::ReadTimeZone("330");
+  Check(!fixed.named && fixed.fixed_minutes == 330 && prvsly::ReadTimeZone("-60").fixed_minutes == -60, name,
+        "minutes east, as the setting held before, are a fixed zone");
+  Check(prvsly::ReadTimeZone("0").named == prvsly::kUtcZone, name, "0 is UTC itself");
+  for (const std::string_view other : {"", "Mars/Olympus", "europe/berlin", "1440", "+60", "60 ", "Europe/Berlin "}) {
+    Check(prvsly::ReadTimeZone(other).named == prvsly::kUtcZone, name, "anything else is UTC: an unknown name, a whole day, a sign or a blank");
+  }
+  Check(prvsly::kNamedZones.at(prvsly::kUtcZone).name == "Etc/UTC" && prvsly::TimeZoneSetting{}.named == prvsly::kUtcZone, name,
+        "UTC is Etc/UTC, and the default");
+}
+
+void TestTable() {
+  const char *name = "table";
+  std::set<std::string_view> names;
+  std::set<std::string_view> cities;
+  bool west_to_east = true;
+  bool files_known = true;
+  for (std::size_t index = 0; index < prvsly::kNamedZones.size(); ++index) {
+    const prvsly::NamedZone &zone = prvsly::kNamedZones.at(index);
+    names.insert(zone.name);
+    cities.insert(zone.city);
+    west_to_east = west_to_east && (index == 0 || prvsly::kNamedZones.at(index - 1).standard_minutes <= zone.standard_minutes);
+    files_known = files_known && zone.next_file.empty() == (zone.next_bytes == 0);
+  }
+  Check(names.size() == prvsly::kNamedZones.size() && cities.size() == prvsly::kNamedZones.size(), name, "each name and city once");
+  Check(west_to_east, name, "west to east by the standard offset");
+  Check(files_known, name, "a NeXTSTEP file has its length, and no file none");
+  const prvsly::NamedZone &berlin = prvsly::kNamedZones.at(ZoneOf("Berlin"));
+  Check(berlin.next_file == "CET" && prvsly::kNamedZones.at(ZoneOf("Tokyo")).next_file == "GMT+9" &&
+            prvsly::kNamedZones.at(ZoneOf("Kolkata")).next_file.empty(),
+        name, "Berlin takes NeXTSTEP's CET, Tokyo the fixed GMT+9, Kolkata's half hour none");
+}
+
+void TestRules() {
+  const char *name = "rules";
+  std::array<char, prvsly::kTimeZoneRuleBytesMax> out{};
+  const std::size_t length = prvsly::TimeZoneRule(prvsly::ReadTimeZone("Europe/Berlin"), out);
+  Check(std::string_view{out.data(), length} == "CET-1CEST,M3.5.0,M10.5.0/3", name, "Berlin's rule has its summer time");
+  Check(prvsly::TimeZoneRule(prvsly::ReadTimeZone("330"), out) == 8 && std::string_view{out.data()} == "UTC-5:30", name,
+        "a fixed zone's is PosixTimeZone()'s");
+  bool every_fits = true;
+  for (const prvsly::NamedZone &zone : prvsly::kNamedZones) {
+    every_fits = every_fits && zone.rule.size() < prvsly::kTimeZoneRuleBytesMax;
+  }
+  Check(every_fits && prvsly::kTimeZoneRuleBytesMax >= prvsly::kPosixTimeZoneBytesMax, name, "kTimeZoneRuleBytesMax holds every rule");
+  std::array<char, 4> tiny{};
+  Check(prvsly::TimeZoneRule(prvsly::ReadTimeZone("Europe/Berlin"), tiny) == 0 &&
+            prvsly::TimeZoneRule({.named = prvsly::kNamedZones.size()}, out) == 0,
+        name, "a rule that doesn't fit, and a zone past the table, give 0");
+}
+
+/**
+ * @brief The offset the host's C library gives a moment under a rule, as the
+ *        Pi's does under the same `TZ`.
+ * @param rule The rule.
+ * @param utc_seconds The moment.
+ * @param daylight Where whether it is daylight saving time goes.
+ * @return Minutes east of UTC, by `LocalMinutesEast()`.
+ */
+int OffsetUnder(std::string_view rule, std::time_t utc_seconds, bool &daylight) {
+  const std::string text{rule};
+  setenv("TZ", text.c_str(), 1);  // NOLINT(concurrency-mt-unsafe): the test runs on one thread
+  tzset();
+  std::tm local{};
+  localtime_r(&utc_seconds, &local);
+  daylight = local.tm_isdst > 0;
+  return prvsly::LocalMinutesEast(local, utc_seconds);
+}
+
+/// 2027-01-15 12:00 and 2027-07-15 12:00 UTC: winter and summer in the north.
+constexpr std::time_t kJanuary2027 = 1800014400;
+constexpr std::time_t kJuly2027 = 1815652800;  ///< As `kJanuary2027`.
+/// 2027-03-28 00:59:59 and 01:00:00 UTC, either side of Europe's change to
+/// summer time.
+constexpr std::time_t kBeforeEuropeSummer = 1806195599;
+constexpr std::time_t kEuropeSummer = 1806195600;  ///< As `kBeforeEuropeSummer`.
+
+void TestDaylightSaving() {
+  const char *name = "daylight saving";
+  bool daylight = false;
+  const std::string_view berlin = prvsly::kNamedZones.at(ZoneOf("Berlin")).rule;
+  Check(OffsetUnder(berlin, kJanuary2027, daylight) == 60 && !daylight && OffsetUnder(berlin, kJuly2027, daylight) == 120 && daylight,
+        name, "Berlin: an hour east in winter, two in summer");
+  Check(OffsetUnder(berlin, kBeforeEuropeSummer, daylight) == 60 && OffsetUnder(berlin, kEuropeSummer, daylight) == 120, name,
+        "and summer time starts at 01:00 UTC on the last Sunday of March");
+  const std::string_view sydney = prvsly::kNamedZones.at(ZoneOf("Sydney")).rule;
+  Check(OffsetUnder(sydney, kJanuary2027, daylight) == 660 && OffsetUnder(sydney, kJuly2027, daylight) == 600, name,
+        "Sydney's summer is January");
+  const std::string_view new_york = prvsly::kNamedZones.at(ZoneOf("New York")).rule;
+  Check(OffsetUnder(new_york, kJanuary2027, daylight) == -300 && OffsetUnder(new_york, kJuly2027, daylight) == -240, name,
+        "New York: five hours west, four in summer");
+  Check(OffsetUnder(prvsly::kNamedZones.at(ZoneOf("Tehran")).rule, kJuly2027, daylight) == 210, name, "Tehran's half hour");
+  bool standard = true;
+  for (const prvsly::NamedZone &zone : prvsly::kNamedZones) {
+    const int winter = OffsetUnder(zone.rule, kJanuary2027, daylight);
+    const int at = daylight ? OffsetUnder(zone.rule, kJuly2027, daylight) : winter;
+    standard = standard && !daylight && at == zone.standard_minutes;
+  }
+  Check(standard, name, "every rule gives its standard offset outside its daylight saving");
+  unsetenv("TZ");  // NOLINT(concurrency-mt-unsafe): as above
+  tzset();
+}
+
+void TestLocalMinutesEast() {
+  const char *name = "local minutes east";
+  std::tm local{};
+  local.tm_year = 127;  // 2027
+  local.tm_mon = 0;
+  local.tm_mday = 15;
+  local.tm_hour = 13;
+  Check(prvsly::LocalMinutesEast(local, kJanuary2027) == 60, name, "13:00 local at 12:00 UTC is an hour east");
+  local.tm_mday = 14;
+  local.tm_hour = 18;
+  local.tm_min = 30;
+  Check(prvsly::LocalMinutesEast(local, kJanuary2027) == -(17 * 60 + 30), name, "across midnight, the day before");
+  std::tm leap{};
+  leap.tm_year = 124;  // 2024
+  leap.tm_mon = 2;
+  leap.tm_mday = 1;
+  constexpr std::time_t kMarch2024 = 1709251200;  // 2024-03-01 00:00 UTC, after a 29th of February
+  Check(prvsly::LocalMinutesEast(leap, kMarch2024) == 0, name, "a leap year's March counts its 29th of February");
 }
 
 }  // namespace
@@ -175,5 +322,10 @@ int main() {
   TestNextZoneFile();
   TestNextZoneFileLimits();
   TestNextZoneName();
+  TestReadTimeZone();
+  TestTable();
+  TestRules();
+  TestDaylightSaving();
+  TestLocalMinutesEast();
   return prvsly::test::Finish();
 }

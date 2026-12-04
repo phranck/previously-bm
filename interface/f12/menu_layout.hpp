@@ -81,6 +81,14 @@ enum class PartKind : std::uint8_t {
   /// `Part::boxes`, column by column from the left and each column's from the
   /// bottom.
   Chart,
+  /// A pop-up list's button, as the kit's `nx-popup` draws it: the choice of
+  /// `Part::setting` at the left, NeXT's pop-up mark at the right, and the
+  /// list over it while it is up.
+  PopUp,
+  /// A map of the world in a sunken bezel, its box the bezel and the picture
+  /// in `Part::inner`, the band of `Part::setting`'s zone lit; a click on it
+  /// chooses the zone of the city nearest to it.
+  Map,
 };
 
 /** @brief One part of a panel, as the mockup has it. */
@@ -102,7 +110,7 @@ struct Part {
   int option = -1;
   Action action = Action::None;     ///< What a button does; nothing by default.
   /// A second box: a group's legend, a list's rows' view, the portrait's
-  /// icon; nothing by default.
+  /// icon, the map's picture; nothing by default.
   Box inner{};
   /// The portrait's caption, the words under a thing's name; nothing by
   /// default and for every other part.

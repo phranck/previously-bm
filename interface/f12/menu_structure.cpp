@@ -14,10 +14,11 @@
 
 #include "core/cooling/fan_policy.hpp"
 #include "core/memory/span_at.hpp"
+#include "core/network/named_zone.hpp"
+#include "core/network/time_zone_table.hpp"
 #include "core/network/wifi_config.hpp"
 #include "core/network/wifi_scan.hpp"
 #include "core/next/next_choices.hpp"
-#include "core/numbers/whole_number.hpp"
 #include "core/settings/settings.h"
 
 #include <array>
@@ -402,73 +403,9 @@ constexpr std::array kSoundButtons{
 /// How the Pi is connected.
 constexpr std::array<std::string_view, 3> kConnections{"Off", "Ethernet", "Wi-Fi"};
 
-/// The time zones the stepper offers: one a whole hour from
-/// `kTimeZoneHoursMin` to `kTimeZoneHoursMax`.
-constexpr std::size_t kTimeZoneSteps = static_cast<std::size_t>(kTimeZoneHoursMax - kTimeZoneHoursMin) + 1;
-/// What every zone's words start with, and UTC's words: `"UTC"`, as the
-/// mockup writes `UTC+1`.
-constexpr std::string_view kUtc = "UTC";
-/// The most digits a zone's hours take: `2`, for the `12` and `14` at the
-/// ends.
-constexpr std::size_t kHourDigits = 2;
-static_assert(-kTimeZoneHoursMin < kDecimalBase * kDecimalBase && kTimeZoneHoursMax < kDecimalBase * kDecimalBase,
-              "a zone's hours take no more than kHourDigits digits");
-/// The most bytes a zone's words take: `"UTC"`, a sign and the hours' digits.
-constexpr std::size_t kTimeZoneBytes = kUtc.size() + 1 + kHourDigits;
-
-/** @brief A time zone's words, in a buffer of their own. */
-struct TimeZoneWords {
-  std::array<char, kTimeZoneBytes> text{};  ///< The words, `length` bytes of them; all `0` by default.
-  std::size_t length = 0;                   ///< Their bytes, from `0` to `kTimeZoneBytes`; `0`, none, by default.
-};
-
-/**
- * @brief Every time zone's words, as the stepper shows them.
- *
- * Only the compiler runs it, as `Words()` above.
- *
- * @return `"UTC-12"` to `"UTC+14"`, `"UTC"` alone for UTC itself, from the
- *         farthest west.
- */
-consteval std::array<TimeZoneWords, kTimeZoneSteps> MakeTimeZoneWords() {
-  std::array<TimeZoneWords, kTimeZoneSteps> zones{};
-  for (std::size_t step = 0; step < kTimeZoneSteps; ++step) {
-    TimeZoneWords &zone = At(std::span{zones}, step);
-    const int hours = kTimeZoneHoursMin + static_cast<int>(step);
-    for (const char letter : kUtc) {
-      At(std::span{zone.text}, zone.length++) = letter;
-    }
-    if (hours == 0) {
-      continue;
-    }
-    At(std::span{zone.text}, zone.length++) = hours > 0 ? '+' : '-';
-    const int away = hours > 0 ? hours : -hours;
-    if (away >= kDecimalBase) {
-      At(std::span{zone.text}, zone.length++) = static_cast<char>('0' + (away / kDecimalBase));
-    }
-    At(std::span{zone.text}, zone.length++) = static_cast<char>('0' + (away % kDecimalBase));
-  }
-  return zones;
-}
-
-/// Every time zone's words, kept for the views below to point into.
-constexpr std::array kTimeZoneWords = MakeTimeZoneWords();
-
-/**
- * @brief The time zones' words as the stepper's options.
- * @return A view of each of `kTimeZoneWords`, in order.
- */
-consteval std::array<std::string_view, kTimeZoneSteps> MakeTimeZones() {
-  std::array<std::string_view, kTimeZoneSteps> zones{};
-  for (std::size_t step = 0; step < kTimeZoneSteps; ++step) {
-    const TimeZoneWords &words = At(std::span{kTimeZoneWords}, step);
-    At(std::span{zones}, step) = {words.text.data(), words.length};
-  }
-  return zones;
-}
-
-/// The time zones the stepper offers, UTC-12 to UTC+14 by whole hours.
-constexpr std::array kTimeZones = MakeTimeZones();
+/// The time zones the pop-up list offers, each by its city, west to east
+/// (`kNamedZones`).
+constexpr std::array kTimeZoneCities = Words(kNamedZones, &NamedZone::city);
 
 /// The Pi's address, above the groups.
 constexpr std::array kAddress{
@@ -478,14 +415,11 @@ constexpr std::array kAddress{
 constexpr std::array kConnection{
     Control{.kind = Kind::Radio, .setting = Setting::Connection, .effect = Effect::AfterRestart, .options = kConnections},
 };
-/// The time zone, and whether the emulator writes it into NeXTSTEP as the
-/// NeXT starts (`PRVSLY_SETTING_TIMEZONE_NEXTSTEP`).
+/// The time zone, which the pop-up list under the map names by a city and a
+/// click on the map chooses too, and whether the emulator points NeXTSTEP at
+/// it as the NeXT starts (`PRVSLY_SETTING_TIMEZONE_NEXTSTEP`).
 constexpr std::array kTime{
-    Control{.kind = Kind::Stepper,
-            .label = "Time Zone",
-            .setting = Setting::TimeZone,
-            .effect = Effect::AfterRestart,
-            .options = kTimeZones},
+    Control{.kind = Kind::PopUp, .setting = Setting::TimeZone, .effect = Effect::AfterRestart, .options = kTimeZoneCities},
     Control{.kind = Kind::Switch,
             .label = "Apply to NeXTSTEP",
             .setting = Setting::TimeZoneNextstep,
@@ -511,12 +445,13 @@ constexpr std::array kWifi{
             .length_max = kWifiPasswordBytesMax},
     Control{.kind = Kind::Button, .label = "Scan", .effect = Effect::Action, .action = Action::ScanWifi},
 };
-/// The Network panel's groups.
+/// The Network panel's groups: the connection and Wi-Fi side by side, the
+/// time zone under them across the panel.
 constexpr std::array kNetworkGroups{
     Group{.controls = kAddress},
     Group{.legend = "Connection", .controls = kConnection},
-    Group{.legend = "Time", .controls = kTime},
     Group{.legend = "Wi-Fi", .controls = kWifi},
+    Group{.legend = "Time Zone", .controls = kTime},
 };
 
 // --- Administration ---------------------------------------------------------

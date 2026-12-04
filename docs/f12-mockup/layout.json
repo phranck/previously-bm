@@ -4186,7 +4186,7 @@
     126,
     8,
     628,
-    280
+    572
    ],
    "title": "Network",
    "parts": [
@@ -4217,7 +4217,7 @@
       135,
       65,
       200,
-      84
+      190
      ],
      "text": "Connection",
      "key": "",
@@ -4260,55 +4260,6 @@
      ],
      "key": "Connection:2",
      "text": "Wi-Fi"
-    },
-    {
-     "kind": "group",
-     "box": [
-      135,
-      159,
-      200,
-      96
-     ],
-     "text": "Time",
-     "key": "",
-     "legend": [
-      215.656,
-      159,
-      38.672,
-      16
-     ]
-    },
-    {
-     "kind": "row-label",
-     "box": [
-      147,
-      177,
-      60.016,
-      16
-     ],
-     "text": "Time Zone"
-    },
-    {
-     "kind": "reading",
-     "box": [
-      215.016,
-      177,
-      107.984,
-      16
-     ],
-     "key": "TimeZone",
-     "text": "UTC+1"
-    },
-    {
-     "kind": "switch",
-     "box": [
-      147,
-      198,
-      176,
-      16
-     ],
-     "key": "TimeZoneNextstep",
-     "text": "Apply to NeXTSTEP"
     },
     {
      "kind": "group",
@@ -4450,10 +4401,64 @@
      "text": "Scan"
     },
     {
+     "kind": "group",
+     "box": [
+      135,
+      265,
+      610,
+      282
+     ],
+     "text": "Time Zone",
+     "key": "",
+     "legend": [
+      405.313,
+      265,
+      69.359,
+      16
+     ]
+    },
+    {
+     "kind": "map",
+     "box": [
+      150,
+      283,
+      580,
+      222
+     ],
+     "key": "TimeZone",
+     "content": [
+      152,
+      285,
+      576,
+      218
+     ]
+    },
+    {
+     "kind": "popup",
+     "box": [
+      147,
+      510,
+      131,
+      25
+     ],
+     "key": "TimeZone"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      603.125,
+      514.5,
+      129.875,
+      16
+     ],
+     "key": "TimeZoneNextstep",
+     "text": "Apply to NeXTSTEP"
+    },
+    {
      "kind": "note",
      "box": [
       135,
-      263,
+      555,
       610,
       16
      ],

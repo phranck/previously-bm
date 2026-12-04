@@ -115,8 +115,9 @@ bool Placed(const f12::PanelLayout &layout, const f12::Control &control) {
       return Has(layout, f12::PartKind::List, control.setting, -1);
     case f12::Kind::Entry:
       return Has(layout, f12::PartKind::Entry, control.setting, -1);
+    case f12::Kind::PopUp:
+      return Has(layout, f12::PartKind::PopUp, control.setting, -1) && Has(layout, f12::PartKind::Map, control.setting, -1);
     case f12::Kind::Reading:
-    case f12::Kind::Stepper:
       return Has(layout, f12::PartKind::Reading, control.setting, -1) ||
              Has(layout, f12::PartKind::Portrait, control.setting, -1) || Has(layout, f12::PartKind::Leds, control.setting, -1) ||
              Has(layout, f12::PartKind::Chart, control.setting, -1);
@@ -522,8 +523,6 @@ bool SaysTheStructuresWords(const f12::Panel &panel, const f12::PanelLayout &lay
       const f12::Control *named = f12::ControlOf(panel.id, layout.parts[at + 1].setting);
       return named != nullptr && named->label == part.text;
     }
-    case f12::PartKind::Reading:
-      return control == nullptr || control->kind != f12::Kind::Stepper || HasWords(control->options, part.text);
     case f12::PartKind::Slider:
       return control != nullptr && control->unit == part.text && std::ranges::equal(part.words, control->options) &&
              std::ranges::equal(part.ticks, control->ticks);
@@ -542,10 +541,10 @@ bool SaysTheStructuresWords(const f12::Panel &panel, const f12::PanelLayout &lay
  * @return `true` if its reading, entry, row of lamps or chart, the first of
  *         them, has a label or a label of a column
  *         before it with the control's label as its words, and for a control
- *         that has no label or is neither a reading, a stepper nor an entry.
+ *         that has no label or is neither a reading nor an entry.
  */
 bool NamedBeforeIt(const f12::PanelLayout &layout, const f12::Control &control) {
-  const bool named = control.kind == f12::Kind::Reading || control.kind == f12::Kind::Stepper || control.kind == f12::Kind::Entry;
+  const bool named = control.kind == f12::Kind::Reading || control.kind == f12::Kind::Entry;
   if (!named || control.label.empty()) {
     return true;
   }
@@ -620,16 +619,18 @@ void TestNetworkColumns() {
   Check(ReadingGapApart(RowOf({name_label, name, country_label, country}), RowOf({password_label, password, scan})), kName,
         "the Password row stands the kit's reading gap under the Name row");
 
-  const f12::Box zone = BoxOf(network, f12::PartKind::Reading, f12::Setting::TimeZone, -1);
-  const f12::Box zone_label = ColumnLabelOf(network, "Time Zone");
-  Check(zone.width > 0.0F && zone_label.width > 0.0F && Right(zone_label) < zone.left, kName,
-        "Time Zone stands as a label before its reading");
+  const f12::Box map = BoxOf(network, f12::PartKind::Map, f12::Setting::TimeZone, -1);
+  const f12::Box city = BoxOf(network, f12::PartKind::PopUp, f12::Setting::TimeZone, -1);
+  const f12::Box apply = BoxOf(network, f12::PartKind::Switch, f12::Setting::TimeZoneNextstep, -1);
   const f12::Box connection = GroupBoxOf(network, "Connection");
-  const f12::Box time = GroupBoxOf(network, "Time");
+  const f12::Box time = GroupBoxOf(network, "Time Zone");
   const f12::Box wifi = GroupBoxOf(network, "Wi-Fi");
-  Check(time.width > 0.0F && Under(connection, time) && SideBySide(time, wifi) && Holds(time, zone), kName,
-        "the Time group, holding the time zone, stands under Connection and beside Wi-Fi");
-  Check(GroupsEndTogether(network), kName, "Time ends on Wi-Fi's bottom edge");
+  Check(Holds(time, map) && Holds(time, city) && Holds(time, apply) && Under(connection, time) && Under(wifi, time), kName,
+        "the Time Zone group, holding the map, the pop-up list and the switch, stands under Connection and Wi-Fi");
+  Check(Same(map.left + (map.width / 2.0F), time.left + (time.width / 2.0F)) && Under(map, city) &&
+            Same(city.top + (city.height / 2.0F), apply.top + (apply.height / 2.0F)) && Right(city) < apply.left,
+        kName, "the map stands in the group's middle, the pop-up list under it and the switch in the pop-up list's row");
+  Check(GroupsEndTogether(network), kName, "Connection ends on Wi-Fi's bottom edge");
   Check(NoteOf(network) == "Previously takes connection and time zone changes after it restarts.", kName,
         "the Network panel's note names what it still holds");
 }

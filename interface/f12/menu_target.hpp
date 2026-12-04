@@ -31,8 +31,11 @@ namespace prvsly::f12 {
  * control that is there now, or anywhere else in a panel behind the key
  * window; or else an entry of the menu. A part is: a radio button with its
  * option, a switch, a slider with the step nearest the pixel, the figure
- * beside it, a cell, a list's row, an entry, the time zone, a button. A
- * label, a reading, a group's groove, a note and the portrait are nothing.
+ * beside it, a cell, a list's row, an entry, a pop-up list's button, the
+ * map with the zone of the city nearest the pixel, a button. A label, a
+ * reading, a group's groove, a map's bezel, a note and the portrait are
+ * nothing. While a pop-up list is up, everything is its row under the pixel
+ * or none (`Target::Kind::PopUpRow`).
  * A question and a chooser stand moved by `AttentionOffset()` in a picture
  * larger than the mockup's, as `DrawMenuPicture()` draws them.
  *
@@ -48,7 +51,8 @@ Target TargetAt(const MenuInput &input, const MenuValues &values, MenuSize area,
 
 /**
  * @brief Where the pointer is while a slider is dragged: the dragged slider
- *        and the step its knob follows the pointer's column to.
+ *        and the step its knob follows the pointer's column to; or the row of
+ *        a pop-up list a press holds up.
  *
  * Only the pointer's column counts: the knob goes on following it when the
  * pointer leaves the slider above, below or past its ends, which are its
@@ -61,7 +65,8 @@ Target TargetAt(const MenuInput &input, const MenuValues &values, MenuSize area,
  * @param area The picture's size, from `MenuArea()`.
  * @param pixel The pixel, in the picture's columns and rows.
  * @return The control with the step, as `TargetAt()` gives a press on a
- *         slider; `Target::Kind::None` while no drag is on.
+ *         slider; while a pop-up list is up, its row under the pixel as
+ *         `TargetAt()` gives it; `Target::Kind::None` while neither is on.
  */
 Target DragTargetAt(const MenuInput &input, const MenuValues &values, MenuSize area, nextstep::Point pixel);
 

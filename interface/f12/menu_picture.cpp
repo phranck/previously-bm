@@ -8,11 +8,13 @@
 #include "interface/f12/menu_picture.hpp"
 
 #include "core/memory/span_at.hpp"
+#include "core/network/time_zone.hpp"
 #include "core/next/next_choices.hpp"
 #include "core/text/text_line.hpp"
 #include "core/text/utf8.hpp"
 #include "interface/f12/menu_layout.hpp"
 #include "interface/f12/panel_place.hpp"
+#include "interface/f12/zone_map.hpp"
 #include "interface/nextstep/browser.hpp"
 #include "interface/nextstep/button.hpp"
 #include "interface/nextstep/edges.hpp"
@@ -23,6 +25,7 @@
 #include "interface/nextstep/list.hpp"
 #include "interface/nextstep/menu.hpp"
 #include "interface/nextstep/pictures.hpp"
+#include "interface/nextstep/popup.hpp"
 #include "interface/nextstep/scrolled_list.hpp"
 #include "interface/nextstep/scroller.hpp"
 #include "interface/nextstep/slider.hpp"
@@ -208,20 +211,12 @@ bool HasFocus(const Scene &scene, const Part &part) {
  * @brief A reading's words.
  * @param scene The panel and the values.
  * @param part The reading.
- * @return The time zone chosen, the disk in the chosen drive, in the
- *         Machine panel the ROM chosen for its machine
- *         (`MenuTexts::chosen_rom`), or the text the running machine gives;
- *         the mockup's sample where it gives none.
+ * @return The disk in the chosen drive, in the Machine panel the ROM chosen
+ *         for its machine (`MenuTexts::chosen_rom`), or the text the running
+ *         machine gives; the mockup's sample where it gives none.
  */
 std::string_view ReadingOf(const Scene &scene, const Part &part) {
   const MenuValues &values = *scene.values;
-  if (part.setting == Setting::TimeZone) {
-    const Control *zone = ControlOf(scene.panel, Setting::TimeZone);
-    if (zone != nullptr && !zone->options.empty()) {
-      return At(zone->options, static_cast<std::size_t>(std::min(values.Choice(Setting::TimeZone),
-                                                                static_cast<int>(zone->options.size()) - 1)));
-    }
-  }
   if (part.setting == Setting::DriveDisk) {
     const auto drive = static_cast<std::size_t>(values.Choice(Setting::Drive));
     const std::span<const std::string_view> disks = scene.texts->drive_disks;
@@ -525,6 +520,81 @@ void DrawButtonPart(Canvas &canvas, const Scene &scene, const Part &part) {
   }
 }
 
+/// What a fixed time zone's words start with: `"UTC"`, as `"UTC+1"`.
+constexpr std::string_view kUtcWords = "UTC";
+
+/// The minutes below which a fixed zone's minutes take a leading zero:
+/// `10`, so `"UTC+5:05"` has two digits after its colon.
+constexpr int kTwoDigitMinutes = 10;
+
+/**
+ * @brief The words of a fixed time zone an older setting names, which the
+ *        Network panel's pop-up list shows while none of its zones is chosen.
+ * @param words Where they go, at the end of what it holds; an empty line.
+ * @param minutes_east The offset, minutes east of UTC: `"UTC"` for `0`,
+ *        `"UTC+1"` for `60`, `"UTC-5:30"` for `-330`.
+ */
+void FixedZoneWords(TextLine &words, int minutes_east) {
+  words << kUtcWords;
+  if (minutes_east == 0) {
+    return;
+  }
+  const int away = minutes_east < 0 ? -minutes_east : minutes_east;
+  const auto per_hour = static_cast<int>(kMinutesPerHour);
+  words << (minutes_east < 0 ? '-' : '+') << away / per_hour;
+  if (const int minutes = away % per_hour; minutes != 0) {
+    words << ':';
+    if (minutes < kTwoDigitMinutes) {
+      words << '0';
+    }
+    words << minutes;
+  }
+}
+
+/**
+ * @brief Draws a pop-up list's button, labeled with the option chosen, or with
+ *        the fixed time zone an older setting names where none is, and the
+ *        ring round it while the keyboard is at it.
+ * @param canvas Where.
+ * @param scene The panel, the values and the focus.
+ * @param part The button.
+ */
+void DrawPopUpPart(Canvas &canvas, const Scene &scene, const Part &part) {
+  const Control *control = ControlOf(scene.panel, part.setting);
+  if (control == nullptr || control->options.empty()) {
+    return;
+  }
+  const int choice = scene.values->Choice(part.setting);
+  TextLine fixed;
+  std::string_view label{};
+  if (choice == kNoChoice) {
+    FixedZoneWords(fixed, scene.values->FixedZoneMinutes());
+    label = fixed.View();
+  } else {
+    label = At(control->options, std::min(static_cast<std::size_t>(choice), control->options.size() - 1));
+  }
+  const Rect box = Snapped(part.box);
+  nextstep::DrawPopUpButton(canvas, box, {.label = label, .disabled = Offered(*control, *scene.values) < 2});
+  if (HasFocus(scene, part)) {
+    nextstep::DrawFocusRing(canvas, box);
+  }
+}
+
+/**
+ * @brief Draws the Network panel's map: its sunken bezel and the map in it,
+ *        the band of the zone chosen lit, or the band of the fixed zone an
+ *        older setting names where none is.
+ * @param canvas Where.
+ * @param scene The values.
+ * @param part The map.
+ */
+void DrawMapPart(Canvas &canvas, const Scene &scene, const Part &part) {
+  nextstep::DrawEdge(canvas, Snapped(part.box), nextstep::Edge::Sunken);
+  const int choice = scene.values->Choice(part.setting);
+  const MapBand band = choice == kNoChoice ? OffsetBand(scene.values->FixedZoneMinutes()) : ZoneBand(static_cast<std::size_t>(choice));
+  DrawZoneMap(canvas, TopLeft(part.inner), band);
+}
+
 /// The pictures the attention panels show: the Workspace's, which the
 /// questions and the messages show, the hard disk's, which Insert Disk...
 /// shows, and the machines', which Choose ROM... shows.
@@ -706,6 +776,12 @@ void DrawPart(Canvas &canvas, const Scene &scene, const Part &part) {
     case PartKind::Chart:
       DrawChartPart(canvas, scene, part);
       break;
+    case PartKind::PopUp:
+      DrawPopUpPart(canvas, scene, part);
+      break;
+    case PartKind::Map:
+      DrawMapPart(canvas, scene, part);
+      break;
     case PartKind::Icon:
     case PartKind::Name:
     case PartKind::Line:
@@ -884,6 +960,31 @@ std::size_t PanelListRowsInView(PanelId panel, Setting setting) {
   return static_cast<std::size_t>(std::max(nextstep::ScrolledListRowsInView(Snapped(list->box)), 0));
 }
 
+std::optional<PopUpShown> PopUpShownOf(const MenuInput &input, const MenuValues &values, MenuSize area) {
+  const Control *control = input.PopUp();
+  const std::optional<PanelId> panel = input.KeyPanel();
+  if (control == nullptr || !panel) {
+    return std::nullopt;
+  }
+  const PanelLayout &layout = ShownLayoutOf(*panel, values);
+  const std::span<const Part> parts = layout.parts;
+  const auto part = std::ranges::find_if(parts, [control](const Part &each) {
+    return each.kind == PartKind::PopUp && each.setting == control->setting;
+  });
+  if (part == parts.end()) {
+    return std::nullopt;
+  }
+  const Point shift = PanelShift(layout, PanelFrame(layout, values.PanelPlace(*panel), area));
+  Rect button = Snapped(part->box);
+  button.left += shift.column;
+  button.top += shift.row;
+  const std::span<const std::string_view> rows = control->options.first(Offered(*control, values));
+  const int choice = values.Choice(control->setting);
+  const auto chosen = choice == kNoChoice ? std::size_t{0} : static_cast<std::size_t>(choice);
+  return PopUpShown{.list = nextstep::PopUpListRect(button, rows, chosen, {.left = 0, .top = 0, .width = area.width, .height = area.height}),
+                    .rows = rows};
+}
+
 QuestionButtons QuestionButtonsOf(const PanelLayout &layout, const Question &question) {
   const std::span<const Part> parts = layout.parts;
   const auto last = std::ranges::find_if(parts | std::views::reverse,
@@ -970,6 +1071,10 @@ void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const Men
   // Back to front, so the key window covers the others where they overlap.
   for (const PanelId panel : std::views::reverse(input.Windows().FrontToBack())) {
     DrawPanel(canvas, {.panel = panel, .input = &input, .values = &values, .texts = &texts});
+  }
+  // A pop-up list stands over everything, as the spring-loaded window it is.
+  if (const std::optional<PopUpShown> popup = PopUpShownOf(input, values, {.width = canvas.Width(), .height = canvas.Height()})) {
+    nextstep::DrawPopUpList(canvas, popup->list, popup->rows, input.PopUpLit());
   }
   const Scene scene{.panel = input.KeyPanel().value_or(PanelId::Info), .input = &input, .values = &values, .texts = &texts};
   nextstep::Canvas attention = AttentionCanvas(canvas);

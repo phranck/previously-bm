@@ -3,7 +3,7 @@
  * @brief What every control of the F12 menu shows now.
  *
  * One row a `Setting` (`menu_structure.hpp`): the choice of a radio group, a
- * slider, a shelf, a list or a stepper; whether a switch is on; an
+ * slider, a shelf, a list or a pop-up list; whether a switch is on; an
  * entry's text; how many rows a list filled at run time has. Beside them,
  * where each panel was left after its title bar was dragged. The menu's
  * input changes them as keys come (`menu_input.hpp`), and the menu's panels
@@ -39,7 +39,7 @@ class MenuValues {
 public:
   /**
    * @brief A choice: the option chosen of a radio group, a slider, a shelf,
-   *        a list or a stepper.
+   *        a list or a pop-up list.
    * @param setting The value, any.
    * @return The option's index, from `0`; `0` until set; `kNoChoice` after
    *         `ClearChoice()` until a choice is set.
@@ -205,6 +205,20 @@ public:
   void SetDiskInDrive(bool inserted) { m_bDiskInDrive = inserted; }
 
   /**
+   * @brief The fixed offset an older time zone setting names, which the
+   *        Network panel shows while none of its zones is chosen
+   *        (`Choice(Setting::TimeZone)` is `kNoChoice`).
+   * @return Minutes east of UTC; `0` at the start.
+   */
+  [[nodiscard]] int FixedZoneMinutes() const { return m_nFixedZoneMinutes; }
+
+  /**
+   * @brief Sets the fixed offset an older time zone setting names.
+   * @param minutes_east Minutes east of UTC, as `ReadTimeZone()` reads them.
+   */
+  void SetFixedZoneMinutes(int minutes_east) { m_nFixedZoneMinutes = minutes_east; }
+
+  /**
    * @brief Where a panel was left after its title bar was dragged
    *        (`panel_place.hpp`).
    * @param panel The panel, any.
@@ -252,6 +266,7 @@ private:
   bool m_bArmBoostChoice = false;         ///< Whether the ARM switch is shown; `false` at the start.
   bool m_bFanChoice = false;              ///< Whether the Cooling entry is shown; `false` at the start.
   bool m_bDiskInDrive = false;            ///< Whether the drive shown has a disk in it; `false` at the start.
+  int m_nFixedZoneMinutes = 0;            ///< An older setting's fixed time zone, minutes east of UTC; `0` at the start.
   /// Where each panel was left, in `PanelId`'s order; none, the layout's
   /// place, at the start.
   std::array<std::optional<nextstep::Point>, kPanelCount> m_PanelPlaces{};

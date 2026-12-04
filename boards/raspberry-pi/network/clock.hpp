@@ -12,26 +12,41 @@
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_NETWORK_CLOCK_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_NETWORK_CLOCK_HPP_
 
+#include "core/network/time_zone.hpp"
+
 class CNetSubSystem;
 
 namespace prvsly {
 
 /**
- * @brief Sets the time zone, for Circle's clock and the C library's
- *        `localtime()`; core 0, at start.
+ * @brief Sets the time zone, for the C library's `localtime()` and Circle's
+ *        clock; core 0, at start.
  *
  * `StartNetwork()` calls it with the `timezone` setting once a network is
  * chosen, and logs `"Cannot set the time zone"` when it can't; with
  * `network` off it isn't called, and the zone stays UTC. The C library gets
- * it as `TZ` in POSIX's form (`PosixTimeZone()`).
+ * it as `TZ`, the zone's POSIX rule with its daylight saving
+ * (`TimeZoneRule()`). Circle's clock takes a fixed offset, the one of the
+ * moment (`FollowTimeZone()`).
  *
- * @param minutes_east Minutes east of UTC, any: the menu offers `-720` to
- *        `840`, and `0`, the setting's default, is UTC.
- * @return `true` once both have it; `false`, with the zone unchanged, if
- *         it lies `1440` minutes or more from UTC
- *         (`kTimeZoneMinutesLimit`), or the C library refused it.
+ * @param zone The zone (`ReadTimeZone()`).
+ * @return `true` once both have it; `false` if the C library refused it or
+ *         Circle the offset.
  */
-bool SetTimeZone(int minutes_east);
+bool SetTimeZone(const TimeZoneSetting &zone);
+
+/**
+ * @brief Sets Circle's clock to the offset the C library's zone has now,
+ *        which FAT's file times and Circle's log follow.
+ *
+ * `SetTimeZone()` calls it, and the clock's task each time the time comes
+ * from NTP, every 15 minutes, so the offset follows daylight saving that
+ * long after it changes.
+ *
+ * @return `true` once Circle has it; `false` if `localtime()` gave no time,
+ *         or Circle refused the offset.
+ */
+bool FollowTimeZone();
 
 /**
  * @brief Starts a task that sets the time from NTP once the network is up,

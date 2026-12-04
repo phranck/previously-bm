@@ -56,12 +56,25 @@ constexpr int ChoiceStep(unsigned usage) {
 /**
  * @brief Whether a control moves a choice with the arrow keys.
  * @param kind The control's kind.
- * @return `true` for radio buttons, a slider, a shelf, a list and a
- *         stepper.
+ * @return `true` for radio buttons, a slider, a shelf and a list; `false`
+ *         for a pop-up list, whose arrows bring its list up.
  */
 constexpr bool Chooses(Kind kind) {
-  return kind == Kind::Radio || kind == Kind::Slider || kind == Kind::Shelf || kind == Kind::List ||
-         kind == Kind::Stepper;
+  return kind == Kind::Radio || kind == Kind::Slider || kind == Kind::Shelf || kind == Kind::List;
+}
+
+/**
+ * @brief How a pop-up list's row moves for a key, as the kit's
+ *        `COLUMN_STEPS` has it.
+ * @param usage The key's usage.
+ * @return `-1` for the up arrow, `1` for the down arrow, `0` for any other
+ *         key.
+ */
+constexpr int ColumnStep(unsigned usage) {
+  if (usage == PRVSLY_USAGE_UP) {
+    return kBack;
+  }
+  return usage == PRVSLY_USAGE_DOWN ? kForward : 0;
 }
 
 /// The outcome of a key that redraws and changes nothing else.
@@ -89,7 +102,7 @@ Outcome Toggle(MenuValues &values, const Control &control) {
 
 /**
  * @brief Chooses one of a control's options: a radio button, a thing on a
- *        shelf, a list's row, a slider's step or a time zone.
+ *        shelf, a list's row, a slider's step or a pop-up list's row.
  * @param values The values.
  * @param control The control.
  * @param chosen The option asked for, any; one before the first is the
@@ -120,6 +133,18 @@ Outcome TakeAgain(const MenuValues &values, const Control &control) {
     return {};
   }
   return Changed(control.setting);
+}
+
+/**
+ * @brief The row of a pop-up list the pointer is over.
+ * @param target What lies under the pointer.
+ * @return The row, from `0`; none for a target that is no row of the list.
+ */
+std::optional<std::size_t> PopUpRowOf(const Target &target) {
+  if (target.kind != Target::Kind::PopUpRow || target.option < 0) {
+    return std::nullopt;
+  }
+  return static_cast<std::size_t>(target.option);
 }
 
 /**
@@ -257,6 +282,9 @@ void MenuInput::Forget() {
   m_Choosing.reset();
   m_ChooserFocus = ChooserFocus::Choices;
   m_pDragging = nullptr;
+  m_pPopUp = nullptr;
+  m_PopUpLit.reset();
+  m_bPopUpHeld = false;
 }
 
 void MenuInput::Open() {
@@ -298,6 +326,9 @@ Outcome MenuInput::Key(const KeyPress &key) {
   }
   if (key.usage == PRVSLY_USAGE_POWER && m_Place != Place::Question) {
     return {.kind = Outcome::Kind::Act, .action = Action::PowerOff};
+  }
+  if (m_pPopUp != nullptr) {
+    return PopUpKey(key.usage);
   }
   switch (m_Place) {
     case Place::Menu:
@@ -444,6 +475,9 @@ Outcome MenuInput::ControlKey(const Control &control, const KeyPress &key) {
   if (control.kind == Kind::List && (usage == PRVSLY_USAGE_SPACE || IsReturn(usage))) {
     return TakeAgain(values, control);
   }
+  if (control.kind == Kind::PopUp && (usage == PRVSLY_USAGE_SPACE || IsReturn(usage) || ColumnStep(usage) != 0)) {
+    return OpenPopUp(control, false);
+  }
   if (control.kind == Kind::Entry) {
     if (IsReturn(usage)) {
       return Walk(kForward);
@@ -474,6 +508,54 @@ Outcome MenuInput::Walk(int step) {
   const auto count = static_cast<int>(focusable.count);
   const int at = static_cast<int>(std::min(focus, focusable.count - 1));
   focus = static_cast<std::size_t>((at + count + step) % count);
+  return kMoved;
+}
+
+Outcome MenuInput::OpenPopUp(const Control &control, bool held) {
+  const int chosen = m_pValues->Choice(control.setting);
+  m_pPopUp = &control;
+  m_bPopUpHeld = held;
+  m_PopUpLit = chosen == kNoChoice ? std::size_t{0} : static_cast<std::size_t>(chosen);
+  return kMoved;
+}
+
+Outcome MenuInput::ClosePopUp(std::optional<std::size_t> chosen) {
+  const Control *control = m_pPopUp;
+  m_pPopUp = nullptr;
+  m_PopUpLit.reset();
+  m_bPopUpHeld = false;
+  if (control == nullptr || !chosen) {
+    return kMoved;
+  }
+  const Outcome changed = Choose(*m_pValues, *control, static_cast<int>(*chosen));
+  return changed.kind == Outcome::Kind::None ? kMoved : changed;
+}
+
+Outcome MenuInput::PopUpKey(unsigned usage) {
+  const auto rows = static_cast<int>(Offered(*m_pPopUp, *m_pValues));
+  if (usage == PRVSLY_USAGE_ESCAPE || usage == PRVSLY_USAGE_TAB) {
+    return ClosePopUp(std::nullopt);
+  }
+  if (usage == PRVSLY_USAGE_SPACE || IsReturn(usage)) {
+    return ClosePopUp(m_PopUpLit);
+  }
+  if (rows == 0) {
+    return {};
+  }
+  int next = 0;
+  if (const int step = ColumnStep(usage); step != 0) {
+    // From no row lit, down goes to the first and up to the last; the arrows
+    // come round at the ends.
+    const int from = m_PopUpLit ? static_cast<int>(*m_PopUpLit) : (step > 0 ? kBack : 0);
+    next = (from + step + rows) % rows;
+  } else if (usage == PRVSLY_USAGE_HOME) {
+    next = 0;
+  } else if (usage == PRVSLY_USAGE_END) {
+    next = rows - 1;
+  } else {
+    return {};
+  }
+  m_PopUpLit = static_cast<std::size_t>(next);
   return kMoved;
 }
 
@@ -663,6 +745,11 @@ Outcome MenuInput::Answer(bool acting) {
 }
 
 Outcome MenuInput::Click(const Target &target) {
+  if (m_pPopUp != nullptr) {
+    // A list the keyboard brought up: a click on a row chooses it, and one
+    // anywhere else takes it away and does nothing more.
+    return ClosePopUp(PopUpRowOf(target));
+  }
   if (m_Place == Place::Chooser) {
     return ChooserClick(target);
   }
@@ -711,6 +798,15 @@ Outcome MenuInput::ControlClick(const Control &control, int option) {
   if (control.kind == Kind::Button) {
     return Press(control.action);
   }
+  if (control.kind == Kind::PopUp) {
+    // A press on the button holds the list up; a click on the map chooses
+    // the zone it picks.
+    if (option < 0) {
+      return OpenPopUp(control, true);
+    }
+    const Outcome chosen = Choose(values, control, option);
+    return chosen.kind == Outcome::Kind::None ? kMoved : chosen;
+  }
   if (Chooses(control.kind) && option >= 0) {
     // An option the control doesn't offer now, as a model the board doesn't
     // come in, is drawn disabled and takes no click.
@@ -731,10 +827,26 @@ Outcome MenuInput::ControlClick(const Control &control, int option) {
 }
 
 Outcome MenuInput::Drag(const Target &target) {
+  if (m_pPopUp != nullptr && m_bPopUpHeld) {
+    const std::optional<std::size_t> lit = PopUpRowOf(target);
+    if (lit == m_PopUpLit) {
+      return {};
+    }
+    m_PopUpLit = lit;
+    return kMoved;
+  }
   if (m_pDragging == nullptr || target.kind != Target::Kind::Control || target.control != m_pDragging || target.option < 0) {
     return {};
   }
   return Choose(*m_pValues, *m_pDragging, target.option);
+}
+
+Outcome MenuInput::Release(const Target &target) {
+  m_pDragging = nullptr;
+  if (m_pPopUp == nullptr || !m_bPopUpHeld) {
+    return {};
+  }
+  return ClosePopUp(PopUpRowOf(target));
 }
 
 }  // namespace prvsly::f12

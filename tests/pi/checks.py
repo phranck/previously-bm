@@ -852,10 +852,13 @@ SHIFT_TAB = Shifted(testloop.USAGE_TAB)
 # panel's title, its entry (testloop.ENTRY_DISKS and the like), the keys from the panel's first control, where it opens
 # with the focus, to the control or through its press, the route of the file the menu saves it to as it closes
 # (SETTINGS_ROUTE or EMULATOR_CONFIG_ROUTE), the file's section that holds it, None for the settings file, which has
-# none, its key there, whether an arrow steps it (MenuValue.arrows): True for a slider or a stepper, which the check
-# steps by STEP_KEYS, and False where KEYS turn a switch themselves, and the (section, key) of previous.cfg that has to
-# read CONFIG_TRUE for the file to keep the value, or None, the default, for a value the file always keeps.
-MenuValue = collections.namedtuple("MenuValue", "panel entry keys route section key arrows kept_with", defaults=(None,))
+# none, its key there, whether an arrow steps it (MenuValue.arrows): True for a slider or a pop-up list, which the
+# check steps by STEP_KEYS, and False where KEYS turn a switch themselves, the (section, key) of previous.cfg that has to
+# read CONFIG_TRUE for the file to keep the value, or None, the default, for a value the file always keeps, and the keys
+# pressed after the arrow (MenuValue.after_arrow): those that choose the row a pop-up list's arrow lit, and none, the
+# default, for a slider, whose arrow chooses its step itself.
+MenuValue = collections.namedtuple("MenuValue", "panel entry keys route section key arrows kept_with after_arrow",
+                                   defaults=(None, ()))
 # How previous.cfg writes a switch that is on.
 CONFIG_TRUE = "TRUE"
 # The floppy drive's connection in previous.cfg. A drive that is not connected keeps no write protection, as the menu
@@ -891,9 +894,10 @@ CPU_CLOCK = ("System", "nCpuFreq")
 # in core/next/next_choices.hpp. An arrow past an end, or past the highest step the Pi offers (CpuClocksFor() there),
 # changes nothing, so these reach the end on every Pi.
 CPU_CLOCK_ARROWS = 4
-# The Tabs from the Network panel's first control, its connection, to its Time Zone: `1`, as the address above them is
-# a reading (kNetworkGroups there).
-TABS_TO_TIME_ZONE = 1
+# The Shift-Tabs from the Network panel's first control, its connection, back to the time zone's pop-up list: `2`, past
+# Apply to NeXTSTEP, the panel's last control, as the Time Zone group stands last (kNetworkGroups there). Counting back
+# leaves out the Wi-Fi group's controls before it.
+SHIFT_TABS_TO_TIME_ZONE = 2
 # The Tabs from the Administration panel's first control, Activate Web UI, to Show Address at Start: `1`
 # (kRemoteControl there).
 TABS_TO_SHOW_ADDRESS = 1
@@ -913,15 +917,18 @@ MENU_VALUES = (
     MenuValue("Startup", testloop.ENTRY_STARTUP, (SHIFT_TAB,), SETTINGS_ROUTE, None, "boot_screen_seconds", True),
     MenuValue("Display", testloop.ENTRY_DISPLAY, (), SETTINGS_ROUTE, None, "scale", True),
     MenuValue("Sound", testloop.ENTRY_SOUND, (), SETTINGS_ROUTE, None, "volume", True),
-    MenuValue("Network", testloop.ENTRY_NETWORK, (testloop.USAGE_TAB,) * TABS_TO_TIME_ZONE, SETTINGS_ROUTE, None,
-              "timezone", True),
+    MenuValue("Network", testloop.ENTRY_NETWORK, (SHIFT_TAB,) * SHIFT_TABS_TO_TIME_ZONE + (testloop.USAGE_SPACE,),
+              SETTINGS_ROUTE, None, "timezone", True, after_arrow=(testloop.USAGE_RETURN,)),
     MenuValue("Administration", testloop.ENTRY_ADMINISTRATION,
               (testloop.USAGE_TAB,) * TABS_TO_SHOW_ADDRESS + (testloop.USAGE_SPACE,), SETTINGS_ROUTE, None,
               ADDRESS_SETTING, False),
 )
-# The arrows that step a slider or a stepper, in the order the check tries them: Up, a step to the value before, and
-# Down, a step to the next (MenuInput::ControlKey() in interface/f12/menu_input.cpp). A step past either end changes
-# nothing, so where Up does not change the value, Down does; the way back is the other arrow.
+# The arrows that step a slider or a pop-up list's lit row, in the order the check tries them: Up, a step to the value
+# before, and Down, a step to the next (MenuInput::ControlKey() and MenuInput::PopUpKey() in
+# interface/f12/menu_input.cpp). A slider's step past either end changes nothing, so where Up does not change the
+# value, Down does; a pop-up list's comes round at its ends. The way back is the other arrow. A time zone that is an
+# older fixed offset chooses no row, so its list opens on the first and the way back ends on a city, which the check
+# reports as a value other than before.
 STEP_KEYS = (testloop.USAGE_UP, testloop.USAGE_DOWN)
 BACK_KEYS = {testloop.USAGE_UP: testloop.USAGE_DOWN, testloop.USAGE_DOWN: testloop.USAGE_UP}
 # How long the menu-keys check and the Cooling panel's check wait for the file to hold a changed value after the menu
@@ -2961,16 +2968,17 @@ def saved_values(host, value, before):
 
 def turn_value(host, value, arrow):
     """Opens the F12 menu on HOST alone (open_menu_alone()), opens VALUE's panel with the focus on its first control
-    (testloop.keys_to_open()), presses VALUE's keys and then ARROW where it is not None, and closes the menu with F12
-    (close_menu()), which saves what changed."""
+    (testloop.keys_to_open()), presses VALUE's keys and then ARROW and VALUE's keys after it where ARROW is not None,
+    and closes the menu with F12 (close_menu()), which saves what changed."""
     open_menu_alone(host)
-    press_keys(host, testloop.keys_to_open(value.entry) + list(value.keys) + ([] if arrow is None else [arrow]))
+    stepped = [] if arrow is None else [arrow] + list(value.after_arrow)
+    press_keys(host, testloop.keys_to_open(value.entry) + list(value.keys) + stepped)
     close_menu(host)
 
 
 def change_value(host, value, before):
     """Changes VALUE, a MenuValue, on HOST with the keyboard alone (turn_value()), from BEFORE, the values of its file
-    (file_values()). A switch is turned by its keys. A slider or a stepper is stepped by each of STEP_KEYS in turn until
+    (file_values()). A switch is turned by its keys. A slider or a pop-up list is stepped by each of STEP_KEYS in turn until
     one changes it, as a step past its end changes nothing. Returns the arrow that changed it, None for a switch, and
     the file's values after (saved_values()). Raises CheckFailed where nothing changed it."""
     for arrow in STEP_KEYS if value.arrows else (None,):
@@ -2984,7 +2992,7 @@ def change_value(host, value, before):
 
 def check_value(host, value):
     """VALUE, a MenuValue, changed with the keyboard alone (change_value()) and turned back the same way: a switch by
-    the same keys, a slider or a stepper by the other arrow (BACK_KEYS). Returns the part of the menu-keys line that
+    the same keys, a slider or a pop-up list by the other arrow (BACK_KEYS). Returns the part of the menu-keys line that
     says so, `Sound: volume 100 to 90 and back`, or `Startup: boot_screen_seconds unset to 3 and back to 5` for a key
     the file did not hold before, followed by the other keys the first save wrote, which the way back
     kept, such as `, the save also wrote [Dimension] bI860Thread`, as Previous writes the i860's thread from the Pi's

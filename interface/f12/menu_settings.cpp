@@ -9,7 +9,6 @@
 #include "interface/f12/menu_settings.hpp"
 
 #include "core/memory/span_at.hpp"
-#include "core/network/time_zone.hpp"
 #include "core/next/next_choices.hpp"
 #include "core/next/next_images.hpp"
 #include "core/settings/config_text.hpp"
@@ -145,8 +144,6 @@ static_assert(PRVSLY_FAN_OFF_TEMP_MIN + PRVSLY_FAN_HYSTERESIS_C == PRVSLY_FAN_TE
                   PRVSLY_FAN_OFF_TEMP_MAX + PRVSLY_FAN_HYSTERESIS_C == PRVSLY_FAN_TEMP_MAX &&
                   PRVSLY_FAN_HYSTERESIS_C == PRVSLY_FAN_TEMP_STEP,
               "the Off slider's steps lie one step below the On slider's, as FollowFanChange() takes them");
-/// The time zone's last step: `26`, for UTC+14.
-constexpr int kLastTimeZone = kTimeZoneHoursMax - kTimeZoneHoursMin;
 /// What the Network panel's list says beside a network, in the mockup's
 /// words (`docs/f12-mockup/desk.html`): a row for the secure networks and
 /// one for the open, each strong, good and weak.
@@ -525,19 +522,15 @@ int ConnectionChoice(const char *value) {
 
 const char *ConnectionValue(int choice) { return ValueOf(kConnectionValues, choice); }
 
-int TimeZoneChoice(int minutes_east) {
-  // Minutes in an int are fewer hours than an int holds, rounded or not.
-  const auto hours = static_cast<int>(std::lround(static_cast<double>(minutes_east) / static_cast<double>(kMinutesPerHour)));
-  return std::clamp(hours - kTimeZoneHoursMin, 0, kLastTimeZone);
-}
-
-int TimeZoneMinutes(int choice) {
-  return (kTimeZoneHoursMin + std::clamp(choice, 0, kLastTimeZone)) * static_cast<int>(kMinutesPerHour);
-}
-
 void ShowNetworkSettings(const NetworkSettings &settings, MenuValues &values) {
   values.SetChoice(Setting::Connection, ConnectionChoice(settings.connection));
-  values.SetChoice(Setting::TimeZone, TimeZoneChoice(settings.time_zone));
+  if (settings.time_zone.named) {
+    values.SetChoice(Setting::TimeZone, static_cast<int>(*settings.time_zone.named));
+    values.SetFixedZoneMinutes(0);
+  } else {
+    values.ClearChoice(Setting::TimeZone);
+    values.SetFixedZoneMinutes(settings.time_zone.fixed_minutes);
+  }
   values.SetOn(Setting::TimeZoneNextstep, settings.time_zone_nextstep);
   ShowText(values, Setting::WifiName, settings.wifi.name);
   ShowText(values, Setting::WifiPassword, settings.wifi.password);

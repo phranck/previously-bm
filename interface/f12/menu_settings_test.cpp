@@ -24,6 +24,7 @@
 #include "interface/f12/menu_settings.hpp"
 
 #include "core/network/time_zone.hpp"
+#include "core/network/time_zone_table.hpp"
 #include "core/network/wifi_config.hpp"
 #include "core/network/wifi_scan.hpp"
 #include "core/settings/settings.h"
@@ -492,21 +493,26 @@ void TestConnection() {
 }
 
 void TestTimeZone() {
-  Check(f12::TimeZoneChoice(0) == 12 && f12::TimeZoneChoice(60) == 13 && f12::TimeZoneChoice(-720) == 0 && f12::TimeZoneChoice(840) == 26,
-        kName, "UTC is the thirteenth step, UTC+1 the next, UTC-12 the first and UTC+14 the last");
-  Check(f12::TimeZoneChoice(330) == 18 && f12::TimeZoneChoice(-210) == 8 && f12::TimeZoneChoice(29) == 12 &&
-            f12::TimeZoneChoice(2000) == 26 && f12::TimeZoneChoice(-2000) == 0,
-        kName, "a zone between whole hours shows the nearest, half an hour away from UTC, and one outside the nearer end");
-  Check(f12::TimeZoneMinutes(0) == -720 && f12::TimeZoneMinutes(12) == 0 && f12::TimeZoneMinutes(13) == 60 &&
-            f12::TimeZoneMinutes(26) == 840 && f12::TimeZoneMinutes(-3) == -720 && f12::TimeZoneMinutes(40) == 840,
-        kName, "each step sets its minutes east of UTC, a step outside the nearer end's");
-  const std::span<const std::string_view> zones = OptionsOf(f12::Setting::TimeZone);
-  bool same = zones.size() == static_cast<std::size_t>(f12::TimeZoneChoice(f12::kTimeZoneHoursMax * static_cast<int>(prvsly::kMinutesPerHour)) + 1);
-  for (std::size_t step = 0; step < zones.size(); ++step) {
-    const int hours = f12::TimeZoneMinutes(static_cast<int>(step)) / static_cast<int>(prvsly::kMinutesPerHour);
-    same = same && zones[step] == (hours == 0 ? std::string{"UTC"} : "UTC" + std::string{hours > 0 ? "+" : ""} + std::to_string(hours));
+  const std::span<const std::string_view> cities = OptionsOf(f12::Setting::TimeZone);
+  bool same = cities.size() == prvsly::kNamedZones.size();
+  for (std::size_t zone = 0; same && zone < cities.size(); ++zone) {
+    same = cities[zone] == prvsly::kNamedZones.at(zone).city;
   }
-  Check(same, kName, "and the stepper's words say the zones the steps set");
+  Check(same, kName, "the pop-up list offers each zone's city, in the zones' order");
+  f12::MenuValues values;
+  f12::NetworkSettings shown{};
+  shown.time_zone = prvsly::ReadTimeZone("Europe/Berlin");
+  f12::ShowNetworkSettings(shown, values);
+  Check(values.Choice(f12::Setting::TimeZone) == static_cast<int>(*shown.time_zone.named) && values.FixedZoneMinutes() == 0, kName,
+        "a named zone chooses its city");
+  shown.time_zone = prvsly::ReadTimeZone("330");
+  f12::ShowNetworkSettings(shown, values);
+  Check(values.Choice(f12::Setting::TimeZone) == f12::kNoChoice && values.FixedZoneMinutes() == 330, kName,
+        "an older setting's fixed offset chooses no city and keeps its minutes");
+  shown.time_zone = prvsly::ReadTimeZone("Etc/UTC");
+  f12::ShowNetworkSettings(shown, values);
+  Check(values.Choice(f12::Setting::TimeZone) == static_cast<int>(prvsly::kUtcZone) && values.FixedZoneMinutes() == 0, kName,
+        "and a named zone shown after it forgets the offset");
 }
 
 /**
@@ -526,7 +532,7 @@ prvsly_wifi_network Network(std::string_view name, int signal, bool secure) {
 
 /// What the Network panel shows of a Pi on Ethernet with a Wi-Fi file.
 const f12::NetworkSettings kNetwork{.connection = PRVSLY_NETWORK_ETHERNET,
-                                    .time_zone = 60,
+                                    .time_zone = prvsly::ReadTimeZone("Europe/Berlin"),
                                     .time_zone_nextstep = true,
                                     .wifi = {.name = "Home", .password = "secret password", .country = "AT"}};
 
@@ -536,7 +542,7 @@ const f12::AdministrationSettings kAdministration{.web_ui = false, .admin_addres
 void TestNetworkShown() {
   f12::MenuValues values;
   f12::ShowNetworkSettings(kNetwork, values);
-  Check(values.Choice(f12::Setting::Connection) == 1 && values.Choice(f12::Setting::TimeZone) == 13 &&
+  Check(values.Choice(f12::Setting::Connection) == 1 && values.Choice(f12::Setting::TimeZone) == static_cast<int>(*kNetwork.time_zone.named) &&
             values.On(f12::Setting::TimeZoneNextstep),
         kName, "the connection, the time zone and its switch for NeXTSTEP shown");
   Check(values.Text(f12::Setting::WifiName) == "Home" && values.Text(f12::Setting::WifiPassword) == "secret password" &&
@@ -552,7 +558,7 @@ void TestNetworkShown() {
   none.wifi.password = long_password;
   f12::ShowNetworkSettings(none, values);
   Check(values.Choice(f12::Setting::Connection) == 0 && values.Text(f12::Setting::WifiPassword).empty() &&
-            values.Choice(f12::Setting::TimeZone) == 12 && !values.On(f12::Setting::TimeZoneNextstep) &&
+            values.Choice(f12::Setting::TimeZone) == static_cast<int>(prvsly::kUtcZone) && !values.On(f12::Setting::TimeZoneNextstep) &&
             values.Text(f12::Setting::WifiName).empty() && values.Text(f12::Setting::WifiCountry) == prvsly::kWifiCountryDefault,
         kName, "the defaults show off, UTC not applied to NeXTSTEP and no network, and a password too long for its entry none");
   const std::string longest_password(prvsly::kWifiPasswordBytesMax, '1');

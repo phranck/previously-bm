@@ -42,13 +42,6 @@ namespace prvsly::f12 {
 /// (`Control::length_max`).
 constexpr std::size_t kTextMax = admin::kPasswordBytesMax;
 
-/// The time zone farthest west the Network panel's stepper offers, in whole
-/// hours east of UTC: `-12`, UTC-12, its first step.
-constexpr int kTimeZoneHoursMin = -12;
-/// The one farthest east: `14`, UTC+14, its last step. Each whole hour
-/// between is a step, UTC itself the thirteenth.
-constexpr int kTimeZoneHoursMax = 14;
-
 /** @brief What a change of a control does, and when. */
 enum class Effect : std::uint8_t {
   /// Nothing: a reading, which shows a value and changes none, or the list
@@ -96,9 +89,12 @@ enum class Kind : std::uint8_t {
   /// the arrow keys move the choice, and Return, Space or a click on the
   /// chosen row takes it again.
   List,
-  /// A field drawn as a reading that steps through `Control::options` with
-  /// the arrow keys while it has the focus: the Time Zone.
-  Stepper,
+  /// A pop-up list, a button naming the one of `Control::options` chosen:
+  /// a press holds the list up and a release over an option chooses it;
+  /// Return, Space or an arrow key brings it up for the keyboard, whose arrows
+  /// then move, Return or Space choose, and Escape or Tab take it away. The
+  /// Network panel's time zone, which a click on its map chooses too.
+  PopUp,
   /// A text entry.
   Entry,
   /// A push button, which Return or Space presses (`Control::action`).
@@ -169,7 +165,7 @@ enum class Setting : std::uint8_t {
   WebUi,                 ///< The web UI, the HTTP admin, on or off.
   Utcp,                  ///< The UTCP endpoint in every build, on or off.
   AdminAddress,          ///< The admin's address shown at each start, on or off.
-  TimeZone,              ///< The time zone, UTC-12 to UTC+14.
+  TimeZone,              ///< The time zone, one of `kNamedZones` by its city, or a fixed offset an older setting names.
   TimeZoneNextstep,      ///< Whether the time zone is applied to NeXTSTEP as it starts, on or off.
   WifiNetwork,           ///< The Wi-Fi network chosen from those in reach.
   WifiName,              ///< The Wi-Fi network's name.
@@ -282,7 +278,7 @@ struct Control {
   std::string_view label{};
   Setting setting = Setting::None;  ///< The value it shows or changes; none by default.
   Effect effect = Effect::None;     ///< What a change does; nothing by default.
-  /// The choices of a radio group, a slider, a shelf, a list or a stepper,
+  /// The choices of a radio group, a slider, a shelf, a list or a pop-up list,
   /// in order, each as shown; a slider's figure beside it. Empty by default,
   /// and for a list filled at run time.
   std::span<const std::string_view> options{};

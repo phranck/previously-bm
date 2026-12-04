@@ -61,8 +61,9 @@ public:
    *
    * FAT keeps the time in local time, as Circle's clock gave it when the file
    * was written (`get_fattime()` in Circle's FatFs glue), and the C library's
-   * `mktime()` turns it back with the same time zone (`SetTimeZone()` in
-   * `boards/raspberry-pi/network/clock.hpp` gives both the zone).
+   * `mktime()` turns it back with the same time zone, its daylight saving
+   * included (`SetTimeZone()` in `boards/raspberry-pi/network/clock.hpp`
+   * gives both the zone).
    *
    * @param file Which file.
    * @return Seconds since 1970-01-01 00:00 UTC; none where the card has no such file, and where its time is unknown, as for a file written before the clock was set from the network.

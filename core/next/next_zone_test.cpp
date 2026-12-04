@@ -2,10 +2,10 @@
 // next_zone_test.cpp
 //
 // Tests writing a time zone into NeXTSTEP's `localtime` (core/next/next_zone.hpp)
-// in a small image built in memory: a `localtime` that is still the image's
-// own file, `US/Pacific`, takes the zone, again at the next start; one that a
-// zone chosen in NeXTSTEP's Preferences links to another file keeps it; and an
-// image without `US/Pacific`, or whose `localtime` is too short, is left alone.
+// in a small image built in memory, where `localtime` is linked to the zone a
+// person chose in NeXTSTEP's Preferences: with the switch off the image keeps
+// that zone, with it on the zone goes over it, and an image without
+// `localtime`, or whose `localtime` is too short, is left alone.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -49,12 +49,9 @@ constexpr std::uint32_t kPrivateInode = 3;
 constexpr std::uint32_t kEtcInode = 4;
 /// The inode of `/private/etc/zoneinfo`.
 constexpr std::uint32_t kZoneinfoInode = 5;
-/// The inode of `/private/etc/zoneinfo/US`.
-constexpr std::uint32_t kUsInode = 6;
-/// The inode of `US/Pacific`, which a fresh image's `localtime` shares.
-constexpr std::uint32_t kPacificInode = 7;
-/// The inode of `CET`, a zone a person may choose in NeXTSTEP.
-constexpr std::uint32_t kCetInode = 8;
+/// The inode of `CET`, the zone chosen in NeXTSTEP's Preferences, which
+/// `localtime` is linked to.
+constexpr std::uint32_t kCetInode = 6;
 
 /// The fragment of the root directory's block.
 constexpr std::uint32_t kRootFragment = 32;
@@ -64,35 +61,27 @@ constexpr std::uint32_t kPrivateFragment = 33;
 constexpr std::uint32_t kEtcFragment = 34;
 /// The fragment of `/private/etc/zoneinfo`'s block.
 constexpr std::uint32_t kZoneinfoFragment = 35;
-/// The fragment of `/private/etc/zoneinfo/US`'s block.
-constexpr std::uint32_t kUsFragment = 36;
-/// The fragment of `US/Pacific`'s contents.
-constexpr std::uint32_t kPacificFragment = 40;
 /// The fragment of `CET`'s contents.
-constexpr std::uint32_t kCetFragment = 48;
+constexpr std::uint32_t kCetFragment = 40;
 
-/// What `US/Pacific` holds before a write: a stand-in of NeXTSTEP's own file,
-/// longer than any zone `NextZoneFile()` makes, as NeXTSTEP's own is.
-const std::string kPacificContents(814, 'P');
-/// What `CET` holds: a stand-in of NeXTSTEP's own file.
-const std::string kCetContents(600, 'C');
-
-/**
- * @brief A zone file's bytes, standing in for one `NextZoneFile()` makes.
- * @param fill The byte it is made of, to tell two zones apart.
- * @return `59` bytes of @p fill.
- */
-std::vector<std::byte> Zone(std::byte fill) { return std::vector<std::byte>(59, fill); }
+/// The bytes of `CET` in the test image: `600`, longer than any zone
+/// `NextZoneFile()` makes, as NeXTSTEP's own zone files are.
+constexpr std::size_t kCetBytes = 600;
+/// The bytes of a zone file standing in for one `NextZoneFile()` makes: `59`,
+/// `kNextZoneFileBytesMax`.
+constexpr std::size_t kZoneBytes = 59;
+/// The byte `CET`'s stand-in contents are made of.
+constexpr char kCetFill = 'C';
+/// The byte the Pi's stand-in zone is made of.
+constexpr std::byte kZoneFill{0x11};
 
 /**
- * @brief Makes an image with `/private/etc/zoneinfo`, `US/Pacific` and `CET`.
+ * @brief Makes an image with `/private/etc/zoneinfo/CET`, and `localtime`
+ *        linked to it, as NeXTSTEP's Preferences link a chosen zone.
  * @param image The image, blank.
- * @param localtime The inode `localtime` goes by: `kPacificInode` for a fresh
- *        NeXTSTEP, `kCetInode` after CET was chosen in its Preferences, or `0`
- *        for none.
- * @param with_pacific Whether `US/Pacific` is in the `US` directory.
+ * @param with_localtime Whether `localtime` is in the directory.
  */
-void PutZoneinfo(MemoryNextImage &image, std::uint32_t localtime, bool with_pacific) {
+void PutZoneinfo(MemoryNextImage &image, bool with_localtime) {
   PutTestLabelAndSuperblock(image);
   PutTestInode(image, kTestRootInode, kTestDirectoryMode, kTestDirectoryBytes, kRootFragment);
   PutTestDirectory(image, kRootFragment, {{kTestRootInode, "."}, {kTestRootInode, ".."}, {kPrivateInode, "private"}});
@@ -102,83 +91,66 @@ void PutZoneinfo(MemoryNextImage &image, std::uint32_t localtime, bool with_paci
   PutTestDirectory(image, kEtcFragment, {{kEtcInode, "."}, {kPrivateInode, ".."}, {kZoneinfoInode, "zoneinfo"}});
   PutTestInode(image, kZoneinfoInode, kTestDirectoryMode, kTestDirectoryBytes, kZoneinfoFragment);
   PutTestDirectory(image, kZoneinfoFragment,
-                   {{kZoneinfoInode, "."}, {kEtcInode, ".."}, {kUsInode, "US"}, {kCetInode, "CET"}, {localtime, "localtime"}});
-  PutTestInode(image, kUsInode, kTestDirectoryMode, kTestDirectoryBytes, kUsFragment);
-  PutTestDirectory(image, kUsFragment, {{kUsInode, "."}, {kZoneinfoInode, ".."}, {with_pacific ? kPacificInode : 0, "Pacific"}});
-  PutTestFile(image, kPacificInode, kPacificFragment, kPacificContents);
-  PutTestFile(image, kCetInode, kCetFragment, kCetContents);
+                   {{kZoneinfoInode, "."}, {kEtcInode, ".."}, {kCetInode, "CET"}, {with_localtime ? kCetInode : 0, "localtime"}});
+  PutTestFile(image, kCetInode, kCetFragment, std::string(kCetBytes, kCetFill));
 }
 
 /**
- * @brief Whether a file's first bytes in the image are a text's.
+ * @brief Whether `CET` still holds what NeXTSTEP's Preferences put there.
  * @param image The image.
- * @param fragment Where the file's contents start.
- * @param contents The text.
- * @return `true` if they are.
+ * @return `true` if every one of its bytes is `kCetFill`.
  */
-bool Holds(MemoryNextImage &image, std::uint32_t fragment, std::string_view contents) {
-  const std::span<const std::byte> bytes = image.Bytes().subspan(TestFragmentPlace(fragment), contents.size());
-  return std::ranges::equal(bytes, contents, [](std::byte byte, char character) { return byte == static_cast<std::byte>(character); });
+bool KeepsChosenZone(MemoryNextImage &image) {
+  return std::ranges::all_of(image.Bytes().subspan(TestFragmentPlace(kCetFragment), kCetBytes),
+                             [](std::byte byte) { return byte == static_cast<std::byte>(kCetFill); });
 }
 
 /**
- * @brief Whether a file's first bytes in the image are a zone's, and the rest
- *        are as a text has them.
+ * @brief Whether `localtime` starts with a zone, its other bytes as they were.
  * @param image The image.
- * @param fragment Where the file's contents start.
  * @param zone The zone's bytes.
- * @param contents What the file held before.
- * @return `true` if they are.
+ * @return `true` if it does.
  */
-bool HoldsZone(MemoryNextImage &image, std::uint32_t fragment, std::span<const std::byte> zone, std::string_view contents) {
-  const std::span<const std::byte> bytes = image.Bytes().subspan(TestFragmentPlace(fragment), contents.size());
+bool HoldsZone(MemoryNextImage &image, std::span<const std::byte> zone) {
+  const std::span<const std::byte> bytes = image.Bytes().subspan(TestFragmentPlace(kCetFragment), kCetBytes);
   return std::ranges::equal(bytes.first(zone.size()), zone) &&
-         std::ranges::equal(bytes.subspan(zone.size()), contents.substr(zone.size()),
-                            [](std::byte byte, char character) { return byte == static_cast<std::byte>(character); });
+         std::ranges::all_of(bytes.subspan(zone.size()), [](std::byte byte) { return byte == static_cast<std::byte>(kCetFill); });
 }
 
-void TestImageOwnZone() {
+void TestSwitchOff() {
   MemoryNextImage image;
-  PutZoneinfo(image, kPacificInode, true);
-  const std::vector<std::byte> first = Zone(std::byte{0x11});
-  Check(WriteNextZone(image, first) == NextZoneWrite::kWritten, kName, "a localtime that is still US/Pacific takes the Pi's zone");
-  Check(HoldsZone(image, kPacificFragment, first, kPacificContents), kName, "the zone is at the file's start, and the bytes after it stay");
-  const std::vector<std::byte> second = Zone(std::byte{0x22});
-  Check(WriteNextZone(image, second) == NextZoneWrite::kWritten && HoldsZone(image, kPacificFragment, second, kPacificContents), kName,
-        "at the next start, a localtime the Pi wrote takes the Pi's zone again");
-  Check(Holds(image, kCetFragment, kCetContents), kName, "no other zone file changes");
+  PutZoneinfo(image, true);
+  const std::vector<std::byte> zone(kZoneBytes, kZoneFill);
+  Check(WriteNextZone(image, false, zone) == NextZoneWrite::kLeftToNextstep, kName, "with the switch off, NeXTSTEP keeps its own zone");
+  Check(KeepsChosenZone(image), kName, "and the zone chosen in NeXTSTEP's Preferences stays as it was");
 }
 
-void TestZoneChosenInNextstep() {
+void TestSwitchOn() {
   MemoryNextImage image;
-  PutZoneinfo(image, kCetInode, true);
-  Check(WriteNextZone(image, Zone(std::byte{0x11})) == NextZoneWrite::kChosenInNextstep, kName,
-        "a localtime that Preferences linked to CET is a zone chosen in NeXTSTEP");
-  Check(Holds(image, kCetFragment, kCetContents) && Holds(image, kPacificFragment, kPacificContents), kName,
-        "and the zone chosen in NeXTSTEP stays, as does US/Pacific");
+  PutZoneinfo(image, true);
+  const std::vector<std::byte> zone(kZoneBytes, kZoneFill);
+  Check(WriteNextZone(image, true, zone) == NextZoneWrite::kWritten, kName, "with the switch on, localtime takes the Pi's zone");
+  Check(HoldsZone(image, zone), kName, "over the zone chosen in NeXTSTEP, at the file's start, the bytes after it as they were");
 }
 
 void TestNotWritten() {
-  MemoryNextImage no_pacific;
-  PutZoneinfo(no_pacific, kPacificInode, false);
-  Check(WriteNextZone(no_pacific, Zone(std::byte{0x11})) == NextZoneWrite::kNotWritten && Holds(no_pacific, kPacificFragment, kPacificContents),
-        kName, "an image without US/Pacific is left alone");
+  const std::vector<std::byte> zone(kZoneBytes, kZoneFill);
   MemoryNextImage no_localtime;
-  PutZoneinfo(no_localtime, 0, true);
-  Check(WriteNextZone(no_localtime, Zone(std::byte{0x11})) == NextZoneWrite::kNotWritten && Holds(no_localtime, kPacificFragment, kPacificContents),
-        kName, "an image without localtime is left alone");
+  PutZoneinfo(no_localtime, false);
+  Check(WriteNextZone(no_localtime, true, zone) == NextZoneWrite::kNotWritten && KeepsChosenZone(no_localtime), kName,
+        "an image without localtime is left alone");
   MemoryNextImage short_file;
-  PutZoneinfo(short_file, kPacificInode, true);
-  const std::vector<std::byte> longer(kPacificContents.size() + 1, std::byte{0x11});
-  Check(WriteNextZone(short_file, longer) == NextZoneWrite::kNotWritten && Holds(short_file, kPacificFragment, kPacificContents), kName,
+  PutZoneinfo(short_file, true);
+  const std::vector<std::byte> longer(kCetBytes + 1, kZoneFill);
+  Check(WriteNextZone(short_file, true, longer) == NextZoneWrite::kNotWritten && KeepsChosenZone(short_file), kName,
         "a zone longer than localtime is not written");
 }
 
 }  // namespace
 
 int main() {
-  TestImageOwnZone();
-  TestZoneChosenInNextstep();
+  TestSwitchOff();
+  TestSwitchOn();
   TestNotWritten();
   return prvsly::test::Finish();
 }

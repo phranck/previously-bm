@@ -11,8 +11,8 @@
  * from it as the network starts (`SetTimeZone` in
  * `boards/raspberry-pi/network/clock.cpp`, called by `StartNetwork` in
  * `link.cpp`). NeXTSTEP shows the time in the zone of its own file, which
- * the emulator writes from the same setting as the NeXT starts, until a zone
- * is chosen in NeXTSTEP (`NextZoneFile()`,
+ * the emulator writes from the same setting as the NeXT starts, while the
+ * switch `timezone_nextstep` is on (`NextZoneFile()`,
  * `emulator/previous/machine/guest_zone.cpp`). Pure
  * computation, so `core/network/time_zone_test.cpp` tests it on the host.
  *

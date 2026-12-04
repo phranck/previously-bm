@@ -362,6 +362,11 @@ struct NetworkSettings {
   /// `timezone`, minutes east of UTC; `PRVSLY_SETTING_TIMEZONE_DEFAULT`, UTC,
   /// by default.
   int time_zone = PRVSLY_SETTING_TIMEZONE_DEFAULT;
+  /// `timezone_nextstep`, whether the time zone is written into NeXTSTEP as
+  /// the NeXT starts, as `prvsly_setting_on()` reads it: `true` for on,
+  /// `false` for off; `PRVSLY_SETTING_TIMEZONE_NEXTSTEP_DEFAULT`, off, by
+  /// default.
+  bool time_zone_nextstep = PRVSLY_SETTING_TIMEZONE_NEXTSTEP_DEFAULT;
   /// The Wi-Fi file as read (`ParseWifiConfig()`); no network and the country
   /// `kWifiCountryDefault` by default.
   WifiConfig wifi{};
@@ -371,8 +376,8 @@ struct NetworkSettings {
  * @brief Fills the Network panel's values from the settings and the Wi-Fi
  *        file.
  * @param settings What they say.
- * @param values Where the values go: the connection, the time zone, and the
- *        Wi-Fi network's name, password and country. A text longer than its
+ * @param values Where the values go: the connection, the time zone, whether
+ *        it applies to NeXTSTEP, and the Wi-Fi network's name, password and country. A text longer than its
  *        entry holds (`Control::length_max`, `kTextMax` at most) shows empty.
  */
 void ShowNetworkSettings(const NetworkSettings &settings, MenuValues &values);

@@ -527,6 +527,7 @@ prvsly_wifi_network Network(std::string_view name, int signal, bool secure) {
 /// What the Network panel shows of a Pi on Ethernet with a Wi-Fi file.
 const f12::NetworkSettings kNetwork{.connection = PRVSLY_NETWORK_ETHERNET,
                                     .time_zone = 60,
+                                    .time_zone_nextstep = true,
                                     .wifi = {.name = "Home", .password = "secret password", .country = "AT"}};
 
 /// What the Administration panel shows of a Pi with every switch off.
@@ -535,8 +536,9 @@ const f12::AdministrationSettings kAdministration{.web_ui = false, .admin_addres
 void TestNetworkShown() {
   f12::MenuValues values;
   f12::ShowNetworkSettings(kNetwork, values);
-  Check(values.Choice(f12::Setting::Connection) == 1 && values.Choice(f12::Setting::TimeZone) == 13, kName,
-        "the connection and the time zone shown");
+  Check(values.Choice(f12::Setting::Connection) == 1 && values.Choice(f12::Setting::TimeZone) == 13 &&
+            values.On(f12::Setting::TimeZoneNextstep),
+        kName, "the connection, the time zone and its switch for NeXTSTEP shown");
   Check(values.Text(f12::Setting::WifiName) == "Home" && values.Text(f12::Setting::WifiPassword) == "secret password" &&
             values.Text(f12::Setting::WifiCountry) == "AT",
         kName, "and the Wi-Fi file's name, password and country");
@@ -550,9 +552,9 @@ void TestNetworkShown() {
   none.wifi.password = long_password;
   f12::ShowNetworkSettings(none, values);
   Check(values.Choice(f12::Setting::Connection) == 0 && values.Text(f12::Setting::WifiPassword).empty() &&
-            values.Choice(f12::Setting::TimeZone) == 12 && values.Text(f12::Setting::WifiName).empty() &&
-            values.Text(f12::Setting::WifiCountry) == prvsly::kWifiCountryDefault,
-        kName, "the defaults show off, UTC and no network, and a password too long for its entry none");
+            values.Choice(f12::Setting::TimeZone) == 12 && !values.On(f12::Setting::TimeZoneNextstep) &&
+            values.Text(f12::Setting::WifiName).empty() && values.Text(f12::Setting::WifiCountry) == prvsly::kWifiCountryDefault,
+        kName, "the defaults show off, UTC not applied to NeXTSTEP and no network, and a password too long for its entry none");
   const std::string longest_password(prvsly::kWifiPasswordBytesMax, '1');
   none.wifi.password = longest_password;
   f12::ShowNetworkSettings(none, values);

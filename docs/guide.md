@@ -80,7 +80,7 @@ Several panels can be open at once, and they may overlap. The one in front is th
 | Startup...         | What the NeXT starts from, its tests at power-on, the boot screen and how long it stands (see Startup) |
 | Display...         | The picture's size and the resolution (see Display) |
 | Sound...           | The volume, the output (automatic, USB, HDMI or the headphone jack), the output playing now, and two test tones |
-| Network...         | The Pi's address, its connection, the time zone, and Wi-Fi with its scan (see Networking and the web UI) |
+| Network...         | The Pi's address, its connection, the time zone and whether it applies to NeXTSTEP, and Wi-Fi with its scan (see Networking and the web UI) |
 | Administration...  | The web UI, its address at start, UTCP, and the admin password (see Networking and the web UI) |
 | Restart NeXT       | Switches the NeXT off and on, after asking |
 | Restart Previously | Restarts the Pi once NeXTSTEP has shut down |
@@ -171,7 +171,7 @@ The Machine panel's *Ethernet Connected* plugs the NeXT's Ethernet in or out (it
 
 The network inside also has Previous's own servers: NetInfo, which NeXTSTEP asks for its settings as it starts, and an NFS server that shares the SD card with the NeXT as `nfs`, at 10.0.2.254.
 
-NeXTSTEP also asks a time server inside Previously for the date and the time as it starts, so its clock is right from the Workspace on, as long as the Pi's own clock has been set from NTP by then (the Network panel, below). It shows them in NeXTSTEP's own time zone, which is the Pi's from the F12 menu's Network panel until you choose another zone in NeXTSTEP's Preferences (Networking and the web UI, below). With the NeXT's Ethernet unplugged there is no time server, and NeXTSTEP starts from the date of the last write to its disk.
+NeXTSTEP also asks a time server inside Previously for the date and the time as it starts, so its clock is right from the Workspace on, as long as the Pi's own clock has been set from NTP by then (the Network panel, below). It shows them in the time zone NeXTSTEP itself is set to. That is the zone you chose in NeXTSTEP's Preferences, unless the Network panel's *Apply to NeXTSTEP* is on, which gives NeXTSTEP the Pi's zone (Networking and the web UI, below). With the NeXT's Ethernet unplugged there is no time server, and NeXTSTEP starts from the date of the last write to its disk.
 
 To look up names, NeXTSTEP needs the file `/etc/resolv.conf` with the line below, which root creates on the NeXT. 10.0.2.3 is the DNS server inside Previously, and it passes every lookup on to your network's DNS server.
 
@@ -220,7 +220,7 @@ The HTTP server starts when either *Activate Web UI* or *UTCP* is on. To leave i
 
 The network also sets the Pi's clock, so files saved on the card get the right date and time. Set `timezone` to your offset from UTC in minutes, for example `timezone=600` for UTC+10, or choose it under the Network panel's *Time Zone*. (Previous sets the NeXT's clock to the Pi's date and time when it starts.)
 
-NeXTSTEP shows its time in the same zone, with or without networking, until you choose a zone in NeXTSTEP's Preferences. As the Pi starts, it writes its zone into `/private/etc/zoneinfo/localtime` on each hard disk image that is in a drive and not write protected, as long as that file is still the one NeXTSTEP came with, `US/Pacific`. That zone is fixed, with no daylight saving. A zone you choose in NeXTSTEP's Preferences links `localtime` to another file, and from then on the Pi leaves it alone, so NeXTSTEP keeps your zone after every restart, and the log says so. Because the Pi's zone goes into `US/Pacific` itself, choosing *US/Pacific* in Preferences gives NeXTSTEP the Pi's zone again. A disk without either file is left as it is, and the log says so too.
+NeXTSTEP keeps its own time zone, the one you choose in its Preferences, unless the Network panel's *Apply to NeXTSTEP* switch under *Time Zone* is on. The switch is off by default (`timezone_nextstep=0`). Switched on (`timezone_nextstep=1`), it makes NeXTSTEP show its time in the Pi's zone, with or without networking: as Previously starts, it writes the zone into `/private/etc/zoneinfo/localtime` on each hard disk image that is in a drive and not write protected, so a zone you chose in NeXTSTEP's Preferences is replaced at every start. That file is the zone file NeXTSTEP's Preferences chose, so the zone file of that name holds the Pi's zone from then on as well, such as `US/Pacific` on a fresh NeXTSTEP. NeXTSTEP's zone is then fixed, with no daylight saving. A disk without that file is left as it is. The log says for each disk what it did. Either way, the Pi's own clock follows `timezone`, and a change of the switch takes effect after Previously restarts.
 
 ## Options
 
@@ -248,7 +248,8 @@ NeXTSTEP shows its time in the same zone, with or without networking, until you 
 | `admin`             | `0`, `1`                     | `1`      | The admin, the web UI on port 8810, when networking is on (the Administration panel's *Activate Web UI*). After two starts that did not last five minutes each, the next start leaves it off. The first request after a start counts like a start until five more minutes have passed, so two starts in a row whose first request took the Pi down leave it off as well; five minutes of that start bring it back at the following one, and so does switching the Administration panel's *Activate Web UI* on (the count is `starts=N` in `previously-admin.starts` on the card) |
 | `admin_address`     | `0`, `1`                     | `1`      | The admin's address in its notification at each start (the Administration panel's *Show Address at Start*); the claim code of an admin without a password shows either way |
 | `utcp`              | `0`, `1`                     | `1`      | OpenAPI and UTCP discovery and the native structured state and Previous-control endpoints in every build (the Administration panel's *UTCP*); takes effect at once |
-| `timezone`          | minutes east of UTC          | `0`      | Time zone of the Pi's clock, and of NeXTSTEP's until a zone is chosen in NeXTSTEP's Preferences |
+| `timezone`          | minutes east of UTC          | `0`      | Time zone of the Pi's clock, and of NeXTSTEP's where `timezone_nextstep` is on |
+| `timezone_nextstep` | `0`, `1`                     | `0`      | Writes `timezone` into NeXTSTEP at each start, over the zone chosen in NeXTSTEP's Preferences (the Network panel's *Apply to NeXTSTEP*) |
 | `usbpowerdelay`     | milliseconds                 | Circle's | Circle: wait for USB devices to power up (by default 300 ms, 510 ms behind a hub) |
 | `panel_info_at`, `panel_disks_at`, `panel_machine_at`, `panel_startup_at`, `panel_display_at`, `panel_sound_at`, `panel_network_at`, `panel_administration_at`, `panel_cooling_at` | `column,row` | none | Where the F12 menu's panel was left, as its top left corner in the menu's picture. The F12 menu writes it after the panel's title bar was dragged. Without it, or where the panel no longer fits there, the panel opens beside the menu |
 

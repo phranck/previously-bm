@@ -4300,6 +4300,17 @@
      "text": "UTC+1"
     },
     {
+     "kind": "switch",
+     "box": [
+      147,
+      198,
+      176,
+      16
+     ],
+     "key": "TimeZoneNextstep",
+     "text": "Apply to NeXTSTEP"
+    },
+    {
      "kind": "group",
      "box": [
       345,

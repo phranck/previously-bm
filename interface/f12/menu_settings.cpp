@@ -538,6 +538,7 @@ int TimeZoneMinutes(int choice) {
 void ShowNetworkSettings(const NetworkSettings &settings, MenuValues &values) {
   values.SetChoice(Setting::Connection, ConnectionChoice(settings.connection));
   values.SetChoice(Setting::TimeZone, TimeZoneChoice(settings.time_zone));
+  values.SetOn(Setting::TimeZoneNextstep, settings.time_zone_nextstep);
   ShowText(values, Setting::WifiName, settings.wifi.name);
   ShowText(values, Setting::WifiPassword, settings.wifi.password);
   ShowText(values, Setting::WifiCountry, settings.wifi.country);

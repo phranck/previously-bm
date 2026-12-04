@@ -478,13 +478,18 @@ constexpr std::array kAddress{
 constexpr std::array kConnection{
     Control{.kind = Kind::Radio, .setting = Setting::Connection, .effect = Effect::AfterRestart, .options = kConnections},
 };
-/// The time zone.
+/// The time zone, and whether the emulator writes it into NeXTSTEP as the
+/// NeXT starts (`PRVSLY_SETTING_TIMEZONE_NEXTSTEP`).
 constexpr std::array kTime{
     Control{.kind = Kind::Stepper,
             .label = "Time Zone",
             .setting = Setting::TimeZone,
             .effect = Effect::AfterRestart,
             .options = kTimeZones},
+    Control{.kind = Kind::Switch,
+            .label = "Apply to NeXTSTEP",
+            .setting = Setting::TimeZoneNextstep,
+            .effect = Effect::AfterRestart},
 };
 /// The Wi-Fi networks in reach, the one chosen and the button that looks for them.
 constexpr std::array kWifi{

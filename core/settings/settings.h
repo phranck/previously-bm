@@ -259,8 +259,8 @@
  * Circle's zone by it (`SetTimeZone` in
  * `boards/raspberry-pi/network/clock.cpp`); with `network` off it is not
  * read. The emulator reads it as the NeXT starts, network or not, and
- * writes that zone into the hard disks' NeXTSTEP until a zone is chosen in
- * NeXTSTEP's Preferences
+ * writes that zone into the hard disks' NeXTSTEP while
+ * `PRVSLY_SETTING_TIMEZONE_NEXTSTEP` is on
  * (`ApplyGuestTimeZone` in `emulator/previous/machine/guest_zone.cpp`). A zone `1440` minutes or more from UTC is not set
  * (`kTimeZoneMinutesLimit` in `core/network/time_zone.hpp`). The F12 menu's
  * Network panel offers UTC-12 to UTC+14, `-720` to `840`, and a change takes
@@ -269,6 +269,19 @@
 #define PRVSLY_SETTING_TIMEZONE "timezone"        /**< The key: `"timezone"`. */
 /** Without the setting, or with one that isn't a whole number: `0`, UTC. */
 #define PRVSLY_SETTING_TIMEZONE_DEFAULT 0
+/** The key of the switch that applies the time zone to NeXTSTEP:
+ *  `"timezone_nextstep"`, read by `prvsly_setting_on()` once as the emulator
+ *  starts. On writes the `timezone` setting's zone into each hard disk's
+ *  NeXTSTEP before the NeXT starts (`ApplyGuestTimeZone` in
+ *  `emulator/previous/machine/guest_zone.cpp`), over a zone chosen in
+ *  NeXTSTEP's Preferences; off leaves NeXTSTEP's own zone as it is. The Pi's
+ *  own clocks follow `timezone` either way. The F12 menu's Network panel
+ *  writes `PRVSLY_SWITCH_ON` or `PRVSLY_SWITCH_OFF` from its Apply to NeXTSTEP
+ *  switch (`interface/f12/front/menu_front.cpp`), and a change takes effect
+ *  after a reboot. */
+#define PRVSLY_SETTING_TIMEZONE_NEXTSTEP "timezone_nextstep"
+/** Without the setting: `false`, off, so the zone set in NeXTSTEP counts. */
+#define PRVSLY_SETTING_TIMEZONE_NEXTSTEP_DEFAULT false
 /** @} */
 
 /** @name The HTTP admin, the Pi's web UI.

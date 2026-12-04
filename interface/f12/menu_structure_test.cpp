@@ -188,15 +188,17 @@ void TestCooling() {
         kName, "On from 40 °C to 80 °C and Off from 35 °C to 75 °C, usable while the fan switches on and off");
 }
 
-/** @brief The Network panel keeps the address, Connection, the time zone and Wi-Fi, and none of the switches that moved. */
+/** @brief The Network panel keeps the address, Connection, the time zone with its switch for NeXTSTEP and Wi-Fi, and none of the switches that moved. */
 void TestNetworkGroups() {
   const f12::Panel &network = f12::PanelOf(f12::PanelId::Network);
   constexpr std::array<std::string_view, 4> kLegends{"", "Connection", "Time", "Wi-Fi"};
   Check(std::ranges::equal(network.groups, kLegends, {}, &f12::Group::legend), kName,
         "the Network panel's groups: the address, Connection, Time and Wi-Fi");
   const std::optional<f12::Group> time = GroupOf(f12::PanelId::Network, "Time");
-  Check(time && time->controls.size() == 1 && time->controls[0].setting == f12::Setting::TimeZone, kName,
-        "Time holds the time zone alone");
+  Check(time && time->controls.size() == 2 && time->controls[0].setting == f12::Setting::TimeZone &&
+            time->controls[1].kind == f12::Kind::Switch && time->controls[1].setting == f12::Setting::TimeZoneNextstep &&
+            time->controls[1].label == "Apply to NeXTSTEP",
+        kName, "Time holds the time zone, and under it the switch that applies it to NeXTSTEP");
   bool moved = true;
   for (const f12::Group &group : network.groups) {
     moved = moved && std::ranges::none_of(group.controls, [](const f12::Control &control) {
@@ -262,6 +264,7 @@ void TestEffects() {
             effect(f12::Setting::BootScreenSeconds) == f12::Effect::AfterRestart,
         kName, "the boot screen and how long it stands at the next start");
   Check(effect(f12::Setting::Connection) == f12::Effect::AfterRestart && effect(f12::Setting::TimeZone) == f12::Effect::AfterRestart &&
+            effect(f12::Setting::TimeZoneNextstep) == f12::Effect::AfterRestart &&
             effect(f12::Setting::WifiPassword) == f12::Effect::AfterRestart,
         kName, "the network after a restart");
   Check(effect(f12::Setting::DriveKind) == f12::Effect::RestartsNext &&

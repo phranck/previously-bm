@@ -178,11 +178,11 @@ TABS_TO_UTCP = 2
 # The Tabs from the Network panel's first control, its connection, to its
 # entry Name, in the order Tab walks the panel's controls (FocusableOf() in
 # interface/f12/menu_input.cpp, kNetworkGroups in
-# interface/f12/menu_structure.cpp): past the connection, the time zone and
-# the list of networks, `3`. The address above them is a reading, which takes
-# no focus. Return in Name goes on to Country, Return there to Password, and
-# one Tab from Password to Scan.
-TABS_TO_WIFI_NAME = 3
+# interface/f12/menu_structure.cpp): past the connection, the time zone, its
+# switch Apply to NeXTSTEP and the list of networks, `4`. The address above
+# them is a reading, which takes no focus. Return in Name goes on to Country,
+# Return there to Password, and one Tab from Password to Scan.
+TABS_TO_WIFI_NAME = 4
 # The Tabs from the Sound panel's first control, its volume, to each of its
 # buttons, in the order Tab walks the panel's controls (FocusableOf() in
 # interface/f12/menu_input.hpp, kSoundGroups and kSoundButtons in

@@ -33,6 +33,8 @@ void NetworkPanel::Show(MenuValues &values) {
   m_bConnectionChanged = false;
   ShowNetworkSettings({.connection = prvsly_setting_text(PRVSLY_SETTING_NETWORK, PRVSLY_SETTING_NETWORK_DEFAULT),
                        .time_zone = prvsly_setting_int(PRVSLY_SETTING_TIMEZONE, PRVSLY_SETTING_TIMEZONE_DEFAULT),
+                       .time_zone_nextstep = prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_TIMEZONE_NEXTSTEP, nullptr),
+                                                               PRVSLY_SETTING_TIMEZONE_NEXTSTEP_DEFAULT),
                        .wifi = m_Saved},
                       values);
   ShowNetworks(Listed(), values);

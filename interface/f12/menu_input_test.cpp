@@ -294,6 +294,11 @@ void TestEntries() {
   Check(input.Focused()->setting == f12::Setting::TimeZone && ChangedOf(Press(input, PRVSLY_USAGE_RIGHT), f12::Setting::TimeZone),
         kName, "Tab goes from the connection to the time zone, which the arrows step");
   Press(input, PRVSLY_USAGE_TAB);
+  const bool zone_applied = values.On(f12::Setting::TimeZoneNextstep);
+  Check(input.Focused()->setting == f12::Setting::TimeZoneNextstep && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::TimeZoneNextstep) &&
+            values.On(f12::Setting::TimeZoneNextstep) != zone_applied,
+        kName, "Tab goes on to Apply to NeXTSTEP, which Space turns over");
+  Press(input, PRVSLY_USAGE_TAB);
   Check(Press(input, PRVSLY_USAGE_DOWN).kind == f12::Outcome::Kind::None && Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None,
         kName, "an empty list of networks takes no arrow and no Return");
   values.SetRows(f12::Setting::WifiNetwork, 3);

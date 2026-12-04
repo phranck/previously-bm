@@ -25,7 +25,9 @@
  * write that waits while it keeps writing (`core/next/file_sync.hpp`).
  * Every 10 s the log hears how fast the NeXT
  * and a NeXTdimension's i860 run, where the time went
- * (`emulator/previous/profile/`) and what the NeXT has written. Each tick
+ * (`emulator/previous/profile/`), what the NeXT has written and the gaps
+ * between frames and between ticks (`gap_tally.hpp`), each gap of
+ * `prvsly::machine::kLongGapSeconds` and more at once. Each tick
  * the counters that speed is measured by are published for the admin, and
  * once a second which of the pictures a test waits for NeXTSTEP shows
  * (`state.hpp`).
@@ -46,6 +48,7 @@
 #include "emulator/previous/input/next_input.h"
 #include "emulator/previous/machine/disk_tally.hpp"
 #include "emulator/previous/machine/front_calls.h"
+#include "emulator/previous/machine/gap_tally.hpp"
 #include "emulator/previous/machine/machine_internal.hpp"
 #include "emulator/previous/machine/machine_rules.hpp"
 #include "emulator/previous/machine/next_machine.h"
@@ -107,6 +110,8 @@ constexpr std::uint64_t kBytesPerKib = 1024;
 constexpr unsigned kReportSeconds = 10;
 /// The wait, over and over, without a display: `1000000` microseconds, 1 s.
 constexpr unsigned kNoDisplaySleepUs = 1000000;
+/// Milliseconds in a second, for a gap the log hears: `1000.0`.
+constexpr double kMillisecondsPerSecond = 1000.0;
 /// The machine's address as text: `48` bytes with its NUL.
 constexpr std::size_t kAddressBytes = 48;
 /// The web UI's address as text (`prvsly::WebAddress()`): `64` bytes, the
@@ -192,6 +197,12 @@ struct Front {
   /// (`prvsly::machine::SecondStepOf()`); `std::nullopt` at the start and
   /// while it shows none.
   std::optional<prvsly::machine::SecondPicture> second_drawn{};
+  /// The gaps between the frames shown (`ShowDueFrame()`); none at the
+  /// start, and none across a pause of the NeXT (`ShowNextAgain()`).
+  prvsly::machine::GapTally frame_gaps{};
+  /// The gaps between the ticks, 5 ms of the NeXT's time apart; none at the
+  /// start, and none across a pause of the NeXT.
+  prvsly::machine::GapTally tick_gaps{};
 };
 
 /// The front end.
@@ -364,13 +375,59 @@ void ShowSecondScreen() {
   s_Front.second_drawn = step.drawn;
 }
 
+/** @brief Forgets the last frame and tick for their gaps, after the NeXT
+ *         paused, so the pause is no gap. */
+void RestartGaps() {
+  s_Front.frame_gaps.Restart();
+  s_Front.tick_gaps.Restart();
+}
+
+/**
+ * @brief Notes a frame's or a tick's time, and logs its gap where it is
+ *        `prvsly::machine::kLongGapSeconds` or more:
+ *        `"pause: frame gap 105 ms"`.
+ * @param tally The frames' or the ticks' tally.
+ * @param what `"frame"` or `"tick"`, for the log.
+ * @param now The time, in seconds.
+ */
+void NoteGap(prvsly::machine::GapTally &tally, const char *what, double now) {
+  const std::optional<double> gap = tally.Note(now);
+  if (!gap || *gap < prvsly::machine::kLongGapSeconds) {
+    return;
+  }
+  prvsly::TextLine line;
+  line << "pause: " << what << " gap " << prvsly::Fixed{.value = *gap * kMillisecondsPerSecond, .decimals = 0}
+       << " ms";
+  prvsly_log(line.CString());
+}
+
+/**
+ * @brief Adds a tally's figures to the speed line, where it has a gap:
+ *        `"; frame gap 17/33/105 ms 1 long"`, the median, the 99th percentile
+ *        and the longest gap, and the gaps of
+ *        `prvsly::machine::kLongGapSeconds` and more.
+ * @param line The speed line.
+ * @param tally The tally, which starts anew.
+ * @param what `"frame"` or `"tick"`.
+ */
+void ReportGaps(prvsly::TextLine &line, prvsly::machine::GapTally &tally, const char *what) {
+  const prvsly::machine::GapFigures figures = tally.Take();
+  if (figures.count == 0) {
+    return;
+  }
+  line << "; " << what << " gap " << figures.median_ms << '/' << figures.p99_ms << '/' << figures.longest_ms
+       << " ms " << figures.long_count << " long";
+}
+
 /** @brief Shows the NeXT's picture again after a panel of the front end took
  *         its place while the NeXT ran, as the menu or a message: its view,
- *         all of it copied anew, and a frame due from now. */
+ *         all of it copied anew, and a frame due from now. The pause is no
+ *         gap (`RestartGaps()`). */
 void ShowNextAgain() {
   ApplyView();
   prvsly_next_screen_copy(1);
   s_Front.frames.Start(prvsly_time());
+  RestartGaps();
 }
 
 /** @brief Shows the NeXT's display: what changed of it, the second
@@ -498,7 +555,11 @@ void ShowAdmin(double now) {
  * flipped since the last report, `"; flips "` follows with the flips one
  * refresh after the flip before, those in the same refresh, whose frame the
  * screen never showed, and those two or more refreshes later, which showed
- * the old frame again: `"; flips 598 next 0 same 1 later"`.
+ * the old frame again: `"; flips 598 next 0 same 1 later"`. Last come the
+ * gaps between the frames shown and between the ticks, each as the median,
+ * the 99th percentile and the longest gap in milliseconds and the count of
+ * pauses (`ReportGaps()`): `"; frame gap 17/33/105 ms 1 long; tick gap
+ * 5/7/82 ms 1 long"`.
  *
  * The speed is how fast the NeXT ran from the last report's reading of the
  * speed's counters to @p reading, in percent of the real machine's speed
@@ -556,6 +617,8 @@ void ReportSpeed(double now, const prvsly::machine::SpeedReading &reading) {
     line << "; flips " << shown.flips_next << " next " << shown.flips_same << " same " << shown.flips_later
          << " later";
   }
+  ReportGaps(line, s_Front.frame_gaps, "frame");
+  ReportGaps(line, s_Front.tick_gaps, "tick");
   prvsly_log(line.CString());
   s_Front.speed_since = now;
 }
@@ -676,6 +739,7 @@ void ShowDueFrame(double now) {
   }
   const double start = prvsly_time();
   ShowFrame();
+  NoteGap(s_Front.frame_gaps, "frame", start);
   prvsly_profile_add(PRVSLY_PROFILE_FRAMES, prvsly_time() - start);
   s_Front.frames.Shown(now, s_Front.refresh_rate, refresh);
   LookAtScreen(now);
@@ -701,6 +765,7 @@ void WaitToRestart(enum prvsly_stop stop) {
   }
   prvsly_next_release_keys();
   HandleRequests();
+  RestartGaps();
 }
 
 void AskForStartDisk() {
@@ -733,6 +798,7 @@ void AskForStartDisk() {
 
 void Tick() {
   const double now = prvsly_time();
+  NoteGap(s_Front.tick_gaps, "tick", now);
   const SpeedReading speed = ReadSpeed();
   PublishSpeed(speed);
   prvsly_next_network_poll();

@@ -15,11 +15,12 @@ import unittest
 
 import previous_sources
 
-# Previous's sources its own CMake files build nowhere, by folder: the CPU
-# core's generators, which are built for the computer doing the build, its
-# native FPU, which the CMake files leave for SoftFloat, and an older NFS
-# server in slirp/nfs/.
+# Previous's sources its own CMake files build nowhere, by folder: a copy of
+# file.c under the name Hatari gives it, the CPU core's generators, which are
+# built for the computer doing the build, its native FPU, which the CMake
+# files leave for SoftFloat, and an older NFS server in slirp/nfs/.
 NOT_BUILT_BY_PREVIOUS = {
+    "": {"filename.c"},
     "cpu": {"build68k.c", "gencpu.c", "fpp_native.c"},
     "slirp": {"nfs/"},
 }

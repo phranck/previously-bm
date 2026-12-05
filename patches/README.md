@@ -1,5 +1,7 @@
 # Patches
 
+Code from another project stays in `third_party/` exactly as it was fetched, and nobody edits it there. Every change Previously needs in such code is a patch in `patches/<project>/`, applied to a copy at build time and described in this file with its reason and its test. Code that is Previously's own lives in Previously's folders and not inside a file of another project, so each patch holds only what has to change there. A new upstream version is then taken as it comes, and a build that breaks on it needs a patch updated, never a whole file rebuilt. Circle is kept as a fork with one commit for each change on top of upstream, as its section says. `third_party/mame-i860/i860dec.hxx` is still edited in place and is moved to this form by #758.
+
 ## Circle
 
 Circle comes from `phranck/circle` on GitHub, through `phranck/circle-stdlib` there, at the commits the submodule `third_party/circle-stdlib` and its `libs/circle` record. That integration is Circle's `develop` with Previously's changes on top, one commit each: the fixes of real defects, what Previously's code needs from Circle, and the checks of Previously's own rules, which stay there. Each board's build (`scripts/build/libraries.mk`) copies the committed sources and builds them with Circle's options from `scripts/build/circle_options.mk`. The host tests live in `tests/circle/`.

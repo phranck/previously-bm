@@ -336,8 +336,8 @@ uint64_t NdI860::fetch_pair (uint32_t pc)
 		PrimaryHandler (low),
 		PrimaryHandler (high),
 		KindOfPair (low, high)};
-	/* A block translated over the old pair at this entry is wrong now.  */
-	m_Translator->Refilled (index);
+	/* A block translated from other words at this address is wrong now.  */
+	m_Translator->Refilled (index, vaddr, pair);
 	return pair;
 }
 

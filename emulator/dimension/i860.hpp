@@ -882,7 +882,7 @@ private:
   Bus *m_pBus;
   /// MAME's address space calls, which forward to `m_pBus` with EPSR.BE as the byte order, and through which the decoder reaches every address the bus offers no page for in place.
   Program m_Program;
-  /// The translator of hot plain and dual pairs into AArch64 code, made by the constructor; never `nullptr` after it. `fetch_pair()` and `InvalidateInstructionCache()` tell it when the instruction cache changes.
+  /// The translator of hot plain and dual pairs into AArch64 code, made by the constructor; never `nullptr` after it. `fetch_pair()` tells it each refill; an emptied cache needs no word, as its blocks look at the cache's addresses themselves.
   std::unique_ptr<I860Translator> m_Translator;
   /// Whether execution is paused: `false` from construction and every `Reset()`. The thread that runs the core and the
   /// one that pauses it write it, and any thread reads it (`IsHalted()`).

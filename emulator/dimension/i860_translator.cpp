@@ -345,6 +345,7 @@ struct Layout {
   std::uint32_t graphics_value = 0;   ///< `m_G.val`, a double word.
   std::uint32_t graphics_double = 0;  ///< `m_G.stat.irp`, a byte.
   std::uintptr_t float_writes = 0;    ///< The address of `m_FloatWrites`, which lies beyond the reach of an offset.
+  std::uintptr_t cache_addresses = 0;  ///< The address of `m_InstructionCacheAddress`, which lies beyond the reach of an offset.
 };
 
 /** @brief One instruction of a cycle. */
@@ -583,6 +584,11 @@ private:
       m_Code->LoadByte(kFirst, kDropped, 0);
       m_Code->BranchIfNotZero32(kFirst, ExitTo(cycle.start));
     }
+    // The block's first entry holds its pair as the block begins, and keeps it, as nothing within the block changes the
+    // cache but the cycle that ends it. Any other entry may have been emptied since the translation.
+    if (cycle.index != m_Cycles->front().index) {
+      WriteEntryHeld(cycle);
+    }
     // RecordPair(): the entry at `m_PairsRecorded` modulo the ring's size, three words each.
     m_Code->KeepLowBits32(kFirst, kPairs, kHistoryIndexBits);
     m_Code->AddShifted32(kFirst, kFirst, kFirst, 1);
@@ -622,6 +628,21 @@ private:
     if (m_Dual && (cycle.next & kInstructionBytes) == 0 && !(m_EndsAfter && last)) {
       WriteDimSwitch();
     }
+  }
+
+  /**
+   * @brief Writes the look at a cycle's instruction cache entry: where the entry holds no pair at the cycle's address,
+   *        as after ITI, the block leaves with `m_pc` at the cycle's start, and the interpreter fetches the pair. Where
+   *        it holds one there, it is the pair the block was translated from, as a refill with another drops the block
+   *        (`I860Translator::Refilled()`).
+   * @param cycle The cycle.
+   */
+  void WriteEntryHeld(const Cycle &cycle) {
+    m_Code->MoveConstant64(kSecond, m_Layout.cache_addresses + (cycle.index * sizeof(std::uint32_t)));
+    m_Code->LoadWord(kFirst, kSecond, 0);
+    m_Code->MoveConstant32(kSecond, cycle.start & ~kPairAlignment);
+    m_Code->ExclusiveOrShifted32(kFirst, kFirst, kSecond, 0);
+    m_Code->BranchIfNotZero32(kFirst, ExitTo(cycle.start));
   }
 
   /**
@@ -1156,6 +1177,7 @@ bool I860Translator::Translate(NdI860 &core, std::size_t key) {
       .graphics_value = double_offset(&core.m_G.val),
       .graphics_double = offset(&core.m_G.stat.irp, kLargestByteOffset),
       .float_writes = reinterpret_cast<std::uintptr_t>(core.m_FloatWrites.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the code writes the entries at their address.
+      .cache_addresses = reinterpret_cast<std::uintptr_t>(core.m_InstructionCacheAddress.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the code reads the entries at their address.
   };
   // The last single-precision register's word lies in reach as well.
   reachable = reachable && layout.float_file + (kLastFloatRegister * sizeof(std::uint32_t)) <= kLargestWordOffset;
@@ -1212,8 +1234,17 @@ bool I860Translator::Translate(NdI860 &core, std::size_t key) {
   }
 
   const auto cycle_ends = reinterpret_cast<std::uintptr_t>(&NdI860::TranslatedCycleEnds);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the code calls it at its address.
-  // The cycles step from one entry to the next or stay in one, so the block covers the run from its first to its last.
+  // The cycles step from one entry to the next or stay in one, so the block covers the run from its first to its last,
+  // each entry holding the pair at the address one pair above the entry before.
   const auto entries = static_cast<std::uint8_t>(((cycles.back().index + kCacheEntries - cycles.front().index) % kCacheEntries) + 1);
+  const std::uint32_t first_address = cycles.front().start & ~kPairAlignment;
+  // Every block that covers an entry was translated from the same pair, so blocks from another pair there go first.
+  for (std::size_t entry = 0; entry < entries; ++entry) {
+    const std::size_t index = (cycles.front().index + entry) % kCacheEntries;
+    if (m_Covers.at(index) != 0 && (m_CoveredAddress.at(index) != core.m_InstructionCacheAddress.at(index) || m_CoveredPair.at(index) != core.m_InstructionCache.at(index))) {
+      DropCovering(index);
+    }
+  }
   A64Emitter &code = m_Workspace->code;
   m_Memory.BeginWriting();
   for (int attempt = 0; attempt < 2; ++attempt) {
@@ -1227,7 +1258,10 @@ bool I860Translator::Translate(NdI860 &core, std::size_t key) {
       m_Blocks.at(key) = Block{.pc = cycles.front().start, .code = first + kPaddingWords, .entries = entries, .dual = dual};  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): the padding is part of the block.
       m_Used += code.Size();
       for (std::size_t entry = 0; entry < entries; ++entry) {
-        ++m_Covers.at((cycles.front().index + entry) % kCacheEntries);
+        const std::size_t index = (cycles.front().index + entry) % kCacheEntries;
+        ++m_Covers.at(index);
+        m_CoveredAddress.at(index) = first_address + static_cast<std::uint32_t>(entry * kPairBytes);
+        m_CoveredPair.at(index) = core.m_InstructionCache.at(index);
       }
       ++m_Translated;
       return true;

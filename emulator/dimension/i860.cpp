@@ -205,7 +205,8 @@ void NdI860::SetConditionCode(std::uint32_t value) {
 void NdI860::InvalidateInstructionCache() {
   m_InstructionCache.fill(0);
   m_InstructionCacheAddress.fill(kNoInstructionPair);
-  m_Translator->Drop();
+  // The translated blocks stay: each leaves itself before an entry that holds no pair at its address, and the refills
+  // that follow drop those translated from other words (`I860Translator::Refilled()`).
 }
 
 inline std::uint32_t NdI860::TranslationKind(bool store) const {

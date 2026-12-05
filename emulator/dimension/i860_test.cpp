@@ -3036,8 +3036,10 @@ constexpr std::uint32_t kRefilledOffset = 0x08;
  * The reset vector branches to `kRamCode`, where a loop counts in `r5` and adds to `r11` at `kRefilledOffset` until
  * `r5` equals the limit in `r6`, often enough for the loop to run as a block. It then overwrites that instruction with
  * one that adds to `r12`, which the cache keeps from the fetch, and branches to `kAliasCode`, whose pairs fill the
- * loop's entries anew. Back in the loop, which runs from then on as `r5` passes the limit, the fetch finds the new
- * instruction, so only a block dropped on the refill adds to `r12` as the interpreter does.
+ * loop's entries anew. From its second pair on it is a loop of its own that counts in `r13` as often, so it runs as a
+ * block too, which begins at another entry than the first loop's block and covers entries of it. Back in the loop, which
+ * runs from then on as `r5` passes the limit, the fetch finds the new instruction, so only a block dropped on the refill
+ * or on the translation over its entries adds to `r12` as the interpreter does.
  *
  * @param memory The memory, empty; the program is written into it.
  * @param translated Whether plain pairs run as translated blocks (`NdI860::UseTranslation()`).
@@ -3062,7 +3064,16 @@ std::unique_ptr<NdI860> RefilledProgram(Memory &memory, bool translated) {
   for (std::size_t index = 0; index < loop.size(); ++index) {
     PutRamInstruction(memory, kRamCode + static_cast<std::uint32_t>(index * 4), loop.at(index));
   }
-  const std::array<std::uint32_t, 6> alias{kNoOperation, kNoOperation, kNoOperation, kNoOperation, BranchIndirect(2), kNoOperation};
+  const std::array<std::uint32_t, 8> alias{
+      kNoOperation,                    // 0x00
+      kNoOperation,                    // 0x04
+      AddImmediate(1, 13, 13),         // 0x08
+      kNoOperation,                    // 0x0c
+      BranchIfNotEqual(13, 14, -3),    // 0x10, to 0x08
+      kNoOperation,                    // 0x14
+      BranchIndirect(2),               // 0x18, back to kRamCode
+      kNoOperation,                    // 0x1c, the delay slot
+  };
   for (std::size_t index = 0; index < alias.size(); ++index) {
     PutRamInstruction(memory, kAliasCode + static_cast<std::uint32_t>(index * 4), alias.at(index));
   }
@@ -3073,6 +3084,8 @@ std::unique_ptr<NdI860> RefilledProgram(Memory &memory, bool translated) {
   core->WriteInteger(3, kAliasCode);
   core->WriteInteger(5, 0);
   core->WriteInteger(6, kRoundsBeforeRefill);
+  core->WriteInteger(13, 0);
+  core->WriteInteger(14, kRoundsBeforeRefill);
   core->WriteInteger(7, AddImmediate(1, 12, 12));
   core->WriteInteger(8, kRamCode + kRefilledOffset);
   core->WriteInteger(11, 0);
@@ -3210,6 +3223,114 @@ void TestRefillDropsOnlyCoveringBlocks() {
           ("loops that refill each other's instruction cache entries run as the decoded pairs do, " + where).c_str());
     if (batch == 1) {
       Check(left_kept_loop && !translated_again, kName, "a refill drops only the blocks that cover the entry, so a loop elsewhere is translated once");
+    }
+  }
+}
+
+/// The offset in the program of `ItiRoundsProgram()` of the instruction it overwrites once: `0x14`, after its loop.
+constexpr std::uint32_t kItiPatchedOffset = 0x14;
+/// How many rounds `ItiRoundsProgram()` runs before it overwrites that instruction: `5`.
+constexpr std::uint32_t kRoundsBeforePatch = 5;
+/// How many rounds of `ItiRoundsProgram()` `TestBlocksKeptAcrossIti()` runs at least: `12`, each with an ITI.
+constexpr std::uint32_t kItiRounds = 12;
+
+/**
+ * @brief Builds the program `TestBlocksKeptAcrossIti()` runs and a core to run it, with translated blocks or without.
+ *
+ * The reset vector branches to `kRamCode`, where each round counts in `r5` up to the limit in `r6`, often enough for
+ * the loop to run as a block, adds to `r11` at `kItiPatchedOffset`, raises the limit by twelve, counts the round in `r9`
+ * and, from the second round on, empties the instruction cache with ITI before it branches back. The loop's block is
+ * translated in the second round and reaches past the loop to the ITI, so after each ITI it covers entries the loop has
+ * fetched again and entries after the loop it has not. The loop leaves by a branch into a pair's high slot, past the
+ * cycle of that pair's low slot, so the block reaches that entry in a cycle after one in the entry before. After
+ * `kRoundsBeforePatch` rounds it overwrites the instruction at `kItiPatchedOffset` with one that adds to `r12`, which
+ * the refill after that round's ITI brings.
+ *
+ * @param memory The memory, empty; the program is written into it.
+ * @param translated Whether plain pairs run as translated blocks (`NdI860::UseTranslation()`).
+ * @return The core, reset, with CS8 off and the program's registers set.
+ */
+std::unique_ptr<NdI860> ItiRoundsProgram(Memory &memory, bool translated) {
+  /// The limit of the first round: `5`, fewer than `kTranslateAfterCycles`, so the loop's block is translated in the
+  /// second round, while the cache still holds every pair the first round fetched.
+  constexpr std::uint32_t kFirstLimit = 5;
+  memory.Instruction(kResetPc, BranchIndirect(2));
+  memory.Instruction(kResetPc + 4, kNoOperation);
+  const std::array<std::uint32_t, 17> program{
+      AddImmediate(1, 5, 5),                                           // 0x00
+      kNoOperation,                                                    // 0x04
+      BranchIfEqual(5, 6, 2),                                          // 0x08, out of the loop to the high slot at 0x14
+      BranchIfEqual(0, 0, -4),                                         // 0x0c, to 0x00
+      BranchIfEqual(0, 0, 0),                                          // 0x10, never run, a cycle of its own before 0x14
+      AddImmediate(1, 11, 11),                                         // 0x14, kItiPatchedOffset
+      AddImmediate(12, 6, 6),                                          // 0x18
+      AddImmediate(1, 9, 9),                                           // 0x1c, one more round
+      OrImmediate(kDirbaseInvalidate, 0, 14),                          // 0x20, ITI anew, as st.c clears it in r14
+      BranchIfEqual(9, 10, 4),                                         // 0x24, to the store at 0x38
+      BranchIfEqual(9, 15, 1),                                         // 0x28, past ITI to 0x30 in the first round
+      StoreControl(14, static_cast<std::uint32_t>(Control::Dirbase)),  // 0x2c, ITI
+      Branch(-13),                                                     // 0x30, to 0x00
+      kNoOperation,                                                    // 0x34, the delay slot
+      StoreLong(7, 8),                                                 // 0x38, overwrites the instruction at 0x14
+      Branch(-6),                                                      // 0x3c, to 0x28
+      kNoOperation,                                                    // 0x40, the delay slot
+  };
+  for (std::size_t index = 0; index < program.size(); ++index) {
+    PutRamInstruction(memory, kRamCode + static_cast<std::uint32_t>(index * 4), program.at(index));
+  }
+  auto core = std::make_unique<NdI860>(memory);
+  core->UseTranslation(translated);
+  core->WriteControl(Control::Dirbase, 0);
+  core->WriteInteger(2, kRamCode);
+  core->WriteInteger(5, 0);
+  core->WriteInteger(6, kFirstLimit);
+  core->WriteInteger(7, AddImmediate(1, 12, 12));
+  core->WriteInteger(8, kRamCode + kItiPatchedOffset);
+  core->WriteInteger(9, 0);
+  core->WriteInteger(10, kRoundsBeforePatch);
+  core->WriteInteger(11, 0);
+  core->WriteInteger(12, 0);
+  core->WriteInteger(15, 1);
+  return core;
+}
+
+/**
+ * @brief Checks that blocks outlive ITI: the rounds of `ItiRoundsProgram()` run as the decoded pairs do after every
+ *        batch of 1, 7 and 32 cycles, with plain RAM in place and without, so a block leaves itself before each entry
+ *        the cache does not hold again yet and the interpreter fetches it, and the refill with the overwritten
+ *        instruction drops its block. Fewer blocks are translated than there are rounds, each of which empties the
+ *        cache, so a refill with the words a block was translated from keeps it.
+ */
+void TestBlocksKeptAcrossIti() {
+  /// How many cycles each run executes: `3000`, more than `kItiRounds` rounds.
+  constexpr int kCycles = 3000;
+  for (const bool plain : {false, true}) {
+    for (const int batch : {1, 7, 32}) {
+      Memory reference_memory;
+      Memory translated_memory;
+      reference_memory.plain = plain;
+      translated_memory.plain = plain;
+      const auto reference = ItiRoundsProgram(reference_memory, false);
+      const auto translated = ItiRoundsProgram(translated_memory, true);
+      bool same = true;
+      int failed_at = -1;
+      for (int number = 0; number * batch < kCycles && same; ++number) {
+        reference->RunCycles(batch);
+        translated->RunCycles(batch);
+        same = SameRun(*reference, reference_memory, *translated, translated_memory) && reference->Fingerprint() == translated->Fingerprint() &&
+               SameSnapshot(reference->TakeSnapshot(), translated->TakeSnapshot());
+        if (!same) {
+          failed_at = number * batch;
+        }
+      }
+      const std::string where = std::string(plain ? "with plain RAM in place, " : "with every access a call, ") + "in batches of " + std::to_string(batch) +
+                                (failed_at < 0 ? "" : ", first apart after cycle " + std::to_string(failed_at));
+      Check(same && translated->ReadInteger(9) >= kItiRounds && translated->ReadInteger(12) > 0, kName,
+            ("blocks run across ITI as the decoded pairs do, and the overwritten instruction after its refill, " + where).c_str());
+      Check(translated->TranslatedBlocks() > 0 && translated->TranslatedBlocks() < kItiRounds, kName,
+            ("a refill with the words a block was translated from keeps the block, so fewer blocks are translated than rounds empty the cache, " + where +
+             ": " + std::to_string(translated->TranslatedBlocks()) + " translated")
+                .c_str());
     }
   }
 }
@@ -3732,6 +3853,7 @@ int main() {
   TestTranslatedBlocks();
   TestTranslatedBlocksAfterRefill();
   TestRefillDropsOnlyCoveringBlocks();
+  TestBlocksKeptAcrossIti();
   TestBatchesInOneCall();
   TestFloatingPairs();
   TestFloatingIntegerArithmetic();

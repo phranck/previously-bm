@@ -10,8 +10,9 @@
 
 The agent runs inside NeXTSTEP, started by `/etc/rc.local`, and connects out to the Mac over SLiRP, because the Pi
 forwards no port into the NeXT. `broker` waits for those connections on AGENT_PORT and keeps one per Pi, known by the
-Pi's address. Every other command asks the broker through the Unix socket CONTROL_PATH, one request a connection, so
-several sessions can use the agents side by side while the broker sends each Pi one request at a time.
+address it connected from. A request names all of the Pi's IPv4 addresses, because a Pi on Ethernet and Wi-Fi has two.
+Every other command asks the broker through the Unix socket CONTROL_PATH, one request a connection, so several
+sessions can use the agents side by side while the broker sends each Pi one request at a time.
 
 A command that reaches a Pi needs the Pi's lease in `tests/pi/pilock.py`, as `testloop.py` does: run it under
 `pilock.py run` with `--who NAME`. `exec` prints the command's output and error as they are and exits with its exit
@@ -296,13 +297,16 @@ class Broker:
         for agent in agents:
             agent.close()
 
-    def agent_at(self, address):
-        """The agent connected from ADDRESS. Raises BrokerError where none is."""
+    def agent_at(self, addresses):
+        """The first of ADDRESSES, the Pi's addresses, an agent is connected from, and that agent, as a pair. A Pi on
+        Ethernet and Wi-Fi at once has two, and its agent connects from the one the Pi routes the NeXT's traffic
+        through. Raises BrokerError where no agent is connected from any of them."""
         with self.agents_lock:
-            agent = self.agents.get(address)
-        if agent is None:
-            raise BrokerError("no agent is connected from %s" % address)
-        return agent
+            for address in addresses:
+                agent = self.agents.get(address)
+                if agent is not None:
+                    return address, agent
+        raise BrokerError("no agent is connected from %s" % " or ".join(addresses))
 
     def forget(self, address, agent):
         """Drops AGENT, whose connection broke, unless another has replaced it already."""
@@ -318,12 +322,12 @@ class Broker:
                     for address, agent in sorted(self.agents.items())]
 
     def carry_out(self, request):
-        """The answer, a dict, to REQUEST, a dict with `op` and the fields that operation needs."""
+        """The answer, a dict, to REQUEST, a dict with `op` and the fields that operation needs: every operation but
+        `list` names the Pi by `addresses`, its IPv4 addresses (addresses_of())."""
         operation = request.get("op")
         if operation == "list":
             return {"agents": self.listing()}
-        address = request["address"]
-        agent = self.agent_at(address)
+        address, agent = self.agent_at(request["addresses"])
         seconds = request.get("seconds", 0)
         with agent.lock:
             agent.socket.settimeout(answer_seconds(operation, seconds))
@@ -385,36 +389,40 @@ def ask(request, control_path=CONTROL_PATH):
     return answer
 
 
-def address_of(host):
-    """The IPv4 address the Pi HOST connects from, as the resolver gives it."""
+def addresses_of(host):
+    """The IPv4 addresses the Pi HOST may connect from, each once, in the order the resolver gives them. Raises
+    BrokerError where it has none."""
+    found = []
     for address, _ in testloop.addresses(host):
-        if ":" not in address:
-            return address
-    raise BrokerError("%s has no IPv4 address" % host)
+        if ":" not in address and address not in found:
+            found.append(address)
+    if not found:
+        raise BrokerError("%s has no IPv4 address" % host)
+    return found
 
 
 def run(host, command, seconds=DEFAULT_EXEC_SECONDS, control_path=CONTROL_PATH):
     """Runs COMMAND on the NeXT of the Pi HOST and returns its Execution."""
-    answer = ask({"op": "exec", "address": address_of(host), "command": command, "seconds": seconds}, control_path)
+    answer = ask({"op": "exec", "addresses": addresses_of(host), "command": command, "seconds": seconds}, control_path)
     return Execution.from_json(answer["execution"])
 
 
 def put(host, local, remote, mode=DEFAULT_MODE, control_path=CONTROL_PATH):
     """Copies the Mac's file LOCAL to REMOTE on the NeXT of the Pi HOST with the octal MODE; returns its bytes."""
-    request = {"op": "put", "address": address_of(host), "local": os.path.abspath(local), "remote": remote,
+    request = {"op": "put", "addresses": addresses_of(host), "local": os.path.abspath(local), "remote": remote,
                "mode": mode}
     return ask(request, control_path)["bytes"]
 
 
 def get(host, remote, local, control_path=CONTROL_PATH):
     """Copies REMOTE on the NeXT of the Pi HOST to the Mac's file LOCAL; returns its bytes."""
-    request = {"op": "get", "address": address_of(host), "remote": remote, "local": os.path.abspath(local)}
+    request = {"op": "get", "addresses": addresses_of(host), "remote": remote, "local": os.path.abspath(local)}
     return ask(request, control_path)["bytes"]
 
 
 def clock(host, control_path=CONTROL_PATH):
     """The clock of the NeXT on the Pi HOST, in seconds since 1970."""
-    return ask({"op": "time", "address": address_of(host)}, control_path)["clock"]
+    return ask({"op": "time", "addresses": addresses_of(host)}, control_path)["clock"]
 
 
 def start_broker(agent_port=AGENT_PORT, control_path=CONTROL_PATH):
@@ -464,7 +472,12 @@ def main(arguments):
     if options.command == "broker":
         start_broker(options.port).serve_forever()
     if options.command == "list":
-        for agent in ask({"op": "list"})["agents"]:
+        try:
+            agents = ask({"op": "list"})["agents"]
+        except BrokerError as error:
+            print(error, file=sys.stderr)
+            return testloop.EXIT_FAILED
+        for agent in agents:
             print("%s %s since %s" % (agent["address"], agent["hostname"],
                                       time.strftime("%H:%M:%S", time.localtime(agent["connected_at"]))))
         return testloop.EXIT_OK

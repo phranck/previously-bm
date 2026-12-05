@@ -104,17 +104,14 @@ public:
    *        another pair at the address they were translated from.
    *
    * A pair of another address leaves the blocks in place, as they leave themselves before a cycle in an entry that
-   * holds no pair at their address.
+   * holds no pair at their address. The entry notes each address and pair it is filled with (`m_Checked`), so a refill
+   * with the pair it noted last for the address looks at no block.
    *
    * @param vaddr The address of the pair it holds now, aligned to a pair, which names the entry
    *        (`NdI860::InstructionCacheIndex()`).
    * @param pair The pair, its instruction at `vaddr` in the low 32 bits.
    */
-  void Refilled(std::uint32_t vaddr, std::uint64_t pair) {
-    if (m_Covers.at(NdI860::InstructionCacheIndex(vaddr)) != 0) {
-      DropStale(vaddr, pair);
-    }
-  }
+  void Refilled(std::uint32_t vaddr, std::uint64_t pair);
 
   /** @brief How many blocks have been translated since construction. @return The count, from `0` up; a test reads it. */
   [[nodiscard]] std::uint64_t Translated() const { return m_Translated; }
@@ -146,6 +143,17 @@ private:
     bool dual = false;                              ///< Whether its code follows the dual-instruction mode, as it holds a dual pair or was translated while the mode was on or asked for; `false` while there is none.
   };
 
+  /**
+   * @brief An address and the pair its instruction cache entry was last filled with from it.
+   *
+   * Every block that covers the entry from that address holds that pair there: a refill with another pair drops the
+   * others (`DropStale()`) as it notes it, and a block is translated only from the pair the entry holds.
+   */
+  struct Checked {
+    std::uint32_t address = NdI860::kNoInstructionPair;  ///< The address; `NdI860::kNoInstructionPair`, which no pair has, while there is none.
+    std::uint64_t pair = 0;                              ///< The pair, its instruction at `address` in the low 32 bits; of meaning only while there is an address.
+  };
+
   /** @brief The lists a translation works in, kept from one translation to the next (`i860_translator.cpp`). */
   struct Workspace;
 
@@ -154,7 +162,8 @@ private:
 
   /**
    * @brief Drops the blocks that cover an address's instruction cache entry from a pair at that address other than the
-   *        one the entry holds now, and only those.
+   *        one the entry holds now, and only those, looking at each block that can cover the entry.
+   *
    * @param vaddr The address, aligned to a pair, which names the entry (`NdI860::InstructionCacheIndex()`).
    * @param pair The pair the entry holds now, its instruction at `vaddr` in the low 32 bits.
    */
@@ -210,6 +219,8 @@ private:
   std::array<std::uint8_t, kEntries> m_Heat{};            ///< How often a cycle has begun at each entry with no block, up to `kTranslateAfterCycles`, or `kNeverTranslated`; all `0` at the start and after each `Drop()`, and `0` at an entry whose block is dropped.
   std::array<std::uint8_t, kEntries> m_NextWay{};         ///< The way of each entry whose block `Translate()` replaces next where every way holds one, `0` to `kWays - 1`; all `0` at the start and after each `Drop()`.
   std::array<std::uint16_t, kCacheEntries> m_Covers{};    ///< How many blocks cover each instruction cache entry, `0` to `kSlotsPerEntry * kWays * kMostBlockCycles`; all `0` at the start and after each `Drop()`.
+  std::array<std::array<Checked, kWays>, kCacheEntries> m_Checked{};  ///< For each instruction cache entry, up to `kWays` addresses and the pair it was last filled with from each (`Refilled()`); none at the start.
+  std::array<std::uint8_t, kCacheEntries> m_NextChecked{};  ///< The record of each entry in `m_Checked` that `Refilled()` replaces next where none holds the address, `0` to `kWays - 1`; all `0` at the start.
   std::array<std::array<std::uint64_t, kMostBlockCycles>, kPlaces> m_BlockPairs{};  ///< The pairs each place's block was translated from, one for each instruction cache entry it covers in order, each with its instruction at the lower address in the low 32 bits; of meaning only for the block's `entries`; all `0` at the start.
   std::size_t m_Used = 0;                                 ///< The words of the code memory in use; `0` at the start, and again at the first translation after a `Drop()`. A dropped block's words stay in use until then.
   std::uint8_t m_Dropped = 0;                             ///< `1` after a block was dropped until `Run()` enters the next block, which reads it before each cycle once it has called a handler; `0` at the start.

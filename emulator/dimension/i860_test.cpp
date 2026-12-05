@@ -3267,6 +3267,113 @@ void TestSharedEntriesKeepBlocks() {
   }
 }
 
+/**
+ * @brief Builds the program `TestRefillBackToEarlierPair()` runs and a core to run it, with translated blocks or
+ *        without.
+ *
+ * The reset vector branches to `kRamCode`, where each round counts in `r5` up to the limit in `r6` through a loop of
+ * three pairs, the second of which adds to `r11`, raises the limit by twelve, counts the round in `r9` and empties the
+ * instruction cache with ITI before it branches back. The loop runs as a block from its first round on. After the
+ * second round the program overwrites both instructions of the loop's first pair's high slot and second pair's low
+ * slot, the latter with one that adds to `r12`, so the refill of the first pair drops the block while the second's
+ * entry is filled without a block that covers it. After the third round it writes the instruction that adds to `r11`
+ * back, so a refill brings again the pair the second entry held in the second round, while a block translated in the
+ * third round holds the one that adds to `r12`.
+ *
+ * @param memory The memory, empty; the program is written into it.
+ * @param translated Whether plain pairs run as translated blocks (`NdI860::UseTranslation()`).
+ * @return The core, reset, with CS8 off and the program's registers set.
+ */
+std::unique_ptr<NdI860> PatchedBackProgram(Memory &memory, bool translated) {
+  /// The limit of the first round: `9`, more than `kTranslateAfterCycles`, so the loop's block is translated in it.
+  constexpr std::uint32_t kFirstLimit = 9;
+  /// The round after which the program overwrites the loop: `2`.
+  constexpr std::uint32_t kPatchRound = 2;
+  /// The round after which it writes the first instruction back: `3`.
+  constexpr std::uint32_t kPatchBackRound = 3;
+  memory.Instruction(kResetPc, BranchIndirect(2));
+  memory.Instruction(kResetPc + 4, kNoOperation);
+  const std::array<std::uint32_t, 21> program{
+      AddImmediate(1, 5, 5),                                           // 0x00
+      kNoOperation,                                                    // 0x04, overwritten after the second round
+      AddImmediate(1, 11, 11),                                         // 0x08, overwritten after the second round, written back after the third
+      kNoOperation,                                                    // 0x0c
+      BranchIfNotEqual(5, 6, -5),                                      // 0x10, to 0x00
+      kNoOperation,                                                    // 0x14
+      AddImmediate(12, 6, 6),                                          // 0x18
+      AddImmediate(1, 9, 9),                                           // 0x1c, one more round
+      OrImmediate(kDirbaseInvalidate, 0, 14),                          // 0x20, ITI anew, as st.c clears it in r14
+      BranchIfEqual(9, 15, 4),                                         // 0x24, to the stores at 0x38
+      BranchIfEqual(9, 16, 7),                                         // 0x28, to the store at 0x48
+      StoreControl(14, static_cast<std::uint32_t>(Control::Dirbase)),  // 0x2c, ITI
+      Branch(-13),                                                     // 0x30, to 0x00
+      kNoOperation,                                                    // 0x34, the delay slot
+      StoreLong(17, 18),                                               // 0x38, overwrites the instruction at 0x04
+      StoreLong(19, 20),                                               // 0x3c, overwrites the instruction at 0x08
+      Branch(-6),                                                      // 0x40, to 0x2c
+      kNoOperation,                                                    // 0x44, the delay slot
+      StoreLong(21, 20),                                               // 0x48, writes the instruction at 0x08 back
+      Branch(-9),                                                      // 0x4c, to 0x2c
+      kNoOperation,                                                    // 0x50, the delay slot
+  };
+  for (std::size_t index = 0; index < program.size(); ++index) {
+    PutRamInstruction(memory, kRamCode + static_cast<std::uint32_t>(index * 4), program.at(index));
+  }
+  auto core = std::make_unique<NdI860>(memory);
+  core->UseTranslation(translated);
+  core->WriteControl(Control::Dirbase, 0);
+  core->WriteInteger(2, kRamCode);
+  core->WriteInteger(5, 0);
+  core->WriteInteger(6, kFirstLimit);
+  core->WriteInteger(9, 0);
+  core->WriteInteger(11, 0);
+  core->WriteInteger(12, 0);
+  core->WriteInteger(15, kPatchRound);
+  core->WriteInteger(16, kPatchBackRound);
+  core->WriteInteger(17, OrImmediate(0, 0, 0));
+  core->WriteInteger(18, kRamCode + 0x04);
+  core->WriteInteger(19, AddImmediate(1, 12, 12));
+  core->WriteInteger(20, kRamCode + 0x08);
+  core->WriteInteger(21, AddImmediate(1, 11, 11));
+  return core;
+}
+
+/**
+ * @brief Checks that a refill with a pair the entry held before drops a block translated from the pair in between:
+ *        the rounds of `PatchedBackProgram()` run as the decoded pairs do after every batch of 1, 7 and 32 cycles,
+ *        with plain RAM in place and without, the third round adding to `r12` and the rounds after it to `r11` again.
+ */
+void TestRefillBackToEarlierPair() {
+  /// How many cycles each run executes: `1500`, the four rounds and more.
+  constexpr int kCycles = 1500;
+  /// The rounds the program has run at least by the end: `5`, past the round that writes the instruction back.
+  constexpr std::uint32_t kLeastRounds = 5;
+  for (const bool plain : {false, true}) {
+    for (const int batch : {1, 7, 32}) {
+      Memory reference_memory;
+      Memory translated_memory;
+      reference_memory.plain = plain;
+      translated_memory.plain = plain;
+      const auto reference = PatchedBackProgram(reference_memory, false);
+      const auto translated = PatchedBackProgram(translated_memory, true);
+      bool same = true;
+      int failed_at = -1;
+      for (int number = 0; number * batch < kCycles && same; ++number) {
+        reference->RunCycles(batch);
+        translated->RunCycles(batch);
+        same = SameRun(*reference, reference_memory, *translated, translated_memory);
+        if (!same) {
+          failed_at = number * batch;
+        }
+      }
+      const std::string where = std::string(plain ? "with plain RAM in place, " : "with every access a call, ") + "in batches of " + std::to_string(batch) +
+                                (failed_at < 0 ? "" : ", first apart after cycle " + std::to_string(failed_at));
+      Check(same && translated->ReadInteger(9) >= kLeastRounds && translated->ReadInteger(12) > 0 && translated->TranslatedBlocks() > 1, kName,
+            ("a refill with a pair the entry held before drops a block of the pair in between, " + where).c_str());
+    }
+  }
+}
+
 /// The offset in the program of `ItiRoundsProgram()` of the instruction it overwrites once: `0x14`, after its loop.
 constexpr std::uint32_t kItiPatchedOffset = 0x14;
 /// How many rounds `ItiRoundsProgram()` runs before it overwrites that instruction: `5`.
@@ -3894,6 +4001,7 @@ int main() {
   TestTranslatedBlocksAfterRefill();
   TestRefillDropsOnlyCoveringBlocks();
   TestSharedEntriesKeepBlocks();
+  TestRefillBackToEarlierPair();
   TestBlocksKeptAcrossIti();
   TestBatchesInOneCall();
   TestFloatingPairs();

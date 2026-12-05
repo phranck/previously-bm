@@ -1130,6 +1130,32 @@ void I860Translator::DropStale(std::uint32_t vaddr, std::uint64_t pair) {
   }
 }
 
+void I860Translator::Refilled(std::uint32_t vaddr, std::uint64_t pair) {
+  const std::size_t index = NdI860::InstructionCacheIndex(vaddr);
+  std::array<Checked, kWays> &checked = m_Checked.at(index);
+  for (const Checked &record : checked) {
+    if (record.address == vaddr && record.pair == pair) {
+      return;
+    }
+  }
+  if (m_Covers.at(index) != 0) {
+    DropStale(vaddr, pair);
+  }
+  // Every block left that covers the entry from this address holds this pair there, so the record of the address
+  // takes the pair, or a record whose turn it is takes both.
+  Checked *record = nullptr;
+  for (Checked &candidate : checked) {
+    if (candidate.address == vaddr) {
+      record = &candidate;
+    }
+  }
+  if (record == nullptr) {
+    record = &checked.at(m_NextChecked.at(index));
+    m_NextChecked.at(index) = static_cast<std::uint8_t>((m_NextChecked.at(index) + 1) % kWays);
+  }
+  *record = Checked{.address = vaddr, .pair = pair};
+}
+
 void I860Translator::DropBlock(std::size_t place) {
   Block &block = m_Blocks.at(place);
   const std::size_t key = place / kWays;

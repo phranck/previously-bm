@@ -21,6 +21,7 @@ import unittest
 from unittest import mock
 
 import nextagent
+import check_card  # noqa: E402  (scripts/build, on the path through testloop)
 
 # The address the agent here connects from, which the requests name.
 LOOPBACK = "127.0.0.1"
@@ -213,6 +214,13 @@ class BrokerTest(unittest.TestCase):
         while time.monotonic() < deadline and not self.ask({"op": "list"})["agents"]:
             time.sleep(POLL_SECONDS)
         self.assertEqual(self.ask({"op": "list"})["agents"], [])
+
+
+class ReleaseTest(unittest.TestCase):
+    """The agent never reaches a release (#587): the card's check looks for its name."""
+
+    def test_the_card_check_looks_for_the_agents_name(self):
+        self.assertEqual(check_card.AGENT_MARKER, nextagent.AGENT_NAME.encode(nextagent.LINE_ENCODING))
 
 
 class AnswerSecondsTest(unittest.TestCase):

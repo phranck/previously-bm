@@ -8,7 +8,9 @@
  * (`NdI860::StepPair<true>()`), from the entry's slot to the pair's end or to the first branch. A block ends after a
  * cycle with an instruction that leaves the fall-through path through its handler (`br`, `call`, `bri`, `bc.t`,
  * `bnc.t`, `bla`, `trap`, the core escape and every unknown opcode) or writes a control register (`st.c`), and before
- * the first pair that is not in the cache or that only the general form runs (`NdI860::PairKind::kGeneral`).
+ * the first pair that is not in the cache or that only the general form runs (`NdI860::PairKind::kGeneral`). A block
+ * that ends before a pair the cache did not hold is translated again once the cache holds it (`Block::cut`), so it
+ * grows along its path.
  *
  * A block that holds a dual pair, or that is translated while the dual-instruction mode is on or asked for, follows
  * the mode as `StepPair<true>()` does: it notes the request of a cycle's low instruction (`MarkDualInstruction()`),

@@ -1108,6 +1108,7 @@ bool I860Translator::Run(NdI860 &core) {
 
 void I860Translator::Drop() {
   m_Blocks.fill(Block{});
+  m_BlockPcs.fill(NdI860::kNoInstructionPair);
   m_Heat.fill(0);
   m_NextWay.fill(0);
   m_Covers.fill(0);
@@ -1132,28 +1133,28 @@ void I860Translator::DropStale(std::uint32_t vaddr, std::uint64_t pair) {
 
 void I860Translator::Refilled(std::uint32_t vaddr, std::uint64_t pair) {
   const std::size_t index = NdI860::InstructionCacheIndex(vaddr);
-  std::array<Checked, kCheckedAddresses> &checked = m_Checked.at(index);
-  for (const Checked &record : checked) {
-    if (record.address == vaddr && record.pair == pair) {
-      return;
+  std::array<std::uint32_t, kCheckedAddresses> &addresses = m_CheckedAddresses.at(index);
+  std::array<std::uint64_t, kCheckedAddresses> &pairs = m_CheckedPairs.at(index);
+  std::size_t note = kCheckedAddresses;
+  for (std::size_t candidate = 0; candidate < kCheckedAddresses; ++candidate) {
+    if (addresses.at(candidate) == vaddr) {
+      note = candidate;
     }
+  }
+  if (note != kCheckedAddresses && pairs.at(note) == pair) {
+    return;
   }
   if (m_Covers.at(index) != 0) {
     DropStale(vaddr, pair);
   }
-  // Every block left that covers the entry from this address holds this pair there, so the record of the address
-  // takes the pair, or a record whose turn it is takes both.
-  Checked *record = nullptr;
-  for (Checked &candidate : checked) {
-    if (candidate.address == vaddr) {
-      record = &candidate;
-    }
+  // Every block left that covers the entry from this address holds this pair there, so the note of the address takes
+  // the pair, or a note whose turn it is takes both.
+  if (note == kCheckedAddresses) {
+    note = m_NextChecked.at(index);
+    m_NextChecked.at(index) = static_cast<std::uint8_t>((note + 1) % kCheckedAddresses);
+    addresses.at(note) = vaddr;
   }
-  if (record == nullptr) {
-    record = &checked.at(m_NextChecked.at(index));
-    m_NextChecked.at(index) = static_cast<std::uint8_t>((m_NextChecked.at(index) + 1) % kCheckedAddresses);
-  }
-  *record = Checked{.address = vaddr, .pair = pair};
+  pairs.at(note) = pair;
 }
 
 void I860Translator::DropBlock(std::size_t place) {
@@ -1167,6 +1168,7 @@ void I860Translator::DropBlock(std::size_t place) {
     m_Dropped = 1;
   }
   block = Block{};
+  m_BlockPcs.at(place) = NdI860::kNoInstructionPair;
   m_Heat.at(key) = 0;
 }
 
@@ -1175,7 +1177,7 @@ std::size_t I860Translator::KeyOf(std::uint32_t pc) { return (NdI860::Instructio
 std::size_t I860Translator::Find(std::uint32_t pc) const {
   const std::size_t key = KeyOf(pc);
   for (std::size_t place = key * kWays; place < (key + 1) * kWays; ++place) {
-    if (m_Blocks.at(place).pc == pc) {
+    if (m_BlockPcs.at(place) == pc) {
       return place;
     }
   }
@@ -1298,7 +1300,8 @@ std::size_t I860Translator::Translate(NdI860 &core, std::size_t key) {
         m_NextWay.at(key) = static_cast<std::uint8_t>((m_NextWay.at(key) + 1) % kWays);
         DropBlock(place);
       }
-      m_Blocks.at(place) = Block{.pc = cycles.front().start, .address = cycles.front().start & ~kPairAlignment, .code = first + kPaddingWords, .entries = entries, .dual = dual};  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): the padding is part of the block.
+      m_BlockPcs.at(place) = cycles.front().start;
+      m_Blocks.at(place) = Block{.address = cycles.front().start & ~kPairAlignment, .code = first + kPaddingWords, .entries = entries, .dual = dual};  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): the padding is part of the block.
       m_Used += code.Size();
       for (std::size_t entry = 0; entry < entries; ++entry) {
         const std::size_t index = (cycles.front().index + entry) % kCacheEntries;

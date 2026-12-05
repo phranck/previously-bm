@@ -131,16 +131,15 @@ private:
   /// The place `Find()` and `Translate()` give where there is no block: `kPlaces`, past the last.
   static constexpr std::size_t kNoPlace = kPlaces;
   static_assert(kMostBlockCycles * kSlotsPerEntry * kWays <= UINT16_MAX, "an entry's count of the blocks that cover it fits in 16 bits");
-  /// How many addresses each instruction cache entry notes the last pair of (`m_Checked`): `16`, as Boink fills entries
+  /// How many addresses each instruction cache entry notes the last pair of (`m_CheckedAddresses`): `16`, as Boink fills entries
   /// from more code than `kWays` addresses, and each refill from an address without a note looks at every block that
   /// can cover the entry.
   static constexpr std::size_t kCheckedAddresses = 16;
   /// The heat of an entry that could not be translated, so none is tried there again until `Drop()`: `255`.
   static constexpr std::uint8_t kNeverTranslated = 0xFF;
 
-  /** @brief A block's entry: the PC it begins at, its code and the instruction cache entries it covers. */
+  /** @brief A block's entry: its code and the instruction cache entries it covers; `m_BlockPcs` holds the PC it begins at. */
   struct Block {
-    std::uint32_t pc = NdI860::kNoInstructionPair;  ///< The entry PC; `NdI860::kNoInstructionPair` while there is none.
     std::uint32_t address = 0;                      ///< The address of the pair in its first entry, from which each further entry's lies one pair higher; of meaning only while `entries` is above `0`.
     std::uint32_t *code = nullptr;                  ///< The block's first word in the code memory; `nullptr` while there is none.
     std::uint8_t entries = 0;                       ///< How many entries it covers from its entry PC's on, wrapping past the last to the first: `1` to `kMostBlockCycles`; `0` while there is none.
@@ -148,15 +147,23 @@ private:
   };
 
   /**
-   * @brief An address and the pair its instruction cache entry was last filled with from it.
-   *
-   * Every block that covers the entry from that address holds that pair there: a refill with another pair drops the
-   * others (`DropStale()`) as it notes it, and a block is translated only from the pair the entry holds.
+   * @brief An array of `kNoInstructionPair`, which no PC and no pair's address is.
+   * @tparam kCount How many elements it has.
+   * @return The array.
    */
-  struct Checked {
-    std::uint32_t address = NdI860::kNoInstructionPair;  ///< The address; `NdI860::kNoInstructionPair`, which no pair has, while there is none.
-    std::uint64_t pair = 0;                              ///< The pair, its instruction at `address` in the low 32 bits; of meaning only while there is an address.
-  };
+  template <std::size_t kCount>
+  static constexpr std::array<std::uint32_t, kCount> NoAddresses() {
+    std::array<std::uint32_t, kCount> addresses{};
+    addresses.fill(NdI860::kNoInstructionPair);
+    return addresses;
+  }
+
+  /** @brief A row of `NoAddresses()` for each instruction cache entry. @return The rows. */
+  static constexpr std::array<std::array<std::uint32_t, kCheckedAddresses>, kCacheEntries> NoAddressRows() {
+    std::array<std::array<std::uint32_t, kCheckedAddresses>, kCacheEntries> rows{};
+    rows.fill(NoAddresses<kCheckedAddresses>());
+    return rows;
+  }
 
   /** @brief The lists a translation works in, kept from one translation to the next (`i860_translator.cpp`). */
   struct Workspace;
@@ -220,11 +227,13 @@ private:
   CodeMemory m_Memory;                                    ///< The code memory, or none.
   std::unique_ptr<Workspace> m_Workspace;                 ///< The lists a translation works in; the constructor makes them, never `nullptr` after.
   std::array<Block, kPlaces> m_Blocks{};                  ///< The block at each place; none at the start and after each `Drop()`.
+  std::array<std::uint32_t, kPlaces> m_BlockPcs = NoAddresses<kPlaces>();  ///< The PC the block at each place begins at, side by side for each entry's ways, so `Find()` reads them together; `NdI860::kNoInstructionPair` where there is no block, as at the start and after each `Drop()`.
   std::array<std::uint8_t, kEntries> m_Heat{};            ///< How often a cycle has begun at each entry with no block, up to `kTranslateAfterCycles`, or `kNeverTranslated`; all `0` at the start and after each `Drop()`, and `0` at an entry whose block is dropped.
   std::array<std::uint8_t, kEntries> m_NextWay{};         ///< The way of each entry whose block `Translate()` replaces next where every way holds one, `0` to `kWays - 1`; all `0` at the start and after each `Drop()`.
   std::array<std::uint16_t, kCacheEntries> m_Covers{};    ///< How many blocks cover each instruction cache entry, `0` to `kSlotsPerEntry * kWays * kMostBlockCycles`; all `0` at the start and after each `Drop()`.
-  std::array<std::array<Checked, kCheckedAddresses>, kCacheEntries> m_Checked{};  ///< For each instruction cache entry, up to `kCheckedAddresses` addresses and the pair it was last filled with from each (`Refilled()`); none at the start.
-  std::array<std::uint8_t, kCacheEntries> m_NextChecked{};  ///< The record of each entry in `m_Checked` that `Refilled()` replaces next where none holds the address, `0` to `kCheckedAddresses - 1`; all `0` at the start.
+  std::array<std::array<std::uint32_t, kCheckedAddresses>, kCacheEntries> m_CheckedAddresses = NoAddressRows();  ///< For each instruction cache entry, up to `kCheckedAddresses` addresses it was filled from, side by side so `Refilled()` reads them together; `NdI860::kNoInstructionPair` where there is none, as at the start. Every block that covers the entry from one of them holds the pair noted for it in `m_CheckedPairs` there: a refill with another pair drops the others (`DropStale()`) as it notes it, and a block is translated only from the pair the entry holds.
+  std::array<std::array<std::uint64_t, kCheckedAddresses>, kCacheEntries> m_CheckedPairs{};  ///< The pair each address in `m_CheckedAddresses` was last filled with, its instruction at the address in the low 32 bits; of meaning only where there is an address; all `0` at the start.
+  std::array<std::uint8_t, kCacheEntries> m_NextChecked{};  ///< The note of each entry that `Refilled()` replaces next where none holds the address, `0` to `kCheckedAddresses - 1`; all `0` at the start.
   std::array<std::array<std::uint64_t, kMostBlockCycles>, kPlaces> m_BlockPairs{};  ///< The pairs each place's block was translated from, one for each instruction cache entry it covers in order, each with its instruction at the lower address in the low 32 bits; of meaning only for the block's `entries`; all `0` at the start.
   std::size_t m_Used = 0;                                 ///< The words of the code memory in use; `0` at the start, and again at the first translation after a `Drop()`. A dropped block's words stay in use until then.
   std::uint8_t m_Dropped = 0;                             ///< `1` after a block was dropped until `Run()` enters the next block, which reads it before each cycle once it has called a handler; `0` at the start.

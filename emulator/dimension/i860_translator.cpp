@@ -1133,28 +1133,39 @@ void I860Translator::DropStale(std::uint32_t vaddr, std::uint64_t pair) {
 
 void I860Translator::Refilled(std::uint32_t vaddr, std::uint64_t pair) {
   const std::size_t index = NdI860::InstructionCacheIndex(vaddr);
-  std::array<std::uint32_t, kCheckedAddresses> &addresses = m_CheckedAddresses.at(index);
-  std::array<std::uint64_t, kCheckedAddresses> &pairs = m_CheckedPairs.at(index);
+  // An entry no block covers has no block to drop, and the block translated next notes its own pairs (`Note()`).
+  if (m_Covers.at(index) == 0) {
+    return;
+  }
+  const std::size_t note = NoteOf(vaddr);
+  if (note != kCheckedAddresses && m_CheckedPairs.at(index).at(note) == pair) {
+    return;
+  }
+  DropStale(vaddr, pair);
+  // Every block left that covers the entry from this address holds this pair there.
+  Note(vaddr, pair);
+}
+
+std::size_t I860Translator::NoteOf(std::uint32_t vaddr) const {
+  const std::array<std::uint32_t, kCheckedAddresses> &addresses = m_CheckedAddresses.at(NdI860::InstructionCacheIndex(vaddr));
   std::size_t note = kCheckedAddresses;
   for (std::size_t candidate = 0; candidate < kCheckedAddresses; ++candidate) {
     if (addresses.at(candidate) == vaddr) {
       note = candidate;
     }
   }
-  if (note != kCheckedAddresses && pairs.at(note) == pair) {
-    return;
-  }
-  if (m_Covers.at(index) != 0) {
-    DropStale(vaddr, pair);
-  }
-  // Every block left that covers the entry from this address holds this pair there, so the note of the address takes
-  // the pair, or a note whose turn it is takes both.
+  return note;
+}
+
+void I860Translator::Note(std::uint32_t vaddr, std::uint64_t pair) {
+  const std::size_t index = NdI860::InstructionCacheIndex(vaddr);
+  std::size_t note = NoteOf(vaddr);
   if (note == kCheckedAddresses) {
     note = m_NextChecked.at(index);
     m_NextChecked.at(index) = static_cast<std::uint8_t>((note + 1) % kCheckedAddresses);
-    addresses.at(note) = vaddr;
+    m_CheckedAddresses.at(index).at(note) = vaddr;
   }
-  pairs.at(note) = pair;
+  m_CheckedPairs.at(index).at(note) = pair;
 }
 
 void I860Translator::DropBlock(std::size_t place) {
@@ -1307,6 +1318,7 @@ std::size_t I860Translator::Translate(NdI860 &core, std::size_t key) {
         const std::size_t index = (cycles.front().index + entry) % kCacheEntries;
         ++m_Covers.at(index);
         m_BlockPairs.at(place).at(entry) = core.m_InstructionCache.at(index);
+        Note(core.m_InstructionCacheAddress.at(index), core.m_InstructionCache.at(index));
       }
       ++m_Translated;
       return place;

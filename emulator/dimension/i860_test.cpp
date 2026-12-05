@@ -3125,6 +3125,9 @@ constexpr std::uint32_t kLoopBytes = 0x10;
 /// How many times `ThreeLoopsProgram()` runs its three loops: `4`, fewer than `kTranslateAfterCycles`, so the code after
 /// each loop runs on the interpreter and only the loops become blocks.
 constexpr std::uint32_t kLoopVisits = 4;
+/// How many visits `TestSharedEntriesKeepBlocks()` compares with `kLoopVisits`: `7`, still fewer than
+/// `kTranslateAfterCycles`, so only the loops and the spin after the last visit become blocks.
+constexpr std::uint32_t kMoreLoopVisits = 7;
 
 /**
  * @brief Builds the program `TestRefillDropsOnlyCoveringBlocks()` runs and a core to run it, with translated blocks or
@@ -3224,6 +3227,43 @@ void TestRefillDropsOnlyCoveringBlocks() {
     if (batch == 1) {
       Check(left_kept_loop && !translated_again, kName, "a refill drops only the blocks that cover the entry, so a loop elsewhere is translated once");
     }
+  }
+}
+
+/**
+ * @brief Checks that the blocks of code at addresses that share instruction cache entries live side by side: the loops
+ *        of `ThreeLoopsProgram()` run as the decoded pairs do, and the visits from `kLoopVisits` to `kMoreLoopVisits`
+ *        translate fewer blocks than there are of them, after every batch of 1, 7 and 32 cycles. Where a visit of one
+ *        loop cost the other its blocks, each visit would translate both loops again. A block may still be added where a
+ *        block leaves itself before an entry the other loop holds, once a cycle has begun there often enough.
+ */
+void TestSharedEntriesKeepBlocks() {
+  /// How many cycles each run executes: `8000`, every one of `kMoreLoopVisits` visits and the spin after them.
+  constexpr int kCycles = 8000;
+  for (const int batch : {1, 7, 32}) {
+    const std::array<std::uint32_t, 2> visits{kLoopVisits, kMoreLoopVisits};
+    std::array<std::uint64_t, 2> blocks{};
+    bool same = true;
+    for (std::size_t run = 0; run < visits.size(); ++run) {
+      Memory reference_memory;
+      Memory translated_memory;
+      const auto reference = ThreeLoopsProgram(reference_memory, false);
+      const auto translated = ThreeLoopsProgram(translated_memory, true);
+      reference->WriteInteger(10, visits.at(run));
+      translated->WriteInteger(10, visits.at(run));
+      for (int number = 0; number * batch < kCycles && same; ++number) {
+        reference->RunCycles(batch);
+        translated->RunCycles(batch);
+        same = SameRun(*reference, reference_memory, *translated, translated_memory);
+      }
+      same = same && translated->ReadInteger(9) == visits.at(run);
+      blocks.at(run) = translated->TranslatedBlocks();
+    }
+    const std::string where = "in batches of " + std::to_string(batch) + ": " + std::to_string(blocks.at(0)) + " and " + std::to_string(blocks.at(1)) + " translated";
+    Check(same && blocks.at(0) > 0 && blocks.at(1) - blocks.at(0) < kMoreLoopVisits - kLoopVisits, kName,
+          ("the blocks of loops that share instruction cache entries live side by side, so the further visits translate fewer blocks than there are visits, " +
+           where)
+              .c_str());
   }
 }
 
@@ -3853,6 +3893,7 @@ int main() {
   TestTranslatedBlocks();
   TestTranslatedBlocksAfterRefill();
   TestRefillDropsOnlyCoveringBlocks();
+  TestSharedEntriesKeepBlocks();
   TestBlocksKeptAcrossIti();
   TestBatchesInOneCall();
   TestFloatingPairs();

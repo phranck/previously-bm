@@ -31,13 +31,13 @@
  * the fall-through path does, since the other instruction may have set PSR.KNF or PSR.IM.
  *
  * A block covers the run of instruction cache entries from its entry's to its last cycle's, at most
- * `kMostBlockCycles`, and was translated from the pair each of them held at its address then. It stays valid while each
- * of those entries holds that pair or none at that address, and it runs a cycle only where the entry holds it: each
- * cycle in another entry than the block's first looks at the entry's address first and leaves the block where the
- * entry holds no pair there, so the interpreter fetches it as the i860 does. An emptied cache (ITI, reset) therefore drops
- * nothing, and neither does a refill with a pair of another address. A refill with another pair at the block's address
- * (`Refilled()`) drops the blocks that cover the entry, and so does a translation that covers it from another pair,
- * and a full code memory drops all blocks. A block that calls a handler looks after each cycle whether a block was
+ * `kMostBlockCycles`, and keeps for each of them the address and the pair it was translated from. It stays valid while
+ * each of those entries holds that pair or none at that address, and it runs a cycle only where the entry holds it:
+ * each cycle in another entry than the block's first looks at the entry's address first and leaves the block where the
+ * entry holds no pair there, so the interpreter fetches it as the i860 does. An emptied cache (ITI, reset) therefore
+ * drops nothing, and neither does a refill with a pair of another address, so blocks of code at addresses that share
+ * entries live side by side. A refill with another pair at a block's address (`Refilled()`) drops that block, and a
+ * full code memory drops all blocks. A block that calls a handler looks after each cycle whether a block was
  * dropped. A store over code drops nothing, as the interpreter also runs what the cache holds until ITI, and a refill
  * after ITI brings the new words.
  *
@@ -85,7 +85,7 @@ public:
    * @brief Runs the block that begins at the core's PC, and translates one where a cycle has begun there often enough.
    *
    * The caller has found what `NdI860::StepPair<true>()` needs for the cycle at the PC: its pair in the instruction
-   * cache at `index` and plain or dual, PSR.KNF clear, the external interrupt low or PSR.IM clear, and
+   * cache and plain or dual, PSR.KNF clear, the external interrupt low or PSR.IM clear, and
    * `m_PairsRecorded` below `m_BatchEnd`. A block of plain pairs alone runs nothing while the dual-instruction mode is
    * on or asked for (`Block::dual`). Only the cycle that ends a block
    * can set PSR.KNF or PSR.IM, so both hold for every cycle of the block, and the caller takes the interrupt after it
@@ -95,10 +95,9 @@ public:
    * `m_Effects`) and before `m_RoundEnd`, it moves the batch on as `NdI860::RunBatches()` does and goes on.
    *
    * @param core The core.
-   * @param index The PC's instruction cache entry.
    * @return `true` where a block ran one cycle or more; `false` where none ran, and then the caller runs the cycle.
    */
-  bool Run(NdI860 &core, std::size_t index);
+  bool Run(NdI860 &core);
 
   /**
    * @brief Hears that an instruction cache entry was filled anew, and drops the blocks that cover it where it now holds
@@ -107,13 +106,13 @@ public:
    * A pair of another address leaves the blocks in place, as they leave themselves before a cycle in an entry that
    * holds no pair at their address.
    *
-   * @param index The entry.
-   * @param vaddr The address of the pair it holds now.
+   * @param vaddr The address of the pair it holds now, aligned to a pair, which names the entry
+   *        (`NdI860::InstructionCacheIndex()`).
    * @param pair The pair, its instruction at `vaddr` in the low 32 bits.
    */
-  void Refilled(std::size_t index, std::uint32_t vaddr, std::uint64_t pair) {
-    if (m_Covers.at(index) != 0 && m_CoveredAddress.at(index) == vaddr && m_CoveredPair.at(index) != pair) {
-      DropCovering(index);
+  void Refilled(std::uint32_t vaddr, std::uint64_t pair) {
+    if (m_Covers.at(NdI860::InstructionCacheIndex(vaddr)) != 0) {
+      DropStale(vaddr, pair);
     }
   }
 
@@ -127,13 +126,21 @@ private:
   static constexpr std::size_t kSlotsPerEntry = 2;
   /// How many entries a block can begin at: `kSlotsPerEntry` for each instruction cache entry.
   static constexpr std::size_t kEntries = kCacheEntries * kSlotsPerEntry;
-  static_assert(kMostBlockCycles * kSlotsPerEntry <= UINT8_MAX, "an entry's count of the blocks that cover it fits in a byte");
+  /// How many blocks can begin at one entry, each at another address: `4`, so code at addresses that share instruction
+  /// cache entries keeps a block for each of them.
+  static constexpr std::size_t kWays = 4;
+  /// How many blocks there can be: `kWays` at each entry. A block's place is its entry times `kWays` plus its way.
+  static constexpr std::size_t kPlaces = kEntries * kWays;
+  /// The place `Find()` and `Translate()` give where there is no block: `kPlaces`, past the last.
+  static constexpr std::size_t kNoPlace = kPlaces;
+  static_assert(kMostBlockCycles * kSlotsPerEntry * kWays <= UINT16_MAX, "an entry's count of the blocks that cover it fits in 16 bits");
   /// The heat of an entry that could not be translated, so none is tried there again until `Drop()`: `255`.
   static constexpr std::uint8_t kNeverTranslated = 0xFF;
 
   /** @brief A block's entry: the PC it begins at, its code and the instruction cache entries it covers. */
   struct Block {
     std::uint32_t pc = NdI860::kNoInstructionPair;  ///< The entry PC; `NdI860::kNoInstructionPair` while there is none.
+    std::uint32_t address = 0;                      ///< The address of the pair in its first entry, from which each further entry's lies one pair higher; of meaning only while `entries` is above `0`.
     std::uint32_t *code = nullptr;                  ///< The block's first word in the code memory; `nullptr` while there is none.
     std::uint8_t entries = 0;                       ///< How many entries it covers from its entry PC's on, wrapping past the last to the first: `1` to `kMostBlockCycles`; `0` while there is none.
     bool dual = false;                              ///< Whether its code follows the dual-instruction mode, as it holds a dual pair or was translated while the mode was on or asked for; `false` while there is none.
@@ -145,11 +152,30 @@ private:
   /** @brief Drops every block, as the code memory is full. It is written again only at the next translation. */
   void Drop();
 
-  /** @brief Drops the blocks that cover an instruction cache entry, and only those. @param index The entry. */
-  void DropCovering(std::size_t index);
+  /**
+   * @brief Drops the blocks that cover an address's instruction cache entry from a pair at that address other than the
+   *        one the entry holds now, and only those.
+   * @param vaddr The address, aligned to a pair, which names the entry (`NdI860::InstructionCacheIndex()`).
+   * @param pair The pair the entry holds now, its instruction at `vaddr` in the low 32 bits.
+   */
+  void DropStale(std::uint32_t vaddr, std::uint64_t pair);
 
-  /** @brief Drops the block at an entry, if there is one, and lets its entry translate again. @param key The entry (`index * 2` plus the PC's bit 2). */
-  void DropBlock(std::size_t key);
+  /** @brief Drops the block at a place, if there is one, and lets its entry translate again. @param place The place (`kPlaces`). */
+  void DropBlock(std::size_t place);
+
+  /**
+   * @brief Finds the block that begins at a PC, among the ways of the PC's entry (`KeyOf()`).
+   * @param pc The PC.
+   * @return The block's place, or `kNoPlace` where none begins there.
+   */
+  [[nodiscard]] std::size_t Find(std::uint32_t pc) const;
+
+  /**
+   * @brief The entry a block that begins at a PC has.
+   * @param pc The PC.
+   * @return Its instruction cache entry times `kSlotsPerEntry`, plus `1` for a PC in a pair's high slot.
+   */
+  [[nodiscard]] static std::size_t KeyOf(std::uint32_t pc);
 
   /**
    * @brief What a block's code loads into `x19` to `x28` as it begins, one double word for each in that order.
@@ -170,20 +196,21 @@ private:
   };
 
   /**
-   * @brief Translates the block that begins at the core's PC into the code memory and enters it at `key`.
+   * @brief Translates the block that begins at the core's PC into the code memory and enters it at a place of `key`: an
+   *        empty one where there is one, and otherwise each way in turn (`m_NextWay`), whose block it drops.
    * @param core The core.
    * @param key The entry (`index * 2` plus the PC's bit 2).
-   * @return `true` where it did; `false` where the code would not fit even into an empty memory.
+   * @return The block's place; `kNoPlace` where the code would not fit even into an empty memory.
    */
-  bool Translate(NdI860 &core, std::size_t key);
+  std::size_t Translate(NdI860 &core, std::size_t key);
 
   CodeMemory m_Memory;                                    ///< The code memory, or none.
   std::unique_ptr<Workspace> m_Workspace;                 ///< The lists a translation works in; the constructor makes them, never `nullptr` after.
-  std::array<Block, kEntries> m_Blocks{};                 ///< The block at each entry; none at the start and after each `Drop()`.
+  std::array<Block, kPlaces> m_Blocks{};                  ///< The block at each place; none at the start and after each `Drop()`.
   std::array<std::uint8_t, kEntries> m_Heat{};            ///< How often a cycle has begun at each entry with no block, up to `kTranslateAfterCycles`, or `kNeverTranslated`; all `0` at the start and after each `Drop()`, and `0` at an entry whose block is dropped.
-  std::array<std::uint8_t, kCacheEntries> m_Covers{};     ///< How many blocks cover each instruction cache entry, `0` to `kSlotsPerEntry * kMostBlockCycles`; all `0` at the start and after each `Drop()`.
-  std::array<std::uint32_t, kCacheEntries> m_CoveredAddress{};  ///< The address of the pair every block that covers an entry was translated from, of meaning only where `m_Covers` is above `0`; all `0` at the start.
-  std::array<std::uint64_t, kCacheEntries> m_CoveredPair{};     ///< That pair, its instruction at the address in the low 32 bits, of meaning only where `m_Covers` is above `0`; all `0` at the start.
+  std::array<std::uint8_t, kEntries> m_NextWay{};         ///< The way of each entry whose block `Translate()` replaces next where every way holds one, `0` to `kWays - 1`; all `0` at the start and after each `Drop()`.
+  std::array<std::uint16_t, kCacheEntries> m_Covers{};    ///< How many blocks cover each instruction cache entry, `0` to `kSlotsPerEntry * kWays * kMostBlockCycles`; all `0` at the start and after each `Drop()`.
+  std::array<std::array<std::uint64_t, kMostBlockCycles>, kPlaces> m_BlockPairs{};  ///< The pairs each place's block was translated from, one for each instruction cache entry it covers in order, each with its instruction at the lower address in the low 32 bits; of meaning only for the block's `entries`; all `0` at the start.
   std::size_t m_Used = 0;                                 ///< The words of the code memory in use; `0` at the start, and again at the first translation after a `Drop()`. A dropped block's words stay in use until then.
   std::uint8_t m_Dropped = 0;                             ///< `1` after a block was dropped until `Run()` enters the next block, which reads it before each cycle once it has called a handler; `0` at the start.
   std::uint64_t m_Translated = 0;                         ///< How many blocks have been translated; `0` at the start.

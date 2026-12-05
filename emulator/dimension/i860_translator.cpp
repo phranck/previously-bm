@@ -1060,12 +1060,13 @@ I860Translator::I860Translator() : m_Workspace(std::make_unique<Workspace>()) {}
 
 I860Translator::~I860Translator() = default;
 
-bool I860Translator::Run(NdI860 &core, std::size_t index) {
+bool I860Translator::Run(NdI860 &core) {
   if (!Available()) {
     return false;
   }
-  const std::size_t key = (index * 2) + ((core.m_pc / kInstructionBytes) & 1U);
-  if (m_Blocks.at(key).pc != core.m_pc) {
+  const std::size_t key = KeyOf(core.m_pc);
+  std::size_t place = Find(core.m_pc);
+  if (place == kNoPlace) {
     std::uint8_t &heat = m_Heat.at(key);
     if (heat == kNeverTranslated) {
       return false;
@@ -1074,13 +1075,14 @@ bool I860Translator::Run(NdI860 &core, std::size_t index) {
     if (heat < kTranslateAfterCycles) {
       return false;
     }
-    if (!Translate(core, key)) {
+    place = Translate(core, key);
+    if (place == kNoPlace) {
       m_Heat.at(key) = kNeverTranslated;
       return false;
     }
   }
   // A block of plain pairs alone leaves the mode as it is, so it runs only while the mode is off and nothing asks for it.
-  if (!m_Blocks.at(key).dual && (core.m_Dim != DualMode::None || core.m_DimOp)) {
+  if (!m_Blocks.at(place).dual && (core.m_Dim != DualMode::None || core.m_DimOp)) {
     return false;
   }
   const std::size_t before = core.m_PairsRecorded;
@@ -1099,7 +1101,7 @@ bool I860Translator::Run(NdI860 &core, std::size_t index) {
   // Every block there is now is valid as it begins.
   m_Dropped = 0;
   // The code memory holds the block's code, which takes the context's address as its one argument.
-  const auto block = reinterpret_cast<void (*)(const Context *)>(m_Blocks.at(key).code);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto block = reinterpret_cast<void (*)(const Context *)>(m_Blocks.at(place).code);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
   block(&context);
   return core.m_PairsRecorded != before;
 }
@@ -1107,27 +1109,30 @@ bool I860Translator::Run(NdI860 &core, std::size_t index) {
 void I860Translator::Drop() {
   m_Blocks.fill(Block{});
   m_Heat.fill(0);
+  m_NextWay.fill(0);
   m_Covers.fill(0);
   m_Used = 0;
   m_Dropped = 1;
 }
 
-void I860Translator::DropCovering(std::size_t index) {
+void I860Translator::DropStale(std::uint32_t vaddr, std::uint64_t pair) {
+  const std::size_t index = NdI860::InstructionCacheIndex(vaddr);
   // A block covers a run of at most `kMostBlockCycles` entries from its first, so only a block that begins at one of
-  // the entries up to that many below `index` can cover it.
+  // the entries up to that many below `index` can cover it, `below` entries into its run.
   for (std::size_t below = 0; below < kMostBlockCycles && m_Covers.at(index) != 0; ++below) {
     const std::size_t first = (index + kCacheEntries - below) % kCacheEntries;
-    for (std::size_t slot = 0; slot < kSlotsPerEntry; ++slot) {
-      const std::size_t key = (first * kSlotsPerEntry) + slot;
-      if (m_Blocks.at(key).entries > below) {
-        DropBlock(key);
+    for (std::size_t place = first * kSlotsPerEntry * kWays; place < (first + 1) * kSlotsPerEntry * kWays; ++place) {
+      const Block &block = m_Blocks.at(place);
+      if (block.entries > below && block.address + static_cast<std::uint32_t>(below * kPairBytes) == vaddr && m_BlockPairs.at(place).at(below) != pair) {
+        DropBlock(place);
       }
     }
   }
 }
 
-void I860Translator::DropBlock(std::size_t key) {
-  Block &block = m_Blocks.at(key);
+void I860Translator::DropBlock(std::size_t place) {
+  Block &block = m_Blocks.at(place);
+  const std::size_t key = place / kWays;
   const std::size_t first = key / kSlotsPerEntry;
   for (std::size_t entry = 0; entry < block.entries; ++entry) {
     --m_Covers.at((first + entry) % kCacheEntries);
@@ -1139,7 +1144,19 @@ void I860Translator::DropBlock(std::size_t key) {
   m_Heat.at(key) = 0;
 }
 
-bool I860Translator::Translate(NdI860 &core, std::size_t key) {
+std::size_t I860Translator::KeyOf(std::uint32_t pc) { return (NdI860::InstructionCacheIndex(pc & ~kPairAlignment) * kSlotsPerEntry) + ((pc / kInstructionBytes) & 1U); }
+
+std::size_t I860Translator::Find(std::uint32_t pc) const {
+  const std::size_t key = KeyOf(pc);
+  for (std::size_t place = key * kWays; place < (key + 1) * kWays; ++place) {
+    if (m_Blocks.at(place).pc == pc) {
+      return place;
+    }
+  }
+  return kNoPlace;
+}
+
+std::size_t I860Translator::Translate(NdI860 &core, std::size_t key) {
   // Where the fields lie from `m_iregs`, each within the reach of the instruction that loads or stores it.
   const auto base = reinterpret_cast<std::uintptr_t>(&core.m_iregs[0]);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the code reaches fields at their offsets.
   bool reachable = true;
@@ -1182,7 +1199,7 @@ bool I860Translator::Translate(NdI860 &core, std::size_t key) {
   // The last single-precision register's word lies in reach as well.
   reachable = reachable && layout.float_file + (kLastFloatRegister * sizeof(std::uint32_t)) <= kLargestWordOffset;
   if (!reachable) {
-    return false;
+    return kNoPlace;
   }
 
   // The cycles along the fall-through path, each a plain or dual pair the cache holds. A block translated while the
@@ -1230,21 +1247,13 @@ bool I860Translator::Translate(NdI860 &core, std::size_t key) {
     pc = cycle.next;
   }
   if (cycles.empty()) {
-    return false;
+    return kNoPlace;
   }
 
   const auto cycle_ends = reinterpret_cast<std::uintptr_t>(&NdI860::TranslatedCycleEnds);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the code calls it at its address.
   // The cycles step from one entry to the next or stay in one, so the block covers the run from its first to its last,
   // each entry holding the pair at the address one pair above the entry before.
   const auto entries = static_cast<std::uint8_t>(((cycles.back().index + kCacheEntries - cycles.front().index) % kCacheEntries) + 1);
-  const std::uint32_t first_address = cycles.front().start & ~kPairAlignment;
-  // Every block that covers an entry was translated from the same pair, so blocks from another pair there go first.
-  for (std::size_t entry = 0; entry < entries; ++entry) {
-    const std::size_t index = (cycles.front().index + entry) % kCacheEntries;
-    if (m_Covers.at(index) != 0 && (m_CoveredAddress.at(index) != core.m_InstructionCacheAddress.at(index) || m_CoveredPair.at(index) != core.m_InstructionCache.at(index))) {
-      DropCovering(index);
-    }
-  }
   A64Emitter &code = m_Workspace->code;
   m_Memory.BeginWriting();
   for (int attempt = 0; attempt < 2; ++attempt) {
@@ -1253,18 +1262,25 @@ bool I860Translator::Translate(NdI860 &core, std::size_t key) {
     BlockWriter(code, m_Workspace->lists, layout, cycle_ends, cycles, ends_after, dual).Write();
     if (!code.Overflowed()) {
       m_Memory.Written(first, code.Size());
-      // A block the entry still has, for a PC it no longer begins at, gives its entries up first.
-      DropBlock(key);
-      m_Blocks.at(key) = Block{.pc = cycles.front().start, .code = first + kPaddingWords, .entries = entries, .dual = dual};  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): the padding is part of the block.
+      // An empty way of the entry takes the block, and otherwise the way whose turn it is gives its block up first.
+      std::size_t place = key * kWays;
+      while (place < ((key + 1) * kWays) - 1 && m_Blocks.at(place).entries != 0) {
+        ++place;
+      }
+      if (m_Blocks.at(place).entries != 0) {
+        place = (key * kWays) + m_NextWay.at(key);
+        m_NextWay.at(key) = static_cast<std::uint8_t>((m_NextWay.at(key) + 1) % kWays);
+        DropBlock(place);
+      }
+      m_Blocks.at(place) = Block{.pc = cycles.front().start, .address = cycles.front().start & ~kPairAlignment, .code = first + kPaddingWords, .entries = entries, .dual = dual};  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): the padding is part of the block.
       m_Used += code.Size();
       for (std::size_t entry = 0; entry < entries; ++entry) {
         const std::size_t index = (cycles.front().index + entry) % kCacheEntries;
         ++m_Covers.at(index);
-        m_CoveredAddress.at(index) = first_address + static_cast<std::uint32_t>(entry * kPairBytes);
-        m_CoveredPair.at(index) = core.m_InstructionCache.at(index);
+        m_BlockPairs.at(place).at(entry) = core.m_InstructionCache.at(index);
       }
       ++m_Translated;
-      return true;
+      return place;
     }
     if (m_Used == 0) {
       break;
@@ -1273,7 +1289,7 @@ bool I860Translator::Translate(NdI860 &core, std::size_t key) {
     Drop();
   }
   m_Memory.Written(m_Memory.Words(), 0);
-  return false;
+  return kNoPlace;
 }
 
 }  // namespace prvsly::dimension

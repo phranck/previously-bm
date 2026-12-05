@@ -337,7 +337,7 @@ uint64_t NdI860::fetch_pair (uint32_t pc)
 		PrimaryHandler (high),
 		KindOfPair (low, high)};
 	/* A block translated from other words at this address is wrong now.  */
-	m_Translator->Refilled (index, vaddr, pair);
+	m_Translator->Refilled (vaddr, pair);
 	return pair;
 }
 
@@ -4998,7 +4998,7 @@ void NdI860::RunToBatchEnd ()
 			/* A translated block runs as many plain and dual cycles as it
 			   can, and none where there is no block yet or the block holds
 			   only plain pairs while the dual-instruction mode is on.  */
-			if (!(m_UseTranslation && m_Translator->Run (*this, index)))
+			if (!(m_UseTranslation && m_Translator->Run (*this)))
 				StepPair<true> (index);
 			if (interrupt)
 				TakeExternalInterrupt ();

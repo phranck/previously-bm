@@ -354,7 +354,7 @@ struct Slot {
   std::uintptr_t handler = 0;    ///< Its handler's address, from `m_DecodedPairs`; `0` by default.
 };
 
-/** @brief One cycle of a block: one plain pair from the slot the cycle begins at. */
+/** @brief One cycle of a block: one plain or dual pair from the slot the cycle begins at. */
 struct Cycle {
   std::uint32_t start = 0;        ///< The PC it begins at.
   std::uint32_t low = 0;          ///< The pair's instruction at its even address, for `m_PairHistory`.

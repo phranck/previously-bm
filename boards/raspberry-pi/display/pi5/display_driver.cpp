@@ -12,6 +12,7 @@
 #include "core/numbers/rounding.hpp"
 
 #include <iterator>
+#include <optional>
 
 namespace kms {
 
@@ -25,31 +26,36 @@ constexpr std::size_t kBufferAlignBytes = 4096;
 /// least `1`.
 constexpr unsigned kAddressDigits = 1;
 
+/// How the board's HVS reads the pictures' memory, from the first output
+/// whose firmware's plane told it (`prvsly::LearnReach()`); `std::nullopt`
+/// until one did. One HVS serves both outputs, so every `Display` shares it.
+/// Displays attach one at a time: on core 0 at start up (`Pi4Video::Initialize()`),
+/// then on core 1 (`Pi4Video::TakeDisplays()`).
+std::optional<prvsly::HvsReach> g_BoardReach;
+
 }  // namespace
 
 void Display::Attached() {
-  // The firmware's plane is its framebuffer when their pitches agree. Its
-  // address then says how the HVS reaches memory: at the ARM's own address,
-  // or else only through the framebuffer.
   const Hvs &hvs = BoardHvs();
   const std::span<std::uint32_t> framebuffer = Framebuffer();
   const std::uint64_t firmware = hvs.FirmwareAddress();
   const std::uint64_t arm = framebuffer.empty() ? 0 : ArmAddress(framebuffer.data());
-  const bool known = firmware != 0 && arm != 0 && hvs.FirmwarePitch() == FramebufferPitch();
-  m_bPool = known && firmware != arm;
-  m_nPoolAddress = firmware;
+  m_Reach = prvsly::LearnReach(g_BoardReach, {.plane_address = firmware,
+                                              .framebuffer_address = arm,
+                                              .pitches_agree = hvs.FirmwarePitch() == FramebufferPitch()});
   m_bAttachedOnce = true;
   prvsly::LogLine(kLogSource, LogNotice)
       << "HVS stepping " << (hvs.SteppingD() ? 'D' : 'C') << ", framebuffer at "
       << prvsly::Hex{.value = arm, .digits = kAddressDigits} << " (pitch " << FramebufferPitch()
       << "), the firmware's plane at " << prvsly::Hex{.value = firmware, .digits = kAddressDigits} << " (pitch "
-      << hvs.FirmwarePitch() << "): " << (m_bPool ? "pictures in the framebuffer" : "pictures in memory");
+      << hvs.FirmwarePitch() << "): "
+      << (m_Reach.through_framebuffer ? "pictures in the framebuffer" : "pictures in memory");
 }
 
 std::optional<Display::Buffers> Display::Allocate(std::size_t words) {
   // 4 KB apart, in the framebuffer or the heap.
   const std::size_t bytes = prvsly::RoundUpToMultiple(words * BoardFrames::kPixelBytes, kBufferAlignBytes);
-  if (!m_bPool) {
+  if (!m_Reach.through_framebuffer) {
     return AllocateFromHeap({.words = words, .bytes = bytes});
   }
   const std::span<std::uint32_t> framebuffer = Framebuffer();
@@ -69,10 +75,10 @@ bool Display::Fits(const Plane &plane) const {
 }
 
 Display::Address Display::HvsAddress(std::span<const std::uint32_t> buffer) const {
-  if (m_bPool) {
+  if (m_Reach.through_framebuffer) {
     const auto words = static_cast<std::uint64_t>(
         std::distance(static_cast<const std::uint32_t *>(Framebuffer().data()), buffer.data()));
-    return m_nPoolAddress + words * BoardFrames::kPixelBytes;
+    return m_Reach.framebuffer_address + words * BoardFrames::kPixelBytes;
   }
   return ArmAddress(buffer.data());
 }

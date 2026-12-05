@@ -8,7 +8,7 @@ there must be this tree's version and no test build; the files a board
 boots with must be there for each board whose kernel is; and the settings,
 notices, Wi-Fi firmware and user folders must be there and not empty, and
 the folder config.txt's prefix line names, on or off, must hold the root's
-device trees.
+device trees. No file may hold the NeXT agent of the test Pis (#587).
 Every file firmware.json lists must have its digest there, apart from the
 licence texts taken out of a file. --release also wants both kernels,
 built from committed files, and a tree that holds every file a release is
@@ -74,11 +74,47 @@ DEVICE_TREE_SUFFIX = ".dtb"
 DIRTY_KERNEL = "%s was built with uncommitted changes (-dirty)"
 # The option that checks the card as a release.
 RELEASE_OPTION = "--release"
+# The name of the NeXTSTEP agent the test Pis run for the Mac's tests (`AGENT_NAME` in tests/pi/nextagent.py, which
+# nextagent_test.py holds to this one): `nextagent`. Its source, its program at /usr/local/bin/nextagent, its hello
+# line and the line of /etc/rc.local that starts it all contain it, so a disk image the agent is installed on does too.
+# The agent is a development aid of the test Pis and never part of a release (#587), so no file on a card may hold it.
+AGENT_MARKER = b"nextagent"
+# The line for a file of the card that holds AGENT_MARKER. The value is the file's path on the card.
+AGENT_ON_CARD = "%s holds the NeXT agent of the test Pis (tests/pi/nextagent), which no release carries"
+# How much of a file the search for AGENT_MARKER reads at once: `1048576` bytes (1 MiB), so a disk image of
+# gigabytes is searched without being held whole.
+SEARCH_CHUNK_BYTES = 1048576
 
 
 def has_content(path):
     """True if PATH is a file that isn't empty."""
     return os.path.isfile(path) and os.path.getsize(path) > 0
+
+
+def holds_marker(path, marker):
+    """True if the file PATH contains the bytes MARKER, read SEARCH_CHUNK_BYTES at a time with the end of each chunk
+    kept, so a MARKER across two chunks is found."""
+    kept = b""
+    with open(path, "rb") as file:
+        while True:
+            chunk = file.read(SEARCH_CHUNK_BYTES)
+            if not chunk:
+                return False
+            if marker in kept + chunk:
+                return True
+            kept = chunk[-(len(marker) - 1):]
+
+
+def agent_problems(folder):
+    """An AGENT_ON_CARD line for every file under FOLDER that holds AGENT_MARKER, by its path on the card."""
+    problems = []
+    for parent, folders, files in os.walk(folder):
+        folders.sort()
+        for name in sorted(files):
+            path = os.path.join(parent, name)
+            if holds_marker(path, AGENT_MARKER):
+                problems.append(AGENT_ON_CARD % os.path.relpath(path, folder))
+    return problems
 
 
 def boot_files(firmware, board):
@@ -148,6 +184,7 @@ def check(folder, release):
                 problems.append("Missing or empty (the %s boots with it): %s" % (kernel, name))
     if found == 0:
         problems.append("Missing: a kernel (%s)" % ", ".join(KERNELS))
+    problems.extend(agent_problems(folder))
     if release:
         problems.extend(release_inputs.problems(sorted(set(KERNELS.values()))))
     return problems

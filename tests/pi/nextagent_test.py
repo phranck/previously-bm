@@ -8,7 +8,9 @@ and reads files under a folder of its own, and keeps every request line, so the 
 Python's standard library is needed (docs/adr/0008).
 """
 
+import contextlib
 import errno
+import io
 import os
 import socket
 import subprocess
@@ -16,8 +18,10 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 import nextagent
+import check_card  # noqa: E402  (scripts/build, on the path through testloop)
 
 # The address the agent here connects from, which the requests name.
 LOOPBACK = "127.0.0.1"
@@ -178,7 +182,18 @@ class BrokerTest(unittest.TestCase):
 
     def test_a_request_for_an_address_without_an_agent_fails(self):
         with self.assertRaisesRegex(nextagent.BrokerError, "no agent"):
-            self.ask({"op": "time", "address": "10.255.255.1"})
+            self.ask({"op": "time", "addresses": ["10.255.255.1", "10.255.255.2"]})
+
+    def test_a_request_finds_the_agent_behind_any_of_the_pis_addresses(self):
+        answer = self.ask({"op": "time", "addresses": ["10.255.255.1", LOOPBACK]})
+        self.assertEqual(answer["clock"], 1795430000.25)
+
+    def test_a_listing_without_a_broker_fails_with_a_line_and_no_traceback(self):
+        error = io.StringIO()
+        with mock.patch.object(nextagent, "ask", side_effect=nextagent.BrokerError("no broker")), \
+                contextlib.redirect_stderr(error):
+            self.assertEqual(nextagent.main(["list"]), nextagent.testloop.EXIT_FAILED)
+        self.assertEqual(error.getvalue(), "no broker\n")
 
     def test_an_agent_that_reconnects_replaces_the_old_one(self):
         old = self.agent
@@ -194,11 +209,18 @@ class BrokerTest(unittest.TestCase):
     def test_an_agent_of_another_version_is_refused(self):
         self.agent.close()
         deadline = time.monotonic() + CONNECT_SECONDS
-        self.broker.forget(LOOPBACK, self.broker.agent_at(LOOPBACK))
+        self.broker.forget(*self.broker.agent_at([LOOPBACK]))
         self.agent = FakeAgent(self.port, self.folder.name, nextagent.PROTOCOL_VERSION + 1)
         while time.monotonic() < deadline and not self.ask({"op": "list"})["agents"]:
             time.sleep(POLL_SECONDS)
         self.assertEqual(self.ask({"op": "list"})["agents"], [])
+
+
+class ReleaseTest(unittest.TestCase):
+    """The agent never reaches a release (#587): the card's check looks for its name."""
+
+    def test_the_card_check_looks_for_the_agents_name(self):
+        self.assertEqual(check_card.AGENT_MARKER, nextagent.AGENT_NAME.encode(nextagent.LINE_ENCODING))
 
 
 class AnswerSecondsTest(unittest.TestCase):

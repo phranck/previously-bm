@@ -2,12 +2,15 @@
 """Checks that a display unplugged and plugged in again while a Raspberry Pi
 starts stops nothing, with a person at the Pi who only plugs.
 
+    display_plug.py HOST --wait-pull
     display_plug.py HOST --who NAME
 
-The Pi must show the Workspace with a display plugged in. The check then
+The Pi must show the Workspace with a display plugged in. The first form
 waits for the person's first pull of the display's cable, which the admin's
-events tell (kernel.hdmi_displays loses a port, tests/pi/events.py). That
-pull starts the run: NeXTSTEP is shut down and the Pi restarts
+events tell (kernel.hdmi_displays loses a port, tests/pi/events.py), and
+exits with 0 once it came. It only reads, so it needs no lease and waits for
+as long as the person takes. That pull starts the run, the second form,
+which needs the lease: NeXTSTEP is shut down and the Pi restarts
 (testloop.shutdown(), testloop.restart()), while the person keeps pulling the
 cable and plugging it in again every two seconds or so, untimed, through the
 firmware's start, the kernel's start and NeXTSTEP's boot, and leaves it
@@ -18,12 +21,12 @@ It passes once NeXTSTEP shows its Workspace again and the picture
 (kernel.picture) has stayed on a port a display is plugged into for
 SETTLED_SECONDS. The kernel's lines about the displays since the start
 (display_lines()) are printed last, so each edge can be put in its phase.
-It fails where the first pull does not come within PULL_WAIT_SECONDS, the
-Workspace does not come back, or the picture does not settle on a plugged
+It fails where the Workspace does not come back, or the picture does not settle on a plugged
 port within SETTLE_WAIT_SECONDS.
 
-The check holds the Pi's lease (tests/pi/pilock.py) for all of it, so run it
-under pilock.py run with a lease long enough for the wait and the restart.
+Run the two one after the other, the second under tests/pi/pilock.py run:
+
+    display_plug.py next5 --wait-pull && pilock.py run --who NAME --host next5 --lease 15 -- display_plug.py next5 --who NAME
 
 Only Python's standard library is needed (docs/adr/0008).
 """
@@ -34,9 +37,11 @@ import time
 import events
 import testloop
 
-# How long the check waits for the first pull, in seconds: `300`, room for the
-# person to come to the Pi once told.
-PULL_WAIT_SECONDS = 300
+# How long the first form waits for the first pull, in seconds: `7200`, room
+# for the person to come to the Pi whenever they can.
+PULL_WAIT_SECONDS = 7200
+# The option that asks for the first form.
+WAIT_PULL_OPTION = "--wait-pull"
 # How long the picture has to stay on a plugged port, unchanged, before the
 # person counts as done, in seconds: `20`, ten times the two seconds between
 # two of their pulls.
@@ -126,17 +131,24 @@ def settle(host, started):
                                          % (host, SETTLED_SECONDS))
 
 
-def run(host):
-    """The check, as the module's docstring says; raises
-    testloop.TestLoopError where it fails."""
-    testloop.require_test_build(host)
+def wait_for_pull(host):
+    """The first form: waits for the Workspace on a plugged display, then for
+    the first pull of one of the plugged displays' cables, within
+    PULL_WAIT_SECONDS; raises testloop.TestLoopError where neither comes."""
     before = events.wait_for_state(host, shown_on_plugged_port, testloop.WORKSPACE_WAIT_SECONDS)
     ports = plugged_ports(before)
     print("%s: Workspace on HDMI%s, displays on %s. Waiting for the first pull." % (host, picture_port(before), ports),
           flush=True)
     events.wait_for_state(host, pulled(ports), PULL_WAIT_SECONDS)
+    print("%s: first pull seen." % host, flush=True)
+
+
+def run(host):
+    """The second form, the run after the first pull; raises
+    testloop.TestLoopError where it fails."""
+    testloop.require_test_build(host)
     started = time.monotonic()
-    print("%s: first pull seen; shutting NeXTSTEP down and restarting." % host, flush=True)
+    print("%s: shutting NeXTSTEP down and restarting." % host, flush=True)
     testloop.shutdown(host)
     testloop.restart(host)
     settled = settle(host, started)
@@ -146,10 +158,17 @@ def run(host):
 
 
 def main(arguments):
-    """Runs the check on the host ARGUMENTS name with --who NAME, and returns
+    """Runs the form ARGUMENTS ask for on the host they name, and returns
     testloop.EXIT_OK where it passes, testloop.EXIT_FAILED where it fails, and
     testloop.EXIT_USAGE for any other arguments."""
     arguments, who = testloop.take_who(arguments)
+    if arguments[1:] == [WAIT_PULL_OPTION]:
+        try:
+            wait_for_pull(arguments[0])
+        except testloop.TestLoopError as error:
+            print("display_plug: FAILED: %s" % error, file=sys.stderr)
+            return testloop.EXIT_FAILED
+        return testloop.EXIT_OK
     if len(arguments) != 1:
         print(__doc__.strip())
         return testloop.EXIT_USAGE

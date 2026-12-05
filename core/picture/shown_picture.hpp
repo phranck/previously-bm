@@ -13,6 +13,7 @@
 #ifndef PRVSLY_CORE_PICTURE_SHOWN_PICTURE_HPP_
 #define PRVSLY_CORE_PICTURE_SHOWN_PICTURE_HPP_
 
+#include <cstddef>
 #include <cstdint>
 
 namespace prvsly {
@@ -21,14 +22,17 @@ namespace prvsly {
 /// firmware chooses the HDMI port it shows its framebuffer on.
 inline constexpr std::uint8_t kFirmwarePort = 0xFF;
 
+/// The alignment of a `ShownPicture`: `8` bytes, its whole size, so
+/// `std::atomic<ShownPicture>` is a plain load and store on every core.
+inline constexpr std::size_t kShownPictureAlignment = 8;
+
 /**
  * @brief The picture the kernel sends to a display: its HDMI port and its
  *        mode's size.
  *
- * Eight bytes, aligned to eight, so `std::atomic<ShownPicture>` is a plain
- * load and store on every core.
+ * Eight bytes, aligned to `kShownPictureAlignment`.
  */
-struct alignas(8) ShownPicture {
+struct alignas(kShownPictureAlignment) ShownPicture {
   /// The mode's pixels a line, from `1`; `0` by default and while no picture
   /// is sent anywhere.
   std::uint16_t width = 0;
@@ -44,6 +48,8 @@ struct alignas(8) ShownPicture {
   /// display driver, as after a start without a display.
   bool sent = false;
 };
+
+static_assert(sizeof(ShownPicture) == kShownPictureAlignment, "the picture fits one word");
 
 }  // namespace prvsly
 

@@ -1081,8 +1081,15 @@ bool I860Translator::Run(NdI860 &core) {
       return false;
     }
   }
+  const Block &found = m_Blocks.at(place);
   // A block of plain pairs alone leaves the mode as it is, so it runs only while the mode is off and nothing asks for it.
-  if (!m_Blocks.at(place).dual && (core.m_Dim != DualMode::None || core.m_DimOp)) {
+  if (!found.dual && (core.m_Dim != DualMode::None || core.m_DimOp)) {
+    return false;
+  }
+  // A block whose second entry holds another address leaves after its first cycle, which the interpreter runs for less.
+  // Code at an address that shares the entry fills it between the block's runs while a window is dragged.
+  const std::uint32_t second = found.address + kPairBytes;
+  if (found.entries > 1 && core.m_InstructionCacheAddress.at(NdI860::InstructionCacheIndex(second)) != second) {
     return false;
   }
   const std::size_t before = core.m_PairsRecorded;
@@ -1101,7 +1108,7 @@ bool I860Translator::Run(NdI860 &core) {
   // Every block there is now is valid as it begins.
   m_Dropped = 0;
   // The code memory holds the block's code, which takes the context's address as its one argument.
-  const auto block = reinterpret_cast<void (*)(const Context *)>(m_Blocks.at(place).code);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto block = reinterpret_cast<void (*)(const Context *)>(found.code);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
   block(&context);
   return core.m_PairsRecorded != before;
 }

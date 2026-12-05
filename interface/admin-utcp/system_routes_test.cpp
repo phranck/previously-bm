@@ -1115,6 +1115,12 @@ void TestPicture() {
   constexpr prvsly::ShownPicture kSmallOnHdmi1{.width = 1024, .height = 600, .port = 1, .sent = true};
   /// The picture in the firmware's framebuffer at 1920x1080.
   constexpr prvsly::ShownPicture kFirmware{.width = 1920, .height = 1080, .port = prvsly::kFirmwarePort, .sent = true};
+  /// The picture on HDMI1 at 1024x768 and the cube's second display on HDMI0, as next5 shows them once HDMI0 came back.
+  constexpr prvsly::ShownPicture kSecondOnHdmi0{
+      .width = 1024, .height = 768, .port = 1, .sent = true, .second_port = 0, .second_open = true};
+  /// The same picture with the cube's second display open and shown on no port.
+  constexpr prvsly::ShownPicture kSecondNowhere{
+      .width = 1024, .height = 768, .port = 1, .sent = true, .second_port = prvsly::kFirmwarePort, .second_open = true};
   StreamRig rig;
   rig.Open();
   Check(rig.Next().find(R"("hdmi_displays":[],"picture":null})") != std::string::npos, kStreamName,
@@ -1128,6 +1134,14 @@ void TestPicture() {
   rig.platform.SetPicture(kFirmware);
   Check(rig.NextLook().find(R"("picture":{"port":null,"width":1920,"height":1080}})") != std::string::npos, kStreamName,
         "the firmware's framebuffer names no port, since the firmware chooses it");
+  rig.platform.SetPicture(kSecondOnHdmi0);
+  Check(rig.NextLook().find(R"("picture":{"port":1,"width":1024,"height":768,"second":0}})") != std::string::npos &&
+            rig.NextLook().empty(),
+        kStreamName, "the cube's second display names its port after the picture's mode");
+  rig.platform.SetPicture(kSecondNowhere);
+  Check(rig.NextLook().find(R"("picture":{"port":1,"width":1024,"height":768,"second":null}})") != std::string::npos &&
+            rig.NextLook().empty(),
+        kStreamName, "a second display open but shown on no port is null, one event");
   rig.platform.SetPicture({});
   Check(rig.NextLook().find(R"("picture":null})") != std::string::npos && rig.NextLook().empty(), kStreamName,
         "a picture that goes nowhere again is one event");
@@ -1149,7 +1163,9 @@ void TestTheLongestStateFitsOneEvent() {
   longest.facts.picture = {.width = std::numeric_limits<std::uint16_t>::max(),
                            .height = std::numeric_limits<std::uint16_t>::max(),
                            .port = 1,
-                           .sent = true};
+                           .sent = true,
+                           .second_port = 0,
+                           .second_open = true};
   longest.previous.starts = std::numeric_limits<std::uint32_t>::max();
   longest.previous.dialog = prvsly::next::Dialog::NoStartDiskOptical;
   longest.previous.screen = prvsly::next::Screen::PowerPanel;

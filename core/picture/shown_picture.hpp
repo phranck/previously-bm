@@ -28,7 +28,7 @@ inline constexpr std::size_t kShownPictureAlignment = 8;
 
 /**
  * @brief The picture the kernel sends to a display: its HDMI port and its
- *        mode's size.
+ *        mode's size, and where the cube's second display goes.
  *
  * Eight bytes, aligned to `kShownPictureAlignment`.
  */
@@ -47,6 +47,14 @@ struct alignas(kShownPictureAlignment) ShownPicture {
   /// and while the Pi runs without a framebuffer and without the kernel's
   /// display driver, as after a start without a display.
   bool sent = false;
+  /// The HDMI port the cube's second display is shown on, `0` or `1`, or
+  /// `kFirmwarePort` while it is shown on none; `kFirmwarePort` by default.
+  std::uint8_t second_port = kFirmwarePort;
+  /// Whether the emulator has the cube's second display open, so it belongs
+  /// on the plugged port the picture does not take (`PlanSecond()` in
+  /// `core/watch/display_plan.hpp`); `false` by default and on every NeXT
+  /// with one screen.
+  bool second_open = false;
 };
 
 static_assert(sizeof(ShownPicture) == kShownPictureAlignment, "the picture fits one word");

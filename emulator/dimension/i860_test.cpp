@@ -3572,6 +3572,145 @@ void TestFloatingIntegerArithmetic() {
   }
 }
 
+/** @brief Encodes `pfeq.ss fsrc1,fsrc2,fdest`, which is `pfgt.ss` with the lowest bit of its extended opcode set. */
+constexpr std::uint32_t CompareEqual(std::uint32_t source1, std::uint32_t source2, std::uint32_t destination) {
+  return CompareGreater(source1, source2, destination) | 1U;
+}
+
+/**
+ * @brief Builds the program `TestDualPairs()` runs and a core to run it on one of the three paths.
+ *
+ * The trap vector clears PSR, counts the trap in `r25` and branches to `kRamCode`. Each round counts in `r5`. The first
+ * `kShortRounds` go straight to the plain pairs at `0x88`, so those are translated outside the dual-instruction mode
+ * as a block of plain pairs alone. Every later round makes a single from the low three bits of `r5` in `f8` as
+ * `FloatingProgram()` does, and enters the mode by a `d.fadd` after plain pairs. In the mode a loop of four rounds runs
+ * a `d.pfgt` beside an `addu`, which leaves PSR.CC as the compare set it, a `d.fiadd` beside a `bc` that PSR.CC decides,
+ * taken to a pair's low slot, a `d.pfeq` beside a `bnc` that the condition code from before the compare decides, taken
+ * to a pair's high slot, an `adds` whose handler sets PSR.CC by a sum's sign beside a `d.fnop`, a pair that asks for
+ * nothing, after which a `d.fnop` takes the mode up again, and a `btne` back. In
+ * every fourth round a `trap` in a pair's high slot follows, otherwise a `btne` jumps over it and an `st.c` ends the
+ * block in the mode, so the plain pairs at `0x88` begin in it. Their two `fadd` without their D bit leave the mode, a
+ * `bri` ends them, a `d.fnop` outside the mode asks for nothing, and a `bte` goes back.
+ *
+ * @param memory The memory, empty; the program is written into it.
+ * @param path The way the core runs its plain and dual pairs.
+ * @return The core, reset, with CS8 off and the program's registers set.
+ */
+std::unique_ptr<NdI860> DualProgram(Memory &memory, PairPath path) {
+  /// The single `2.5` in `f6`, which `f8` passes in some rounds, equals in others and stays below in the rest.
+  constexpr std::uint32_t kComparedSingle = 0x40200000U;
+  /// The value `r20` starts from: `0x9e3779b9`, whose sums carry in some rounds and not in others.
+  constexpr std::uint32_t kSeed = 0x9e3779b9U;
+  /// The rounds that go straight to the plain pairs: `12`, more than `kTranslateAfterCycles`.
+  constexpr std::uint16_t kShortRounds = 12;
+  /// The PSR register as `st.c` encodes it.
+  constexpr auto kPsr = static_cast<std::uint32_t>(Control::Psr);
+  /// The FSR register as `st.c` encodes it.
+  constexpr auto kFsr = static_cast<std::uint32_t>(Control::Fsr);
+  /// The address of the `d.fnop` after the plain pairs, where their `bri` goes: `0xa0` above `kRamCode`.
+  constexpr std::uint32_t kAfterPlainPairs = 0xa0;
+  memory.Instruction(kResetPc, StoreControl(0, kPsr));
+  memory.Instruction(kResetPc + 4, AddImmediate(1, 25, 25));
+  memory.Instruction(kResetPc + 8, BranchIndirect(2));
+  memory.Instruction(kResetPc + 12, kNoOperation);
+  const std::array<std::uint32_t, 42> program{
+      AddImmediate(1, 5, 5),                                 // 0x00
+      IntegerConstant(kOpcodeSubtractSigned, kShortRounds, 5, 0),  // 0x04, CC where r5 is above kShortRounds
+      BranchIfNoCondition(31),                               // 0x08, to the plain pairs at 0x88
+      IntegerConstant(kOpcodeAnd, 7, 5, 14),                 // 0x0c
+      IntegerConstant(kOpcodeShiftLeft, 20, 14, 22),         // 0x10
+      OrHigh(0x4000, 22, 22),                                // 0x14, a single from 2.0 to 3.75
+      IntegerToFloat(22, 8),                                 // 0x18
+      AddImmediate(4, 0, 21),                                // 0x1c, the rounds of the loop at 0x30
+      IntegerToFloat(20, 4),                                 // 0x20
+      IntegerToFloat(5, 5),                                  // 0x24
+      Dual(FloatingAdd(8, 12, 12)),                          // 0x28, asks for the dual-instruction mode
+      AddImmediate(1, 28, 28),                               // 0x2c
+      Dual(CompareGreater(8, 6, 0)),                         // 0x30, CC where f8 is above 2.5
+      Integer(kOpcodeAddUnsigned, 5, 20, 20),                // 0x34, leaves CC as the compare set it
+      Dual(FloatInteger(false, false, false, 4, 5, 9)),      // 0x38
+      BranchIfCondition(2),                                  // 0x3c, to the low slot at 0x48
+      Dual(FloatingAdd(6, 12, 12)),                          // 0x40
+      AddImmediate(0x10, 28, 28),                            // 0x44
+      Dual(CompareEqual(8, 6, 0)),                           // 0x48
+      BranchIfNoCondition(1),                                // 0x4c, by the CC from before the compare, to the high slot at 0x54
+      kDualFloatingNop,                                      // 0x50
+      AddSigned(21, 20, 29),                                 // 0x54, sets CC by the sum's sign through its handler
+      kNoOperation,                                          // 0x58, asks for nothing, so the mode is at its last pair
+      AddImmediate(0xffff, 21, 21),                          // 0x5c
+      kDualFloatingNop,                                      // 0x60
+      BranchIfNotEqual(21, 0, -14),                          // 0x64, to 0x30
+      kDualFloatingNop,                                      // 0x68
+      IntegerConstant(kOpcodeAnd, 3, 5, 24),                 // 0x6c
+      kDualFloatingNop,                                      // 0x70
+      BranchIfNotEqualConstant(0, 24, 2),                    // 0x74, over the trap to 0x80
+      kDualFloatingNop,                                      // 0x78
+      kTrap,                                                 // 0x7c, in the high slot of a dual pair
+      kDualFloatingNop,                                      // 0x80
+      StoreControl(0, kFsr),                                 // 0x84, ends the block in the mode
+      FloatingAdd(8, 20, 20),                                // 0x88, the plain pairs: leaves the dual-instruction mode
+      AddImmediate(1, 27, 27),                               // 0x8c
+      kFloatingAdd,                                          // 0x90
+      BranchIndirect(3),                                     // 0x94, to 0xa0
+      kNoOperation,                                          // 0x98, the delay slot
+      kNoOperation,                                          // 0x9c
+      kDualFloatingNop,                                      // 0xa0, outside the mode, asks for nothing
+      BranchIfEqual(0, 0, -42),                              // 0xa4, to 0x00
+  };
+  for (std::size_t index = 0; index < program.size(); ++index) {
+    PutRamInstruction(memory, kRamCode + static_cast<std::uint32_t>(index * 4), program.at(index));
+  }
+  auto core = std::make_unique<NdI860>(memory);
+  core->UseDecodedPairs(path != PairPath::kGeneral);
+  core->UseTranslation(path == PairPath::kTranslated);
+  core->WriteControl(Control::Dirbase, 0);
+  core->WriteInteger(2, kRamCode);
+  core->WriteInteger(3, kRamCode + kAfterPlainPairs);
+  core->WriteInteger(5, 0);
+  core->WriteInteger(20, kSeed);
+  core->WriteInteger(25, 0);
+  core->WriteFloat32Bits(6, kComparedSingle);
+  return core;
+}
+
+/**
+ * @brief Checks that dual-instruction pairs run from their decoded form and as translated blocks as the general way
+ *        runs them, cycle by cycle: the mode as it begins, holds and ends, the requests of `d.fnop` in and out of it,
+ *        the condition code a compare keeps for its pair, branches to either slot, and a trap in a pair's high slot,
+ *        after every batch of 1, 7, 16 and 64 cycles.
+ */
+void TestDualPairs() {
+  /// How many cycles each run executes: `6000`, many rounds as blocks and several traps.
+  constexpr int kCycles = 6000;
+  /// The rounds a run passes at the least: `40`, many after the blocks are translated.
+  constexpr std::uint32_t kLeastRounds = 40;
+  for (const PairPath path : {PairPath::kDecoded, PairPath::kTranslated}) {
+    for (const int batch : {1, 7, 16, 64}) {
+      Memory reference_memory;
+      Memory other_memory;
+      const auto reference = DualProgram(reference_memory, PairPath::kGeneral);
+      const auto other = DualProgram(other_memory, path);
+      bool same = true;
+      int failed_at = -1;
+      for (int number = 0; number * batch < kCycles && same; ++number) {
+        reference->RunCycles(batch);
+        other->RunCycles(batch);
+        same = SameRun(*reference, reference_memory, *other, other_memory) && SameFloats(*reference, *other) &&
+               reference->Fingerprint() == other->Fingerprint() && SameSnapshot(reference->TakeSnapshot(), other->TakeSnapshot());
+        if (!same) {
+          failed_at = number * batch;
+        }
+      }
+      const bool translated = path == PairPath::kTranslated;
+      const std::string where = std::string(translated ? "as translated blocks, " : "from their decoded form, ") + "in batches of " + std::to_string(batch) +
+                                (failed_at < 0 ? "" : ", first apart after cycle " + std::to_string(failed_at));
+      Check(same, kName, ("dual-instruction pairs run as the general way runs them, " + where).c_str());
+      Check(other->ReadInteger(5) > kLeastRounds && other->ReadInteger(25) > 1 && other->ReadInteger(27) > 1 && (!translated || other->TranslatedBlocks() > 0), kName,
+            ("the program passed its rounds, its traps and the end of the mode, and, as blocks, was translated, " + where).c_str());
+    }
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -3596,6 +3735,7 @@ int main() {
   TestBatchesInOneCall();
   TestFloatingPairs();
   TestFloatingIntegerArithmetic();
+  TestDualPairs();
   TestDualAndDelayedCall();
   TestDataEndiannessAndWidths();
   TestWideFloatingPointLayout();

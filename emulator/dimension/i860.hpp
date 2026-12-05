@@ -202,8 +202,8 @@ public:
    *
    * A pair the instruction cache holds executes from its decoded form (`m_DecodedPairs`) where it is plain or dual
    * (`KindOfPair()`) and PSR.KNF is clear, unless the external interrupt is asserted while PSR.IM is set or
-   * `UseDecodedPairs()` turned that off. A plain pair runs in a translated block where the dual-instruction mode is off
-   * with no instruction asking for it. The same thread changes the interrupt between batches only
+   * `UseDecodedPairs()` turned that off. Such a pair runs in a translated block where one begins at the PC
+   * (`I860Translator::Run()`). The same thread changes the interrupt between batches only
    * (`SetExternalInterrupt()`), so it holds for the whole batch.
    *
    * @param count How many pairs: `0` or less executes none.
@@ -241,7 +241,7 @@ public:
   void UseDecodedPairs(bool enabled) { m_UseDecodedPairs = enabled; }
 
   /**
-   * @brief Lets `RunCycles()` run plain pairs as translated AArch64 code (`I860Translator`), or from their decoded form
+   * @brief Lets `RunCycles()` run plain and dual pairs as translated AArch64 code (`I860Translator`), or from their decoded form
    *        alone, for a test that compares the two. The core behaves the same either way.
    * @param enabled Whether to translate. It takes effect only where the translator has code memory
    *        (`I860Translator::Available()`), which is where it is on from construction; elsewhere it stays off.
@@ -548,11 +548,11 @@ private:
    * @brief Ends a translated cycle (`I860Translator`) whose handler set a trap or the PC, or that ends its block, as
    *        `StepPair<true>()` ends it: takes the pending trap, if any, and then `EndCycle()`.
    * @param core The core.
-   * @param savepc The address of the instruction whose handler ran last, which a trap saves in `fir`.
-   * @param high Whether that instruction is a pair's high one, after whose trap `m_FpOpSkipped` is cleared in the
-   *        dual-instruction mode.
+   * @param savepc The address of the instruction whose handler ran last, which a trap saves in `fir`, except for a
+   *        pair's high instruction in the dual-instruction mode: there the trap saves `start` and clears `m_FpOpSkipped`.
+   * @param start The address the cycle began at.
    */
-  static void TranslatedCycleEnds(NdI860 &core, std::uint32_t savepc, bool high);
+  static void TranslatedCycleEnds(NdI860 &core, std::uint32_t savepc, std::uint32_t start);
   /**
    * @brief Executes pairs until `m_PairsRecorded` reaches `m_BatchEnd`, each plain or dual one from its translated
    *        block or its decoded form and every other the general way, as `RunCycles()` describes. A block may move
@@ -572,8 +572,8 @@ private:
   /** @brief Which form of `StepPair()` a pair the instruction cache holds may take, by its instructions (`KindOfPair()`). */
   enum class PairKind : std::uint8_t {
     kGeneral,  ///< Only the general form, fetched and decoded: an `st.c` may set PSR.KNF for its high instruction. The kind of an entry that holds no pair.
-    kPlain,    ///< The decoded form, which leaves out `MarkDualInstruction()`, or a translated block where the dual-instruction mode is off with no instruction asking for it.
-    kDual,     ///< The decoded form, which calls `MarkDualInstruction()` for its low instruction: an instruction asks for the dual-instruction mode.
+    kPlain,    ///< The decoded form, which leaves out `MarkDualInstruction()`, or a translated block.
+    kDual,     ///< The decoded form, which calls `MarkDualInstruction()` for its low instruction, or a translated block that does the same: an instruction asks for the dual-instruction mode.
   };
   /**
    * @brief What a pair leaves `MarkDualInstruction()` and `SkipFloatingInstruction()` to change wherever it begins with
@@ -882,7 +882,7 @@ private:
   Bus *m_pBus;
   /// MAME's address space calls, which forward to `m_pBus` with EPSR.BE as the byte order, and through which the decoder reaches every address the bus offers no page for in place.
   Program m_Program;
-  /// The translator of hot plain pairs into AArch64 code, made by the constructor; never `nullptr` after it. `fetch_pair()` and `InvalidateInstructionCache()` tell it when the instruction cache changes.
+  /// The translator of hot plain and dual pairs into AArch64 code, made by the constructor; never `nullptr` after it. `fetch_pair()` and `InvalidateInstructionCache()` tell it when the instruction cache changes.
   std::unique_ptr<I860Translator> m_Translator;
   /// Whether execution is paused: `false` from construction and every `Reset()`. The thread that runs the core and the
   /// one that pauses it write it, and any thread reads it (`IsHalted()`).
@@ -1287,7 +1287,7 @@ private:
   std::array<DecodedPair, kInstructionCacheEntries> m_DecodedPairs{};
   /// Whether `RunCycles()` lets plain and dual pairs take their decoded form (`UseDecodedPairs()`): `true` from construction, and `Reset()` leaves it as it is.
   bool m_UseDecodedPairs = true;
-  /// Whether `RunCycles()` runs plain pairs through `m_Translator` (`UseTranslation()`): `true` from construction where the translator has code memory, `false` elsewhere. `Reset()` leaves it as it is.
+  /// Whether `RunCycles()` runs plain and dual pairs through `m_Translator` (`UseTranslation()`): `true` from construction where the translator has code memory, `false` elsewhere. `Reset()` leaves it as it is.
   bool m_UseTranslation = false;
   // NOLINTEND(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-magic-numbers,cppcoreguidelines-pro-bounds-constant-array-index,cppcoreguidelines-pro-type-union-access,cppcoreguidelines-use-default-member-init,cppcoreguidelines-use-enum-class,cert-int09-c)
 };

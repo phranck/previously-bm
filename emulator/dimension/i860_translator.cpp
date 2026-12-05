@@ -1132,7 +1132,7 @@ void I860Translator::DropStale(std::uint32_t vaddr, std::uint64_t pair) {
 
 void I860Translator::Refilled(std::uint32_t vaddr, std::uint64_t pair) {
   const std::size_t index = NdI860::InstructionCacheIndex(vaddr);
-  std::array<Checked, kWays> &checked = m_Checked.at(index);
+  std::array<Checked, kCheckedAddresses> &checked = m_Checked.at(index);
   for (const Checked &record : checked) {
     if (record.address == vaddr && record.pair == pair) {
       return;
@@ -1151,7 +1151,7 @@ void I860Translator::Refilled(std::uint32_t vaddr, std::uint64_t pair) {
   }
   if (record == nullptr) {
     record = &checked.at(m_NextChecked.at(index));
-    m_NextChecked.at(index) = static_cast<std::uint8_t>((m_NextChecked.at(index) + 1) % kWays);
+    m_NextChecked.at(index) = static_cast<std::uint8_t>((m_NextChecked.at(index) + 1) % kCheckedAddresses);
   }
   *record = Checked{.address = vaddr, .pair = pair};
 }

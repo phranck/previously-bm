@@ -1,13 +1,21 @@
 /**
  * @file i860_translator.hpp
- * @brief Runs the i860's hot plain pairs as AArch64 code translated from them, cycle by cycle as the interpreter does.
+ * @brief Runs the i860's hot plain and dual pairs as AArch64 code translated from them, cycle by cycle as the
+ *        interpreter does.
  *
  * A block is a run of cycles along the fall-through path from an entry PC, low or high, of at most
- * `kMostBlockCycles`. Each of its cycles is a plain pair the instruction cache holds (`NdI860::StepPair<true>()`),
- * from the entry's slot to the pair's end or to the first branch. A block ends after a cycle with an instruction that
- * leaves the fall-through path through its handler (`br`, `call`, `bri`, `bc.t`, `bnc.t`, `bla`, `trap`, the core
- * escape and every unknown opcode) or writes a control register (`st.c`), and before the first pair that is not in
- * the cache or not plain.
+ * `kMostBlockCycles`. Each of its cycles is a plain or dual pair the instruction cache holds
+ * (`NdI860::StepPair<true>()`), from the entry's slot to the pair's end or to the first branch. A block ends after a
+ * cycle with an instruction that leaves the fall-through path through its handler (`br`, `call`, `bri`, `bc.t`,
+ * `bnc.t`, `bla`, `trap`, the core escape and every unknown opcode) or writes a control register (`st.c`), and before
+ * the first pair that is not in the cache or that only the general form runs (`NdI860::PairKind::kGeneral`).
+ *
+ * A block that holds a dual pair, or that is translated while the dual-instruction mode is on or asked for, follows
+ * the mode as `StepPair<true>()` does: it notes the request of a cycle's low instruction (`MarkDualInstruction()`),
+ * moves the mode on at each pair boundary (`DimSwitch()`), clears the condition code a compare kept for its pair
+ * (`m_DimCcValid`) at each cycle's start, and lets an integer instruction or `bc` and `bnc` after such a compare in
+ * the same pair use it as their handlers do. A block of plain pairs alone leaves all of that out, and runs only while
+ * the mode is off with no instruction asking for it.
  *
  * Each cycle does what `StepPair<true>()` does: it stops the block where the batch has no cycle left and the batch
  * end does not go on (`NdI860::RunBatches()`), counts itself in
@@ -72,8 +80,9 @@ public:
    * @brief Runs the block that begins at the core's PC, and translates one where a cycle has begun there often enough.
    *
    * The caller has found what `NdI860::StepPair<true>()` needs for the cycle at the PC: its pair in the instruction
-   * cache at `index` and plain, the dual-instruction mode off with no instruction asking for it, PSR.KNF clear, the
-   * external interrupt low or PSR.IM clear, and `m_PairsRecorded` below `m_BatchEnd`. Only the cycle that ends a block
+   * cache at `index` and plain or dual, PSR.KNF clear, the external interrupt low or PSR.IM clear, and
+   * `m_PairsRecorded` below `m_BatchEnd`. A block of plain pairs alone runs nothing while the dual-instruction mode is
+   * on or asked for (`Block::dual`). Only the cycle that ends a block
    * can set PSR.KNF or PSR.IM, so both hold for every cycle of the block, and the caller takes the interrupt after it
    * (`NdI860::TakeExternalInterrupt()`).
    *
@@ -115,6 +124,7 @@ private:
     std::uint32_t pc = NdI860::kNoInstructionPair;  ///< The entry PC; `NdI860::kNoInstructionPair` while there is none.
     std::uint32_t *code = nullptr;                  ///< The block's first word in the code memory; `nullptr` while there is none.
     std::uint8_t entries = 0;                       ///< How many entries it covers from its entry PC's on, wrapping past the last to the first: `1` to `kMostBlockCycles`; `0` while there is none.
+    bool dual = false;                              ///< Whether its code follows the dual-instruction mode, as it holds a dual pair or was translated while the mode was on or asked for; `false` while there is none.
   };
 
   /** @brief The lists a translation works in, kept from one translation to the next (`i860_translator.cpp`). */

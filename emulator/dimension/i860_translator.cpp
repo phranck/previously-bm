@@ -200,6 +200,30 @@ constexpr std::uint32_t kLastFloatRegister = 31;
 constexpr std::uint32_t kFirstWrittenFloat = 2;
 /// The double pair of `f0` and `f1`, which always reads `0` and takes no write: `0`.
 constexpr std::uint32_t kZeroPair = 0;
+/// `pfgt` and `pfle` by their extended opcode, `0x34`, which `pfeq` shares but for its lowest bit (`kFloatCompareMask`).
+constexpr std::uint32_t kFloatCompare = 0x34U;
+/// The bits of the extended opcode that name a compare (`kFloatCompare`): `0x7e`, all but the lowest.
+constexpr std::uint32_t kFloatCompareMask = 0x7EU;
+static_assert(static_cast<std::uint32_t>(DualMode::None) == 0 && static_cast<std::uint32_t>(DualMode::Temp) == 1 && static_cast<std::uint32_t>(DualMode::Full) == 2,
+              "the code moves the dual-instruction mode on by adding and subtracting one");
+static_assert(sizeof(bool) == 1, "the code reads and writes the dual-instruction flags as bytes of 0 and 1");
+
+/**
+ * @brief Whether an instruction is `pfgt`, `pfle` or `pfeq`, which in the dual-instruction mode keeps the condition
+ *        code from before it for the core instruction of its pair (`insn_fcmp()`).
+ * @param word The instruction.
+ * @return `true` for a compare in either precision, with its D bit or without.
+ */
+bool IsFloatCompare(std::uint32_t word) {
+  return ((word >> kOpcodeShift) & kOpcodeMask) == kOpFloating && (word & kFloatCompareMask) == kFloatCompare;
+}
+
+/** @brief What a cycle does for `NdI860::MarkDualInstruction()` before its low instruction. */
+enum class DualMark : std::uint8_t {
+  kNone,     ///< Nothing: the cycle begins at the high slot, its pair is plain, or the low instruction asks for nothing.
+  kDualBit,  ///< The low instruction has its D bit, so an instruction asks for the mode.
+  kDualNop,  ///< The low instruction is `d.fnop`, which asks for the mode only where it is on.
+};
 
 /**
  * @brief Whether the code writes a floating-point instruction out: `fiadd` or `fisub`, `.ss` or `.dd`, scalar or
@@ -308,6 +332,9 @@ struct Layout {
   std::uint32_t pc_updated = 0;       ///< `m_pc_updated`.
   std::uint32_t pending_trap = 0;     ///< `m_pending_trap`.
   std::uint32_t dim_cc_valid = 0;     ///< `m_DimCcValid`, a byte.
+  std::uint32_t dim_cc = 0;           ///< `m_DimCc`, a byte.
+  std::uint32_t dim = 0;              ///< `m_Dim`, a byte.
+  std::uint32_t dim_op = 0;           ///< `m_DimOp`, a byte.
   std::uint32_t effects = 0;          ///< `m_Effects`, a double word.
   std::uint32_t batch_start = 0;      ///< `m_BatchStartEffects`, a double word.
   std::uint32_t batch_end = 0;        ///< `m_BatchEnd`, a double word.
@@ -336,15 +363,24 @@ struct Cycle {
   std::array<Slot, 2> slots{};    ///< Its instructions, in order.
   std::size_t count = 0;          ///< How many of `slots` it executes: `1` or `2`.
   std::uint32_t next = 0;         ///< The PC the next cycle begins at where no branch is taken.
+  DualMark mark = DualMark::kNone;  ///< What it does for `NdI860::MarkDualInstruction()` before its low instruction; `DualMark::kNone` by default.
+};
+
+/** @brief A stub that ends an instruction's cycle in `NdI860::TranslatedCycleEnds()`. */
+struct EndStub {
+  std::uint32_t pc = 0;     ///< The instruction's address.
+  std::uint32_t start = 0;  ///< The address its cycle began at.
+  A64Label label;           ///< The stub's label.
 };
 
 /** @brief The labels and stubs `BlockWriter` collects for one block, kept by the translator from one block to the next. */
 struct WriterLists {
   std::vector<A64Label> cycle_labels;                      ///< Each cycle's label.
   std::vector<std::pair<std::uint32_t, A64Label>> exits;   ///< The stubs that leave with `m_pc` at a PC.
-  std::vector<std::pair<std::uint32_t, A64Label>> ends;    ///< The stubs that end an instruction's cycle in `NdI860::TranslatedCycleEnds()`.
+  std::vector<EndStub> ends;                               ///< The stubs that end an instruction's cycle in `NdI860::TranslatedCycleEnds()`.
   std::vector<std::pair<std::uint32_t, A64Label>> finishes;  ///< The stubs that leave the block with `m_pc` at a PC after ending the last cycle in `NdI860::TranslatedCycleEnds()`, as its fall-through path does.
   std::vector<std::pair<std::size_t, A64Label>> batch_ends;  ///< Each cycle's place and the label of its batch end stub (`BlockWriter::WriteBatchEnd()`).
+  std::vector<std::pair<A64Label, A64Label>> switches;     ///< The stubs a taken branch to a pair's low slot reaches in a block that follows the dual-instruction mode, each with the label it goes on to after `BlockWriter::WriteDimSwitch()`.
 };
 
 /** @brief Writes one block's code for its cycles. */
@@ -358,9 +394,10 @@ public:
    * @param cycle_ends The address of `NdI860::TranslatedCycleEnds()`.
    * @param cycles The block's cycles, at least one.
    * @param ends_after Whether the last cycle ends the block through what one of its handlers may do (`Treatment::kEnding`).
+   * @param dual Whether the code follows the dual-instruction mode (`I860Translator::Block::dual`).
    */
-  BlockWriter(A64Emitter &code, WriterLists &lists, const Layout &layout, std::uintptr_t cycle_ends, const std::vector<Cycle> &cycles, bool ends_after)
-      : m_Code(&code), m_Lists(&lists), m_Layout(layout), m_CycleEnds(cycle_ends), m_Cycles(&cycles), m_EndsAfter(ends_after) {}
+  BlockWriter(A64Emitter &code, WriterLists &lists, const Layout &layout, std::uintptr_t cycle_ends, const std::vector<Cycle> &cycles, bool ends_after, bool dual)
+      : m_Code(&code), m_Lists(&lists), m_Layout(layout), m_CycleEnds(cycle_ends), m_Cycles(&cycles), m_EndsAfter(ends_after), m_Dual(dual) {}
 
   /** @brief Writes the padding, the code and its stubs, and binds every branch (`A64Emitter::Finish()`). */
   void Write() {
@@ -369,6 +406,7 @@ public:
     m_Lists->ends.clear();
     m_Lists->finishes.clear();
     m_Lists->batch_ends.clear();
+    m_Lists->switches.clear();
     for (std::size_t word = 0; word < kPaddingWords; ++word) {
       m_Code->Word(0);
     }
@@ -378,8 +416,10 @@ public:
     }
     for (const Cycle &cycle : *m_Cycles) {
       for (std::size_t slot = 0; slot < cycle.count; ++slot) {
-        const Treatment treatment = TreatmentOf(cycle.slots.at(slot).word);
+        const std::uint32_t word = cycle.slots.at(slot).word;
+        const Treatment treatment = TreatmentOf(word);
         m_Calls = m_Calls || treatment == Treatment::kCall || treatment == Treatment::kEnding;
+        m_Compares = m_Compares || (m_Dual && IsFloatCompare(word));
       }
     }
     Prologue();
@@ -392,14 +432,19 @@ public:
       m_Code->Bind(label);
       WriteBatchEnd(index);
     }
+    for (const auto &[stub, target] : m_Lists->switches) {
+      m_Code->Bind(stub);
+      WriteDimSwitch();
+      m_Code->Branch(target);
+    }
     for (const auto &[pc, label] : m_Lists->exits) {
       m_Code->Bind(label);
       StorePc(pc);
       m_Code->Branch(m_Epilogue);
     }
-    for (const auto &[pc, label] : m_Lists->ends) {
-      m_Code->Bind(label);
-      CallCycleEnds(pc);
+    for (const EndStub &end : m_Lists->ends) {
+      m_Code->Bind(end.label);
+      CallCycleEnds(end.pc, end.start);
       m_Code->Branch(m_Epilogue);
     }
     for (const auto &[pc, label] : m_Lists->finishes) {
@@ -453,11 +498,15 @@ private:
     m_Code->StoreWord(kFirst, kFields, m_Layout.pc);
   }
 
-  /** @brief Calls `NdI860::TranslatedCycleEnds()` for the instruction at `pc`. @param pc The instruction whose trap it takes, if one is pending, and whose slot it is. */
-  void CallCycleEnds(std::uint32_t pc) {
+  /**
+   * @brief Calls `NdI860::TranslatedCycleEnds()` for the instruction at `pc`.
+   * @param pc The instruction whose trap it takes, if one is pending.
+   * @param start The address its cycle began at, which such a trap saves for a high instruction in the dual-instruction mode.
+   */
+  void CallCycleEnds(std::uint32_t pc, std::uint32_t start) {  // NOLINT(bugprone-easily-swappable-parameters): the instruction, then its cycle, as `TranslatedCycleEnds()` takes them.
     m_Code->MoveRegister64(kArgument0, kCore);
     m_Code->MoveConstant32(kArgument1, pc);
-    m_Code->MoveConstant32(kArgument2, (pc & kInstructionBytes) != 0 ? 1U : 0U);
+    m_Code->MoveConstant32(kArgument2, start);
     m_Code->MoveConstant64(kCallee, m_CycleEnds);
     m_Code->CallRegister(kCallee);
   }
@@ -465,12 +514,14 @@ private:
   /**
    * @brief Leaves the block after its last cycle with `m_pc` at `pc`, ending that cycle in
    *        `NdI860::TranslatedCycleEnds()` where a handler of it may have changed what the block assumes (`m_EndsAfter`).
+   *        Without that, the last cycle has moved the dual-instruction mode on already where the block follows it.
    * @param pc The PC the next cycle begins at.
    */
   void Finish(std::uint32_t pc) {
     StorePc(pc);
     if (m_EndsAfter) {
-      CallCycleEnds(pc);
+      // No trap is pending here, so only `EndCycle()` acts, and the start is of no meaning.
+      CallCycleEnds(pc, pc);
     }
     m_Code->Branch(m_Epilogue);
   }
@@ -481,8 +532,23 @@ private:
   /** @brief The stub that leaves the block after its last cycle with `m_pc` at `pc` (`Finish()`). @param pc The PC. @return Its label. */
   A64Label FinishAt(std::uint32_t pc) { return StubAt(m_Lists->finishes, pc); }
 
-  /** @brief The stub that ends the cycle of the instruction at `pc` in `NdI860::TranslatedCycleEnds()`. @param pc The instruction. @return Its label. */
-  A64Label EndAt(std::uint32_t pc) { return StubAt(m_Lists->ends, pc); }
+  /**
+   * @brief The stub that ends the cycle of the instruction at `pc` in `NdI860::TranslatedCycleEnds()`, one for each
+   *        instruction, as each lies in one cycle of the block.
+   * @param pc The instruction.
+   * @param start The address its cycle began at.
+   * @return Its label.
+   */
+  A64Label EndAt(std::uint32_t pc, std::uint32_t start) {  // NOLINT(bugprone-easily-swappable-parameters): the instruction, then its cycle, as `CallCycleEnds()` takes them.
+    for (const EndStub &end : m_Lists->ends) {
+      if (end.pc == pc) {
+        return end.label;
+      }
+    }
+    const A64Label label = m_Code->NewLabel();
+    m_Lists->ends.push_back(EndStub{.pc = pc, .start = start, .label = label});
+    return label;
+  }
 
   /**
    * @brief The stub for a PC among `stubs`, made where there is none yet.
@@ -501,7 +567,11 @@ private:
     return label;
   }
 
-  /** @brief Writes one cycle: the end of the batch, a dropped translation, the pair's history entry and its instructions. @param index The cycle's place in the block. */
+  /**
+   * @brief Writes one cycle: the end of the batch, a dropped translation, the pair's history entry, its instructions,
+   *        and in a block that follows the dual-instruction mode what `StepPair<true>()` does for the mode.
+   * @param index The cycle's place in the block.
+   */
   void WriteCycle(std::size_t index) {
     const Cycle &cycle = m_Cycles->at(index);
     m_Code->Bind(m_Lists->cycle_labels.at(index));
@@ -523,24 +593,84 @@ private:
     m_Code->StorePairWords(kSecond, kResult, kFirst, 0);
     m_Code->StoreWord(kControl, kFirst, 2 * sizeof(std::uint32_t));
     m_Code->AddImmediate64(kPairs, kPairs, 1);
+    if (m_Compares) {
+      m_Code->StoreByte(kA64Zero, kFields, m_Layout.dim_cc_valid);
+    }
+    WriteDualMark(cycle.mark);
+    const bool last = index + 1 == m_Cycles->size();
     for (std::size_t slot = 0; slot < cycle.count; ++slot) {
       const Slot &instruction = cycle.slots.at(slot);
+      // In the dual-instruction mode a compare keeps the condition code from before it for the instruction after it.
+      const bool after_compare = m_Dual && slot == 1 && IsFloatCompare(cycle.slots.at(0).word);
       switch (TreatmentOf(instruction.word)) {
         case Treatment::kInline:
-          WriteArithmetic(instruction.word);
+          WriteArithmetic(instruction.word, after_compare);
           break;
         case Treatment::kBranch:
-          WriteBranch(instruction, m_EndsAfter && index + 1 == m_Cycles->size());
+          WriteBranch(instruction, m_EndsAfter && last, after_compare);
           break;
         case Treatment::kFloatInteger:
           WriteFloatInteger(instruction);
           break;
         case Treatment::kCall:
         case Treatment::kEnding:
-          WriteCall(instruction);
+          WriteCall(instruction, cycle.start);
           break;
       }
     }
+    // The last cycle of a block that ends after it moves the mode on in `NdI860::TranslatedCycleEnds()`.
+    if (m_Dual && (cycle.next & kInstructionBytes) == 0 && !(m_EndsAfter && last)) {
+      WriteDimSwitch();
+    }
+  }
+
+  /**
+   * @brief Writes what `NdI860::MarkDualInstruction()` does for a cycle's low instruction.
+   * @param mark What the cycle does for it.
+   */
+  void WriteDualMark(DualMark mark) {
+    switch (mark) {
+      case DualMark::kNone:
+        break;
+      case DualMark::kDualBit:
+        m_Code->MoveConstant32(kFirst, 1);
+        m_Code->StoreByte(kFirst, kFields, m_Layout.dim_op);
+        break;
+      case DualMark::kDualNop:
+        m_Code->LoadByte(kFirst, kFields, m_Layout.dim);
+        m_Code->CompareImmediate32(kFirst, 0);
+        m_Code->SetIf32(kFirst, A64Condition::kNotEqual);
+        m_Code->StoreByte(kFirst, kFields, m_Layout.dim_op);
+        break;
+    }
+  }
+
+  /**
+   * @brief Writes what `NdI860::DimSwitch()` does at a pair boundary: nothing where the mode is off and nothing asked
+   *        for it, and otherwise the mode moved on by whether an instruction asked, one step up to `DualMode::Full` or
+   *        one step down to `DualMode::None`, and the request cleared.
+   */
+  void WriteDimSwitch() {
+    const A64Label done = m_Code->NewLabel();
+    const A64Label asked = m_Code->NewLabel();
+    const A64Label store = m_Code->NewLabel();
+    m_Code->LoadByte(kFirst, kFields, m_Layout.dim);
+    m_Code->LoadByte(kSecond, kFields, m_Layout.dim_op);
+    m_Code->Or32(kResult, kFirst, kSecond);
+    m_Code->BranchIfZero64(kResult, done);
+    m_Code->CompareImmediate32(kFirst, 0);
+    m_Code->SetIf32(kResult, A64Condition::kNotEqual);
+    m_Code->BranchIfNotZero32(kSecond, asked);
+    // Nothing asked: `Full` becomes `Temp` and `Temp` becomes `None`.
+    m_Code->Subtract32(kResult, kFirst, kResult);
+    m_Code->Branch(store);
+    // Asked, with `w10` at `1`: `None` becomes `Temp`, and `Temp` and `Full` become `Full`.
+    m_Code->Bind(asked);
+    m_Code->AddShifted32(kResult, kResult, kSecond, 0);
+    m_Code->Bind(store);
+    m_Code->StoreByte(kResult, kFields, m_Layout.dim);
+    m_Code->StoreByte(kA64Zero, kFields, m_Layout.dim_op);
+    m_Code->Bind(done);
   }
 
   /**
@@ -578,11 +708,30 @@ private:
   }
 
   /**
+   * @brief Writes the new PSR.CC in `w13` into the PSR, as `NdI860::SetConditionCode()` does.
+   * @param after_compare Whether a compare in the dual-instruction mode may have run before in the pair, so that PSR.CC
+   *        is written only where `m_DimCcValid` is clear. The look uses `w9`.
+   */
+  void WriteConditionCode(bool after_compare) {
+    if (!after_compare) {
+      WriteControlBit(m_Layout.psr, kCcBit, kPsrCcBit);
+      return;
+    }
+    const A64Label kept = m_Code->NewLabel();
+    m_Code->LoadByte(kFirst, kFields, m_Layout.dim_cc_valid);
+    m_Code->BranchIfNotZero32(kFirst, kept);
+    WriteControlBit(m_Layout.psr, kCcBit, kPsrCcBit);
+    m_Code->Bind(kept);
+  }
+
+  /**
    * @brief Writes an integer instruction out, as its handler executes it: the sources, the result, PSR.CC and EPSR.OF
    *        where it sets them, and the destination unless it is `r0`.
    * @param word The instruction, one `TreatmentOf()` calls `Treatment::kInline`.
+   * @param after_compare Whether a compare in the dual-instruction mode may have run before it in its pair, so that
+   *        PSR.CC is left as the compare set it where `m_DimCcValid` is set (`NdI860::SetConditionCode()`).
    */
-  void WriteArithmetic(std::uint32_t word) {
+  void WriteArithmetic(std::uint32_t word, bool after_compare) {
     const std::uint32_t opcode = (word >> kOpcodeShift) & kOpcodeMask;
     const std::uint32_t immediate = word & kImmediateMask;
     m_Code->LoadWord(kSecond, kFields, RegisterOffset(word, kSource2Shift));
@@ -612,7 +761,7 @@ private:
         // CC and OF are both the carry out of bit 31.
         m_Code->AddSetFlags32(kResult, kFirst, kSecond);
         m_Code->SetIf32(kCcBit, A64Condition::kHigherOrSame);
-        WriteControlBit(m_Layout.psr, kCcBit, kPsrCcBit);
+        WriteConditionCode(after_compare);
         WriteControlBit(m_Layout.epsr, kCcBit, kEpsrOfBit);
         break;
       case kOpSubtractUnsigned:
@@ -621,7 +770,7 @@ private:
         m_Code->SubtractSetFlags32(kResult, kFirst, kSecond);
         m_Code->SetIf32(kCcBit, A64Condition::kHigherOrSame);
         m_Code->SetIf32(kOfBit, A64Condition::kLower);
-        WriteControlBit(m_Layout.psr, kCcBit, kPsrCcBit);
+        WriteConditionCode(after_compare);
         WriteControlBit(m_Layout.epsr, kOfBit, kEpsrOfBit);
         break;
       case kOpSubtractSigned:
@@ -630,7 +779,7 @@ private:
         m_Code->SubtractSetFlags32(kResult, kFirst, kSecond);
         m_Code->SetIf32(kCcBit, A64Condition::kLess);
         m_Code->SetIf32(kOfBit, A64Condition::kOverflow);
-        WriteControlBit(m_Layout.psr, kCcBit, kPsrCcBit);
+        WriteConditionCode(after_compare);
         WriteControlBit(m_Layout.epsr, kOfBit, kEpsrOfBit);
         break;
       case kOpShiftLeft:
@@ -642,13 +791,13 @@ private:
       case kOpAndConst:
         m_Code->AndSetFlags32(kResult, kFirst, kSecond);
         m_Code->SetIf32(kCcBit, A64Condition::kEqual);
-        WriteControlBit(m_Layout.psr, kCcBit, kPsrCcBit);
+        WriteConditionCode(after_compare);
         break;
       default:
         m_Code->Or32(kResult, kFirst, kSecond);
         m_Code->CompareImmediate32(kResult, 0);
         m_Code->SetIf32(kCcBit, A64Condition::kEqual);
-        WriteControlBit(m_Layout.psr, kCcBit, kPsrCcBit);
+        WriteConditionCode(after_compare);
         break;
     }
     const std::uint32_t destination = RegisterOffset(word, kDestinationShift);
@@ -663,9 +812,13 @@ private:
    * @param slot The branch, one `TreatmentOf()` calls `Treatment::kBranch`.
    * @param finishes Whether its cycle is the last of a block that ends after it (`m_EndsAfter`). Taken, such a branch
    *        leaves the block as the fall-through path does (`Finish()`), as the other instruction of its cycle may have
-   *        set PSR.KNF or PSR.IM, which `NdI860::RunToBatchEnd()` looks at before a block.
+   *        set PSR.KNF or PSR.IM, which `NdI860::RunToBatchEnd()` looks at before a block. Otherwise, in a block that
+   *        follows the dual-instruction mode, a taken branch to a pair's low slot moves the mode on first
+   *        (`WriteDimSwitch()`), as the cycle ends at a pair boundary.
+   * @param after_compare Whether a compare in the dual-instruction mode may have run before it in its pair, so that
+   *        `bc` and `bnc` decide by the condition code the compare kept (`m_DimCc`) where `m_DimCcValid` is set.
    */
-  void WriteBranch(const Slot &slot, bool finishes) {
+  void WriteBranch(const Slot &slot, bool finishes, bool after_compare) {
     const std::uint32_t opcode = (slot.word >> kOpcodeShift) & kOpcodeMask;
     const std::uint32_t target = BranchTarget(slot.pc, slot.word);
     A64Label taken = finishes ? FinishAt(target) : ExitTo(target);
@@ -675,13 +828,36 @@ private:
         break;
       }
     }
+    if (m_Dual && !finishes && (target & kInstructionBytes) == 0) {
+      const A64Label stub = m_Code->NewLabel();
+      m_Lists->switches.emplace_back(stub, taken);
+      taken = stub;
+    }
     switch (opcode) {
       case kOpBranchCc:
-      case kOpBranchNotCc:
+      case kOpBranchNotCc: {
+        const A64Label decided = m_Code->NewLabel();
+        const A64Label kept = m_Code->NewLabel();
+        if (after_compare) {
+          m_Code->LoadByte(kFirst, kFields, m_Layout.dim_cc_valid);
+          m_Code->BranchIfNotZero32(kFirst, kept);
+        }
         m_Code->LoadWord(kControl, kFields, m_Layout.psr);
         m_Code->TestBit32(kControl, kPsrCcBit);
         m_Code->BranchIf(opcode == kOpBranchCc ? A64Condition::kNotEqual : A64Condition::kEqual, taken);
+        if (after_compare) {
+          m_Code->Branch(decided);
+          m_Code->Bind(kept);
+          m_Code->LoadByte(kFirst, kFields, m_Layout.dim_cc);
+          if (opcode == kOpBranchCc) {
+            m_Code->BranchIfNotZero32(kFirst, taken);
+          } else {
+            m_Code->BranchIfZero64(kFirst, taken);
+          }
+        }
+        m_Code->Bind(decided);
         break;
+      }
       default: {
         m_Code->LoadWord(kSecond, kFields, RegisterOffset(slot.word, kSource2Shift));
         if (opcode == kOpBranchNotEqualConst || opcode == kOpBranchEqualConst) {
@@ -818,8 +994,9 @@ private:
    *        first, the cycle ended in `NdI860::TranslatedCycleEnds()` where the handler set a trap or the PC, and the
    *        flow flags cleared otherwise.
    * @param slot The instruction.
+   * @param start The address its cycle began at (`NdI860::TranslatedCycleEnds()`).
    */
-  void WriteCall(const Slot &slot) {
+  void WriteCall(const Slot &slot, std::uint32_t start) {
     Flush();
     StorePc(slot.pc);
     m_Code->MoveRegister64(kArgument0, kCore);
@@ -829,7 +1006,7 @@ private:
     m_Code->LoadWord(kFirst, kFields, m_Layout.pending_trap);
     m_Code->LoadWord(kSecond, kFields, m_Layout.pc_updated);
     m_Code->Or32(kFirst, kFirst, kSecond);
-    m_Code->BranchIfNotZero32(kFirst, EndAt(slot.pc));
+    m_Code->BranchIfNotZero32(kFirst, EndAt(slot.pc, start));
     m_Code->StoreWord(kA64Zero, kFields, m_Layout.exiting_readmem);
     m_Code->StoreWord(kA64Zero, kFields, m_Layout.exiting_ifetch);
     m_Code->StoreWord(kA64Zero, kRaisedFaults, 0);
@@ -841,7 +1018,9 @@ private:
   std::uintptr_t m_CycleEnds = 0;                            ///< The address of `NdI860::TranslatedCycleEnds()`; the constructor sets it.
   const std::vector<Cycle> *m_Cycles = nullptr;              ///< The block's cycles; the constructor sets it, never `nullptr` after.
   bool m_EndsAfter = false;                                  ///< Whether the last cycle ends the block through a handler; the constructor sets it.
-  bool m_Calls = false;                                      ///< Whether any cycle calls a handler, and so must look whether the blocks were dropped; `false` until `Write()` finds one.
+  bool m_Dual = false;                                       ///< Whether the code follows the dual-instruction mode (`I860Translator::Block::dual`); the constructor sets it.
+  bool m_Compares = false;                                   ///< Whether the code follows the mode and a cycle holds a compare, so each cycle clears `m_DimCcValid` as it begins; `false` until `Write()` finds one.
+  bool m_Calls = false;                                     ///< Whether any cycle calls a handler, and so must look whether the blocks were dropped; `false` until `Write()` finds one.
   A64Label m_Epilogue;                                       ///< The epilogue's label.
 };
 
@@ -878,6 +1057,10 @@ bool I860Translator::Run(NdI860 &core, std::size_t index) {
       m_Heat.at(key) = kNeverTranslated;
       return false;
     }
+  }
+  // A block of plain pairs alone leaves the mode as it is, so it runs only while the mode is off and nothing asks for it.
+  if (!m_Blocks.at(key).dual && (core.m_Dim != DualMode::None || core.m_DimOp)) {
+    return false;
   }
   const std::size_t before = core.m_PairsRecorded;
   const Context context{
@@ -960,6 +1143,9 @@ bool I860Translator::Translate(NdI860 &core, std::size_t key) {
       .pc_updated = offset(&core.m_pc_updated, kLargestWordOffset),
       .pending_trap = offset(&core.m_pending_trap, kLargestWordOffset),
       .dim_cc_valid = offset(&core.m_DimCcValid, kLargestByteOffset),
+      .dim_cc = offset(&core.m_DimCc, kLargestByteOffset),
+      .dim = offset(&core.m_Dim, kLargestByteOffset),
+      .dim_op = offset(&core.m_DimOp, kLargestByteOffset),
       .effects = double_offset(&core.m_Effects),
       .batch_start = double_offset(&core.m_BatchStartEffects),
       .batch_end = double_offset(&core.m_BatchEnd),
@@ -977,20 +1163,31 @@ bool I860Translator::Translate(NdI860 &core, std::size_t key) {
     return false;
   }
 
-  // The cycles along the fall-through path, each a plain pair the cache holds.
+  // The cycles along the fall-through path, each a plain or dual pair the cache holds. A block translated while the
+  // dual-instruction mode is on or asked for follows it, as does one that holds a dual pair.
   std::vector<Cycle> &cycles = m_Workspace->cycles;
   cycles.clear();
   bool ends_after = false;
+  bool dual = core.m_Dim != DualMode::None || core.m_DimOp;
   std::uint32_t pc = core.m_pc;
   while (cycles.size() < kMostBlockCycles && !ends_after) {
     const std::uint32_t vaddr = pc & ~kPairAlignment;
     const std::size_t index = NdI860::InstructionCacheIndex(vaddr);
     const NdI860::DecodedPair &decoded = core.m_DecodedPairs.at(index);
-    if (core.m_InstructionCacheAddress.at(index) != vaddr || decoded.kind != NdI860::PairKind::kPlain) {
+    if (core.m_InstructionCacheAddress.at(index) != vaddr || decoded.kind == NdI860::PairKind::kGeneral) {
       break;
     }
     const std::uint64_t pair = core.m_InstructionCache.at(index);
     Cycle cycle{.start = pc, .low = static_cast<std::uint32_t>(pair), .high = static_cast<std::uint32_t>(pair >> kWordBits), .index = index, .next = vaddr + kPairBytes};
+    if (decoded.kind == NdI860::PairKind::kDual) {
+      dual = true;
+      // `StepPair<true>()` marks the low instruction of a dual pair where the cycle begins there.
+      if ((pc & kInstructionBytes) == 0 && cycle.low == NdI860::kDualNop) {
+        cycle.mark = DualMark::kDualNop;
+      } else if ((pc & kInstructionBytes) == 0 && NdI860::HasDualBit(cycle.low)) {
+        cycle.mark = DualMark::kDualBit;
+      }
+    }
     const std::array<Slot, 2> pair_slots{
         Slot{.pc = vaddr, .word = cycle.low, .handler = reinterpret_cast<std::uintptr_t>(decoded.low)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the code calls the handler at its address.
         Slot{.pc = vaddr + kInstructionBytes, .word = cycle.high, .handler = reinterpret_cast<std::uintptr_t>(decoded.high)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
@@ -1022,12 +1219,12 @@ bool I860Translator::Translate(NdI860 &core, std::size_t key) {
   for (int attempt = 0; attempt < 2; ++attempt) {
     std::uint32_t *first = m_Memory.Words() + m_Used;  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): `m_Used` is within the capacity.
     code.Restart(first, m_Memory.Capacity() - m_Used);
-    BlockWriter(code, m_Workspace->lists, layout, cycle_ends, cycles, ends_after).Write();
+    BlockWriter(code, m_Workspace->lists, layout, cycle_ends, cycles, ends_after, dual).Write();
     if (!code.Overflowed()) {
       m_Memory.Written(first, code.Size());
       // A block the entry still has, for a PC it no longer begins at, gives its entries up first.
       DropBlock(key);
-      m_Blocks.at(key) = Block{.pc = cycles.front().start, .code = first + kPaddingWords, .entries = entries};  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): the padding is part of the block.
+      m_Blocks.at(key) = Block{.pc = cycles.front().start, .code = first + kPaddingWords, .entries = entries, .dual = dual};  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): the padding is part of the block.
       m_Used += code.Size();
       for (std::size_t entry = 0; entry < entries; ++entry) {
         ++m_Covers.at((cycles.front().index + entry) % kCacheEntries);

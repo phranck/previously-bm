@@ -4874,12 +4874,15 @@ inline void NdI860::EndCycle ()
 		DimSwitch ();
 }
 
-void NdI860::TranslatedCycleEnds (NdI860 &core, uint32_t savepc, bool high)
+void NdI860::TranslatedCycleEnds (NdI860 &core, uint32_t savepc, uint32_t start)
 {
 	if (core.m_pending_trap)
 	{
-		core.HandleTrap (savepc);
-		if (high && core.m_Dim != DualMode::None)
+		/* In the dual-instruction mode a trap in a pair's high instruction
+		   saves the address the cycle began at, as StepPair() keeps it.  */
+		const bool dual_high = (savepc & 4) != 0 && core.m_Dim != DualMode::None;
+		core.HandleTrap (dual_high ? start : savepc);
+		if (dual_high)
 			core.m_FpOpSkipped = false;
 	}
 	core.EndCycle ();
@@ -4992,11 +4995,10 @@ void NdI860::RunToBatchEnd ()
 		if (m_UseDecodedPairs && m_InstructionCacheAddress[index] == vaddr && kind != PairKind::kGeneral
 			&& !GET_PSR_KNF () && !(interrupt && GET_PSR_IM ()))
 		{
-			/* A translated block runs as many plain cycles outside the
-			   dual-instruction mode as it can, and none where there is no
-			   block yet.  */
-			if (!(m_UseTranslation && kind == PairKind::kPlain && m_Dim == DualMode::None && !m_DimOp
-				  && m_Translator->Run (*this, index)))
+			/* A translated block runs as many plain and dual cycles as it
+			   can, and none where there is no block yet or the block holds
+			   only plain pairs while the dual-instruction mode is on.  */
+			if (!(m_UseTranslation && m_Translator->Run (*this, index)))
 				StepPair<true> (index);
 			if (interrupt)
 				TakeExternalInterrupt ();

@@ -20,6 +20,24 @@ FIRMWARE = {"kernel": {"hdmi_displays": [0], "picture": {"port": None, "width": 
             "previous": {"screen": "workspace"}}
 # A state of a start without a display, the picture going nowhere.
 HEADLESS = {"kernel": {"hdmi_displays": [], "picture": None}, "previous": {"screen": "other"}}
+# A cube with its second display, both displays plugged in again, the picture
+# kept on HDMI1 and the second display back on HDMI0, as the plan puts them.
+CUBE_BACK = {"kernel": {"hdmi_displays": [0, 1],
+                        "picture": {"port": 1, "width": 1024, "height": 768, "second": 0}},
+             "previous": {"screen": "workspace"}}
+# The same with the second display shown on no port, as next5 had it on
+# 2026-12-05 (#754).
+CUBE_SECOND_LOST = {"kernel": {"hdmi_displays": [0, 1],
+                               "picture": {"port": 1, "width": 1024, "height": 768, "second": None}},
+                    "previous": {"screen": "workspace"}}
+# A cube with only HDMI1 plugged in: the second display has no port to go to.
+CUBE_ONE_DISPLAY = {"kernel": {"hdmi_displays": [1],
+                               "picture": {"port": 1, "width": 1024, "height": 768, "second": None}},
+                    "previous": {"screen": "workspace"}}
+# A cube whose second display stays on HDMI0 after its cable is out.
+CUBE_SECOND_ON_PULLED = {"kernel": {"hdmi_displays": [1],
+                                    "picture": {"port": 1, "width": 1024, "height": 768, "second": 0}},
+                         "previous": {"screen": "workspace"}}
 # Lines of a kernel's log since its start, two of them about the displays.
 LOG = ("00:00:01.00 prvsly: Previously 1.0\n"
        "00:00:02.00 kms: HDMI0, HVS channel 1, 1920x1080\n"
@@ -40,10 +58,21 @@ class StateTest(unittest.TestCase):
         self.assertIsNone(display_plug.picture_port(HEADLESS))
 
     def test_takes_only_the_workspace_on_a_plugged_port(self):
-        self.assertTrue(display_plug.shown_on_plugged_port(ON_HDMI0))
-        self.assertFalse(display_plug.shown_on_plugged_port(PULLED))
-        self.assertFalse(display_plug.shown_on_plugged_port(FIRMWARE))
-        self.assertFalse(display_plug.shown_on_plugged_port(HEADLESS))
+        self.assertTrue(display_plug.shown_as_planned(ON_HDMI0))
+        self.assertFalse(display_plug.shown_as_planned(PULLED))
+        self.assertFalse(display_plug.shown_as_planned(FIRMWARE))
+        self.assertFalse(display_plug.shown_as_planned(HEADLESS))
+
+    def test_plans_the_second_display_on_the_other_plugged_port(self):
+        self.assertEqual(display_plug.planned_second_port(1, [0, 1]), 0)
+        self.assertEqual(display_plug.planned_second_port(0, [0, 1]), 1)
+        self.assertIsNone(display_plug.planned_second_port(1, [1]))
+
+    def test_takes_a_cube_only_with_its_second_display_where_planned(self):
+        self.assertTrue(display_plug.shown_as_planned(CUBE_BACK))
+        self.assertFalse(display_plug.shown_as_planned(CUBE_SECOND_LOST))
+        self.assertTrue(display_plug.shown_as_planned(CUBE_ONE_DISPLAY))
+        self.assertFalse(display_plug.shown_as_planned(CUBE_SECOND_ON_PULLED))
 
     def test_sees_the_first_pull(self):
         self.assertFalse(display_plug.pulled([0])(ON_HDMI0))

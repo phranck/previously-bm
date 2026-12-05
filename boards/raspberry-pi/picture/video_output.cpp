@@ -131,10 +131,13 @@ std::optional<unsigned> Pi4Video::ConsolePort() const {
 prvsly::ShownPicture Pi4Video::Shown() const {
   if (m_Kms) {
     const kms::Size size = m_Kms->Size();
+    const std::optional<unsigned> second = m_Second.Port();
     return {.width = static_cast<std::uint16_t>(size.width),
             .height = static_cast<std::uint16_t>(size.height),
             .port = static_cast<std::uint8_t>(m_Kms->Port()),
-            .sent = true};
+            .sent = true,
+            .second_port = second ? static_cast<std::uint8_t>(*second) : prvsly::kFirmwarePort,
+            .second_open = m_Second.Opened()};
   }
   if (m_bHaveFramebuffer) {
     return {.width = static_cast<std::uint16_t>(m_Display.width),

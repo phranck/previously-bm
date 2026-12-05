@@ -247,11 +247,25 @@ void WriteNetwork(json::Writer &body, const std::optional<machine::SpeedReading>
 }
 
 /**
+ * @brief Writes an HDMI port, or `null` for none.
+ * @param body The writer after a key.
+ * @param port The port, `0` or `1`, or `kFirmwarePort` for none.
+ */
+void WritePort(json::Writer &body, std::uint8_t port) {
+  if (port == kFirmwarePort) {
+    body.Null();
+  } else {
+    body.Integer(port);
+  }
+}
+
+/**
  * @brief Writes where the machine sends the NeXT's picture as `{"port":P,"width":W,"height":H}`, or `null` while it
  *        sends it nowhere.
  *
  * `P` is the HDMI port the kernel's display driver sends it to, `0` or `1`, and `null` in the firmware's framebuffer,
- * whose port the firmware chooses; `W` by `H` is the mode's size.
+ * whose port the firmware chooses; `W` by `H` is the mode's size. While the emulator has the cube's second display
+ * open, `"second":S` follows, `S` the HDMI port it is shown on or `null` while it is shown on none.
  *
  * @param body The writer after a key.
  * @param picture The picture (`MachineFacts::picture`).
@@ -263,15 +277,15 @@ void WritePicture(json::Writer &body, const ShownPicture &picture) {
   }
   body.BeginObject();
   body.Key("port");
-  if (picture.port == kFirmwarePort) {
-    body.Null();
-  } else {
-    body.Integer(picture.port);
-  }
+  WritePort(body, picture.port);
   body.Key("width");
   body.Integer(picture.width);
   body.Key("height");
   body.Integer(picture.height);
+  if (picture.second_open) {
+    body.Key("second");
+    WritePort(body, picture.second_port);
+  }
   body.EndObject();
 }
 

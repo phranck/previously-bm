@@ -127,6 +127,12 @@ class DescribeTest(unittest.TestCase):
         self.assertIn(" picture=firmware:1920x1080 ", events.describe("state", firmware))
         self.assertIn(" picture=null ", events.describe("state", {"kernel": {"picture": None}}))
 
+    def test_names_the_second_displays_port(self):
+        shown = {"kernel": {"picture": {"port": 1, "width": 1024, "height": 768, "second": 0}}}
+        self.assertIn(" picture=HDMI1:1024x768,second=HDMI0 ", events.describe("state", shown))
+        nowhere = {"kernel": {"picture": {"port": 1, "width": 1024, "height": 768, "second": None}}}
+        self.assertIn(" picture=HDMI1:1024x768,second=none ", events.describe("state", nowhere))
+
     def test_names_an_i860_without_a_fault(self):
         self.assertTrue(events.describe("state", {"dimension": QUIET_BOARD}).endswith(" i860_halted=false i860_faults=none i860_last=none"))
 

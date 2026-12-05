@@ -5,7 +5,8 @@ The admin streams it at GET /api/test/events (interface/admin-utcp/state_stream.
 as Server-Sent Events: one event of kind state at once, and one more whenever
 the state changes. A state names the kernel's commit, test_build, boot and
 hdmi_displays, the numbers of the HDMI ports a display is plugged into,
-and picture, the HDMI port the picture goes to and its mode's size,
+and picture, the HDMI port the picture goes to and its mode's size, with
+the port of the cube's second display while it is open,
 Previous's running, ready, starts, pending_requests, dialog and screen, what
 NeXTSTEP shows (testloop.SCREEN_MEMBER: workspace, power_panel or other),
 without the clocks, whether the F12 menu shows (MENU_MEMBER), and the
@@ -22,7 +23,9 @@ learns of each change as it happens:
 
 The picture is HDMI and its port, a colon and the mode's size, firmware in
 place of the port in the firmware's framebuffer, whose port the firmware
-chooses, and null while the picture goes nowhere.
+chooses, and null while the picture goes nowhere. While the cube's second
+display is open, a comma follows with second=HDMI and its port, or
+second=none while it is shown on no port, as in picture=HDMI1:1024x768,second=HDMI0.
 
 The i860's faults are the kinds with a count above 0, or none, and its last
 fault is none before the first. Without a board the line ends in
@@ -106,15 +109,21 @@ LINE_MEMBERS = (("previous", "running", "running"), ("previous", "dialog", "dial
 # The member of the kernel's object that names where the picture goes,
 # {"port":P,"width":W,"height":H} or null (WritePicture() in
 # interface/admin-utcp/system_state.cpp), its members, and its name on a line,
-# which names it after LINE_MEMBERS.
+# which names it after LINE_MEMBERS. SECOND_MEMBER, the port of the cube's
+# second display or null, is there only while the emulator has it open.
 PICTURE_MEMBER = "picture"
 PORT_MEMBER = "port"
 WIDTH_MEMBER = "width"
 HEIGHT_MEMBER = "height"
+SECOND_MEMBER = "second"
 # How a line writes a picture on an HDMI port, and one in the firmware's
 # framebuffer, whose port is null.
 PICTURE_FORMAT = "HDMI%d:%dx%d"
 FIRMWARE_PICTURE_FORMAT = "firmware:%dx%d"
+# How a line adds the cube's second display on an HDMI port, and one shown on
+# no port.
+SECOND_FORMAT = ",second=HDMI%d"
+SECOND_NOWHERE = ",second=none"
 # The member of a state that says whether the F12 menu shows, true or false, at
 # the state's top level (WriteRunStateWithoutClocks() in
 # interface/admin-utcp/system_state.hpp), and its name on a line, which names
@@ -324,12 +333,18 @@ def word(value):
 def picture_word(picture):
     """How a line names PICTURE, the kernel's PICTURE_MEMBER: PICTURE_FORMAT
     with its port and size, FIRMWARE_PICTURE_FORMAT with its size where its
-    port is null, and null where it is null or missing."""
+    port is null, and null where it is null or missing. Where it has
+    SECOND_MEMBER, SECOND_FORMAT with its port follows, or SECOND_NOWHERE
+    where it is null."""
     if not isinstance(picture, dict):
         return word(None)
     size = (picture.get(WIDTH_MEMBER), picture.get(HEIGHT_MEMBER))
     port = picture.get(PORT_MEMBER)
-    return FIRMWARE_PICTURE_FORMAT % size if port is None else PICTURE_FORMAT % ((port,) + size)
+    text = FIRMWARE_PICTURE_FORMAT % size if port is None else PICTURE_FORMAT % ((port,) + size)
+    if SECOND_MEMBER in picture:
+        second = picture[SECOND_MEMBER]
+        text += SECOND_NOWHERE if second is None else SECOND_FORMAT % second
+    return text
 
 
 def dimension_words(board):

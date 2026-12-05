@@ -26,12 +26,20 @@ constexpr std::size_t kBufferAlignBytes = 4096;
 /// least `1`.
 constexpr unsigned kAddressDigits = 1;
 
-/// How the board's HVS reads the pictures' memory, from the first output
-/// whose firmware's plane told it (`prvsly::LearnReach()`); `std::nullopt`
-/// until one did. One HVS serves both outputs, so every `Display` shares it.
-/// Displays attach one at a time: on core 0 at start up (`Pi4Video::Initialize()`),
-/// then on core 1 (`Pi4Video::TakeDisplays()`).
-std::optional<prvsly::HvsReach> g_BoardReach;
+/**
+ * @brief How the board's HVS reads the pictures' memory, from the first
+ *        output whose firmware's plane told it (`prvsly::LearnReach()`).
+ *
+ * One HVS serves both outputs, so every `Display` shares it. Displays attach
+ * one at a time: on core 0 at start up (`Pi4Video::Initialize()`), then on
+ * core 1 (`Pi4Video::TakeDisplays()`).
+ *
+ * @return The board's reach; `std::nullopt` until an output told it.
+ */
+std::optional<prvsly::HvsReach> &BoardReach() {
+  static std::optional<prvsly::HvsReach> reach;
+  return reach;
+}
 
 }  // namespace
 
@@ -40,7 +48,7 @@ void Display::Attached() {
   const std::span<std::uint32_t> framebuffer = Framebuffer();
   const std::uint64_t firmware = hvs.FirmwareAddress();
   const std::uint64_t arm = framebuffer.empty() ? 0 : ArmAddress(framebuffer.data());
-  m_Reach = prvsly::LearnReach(g_BoardReach, {.plane_address = firmware,
+  m_Reach = prvsly::LearnReach(BoardReach(), {.plane_address = firmware,
                                               .framebuffer_address = arm,
                                               .pitches_agree = hvs.FirmwarePitch() == FramebufferPitch()});
   m_bAttachedOnce = true;

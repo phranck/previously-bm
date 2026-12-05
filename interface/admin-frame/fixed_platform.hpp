@@ -77,10 +77,17 @@ public:
   /**
    * @brief What the machine says about itself.
    * @return `kModel`, `kCommit`, `kUptimeSeconds`, a test build, the boot `SetBoot()` set, `kBoot` by default, and
-   *         the HDMI ports `SetHdmiDisplays()` set, none by default.
+   *         the HDMI ports `SetHdmiDisplays()` set, none by default, and the picture `SetPicture()` set, none sent by
+   *         default.
    */
   [[nodiscard]] MachineFacts Facts() const override {
-    return {.model = kModel, .commit = kCommit, .uptime_seconds = kUptimeSeconds, .test_build = true, .boot = m_Boot, .hdmi_displays = m_HdmiDisplays};
+    return {.model = kModel,
+            .commit = kCommit,
+            .uptime_seconds = kUptimeSeconds,
+            .test_build = true,
+            .boot = m_Boot,
+            .hdmi_displays = m_HdmiDisplays,
+            .picture = m_Picture};
   }
 
   /**
@@ -94,6 +101,12 @@ public:
    * @param ports A bit for each port, as `MachineFacts::hdmi_displays` has them; `0`, none, by default.
    */
   void SetHdmiDisplays(std::uint8_t ports) { m_HdmiDisplays = ports; }
+
+  /**
+   * @brief Sets where the picture goes, as a display taken or a mode set changes it.
+   * @param picture Its port and mode's size, as `MachineFacts::picture` has them; none sent by default.
+   */
+  void SetPicture(const ShownPicture &picture) { m_Picture = picture; }
 
   /**
    * @brief Records the request; nothing goes down.
@@ -139,6 +152,7 @@ private:
   std::string_view m_Hostname = "next5";    ///< The hostname.
   std::string_view m_Boot = kBoot;          ///< The name of the start; `kBoot` by default.
   std::uint8_t m_HdmiDisplays = 0;          ///< The HDMI ports with a display, a bit each; `0`, none, by default.
+  ShownPicture m_Picture{};                 ///< Where the picture goes; none sent by default.
   bool m_bConfigReadable = true;            ///< Whether the configuration reads; `true` by default.
   RandomMode m_Mode = RandomMode::kWorking; ///< How the randomness behaves; `kWorking` by default.
   std::uint64_t m_nState = 1;               ///< The generator's state; `1` at the start.

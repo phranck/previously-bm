@@ -115,7 +115,10 @@ void WriteSystemState(json::Writer &body, const SystemState &state);
  * The object holds `kernel` with `commit`, `test_build`, `boot` and
  * `hdmi_displays`, the numbers of the HDMI ports a display is plugged into in
  * ascending order, `[]` without one, so plugging a display in or out is an
- * event, `previous` with `running`, `ready`, `starts`, `pending_requests`,
+ * event, and `picture`, `{"port":P,"width":W,"height":H}` with the HDMI port
+ * the kernel sends the NeXT's picture to and its mode's size, `P` `null` in
+ * the firmware's framebuffer, or `null` while the picture goes nowhere, so a
+ * picture that moves or changes its mode is an event, `previous` with `running`, `ready`, `starts`, `pending_requests`,
  * `dialog` and `screen`, and `dimension`, each written as `WriteSystemState()`
  * writes it. `screen` is `workspace` while NeXTSTEP shows its Workspace, `power_panel`
  * while it shows its Power panel and `other` otherwise (`next::ScreenName()`),

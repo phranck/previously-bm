@@ -1089,22 +1089,55 @@ void TestHdmiDisplays() {
   Check(prvsly::admin::ReadSystemState(rig.platform, rig.emulator).run.facts.hdmi_displays == 0, kName, "a machine without a display has none");
   rig.Open();
   const std::string first = rig.Next();
-  Check(first.find(R"("boot":"00112233445566778899aabbccddeeff","hdmi_displays":[]})") != std::string::npos, kStreamName,
+  Check(first.find(R"("boot":"00112233445566778899aabbccddeeff","hdmi_displays":[],"picture":null})") != std::string::npos, kStreamName,
         "without a display the kernel's ports are an empty list, after its start");
   rig.platform.SetHdmiDisplays(kHdmi1);
-  Check(rig.NextLook().find(R"("hdmi_displays":[1]})") != std::string::npos && rig.NextLook().empty(), kStreamName,
+  Check(rig.NextLook().find(R"("hdmi_displays":[1],"picture":null})") != std::string::npos && rig.NextLook().empty(), kStreamName,
         "a display plugged into HDMI1 is one event that names the port");
   rig.platform.SetHdmiDisplays(kBoth);
-  Check(rig.NextLook().find(R"("hdmi_displays":[0,1]})") != std::string::npos, kStreamName, "two displays name both ports, in order");
+  Check(rig.NextLook().find(R"("hdmi_displays":[0,1],"picture":null})") != std::string::npos, kStreamName, "two displays name both ports, in order");
   rig.platform.SetHdmiDisplays(0);
-  Check(rig.NextLook().find(R"("hdmi_displays":[]})") != std::string::npos && rig.NextLook().empty(), kStreamName,
+  Check(rig.NextLook().find(R"("hdmi_displays":[],"picture":null})") != std::string::npos && rig.NextLook().empty(), kStreamName,
         "and both unplugged are one event again");
   std::array<char, prvsly::admin::kJsonBodyRoomStart> room{};
   prvsly::json::Writer body(room);
   rig.platform.SetHdmiDisplays(kHdmi1);
   prvsly::admin::WriteSystemState(body, prvsly::admin::ReadSystemState(rig.platform, rig.emulator));
-  Check(std::string_view(body.Written()).find(R"("hdmi_displays":[1],"secondary_core_scheduler_calls":)") != std::string::npos, kName,
+  Check(std::string_view(body.Written()).find(R"("hdmi_displays":[1],"picture":null,"secondary_core_scheduler_calls":)") != std::string::npos, kName,
         "the system state names them in its kernel object");
+}
+
+/** @brief The state and its events name the port and mode the picture goes to, and each change is one event. */
+void TestPicture() {
+  /// The picture on HDMI0 at 2048x1536, as next5's panel shows it.
+  constexpr prvsly::ShownPicture kLargeOnHdmi0{.width = 2048, .height = 1536, .port = 0, .sent = true};
+  /// The picture on HDMI1 at 1024x600, after it moved there with another display's mode.
+  constexpr prvsly::ShownPicture kSmallOnHdmi1{.width = 1024, .height = 600, .port = 1, .sent = true};
+  /// The picture in the firmware's framebuffer at 1920x1080.
+  constexpr prvsly::ShownPicture kFirmware{.width = 1920, .height = 1080, .port = prvsly::kFirmwarePort, .sent = true};
+  StreamRig rig;
+  rig.Open();
+  Check(rig.Next().find(R"("hdmi_displays":[],"picture":null})") != std::string::npos, kStreamName,
+        "a picture sent nowhere is null, after the ports");
+  rig.platform.SetPicture(kLargeOnHdmi0);
+  Check(rig.NextLook().find(R"("picture":{"port":0,"width":2048,"height":1536}})") != std::string::npos && rig.NextLook().empty(),
+        kStreamName, "a picture the kernel sends to HDMI0 is one event that names the port and the mode's size");
+  rig.platform.SetPicture(kSmallOnHdmi1);
+  Check(rig.NextLook().find(R"("picture":{"port":1,"width":1024,"height":600}})") != std::string::npos && rig.NextLook().empty(),
+        kStreamName, "a picture that moves to another port in another mode is one event");
+  rig.platform.SetPicture(kFirmware);
+  Check(rig.NextLook().find(R"("picture":{"port":null,"width":1920,"height":1080}})") != std::string::npos, kStreamName,
+        "the firmware's framebuffer names no port, since the firmware chooses it");
+  rig.platform.SetPicture({});
+  Check(rig.NextLook().find(R"("picture":null})") != std::string::npos && rig.NextLook().empty(), kStreamName,
+        "a picture that goes nowhere again is one event");
+  std::array<char, prvsly::admin::kJsonBodyRoomStart> room{};
+  prvsly::json::Writer body(room);
+  rig.platform.SetPicture(kLargeOnHdmi0);
+  prvsly::admin::WriteSystemState(body, prvsly::admin::ReadSystemState(rig.platform, rig.emulator));
+  Check(std::string_view(body.Written()).find(R"("picture":{"port":0,"width":2048,"height":1536},"secondary_core_scheduler_calls":)") !=
+            std::string::npos,
+        kName, "the system state names it in its kernel object");
 }
 
 /** @brief The state with the longest values there are fits one event. */
@@ -1113,6 +1146,10 @@ void TestTheLongestStateFitsOneEvent() {
   longest.facts.commit = kLongestCommit;
   longest.facts.boot = FixedPlatform::kBoot;
   longest.facts.hdmi_displays = std::numeric_limits<std::uint8_t>::max();
+  longest.facts.picture = {.width = std::numeric_limits<std::uint16_t>::max(),
+                           .height = std::numeric_limits<std::uint16_t>::max(),
+                           .port = 1,
+                           .sent = true};
   longest.previous.starts = std::numeric_limits<std::uint32_t>::max();
   longest.previous.dialog = prvsly::next::Dialog::NoStartDiskOptical;
   longest.previous.screen = prvsly::next::Screen::PowerPanel;
@@ -1124,7 +1161,7 @@ void TestTheLongestStateFitsOneEvent() {
   const std::string text = RunStateText(longest);
   std::array<char, kEventBytesMax> out{};
   Check(!text.empty() && prvsly::http::WriteEvent(prvsly::admin::kEventState, text, out) != 0, kStreamName,
-        "the longest commit, a start's name, every HDMI port a byte can name, the most starts, the longest dialog and screen and an i860 whose every count is the largest the writer's integers hold, "
+        "the longest commit, a start's name, every HDMI port a byte can name, the largest picture, the most starts, the longest dialog and screen and an i860 whose every count is the largest the writer's integers hold, "
         "its last fault the longest kind at the highest address, fit one event, every flag written as `false`, the F12 menu's as well");
 }
 
@@ -1398,6 +1435,7 @@ int main() {
   TestTheClocksAreLeftOut();
   TestSchedulerCallsFromAnotherCore();
   TestHdmiDisplays();
+  TestPicture();
   TestTheLongestStateFitsOneEvent();
   TestEndingGivesThePlaceBack();
   TestAReopenedStreamSendsTheStateAgain();

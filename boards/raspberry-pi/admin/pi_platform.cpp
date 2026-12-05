@@ -10,6 +10,7 @@
 #include "boards/raspberry-pi/circle/headers.hpp"
 #include "boards/raspberry-pi/display/board/plugged_ports.hpp"
 #include "boards/raspberry-pi/network/name.hpp"
+#include "boards/raspberry-pi/picture/published_picture.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
 #include "core/network/qualified_name.hpp"
 #include "core/settings/settings.h"
@@ -85,7 +86,8 @@ admin::MachineFacts PiPlatform::Facts() const {
           .test_build = PRVSLY_TEST_API != 0,
           .boot = m_Boot.View(),
           .secondary_core_scheduler_calls = CScheduler::Get()->GetSecondaryCoreCalls(),
-          .hdmi_displays = HdmiDisplays()};
+          .hdmi_displays = HdmiDisplays(),
+          .picture = PublishedPicture()};
 }
 
 void PiPlatform::Power(admin::PowerAction action) {

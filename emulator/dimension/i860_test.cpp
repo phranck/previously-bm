@@ -3122,8 +3122,8 @@ void TestTranslatedBlocksAfterRefill() {
 constexpr std::uint32_t kKeptLoopCode = kRamCode + 0x800;
 /// The bytes of a loop of `ThreeLoopsProgram()` before its exit: `0x10`.
 constexpr std::uint32_t kLoopBytes = 0x10;
-/// How many times `ThreeLoopsProgram()` runs its three loops: `4`, fewer than `kTranslateAfterCycles`, so the code after
-/// each loop runs on the interpreter and only the loops become blocks.
+/// How many times `ThreeLoopsProgram()` runs its three loops: `4`, fewer than `kTranslateAfterCycles`, so no block begins
+/// in the code after a loop; a loop's block grows into it at the next visit (`TestCutBlockGrows()`).
 constexpr std::uint32_t kLoopVisits = 4;
 /// How many visits `TestSharedEntriesKeepBlocks()` compares with `kLoopVisits`: `7`, still fewer than
 /// `kTranslateAfterCycles`, so only the loops and the spin after the last visit become blocks.
@@ -3196,7 +3196,8 @@ std::unique_ptr<NdI860> ThreeLoopsProgram(Memory &memory, bool translated) {
 
 /**
  * @brief Checks that a refill of instruction cache entries drops only the blocks that cover them: the loop whose entries
- *        nothing refills is translated at its first visit and never again, while the two loops that refill each other's
+ *        nothing refills is translated at its first visit and only once more, as its block grows past the loop at the
+ *        second (`TestCutBlockGrows()`), while the two loops that refill each other's
  *        entries run as the decoded pairs do, after every batch of 1, 7 and 32 cycles.
  */
 void TestRefillDropsOnlyCoveringBlocks() {
@@ -3209,7 +3210,8 @@ void TestRefillDropsOnlyCoveringBlocks() {
     const auto translated = ThreeLoopsProgram(translated_memory, true);
     bool same = true;
     bool left_kept_loop = false;
-    bool translated_again = false;
+    std::uint64_t translated_first = 0;
+    std::uint64_t translated_again = 0;
     for (int number = 0; number * batch < kCycles && same; ++number) {
       const std::uint32_t pc = translated->Pc();
       const std::uint64_t blocks = translated->TranslatedBlocks();
@@ -3219,13 +3221,19 @@ void TestRefillDropsOnlyCoveringBlocks() {
       // With one cycle a call, a block translated in the call begins at the PC it began at.
       const bool in_kept_loop = pc >= kKeptLoopCode && pc < kKeptLoopCode + kLoopBytes;
       left_kept_loop = left_kept_loop || (pc >= kRamCode && pc < kRamCode + kLoopBytes);
-      translated_again = translated_again || (batch == 1 && left_kept_loop && in_kept_loop && translated->TranslatedBlocks() != blocks);
+      if (batch == 1 && in_kept_loop) {
+        (left_kept_loop ? translated_again : translated_first) += translated->TranslatedBlocks() - blocks;
+      }
     }
     const std::string where = "in batches of " + std::to_string(batch);
     Check(same && translated->ReadInteger(9) == kLoopVisits && translated->TranslatedBlocks() > 0, kName,
           ("loops that refill each other's instruction cache entries run as the decoded pairs do, " + where).c_str());
     if (batch == 1) {
-      Check(left_kept_loop && !translated_again, kName, "a refill drops only the blocks that cover the entry, so a loop elsewhere is translated once");
+      // Each block of the loop, cut short before the code after the loop at its first visit, grows once at its second.
+      Check(left_kept_loop && translated_first > 0 && translated_again <= translated_first, kName,
+            ("a refill drops only the blocks that cover the entry, so the blocks of a loop elsewhere are translated once and grow once: " +
+             std::to_string(translated_first) + " translated, " + std::to_string(translated_again) + " again")
+                .c_str());
     }
   }
 }
@@ -3371,6 +3379,72 @@ void TestRefillBackToEarlierPair() {
       Check(same && translated->ReadInteger(9) >= kLeastRounds && translated->ReadInteger(12) > 0 && translated->TranslatedBlocks() > 1, kName,
             ("a refill with a pair the entry held before drops a block of the pair in between, " + where).c_str());
     }
+  }
+}
+
+/// How many rounds of `CutLoopProgram()` `TestCutBlockGrows()` runs: `5`, fewer than `kTranslateAfterCycles`, so no
+/// block begins after the loop unless the loop's block grows.
+constexpr std::uint32_t kCutLoopRounds = 5;
+
+/**
+ * @brief Builds the program `TestCutBlockGrows()` runs and a core to run it, with translated blocks or without.
+ *
+ * The reset vector branches to `kRamCode`, where each round counts in `r5` up to the limit in `r6` through a loop of one
+ * pair, then raises the limit by twelve, counts the round in `r9` and branches back. The loop's block is translated in
+ * the first round, before the pairs after the loop were ever fetched, so it ends where they begin.
+ *
+ * @param memory The memory, empty; the program is written into it.
+ * @param translated Whether plain pairs run as translated blocks (`NdI860::UseTranslation()`).
+ * @return The core, reset, with CS8 off and the program's registers set.
+ */
+std::unique_ptr<NdI860> CutLoopProgram(Memory &memory, bool translated) {
+  /// The limit of the first round: `9`, more than `kTranslateAfterCycles`, so the loop's block is translated in it.
+  constexpr std::uint32_t kFirstLimit = 9;
+  memory.Instruction(kResetPc, BranchIndirect(2));
+  memory.Instruction(kResetPc + 4, kNoOperation);
+  const std::array<std::uint32_t, 8> program{
+      AddImmediate(1, 5, 5),           // 0x00
+      BranchIfNotEqual(5, 6, -2),      // 0x04, to 0x00
+      AddImmediate(12, 6, 6),          // 0x08
+      AddImmediate(1, 9, 9),           // 0x0c, one more round
+      kNoOperation,                    // 0x10
+      kNoOperation,                    // 0x14
+      Branch(-7),                      // 0x18, to 0x00
+      kNoOperation,                    // 0x1c, the delay slot
+  };
+  for (std::size_t index = 0; index < program.size(); ++index) {
+    PutRamInstruction(memory, kRamCode + static_cast<std::uint32_t>(index * 4), program.at(index));
+  }
+  auto core = std::make_unique<NdI860>(memory);
+  core->UseTranslation(translated);
+  core->WriteControl(Control::Dirbase, 0);
+  core->WriteInteger(2, kRamCode);
+  core->WriteInteger(5, 0);
+  core->WriteInteger(6, kFirstLimit);
+  core->WriteInteger(9, 0);
+  return core;
+}
+
+/**
+ * @brief Checks that a block cut short before a pair the cache did not hold grows once the cache holds it: the rounds
+ *        of `CutLoopProgram()` run as the decoded pairs do after every batch of 1, 7 and 32 cycles, and the loop's block
+ *        is translated twice, in the first round and again, past the loop, in the second. A block that kept ending at
+ *        the loop would leave the pairs after it to the interpreter in every round.
+ */
+void TestCutBlockGrows() {
+  for (const int batch : {1, 7, 32}) {
+    Memory reference_memory;
+    Memory translated_memory;
+    const auto reference = CutLoopProgram(reference_memory, false);
+    const auto translated = CutLoopProgram(translated_memory, true);
+    bool same = true;
+    while (same && reference->ReadInteger(9) < kCutLoopRounds) {
+      reference->RunCycles(batch);
+      translated->RunCycles(batch);
+      same = SameRun(*reference, reference_memory, *translated, translated_memory);
+    }
+    const std::string where = "in batches of " + std::to_string(batch) + ": " + std::to_string(translated->TranslatedBlocks()) + " translated";
+    Check(same && translated->TranslatedBlocks() == 2, kName, ("a block cut short before a pair the cache did not hold grows once it holds it, " + where).c_str());
   }
 }
 
@@ -4002,6 +4076,7 @@ int main() {
   TestRefillDropsOnlyCoveringBlocks();
   TestSharedEntriesKeepBlocks();
   TestRefillBackToEarlierPair();
+  TestCutBlockGrows();
   TestBlocksKeptAcrossIti();
   TestBatchesInOneCall();
   TestFloatingPairs();

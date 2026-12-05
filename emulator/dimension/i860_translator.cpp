@@ -1066,6 +1066,17 @@ bool I860Translator::Run(NdI860 &core) {
   }
   const std::size_t key = KeyOf(core.m_pc);
   std::size_t place = Find(core.m_pc);
+  // A block cut short before a pair the cache did not hold is translated again, at once, once the cache holds it, so the
+  // block runs on along its path. A block translated after ITI or beside code that shares its entries keeps one cycle
+  // otherwise.
+  if (place != kNoPlace) {
+    const std::uint32_t cut = m_Blocks.at(place).cut;
+    if (cut != NdI860::kNoInstructionPair && core.m_InstructionCacheAddress.at(NdI860::InstructionCacheIndex(cut)) == cut) {
+      DropBlock(place);
+      place = kNoPlace;
+      m_Heat.at(key) = kTranslateAfterCycles - 1;
+    }
+  }
   if (place == kNoPlace) {
     std::uint8_t &heat = m_Heat.at(key);
     if (heat == kNeverTranslated) {
@@ -1248,11 +1259,16 @@ std::size_t I860Translator::Translate(NdI860 &core, std::size_t key) {
   bool ends_after = false;
   bool dual = core.m_Dim != DualMode::None || core.m_DimOp;
   std::uint32_t pc = core.m_pc;
+  std::uint32_t cut = NdI860::kNoInstructionPair;
   while (cycles.size() < kMostBlockCycles && !ends_after) {
     const std::uint32_t vaddr = pc & ~kPairAlignment;
     const std::size_t index = NdI860::InstructionCacheIndex(vaddr);
     const NdI860::DecodedPair &decoded = core.m_DecodedPairs.at(index);
-    if (core.m_InstructionCacheAddress.at(index) != vaddr || decoded.kind == NdI860::PairKind::kGeneral) {
+    if (core.m_InstructionCacheAddress.at(index) != vaddr) {
+      cut = vaddr;
+      break;
+    }
+    if (decoded.kind == NdI860::PairKind::kGeneral) {
       break;
     }
     const std::uint64_t pair = core.m_InstructionCache.at(index);
@@ -1312,7 +1328,7 @@ std::size_t I860Translator::Translate(NdI860 &core, std::size_t key) {
         DropBlock(place);
       }
       m_BlockPcs.at(place) = cycles.front().start;
-      m_Blocks.at(place) = Block{.address = cycles.front().start & ~kPairAlignment, .code = first + kPaddingWords, .entries = entries, .dual = dual};  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): the padding is part of the block.
+      m_Blocks.at(place) = Block{.address = cycles.front().start & ~kPairAlignment, .code = first + kPaddingWords, .entries = entries, .dual = dual, .cut = cut};  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): the padding is part of the block.
       m_Used += code.Size();
       for (std::size_t entry = 0; entry < entries; ++entry) {
         const std::size_t index = (cycles.front().index + entry) % kCacheEntries;

@@ -145,6 +145,7 @@ private:
     std::uint32_t *code = nullptr;                  ///< The block's first word in the code memory; `nullptr` while there is none.
     std::uint8_t entries = 0;                       ///< How many entries it covers from its entry PC's on, wrapping past the last to the first: `1` to `kMostBlockCycles`; `0` while there is none.
     bool dual = false;                              ///< Whether its code follows the dual-instruction mode, as it holds a dual pair or was translated while the mode was on or asked for; `false` while there is none.
+    std::uint32_t cut = NdI860::kNoInstructionPair;  ///< The address of the pair its path went on to that the instruction cache did not hold as it was translated, so the block ends before it; `NdI860::kNoInstructionPair` where it ends for another reason, and while there is none.
   };
 
   /**

@@ -646,6 +646,10 @@ DEMOS_SHELF_OFFSET = (251, 53)
 # What the boink check types into the File Viewer once it shows /NextDeveloper/Demos, which selects BackSpace.app
 # however many applications that folder holds: its name.
 BACKSPACE_NAME = "BackSpace"
+# How long the boink check waits for the typed name to select BackSpace.app, in seconds: `60`, as a screenshot of a
+# slow NeXT takes up to a minute (#205). The Workspace shows the selection 0.4 to 1.3 s after the name on next4, and
+# File > Open asked before that opens nothing (#750).
+SELECTION_WAIT_SECONDS = 60
 # The Workspace's main menu stands in the top left corner, and its File item opens a submenu to its right whose first
 # item is Open, in pixels on the screen.
 WORKSPACE_FILE_ITEM = (30, 51)
@@ -3472,12 +3476,25 @@ def command_key(host, letter):
         testloop.key(host, USAGE_LEFT_GUI, testloop.KEY_RELEASED)
 
 
+def changed_screen(host, before, folder, seconds, what):
+    """HOST's settled screen (settled_screenshot()) once its part left of the dock (screen_only()) differs from
+    BEFORE, a screenshot. Screenshots are taken one after the other until one differs. Raises CheckFailed, which says
+    that WHAT did not show, where none does within SECONDS. The pictures are files in FOLDER."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if differences(screen_only(before), screen_only(testloop.screenshot(host)), folder)[0]:
+            return settled_screenshot(host, folder)
+    raise CheckFailed("%s did not show within %d s; pictures in %s" % (what, seconds, folder))
+
+
 def open_backspace(host, folder):
     """Opens BackSpace.app on HOST from the Demos folder on the File Viewer's shelf (DEMOS_SHELF_OFFSET), selected by
     its name typed into the viewer (BACKSPACE_NAME), with the Workspace's File > Open (WORKSPACE_FILE_ITEM,
-    FILE_OPEN_ITEM), and waits BACKSPACE_START_SECONDS for it to start. The File Viewer has to be the topmost window,
-    as its title bar is the first title_bar() finds. Raises CheckFailed where there is no File Viewer, and where the
-    screen then stands still, as a running Boink changes it all the time. The pictures are files in FOLDER."""
+    FILE_OPEN_ITEM), and waits BACKSPACE_START_SECONDS for it to start. File > Open is asked only once the screen shows
+    the selection (changed_screen(), SELECTION_WAIT_SECONDS). The File Viewer has to be the topmost window, as its title
+    bar is the first title_bar() finds. Raises CheckFailed where there is no File Viewer, where the typed name changes
+    nothing, and where the screen stands still after the open, as a running Boink changes it all the time. The pictures
+    are files in FOLDER."""
     move(host, -HOME_DISTANCE, -HOME_DISTANCE, step=HOME_STEP)
     bar = title_bar(testloop.screenshot(host))
     if bar is None:
@@ -3485,8 +3502,9 @@ def open_backspace(host, folder):
     shelf = (bar[0] + DEMOS_SHELF_OFFSET[0], bar[1] + DEMOS_SHELF_OFFSET[1])
     click_on_workspace(host, shelf, folder)
     click_on_workspace(host, shelf, folder)
-    settled_screenshot(host, folder)
+    unnamed = settled_screenshot(host, folder)
     testloop.type_text(host, BACKSPACE_NAME)
+    changed_screen(host, unnamed, folder, SELECTION_WAIT_SECONDS, "BackSpace.app selected by its typed name")
     click_on_workspace(host, WORKSPACE_FILE_ITEM, folder)
     click_on_workspace(host, FILE_OPEN_ITEM, folder)
     time.sleep(BACKSPACE_START_SECONDS)

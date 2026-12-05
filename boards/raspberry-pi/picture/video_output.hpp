@@ -34,6 +34,7 @@
 #include "boards/raspberry-pi/circle/workers.hpp"
 #include "core/concurrency/function_job.hpp"
 #include "core/picture/replacement.h"
+#include "core/picture/shown_picture.hpp"
 #include "core/picture/source_picture.hpp"
 #include "core/picture/view_layout.hpp"
 #include "host/view.hpp"
@@ -161,7 +162,8 @@ public:
    * @brief Shows the emulator's picture as it is now; core 1.
    *
    * Does nothing before `Allocate()`. A display that came into a port since
-   * the last frame is taken first (`TakeDisplays()`). The frame's conversion
+   * the last frame is taken first (`TakeDisplays()`), and where the picture
+   * then goes is published for the admin (`Shown()`). The frame's conversion
    * and display run as one job on the shared work queue, and this returns
    * once it is posted.
    * On the HVS a frame the screen already shows is left as it is, and after
@@ -374,6 +376,16 @@ private:
    *         on none.
    */
   [[nodiscard]] std::optional<unsigned> ConsolePort() const;
+
+  /**
+   * @brief Where the console's picture goes now, which `Present()` publishes
+   *        for the admin (`prvsly::PublishPicture()`); core 1, while no
+   *        worker shows a frame.
+   * @return The kernel's display driver's port and mode's size; the
+   *         firmware's framebuffer's size with `prvsly::kFirmwarePort`; or
+   *         none sent without either.
+   */
+  [[nodiscard]] prvsly::ShownPicture Shown() const;
 
   /**
    * @brief Shows the cube's own display where `PlanSecond()` says: on the

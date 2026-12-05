@@ -28,11 +28,11 @@ import testloop
 RECORDED_STREAM = (
     b"retry: 2000\n\n"
     b'event: state\ndata: {"kernel":{"commit":"abc1234","test_build":true,"boot":"00112233445566778899aabbccddeeff",'
-    b'"hdmi_displays":[1]},'
+    b'"hdmi_displays":[1],"picture":{"port":1,"width":1024,"height":600}},'
     b'"previous":{"running":true,"ready":true,"starts":3,"pending_requests":false,"dialog":"none","screen":"workspace"},'
     b'"dimension":null,"menu":false}\n\n'
     b'event: state\ndata: {"kernel":{"commit":"abc1234","test_build":true,"boot":"00112233445566778899aabbccddeeff",'
-    b'"hdmi_displays":[]},'
+    b'"hdmi_displays":[],"picture":null},'
     b'"previous":{"running":false,"ready":true,"starts":3,"pending_requests":false,"dialog":"switched_off",'
     b'"screen":"other"},'
     b'"dimension":{"halted":true,"faults":{"unknown_instruction":0,"trap_instruction":5,"overflow":0,"instruction_access":0,'
@@ -40,13 +40,13 @@ RECORDED_STREAM = (
 )
 # The state of the first recorded event, read into Python's values.
 FIRST_STATE = {"kernel": {"commit": "abc1234", "test_build": True, "boot": "00112233445566778899aabbccddeeff",
-                          "hdmi_displays": [1]},
+                          "hdmi_displays": [1], "picture": {"port": 1, "width": 1024, "height": 600}},
                "previous": {"running": True, "ready": True, "starts": 3, "pending_requests": False, "dialog": "none",
                             "screen": "workspace"},
                "dimension": None, "menu": False}
 # The line events.py prints for it after the time and the host.
 FIRST_LINE = ("state running=true dialog=none screen=workspace starts=3 commit=abc1234 boot=00112233445566778899aabbccddeeff "
-              "hdmi_displays=[1] menu=false dimension=null")
+              "hdmi_displays=[1] picture=HDMI1:1024x600 menu=false dimension=null")
 # What the line for the second names its i860 with.
 SECOND_DIMENSION = "i860_halted=true i860_faults=trap_instruction:5,data_access:2 i860_last=data_access@0xf8001000"
 # The dimension member of an i860 that runs and has taken no fault.
@@ -112,7 +112,7 @@ class DescribeTest(unittest.TestCase):
     def test_writes_a_member_that_is_missing_as_null(self):
         self.assertEqual(events.describe("state", {}),
                          "state running=null dialog=null screen=null starts=null commit=null boot=null hdmi_displays=null "
-                         "menu=null dimension=null")
+                         "picture=null menu=null dimension=null")
 
     def test_says_whether_the_menu_shows(self):
         self.assertIn(" menu=true ", events.describe("state", {events.MENU_MEMBER: True}))
@@ -121,6 +121,11 @@ class DescribeTest(unittest.TestCase):
     def test_writes_the_hdmi_ports_as_one_word(self):
         self.assertIn(" hdmi_displays=[0,1] ", events.describe("state", {"kernel": {"hdmi_displays": [0, 1]}}))
         self.assertIn(" hdmi_displays=[] ", events.describe("state", {"kernel": {"hdmi_displays": []}}))
+
+    def test_names_the_pictures_port_and_size(self):
+        firmware = {"kernel": {"picture": {"port": None, "width": 1920, "height": 1080}}}
+        self.assertIn(" picture=firmware:1920x1080 ", events.describe("state", firmware))
+        self.assertIn(" picture=null ", events.describe("state", {"kernel": {"picture": None}}))
 
     def test_names_an_i860_without_a_fault(self):
         self.assertTrue(events.describe("state", {"dimension": QUIET_BOARD}).endswith(" i860_halted=false i860_faults=none i860_last=none"))
@@ -252,7 +257,7 @@ class StreamTest(unittest.TestCase):
         self.assertEqual(len(lines), 3)
         self.assertRegex(lines[0], "^" + TIME_PATTERN + re.escape(self.host + " " + FIRST_LINE) + "$")
         self.assertIn("running=false dialog=switched_off screen=other", lines[1])
-        self.assertIn(" hdmi_displays=[] menu=true ", lines[1])
+        self.assertIn(" hdmi_displays=[] picture=null menu=true ", lines[1])
         self.assertTrue(lines[1].endswith(" " + SECOND_DIMENSION))
         self.assertRegex(lines[2], "^" + TIME_PATTERN + re.escape(self.host + " ended: " + events.ENDED_BY_THE_PI) + "$")
 

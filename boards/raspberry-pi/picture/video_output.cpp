@@ -8,6 +8,7 @@
 #include "boards/raspberry-pi/picture/video_output.hpp"
 
 #include "boards/raspberry-pi/picture/log_source.hpp"
+#include "boards/raspberry-pi/picture/published_picture.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/log/log_device.hpp"
 #include "core/picture/clock_refresh.hpp"
@@ -125,6 +126,23 @@ void Pi4Video::TakeDisplays() {
 
 std::optional<unsigned> Pi4Video::ConsolePort() const {
   return m_Kms ? std::optional<unsigned>{m_Kms->Port()} : std::nullopt;
+}
+
+prvsly::ShownPicture Pi4Video::Shown() const {
+  if (m_Kms) {
+    const kms::Size size = m_Kms->Size();
+    return {.width = static_cast<std::uint16_t>(size.width),
+            .height = static_cast<std::uint16_t>(size.height),
+            .port = static_cast<std::uint8_t>(m_Kms->Port()),
+            .sent = true};
+  }
+  if (m_bHaveFramebuffer) {
+    return {.width = static_cast<std::uint16_t>(m_Display.width),
+            .height = static_cast<std::uint16_t>(m_Display.height),
+            .port = prvsly::kFirmwarePort,
+            .sent = true};
+  }
+  return {};
 }
 
 void Pi4Video::MoveConsole(unsigned port) {
@@ -332,10 +350,13 @@ void Pi4Video::Present(bool wait_vsync) {
     return;
   }
   TakeDisplays();
+  // The last frame's job may have fallen back to the framebuffer, and
+  // TakeDisplays() may have moved the picture, so both are settled first.
+  AwaitPicture();
+  prvsly::PublishPicture(Shown());
   if (!m_bHaveFramebuffer && !m_Kms) {
     return;
   }
-  AwaitPicture();
   // On the HVS the worker shows the frame and returns, and core 1 waits for
   // the refresh in AwaitRefresh(); the firmware's framebuffer waits on the
   // worker.

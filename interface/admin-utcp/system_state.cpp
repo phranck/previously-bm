@@ -247,9 +247,39 @@ void WriteNetwork(json::Writer &body, const std::optional<machine::SpeedReading>
 }
 
 /**
+ * @brief Writes where the machine sends the NeXT's picture as `{"port":P,"width":W,"height":H}`, or `null` while it
+ *        sends it nowhere.
+ *
+ * `P` is the HDMI port the kernel's display driver sends it to, `0` or `1`, and `null` in the firmware's framebuffer,
+ * whose port the firmware chooses; `W` by `H` is the mode's size.
+ *
+ * @param body The writer after a key.
+ * @param picture The picture (`MachineFacts::picture`).
+ */
+void WritePicture(json::Writer &body, const ShownPicture &picture) {
+  if (!picture.sent) {
+    body.Null();
+    return;
+  }
+  body.BeginObject();
+  body.Key("port");
+  if (picture.port == kFirmwarePort) {
+    body.Null();
+  } else {
+    body.Integer(picture.port);
+  }
+  body.Key("width");
+  body.Integer(picture.width);
+  body.Key("height");
+  body.Integer(picture.height);
+  body.EndObject();
+}
+
+/**
  * @brief Writes the members of the `kernel` object that tell the kernel's build and start and the displays on the
- *        machine: `commit`, `uptime_seconds` where the clocks are written, `test_build`, `boot` and `hdmi_displays`,
- *        the numbers of the HDMI ports a display is plugged into, in order, `[]` without one.
+ *        machine: `commit`, `uptime_seconds` where the clocks are written, `test_build`, `boot`, `hdmi_displays`,
+ *        the numbers of the HDMI ports a display is plugged into, in order, `[]` without one, and `picture`, where
+ *        the NeXT's picture goes (`WritePicture()`).
  * @param body The destination, inside the `kernel` object.
  * @param facts The kernel's facts.
  * @param clocks Whether `uptime_seconds` is written.
@@ -273,6 +303,8 @@ void WriteKernelMembers(json::Writer &body, const MachineFacts &facts, Clocks cl
     body.Integer(std::countr_zero(ports));
   }
   body.EndArray();
+  body.Key("picture");
+  WritePicture(body, facts.picture);
 }
 
 /**

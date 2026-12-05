@@ -5,6 +5,7 @@ The admin streams it at GET /api/test/events (interface/admin-utcp/state_stream.
 as Server-Sent Events: one event of kind state at once, and one more whenever
 the state changes. A state names the kernel's commit, test_build, boot and
 hdmi_displays, the numbers of the HDMI ports a display is plugged into,
+and picture, the HDMI port the picture goes to and its mode's size,
 Previous's running, ready, starts, pending_requests, dialog and screen, what
 NeXTSTEP shows (testloop.SCREEN_MEMBER: workspace, power_panel or other),
 without the clocks, whether the F12 menu shows (MENU_MEMBER), and the
@@ -17,7 +18,11 @@ is active.
 prints one line per event and flushes it at once, so a watcher of the output
 learns of each change as it happens:
 
-    14:02:07 next5 state running=true dialog=none screen=workspace starts=3 commit=abc1234 boot=0011... hdmi_displays=[1] menu=false i860_halted=false i860_faults=data_access:2 i860_last=data_access@0xf8001000
+    14:02:07 next5 state running=true dialog=none screen=workspace starts=3 commit=abc1234 boot=0011... hdmi_displays=[1] picture=HDMI1:1024x600 menu=false i860_halted=false i860_faults=data_access:2 i860_last=data_access@0xf8001000
+
+The picture is HDMI and its port, a colon and the mode's size, firmware in
+place of the port in the firmware's framebuffer, whose port the firmware
+chooses, and null while the picture goes nowhere.
 
 The i860's faults are the kinds with a count above 0, or none, and its last
 fault is none before the first. Without a board the line ends in
@@ -98,6 +103,18 @@ LINE_MEMBERS = (("previous", "running", "running"), ("previous", "dialog", "dial
                 ("previous", "screen", "screen"), ("previous", "starts", "starts"),
                 ("kernel", "commit", "commit"), ("kernel", "boot", "boot"),
                 ("kernel", "hdmi_displays", "hdmi_displays"))
+# The member of the kernel's object that names where the picture goes,
+# {"port":P,"width":W,"height":H} or null (WritePicture() in
+# interface/admin-utcp/system_state.cpp), its members, and its name on a line,
+# which names it after LINE_MEMBERS.
+PICTURE_MEMBER = "picture"
+PORT_MEMBER = "port"
+WIDTH_MEMBER = "width"
+HEIGHT_MEMBER = "height"
+# How a line writes a picture on an HDMI port, and one in the firmware's
+# framebuffer, whose port is null.
+PICTURE_FORMAT = "HDMI%d:%dx%d"
+FIRMWARE_PICTURE_FORMAT = "firmware:%dx%d"
 # The member of a state that says whether the F12 menu shows, true or false, at
 # the state's top level (WriteRunStateWithoutClocks() in
 # interface/admin-utcp/system_state.hpp), and its name on a line, which names
@@ -304,6 +321,17 @@ def word(value):
     return value if isinstance(value, str) else json.dumps(value, separators=JSON_SEPARATORS)
 
 
+def picture_word(picture):
+    """How a line names PICTURE, the kernel's PICTURE_MEMBER: PICTURE_FORMAT
+    with its port and size, FIRMWARE_PICTURE_FORMAT with its size where its
+    port is null, and null where it is null or missing."""
+    if not isinstance(picture, dict):
+        return word(None)
+    size = (picture.get(WIDTH_MEMBER), picture.get(HEIGHT_MEMBER))
+    port = picture.get(PORT_MEMBER)
+    return FIRMWARE_PICTURE_FORMAT % size if port is None else PICTURE_FORMAT % ((port,) + size)
+
+
 def dimension_words(board):
     """The words a line names the i860 with, BOARD a state's DIMENSION_MEMBER:
     NO_BOARD_WORD where it is null or missing, and otherwise whether the i860
@@ -322,12 +350,13 @@ def dimension_words(board):
 
 def describe(kind, data):
     """What the line for an event of KIND with DATA says after the time and
-    the host: a state's LINE_MEMBERS and its MENU_MEMBER as name=value, null
-    where one is missing, and its i860 as dimension_words() names it, and any
+    the host: a state's LINE_MEMBERS, its picture as picture_word() names it,
+    and its MENU_MEMBER as name=value, null where one is missing, and its i860 as dimension_words() names it, and any
     other event's data as JSON."""
     if kind != STATE_EVENT or not isinstance(data, dict):
         return "%s %s" % (kind, json.dumps(data, separators=JSON_SEPARATORS))
     members = ["%s=%s" % (name, word((data.get(part) or {}).get(member))) for part, member, name in LINE_MEMBERS]
+    members.append("%s=%s" % (PICTURE_MEMBER, picture_word((data.get("kernel") or {}).get(PICTURE_MEMBER))))
     members.append("%s=%s" % (MENU_MEMBER, word(data.get(MENU_MEMBER))))
     return "%s %s" % (kind, " ".join(members + dimension_words(data.get(DIMENSION_MEMBER))))
 

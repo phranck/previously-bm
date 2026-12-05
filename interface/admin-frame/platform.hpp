@@ -12,6 +12,8 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_FRAME_PLATFORM_HPP_
 #define PRVSLY_INTERFACE_ADMIN_FRAME_PLATFORM_HPP_
 
+#include "core/picture/shown_picture.hpp"
+
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -35,6 +37,11 @@ struct MachineFacts {
   /// of the ports' numbers (`WriteSystemState()`), so a display plugged in or out is an event. `0`, none, by default,
   /// without a display, and on a machine without HDMI ports.
   std::uint8_t hdmi_displays = 0;
+  /// Where the machine sends the NeXT's picture and in which mode's size, read anew for every state. The structured
+  /// state and its events answer it as `kernel.picture` (`WriteSystemState()`), so a picture that moves to another
+  /// port or another mode is an event. None sent by default, before the first frame, and on a machine whose display
+  /// code publishes none.
+  ShownPicture picture{};
 };
 
 /** @brief What the machine does once the answer that asked for it is out (`Answer::RequestPower()`). */
@@ -89,7 +96,7 @@ public:
 
   /**
    * @brief What the machine says about itself.
-   * @return Its model, its build's commit, its uptime, whether the build is a test build, the name of the start it is in, the calls its scheduler took from another core and the HDMI ports a display is plugged into; the views stay valid as long as the platform.
+   * @return Its model, its build's commit, its uptime, whether the build is a test build, the name of the start it is in, the calls its scheduler took from another core, the HDMI ports a display is plugged into and where the picture goes; the views stay valid as long as the platform.
    */
   [[nodiscard]] virtual MachineFacts Facts() const = 0;
 

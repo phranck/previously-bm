@@ -1,0 +1,42 @@
+--- a/i860dec.hxx
++++ b/i860dec.hxx
+@@ -954,8 +954,7 @@
+ 	   it always appears to be 0).  */
+ 	if (csrc2 == CR_DIRBASE && (get_iregval (isrc1) & 0x20))
+ 	{
+-		/* NOTE: The actual icache and TLB flush are unimplemented for
+-		   the MAME version.  */
++		InvalidateInstructionCache ();
+ 
+ 		/* Make sure ITI isn't actually written.  */
+ 		set_iregval (isrc1, (get_iregval (isrc1) & ~0x20));
+@@ -998,6 +997,12 @@
+ 		uint32_t enew = get_iregval (isrc1) & 0x003e01ef;
+ 		uint32_t tmp = m_cregs[CR_FSR] & ~0x003e01ef;
+ 		m_cregs[CR_FSR] = enew | tmp;
++	}
++	else if (csrc2 == CR_DIRBASE)
++	{
++		/* Every store empties the translation cache, as ITI empties
++		   the i860's own.  */
++		SetDirbase (get_iregval (isrc1));
+ 	}
+ 	else if (csrc2 != CR_FIR)
+ 		m_cregs[csrc2] = get_iregval (isrc1);
+@@ -4374,7 +4379,7 @@
+ 	m_cregs[CR_EPSR] = 0x00040701;
+ 
+ 	/* Set DPS, BL, ATE = 0 and the undefined parts also to 0.  */
+-	m_cregs[CR_DIRBASE] = 0x00000000;
++	SetDirbase (0x00000000);
+ 
+ 	/* Set fir, fsr, KR, KI, MERGE, T to undefined.  */
+ 	m_cregs[CR_FIR] = 0xaa55aa55;
+@@ -4383,6 +4388,7 @@
+ 	m_KI.d = 0.0;
+ 	m_T.d = 0.0;
+ 	m_merge = 0xaa55aa55;
++	InvalidateInstructionCache ();
+ 
+ 	m_fir_gets_trap_addr = 0;
+ }

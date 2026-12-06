@@ -1,0 +1,13 @@
+--- a/i860dec.hxx
++++ b/i860dec.hxx
+@@ -941,7 +941,9 @@
+ 
+ void i860_cpu_device::unrecog_opcode (uint32_t pc, uint32_t insn)
+ {
+-	fprintf (stderr, "0x%08x: 0x%08x   (unrecognized opcode)\n", pc, insn);
++	SET_PSR_IT (1);
++	RaiseFault (I860Fault::kUnknownInstruction);
++	m_pending_trap = 1;
+ }
+ 
+ 

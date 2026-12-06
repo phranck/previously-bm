@@ -1,4 +1,4 @@
-# Updating Previous, zlib and Circle
+# Updating Previous, zlib, Circle and MAME's i860 decoder
 
 ## Previous
 
@@ -72,6 +72,13 @@ The pending review branches are rebased onto the new `develop` in the same step.
 ## The NeXTdimension
 
 The NeXTdimension's CPU uses MAME's BSD 3-clause i860 decoder in `third_party/mame-i860/`. Previous's `src/dimension/i860*` files remain excluded because their noncommercial restriction is incompatible with Previously's GPL distribution. The standalone `NdI860` adapter in `emulator/dimension/` implements the board's bus, CS8, endianness, dual-instruction execution and interrupts. MAME's notice is in `card/licenses/mame-i860.txt`.
+
+`third_party/mame-i860/i860dec.hxx` is MAME's file at the commit `scripts/build/mame_i860.json` pins, unchanged, and the build applies the patches in `patches/mame-i860/` to a copy of it, which [patches/README.md](../patches/README.md) lists. To move to a newer MAME:
+
+1. Fetch the file with `python3 scripts/build/fetch_mame_i860.py <commit>`. The script pins the commit and the file's SHA-256 in `scripts/build/mame_i860.json`.
+2. Build once (`make -f scripts/build/desktop.mk`): a patch in `patches/mame-i860/` that no longer applies stops the build, and is updated by hand to the new file. A change MAME made that a patch also made shrinks or removes that patch.
+3. Run `make test`, whose `emulator/dimension/i860_test` checks the core and whose `scripts/build/fetch_mame_i860_test.py` checks the file against the pin. Then build the kernels and run Boink on a Pi with the board.
+4. Update the commit in `third_party/mame-i860/README.md` and `docs/acknowledgments.md`, and commit the file, the pin and the patches together.
 
 `NextBus.cpp` and six NeXTdimension board files are built from Previous: `dimension.cpp`, `nd_mem.cpp`, `nd_nbic.cpp`, `nd_devs.cpp`, `nd_vio.cpp` and `nd_rom.cpp`. `scripts/build/previous_sources_test.py` enforces exactly this list. Previous's `nd_sdl.cpp` is replaced by the SDL-free holder in `emulator/previous/screen/nd_sdl.cpp`.
 

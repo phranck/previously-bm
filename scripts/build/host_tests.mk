@@ -60,6 +60,8 @@ endif
 # included.
 include scripts/build/previous_flags.mk
 include scripts/build/previous_patches.mk
+MAME_I860_PATCHED_DIR := $(OUT)/mame-i860-patched
+include scripts/build/mame_i860.mk
 include scripts/build/lzma_sdk.mk
 include scripts/build/modules.mk
 include scripts/build/compiler_cache.mk
@@ -122,8 +124,10 @@ $(OUT)/third_party/%.o: third_party/%.c
 	@echo "  CC    $@"
 	@$(CC) -O1 -g $(LZMA_SDK_CFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $<
 
-# The standalone core's implementation includes this decoder directly.
-$(OUT)/emulator/dimension/i860_test: third_party/mame-i860/i860dec.hxx
+# The standalone core builds MAME's decoder in, from this build's patched
+# copy (scripts/build/mame_i860.mk), which its test's module.mk gives the
+# compiler.
+$(OBJECTS)/emulator/dimension/i860_test/emulator/dimension/i860.o: $(MAME_I860_STAMP)
 
 # The tests of the test loops, the gates and the build, and the host tests of
 # Circle's own unittest/ that the integration carries (CIRCLE_UNITTESTS in
@@ -135,7 +139,7 @@ PYTHON_TESTS := tests/pi/testloop_test.py tests/pi/pilock_test.py tests/pi/dialo
 	tests/pi/nextagent_test.py tests/pi/terminal_client_test.py tests/desktop/run_test.py tests/admin/client_test_test.py scripts/gates/depends_test.py scripts/gates/evidence_test.py \
 	scripts/gates/circle_options_test.py scripts/gates/scheduler_callers_test.py scripts/gates/undocumented_values_test.py \
 	tests/circle/irq_stub_test.py tests/circle/red_run_test.py scripts/build/pinned_test.py scripts/build/fetch_firmware_test.py \
-	scripts/build/fetch_previous_test.py scripts/build/docs_logo_test.py scripts/build/docs_icons_test.py \
+	scripts/build/fetch_previous_test.py scripts/build/fetch_mame_i860_test.py scripts/build/docs_logo_test.py scripts/build/docs_icons_test.py \
 	scripts/build/docs_fonts_test.py scripts/build/docs_test.py scripts/build/docs_html_test.py \
 	scripts/build/previous_sources_test.py scripts/build/previous_patches_test.py scripts/build/kit_tokens_test.py \
 	scripts/build/screen_parts_test.py scripts/build/kit_edges_test.py scripts/build/kit_pictures_test.py scripts/build/world_map_test.py \

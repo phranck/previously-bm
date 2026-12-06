@@ -129,8 +129,11 @@ $(addprefix $(OBJ)/,$(MODULE_SRCS:.cpp=.o)): $(OBJ)/%.o: %.cpp $(MODULE_HEADERS)
 	@echo "  CPP   $<"
 	@$(call prvsly_compile,$(CXX)) $(MODULE_FLAGS) -c -o $@ $<
 
-# The standalone core includes this decoder from its own implementation file.
-$(OBJ)/emulator/dimension/i860.o: third_party/mame-i860/i860dec.hxx
+# The standalone core builds MAME's decoder in, from this build's patched copy.
+MAME_I860_PATCHED_DIR := $(B)/mame-i860-patched
+include scripts/build/mame_i860.mk
+$(OBJ)/emulator/dimension/i860.o: MODULE_FLAGS += $(MAME_I860_FLAGS)
+$(OBJ)/emulator/dimension/i860.o: $(MAME_I860_STAMP)
 
 print-build-dir:
 	@echo $(B)

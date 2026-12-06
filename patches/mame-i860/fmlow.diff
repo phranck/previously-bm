@@ -1,0 +1,85 @@
+--- a/i860dec.hxx
++++ b/i860dec.hxx
+@@ -2780,36 +2780,60 @@
+ }
+ 
+ 
+-/* Execute "fmlow.dd fsrc1,fsrc2,fdest" instruction.  */
++/* Execute "fmlow.dd fsrc1,fsrc2,fdest" instruction, which multiplies the
++   operands' 53-bit mantissas and writes bits 0..52 of their 106-bit
++   product to fdest, with its bit 105 in bit 53 (Intel 240875-001, section
++   8.2.2).  A mantissa is 1.f where the exponent field is not zero.  Where
++   it is zero the mantissa is 0.f, which gives the low 53 bits of the
++   integer product that the same section states for integers in the
++   operands' low-order parts; Figure 8-2 alone would add the 1 there too,
++   and no other source says which.  Bits 54..63 are undefined, and hold
++   the product of the signs in bit 63.  */
+ void i860_cpu_device::insn_fmlow (uint32_t insn)
+ {
++	/* A double's fraction, bits 0..51.  */
++	constexpr uint64_t kFraction = (UINT64_C(1) << 52) - 1;
++	/* A double's exponent field, bits 52..62.  */
++	constexpr uint64_t kExponent = UINT64_C(0x7ff) << 52;
++	/* The implicit 1 of a mantissa whose exponent field is not zero.  */
++	constexpr uint64_t kImplicitOne = UINT64_C(1) << 52;
++	/* A double's sign, bit 63.  */
++	constexpr uint64_t kSign = UINT64_C(1) << 63;
++	/* The product's bits that fdest gets in the same place, 0..52.  */
++	constexpr uint64_t kLowBits = (UINT64_C(1) << 53) - 1;
++	/* The product's top bit, which fdest gets in bit 53.  */
++	constexpr unsigned kTopBit = 105;
++	/* Where fdest gets the product's top bit.  */
++	constexpr unsigned kTopBitPlace = 53;
++
+ 	uint32_t fsrc1 = get_fsrc1 (insn);
+ 	uint32_t fsrc2 = get_fsrc2 (insn);
+ 	uint32_t fdest = get_fdest (insn);
+ 
++	/* Only .dd is valid for fmlow.  */
++	if ((insn & 0x180) != 0x180)
++	{
++		unrecog_opcode (m_pc, insn);
++		return;
++	}
++
+ 	double v1 = get_fregval_d (fsrc1);
+ 	double v2 = get_fregval_d (fsrc2);
+-	int64_t i1 = *(uint64_t *)&v1;
+-	int64_t i2 = *(uint64_t *)&v2;
+-	int64_t tmp = 0;
+-
+-	/* Only .dd is valid for fmlow.  */
+-	if ((insn & 0x180) != 0x180)
+-	{
+-		unrecog_opcode (m_pc, insn);
+-		return;
+-	}
+-
+-	/* The lower 32-bits are obvious.  What exactly goes in the upper
+-	   bits?
+-	   Technically, the upper-most 10 bits are undefined, but i'd like
+-	   to be undefined in the same way as the real i860 if possible.  */
+-
+-	/* Keep lower 53 bits of multiply.  */
+-	tmp = i1 * i2;
+-	tmp &= 0x001fffffffffffffULL;
+-	tmp |= (i1 & 0x8000000000000000LL) ^ (i2 & 0x8000000000000000LL);
+-	set_fregval_d (fdest, *(double *)&tmp);
++	uint64_t i1 = 0;
++	uint64_t i2 = 0;
++	std::memcpy (&i1, &v1, sizeof(i1));
++	std::memcpy (&i2, &v2, sizeof(i2));
++	const auto mantissa = [] (uint64_t bits) {
++		return (bits & kFraction) | ((bits & kExponent) != 0 ? kImplicitOne : 0);
++	};
++	__extension__ using Product = unsigned __int128;
++	const Product product = static_cast<Product>(mantissa (i1)) * mantissa (i2);
++	uint64_t tmp = static_cast<uint64_t>(product) & kLowBits;
++	tmp |= static_cast<uint64_t>(product >> kTopBit) << kTopBitPlace;
++	tmp |= (i1 ^ i2) & kSign;
++	double converted;
++	std::memcpy (&converted, &tmp, sizeof(converted));
++	set_fregval_d (fdest, converted);
+ }
+ 
+ 

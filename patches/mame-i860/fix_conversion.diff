@@ -1,0 +1,31 @@
+--- a/i860dec.hxx
++++ b/i860dec.hxx
+@@ -3514,23 +3514,11 @@
+ 
+ 	/* Do the operation, being careful about source and result
+ 	   precision.  Operation: fdest = integer part of fsrc1 in
+-	   lower 32-bits.  */
+-	if (src_prec)
+-	{
+-		double v1 = get_fregval_d (fsrc1);
+-		int32_t iv = (int32_t)v1;
+-		/* We always write a single, since the lower 32-bits of fdest
+-		   get the result (and the even numbered reg is the lower).  */
+-		set_fregval_s (fdest, *(float *)&iv);
+-	}
+-	else
+-	{
+-		float v1 = get_fregval_s (fsrc1);
+-		int32_t iv = (int32_t)v1;
+-		/* We always write a single, since the lower 32-bits of fdest
+-		   get the result (and the even numbered reg is the lower).  */
+-		set_fregval_s (fdest, *(float *)&iv);
+-	}
++	   lower 32-bits, which a single write gives (the even numbered
++	   reg is the lower).  A source out of range takes the path fix
++	   takes.  */
++	const double source = src_prec ? get_fregval_d (fsrc1) : static_cast<double>(get_fregval_s (fsrc1));
++	WriteConvertedInteger (fdest, source, trunc (source));
+ 
+ 	/* FIXME: Handle updating of pipestages for pftrunc.  */
+ 	/* Includes looking at ARP (add result precision.) */

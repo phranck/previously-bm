@@ -7,6 +7,7 @@
 
 #include "emulator/dimension/i860.hpp"
 
+#include "emulator/dimension/i860_memory.hpp"
 #include "emulator/dimension/i860_translator.hpp"
 
 #include <algorithm>
@@ -51,7 +52,7 @@ NdI860::NdI860(Bus &bus)
       m_InstructionCache{},
       m_InstructionCacheAddress{},
       m_pBus(&bus),
-      m_Program(*this),
+      m_program(*this),
       m_Translator(std::make_unique<I860Translator>()),
       m_Halted(false),
       m_ExternalInterrupt(false),
@@ -188,7 +189,6 @@ NdI860::PairKind NdI860::KindOfPair(std::uint32_t low, std::uint32_t high) {
 }
 
 bool NdI860::SkipFloatingInstruction(std::uint32_t insn) {
-  constexpr std::uint32_t kPsrKnf = 1U << 15;
   if ((insn & kPrimaryOpcodeMask) == kFloatingFormat && (m_cregs[CR_PSR] & kPsrKnf) != 0 && !m_FpOpSkipped) {
     m_FpOpSkipped = true;
     return true;
@@ -249,7 +249,7 @@ void NdI860::ExecuteDelaySlot(std::uint32_t original_pc) {
   MarkDualInstruction(insn);
   if (m_FpOpSkipped) {
     m_FpOpSkipped = false;
-    m_cregs[CR_PSR] &= ~(1U << 15);
+    m_cregs[CR_PSR] &= ~kPsrKnf;
   } else if (!SkipFloatingInstruction(insn)) {
     decode_exec(insn);
   }
@@ -285,7 +285,449 @@ void NdI860::Program::write_dword(std::uint32_t address, std::uint32_t value) {
   m_pCore->m_pBus->Write32(address, value, (m_pCore->m_cregs[CR_EPSR] & (1U << 23)) != 0);
 }
 
-#include "third_party/mame-i860/i860dec.hxx"
+/// MAME's name for the core, under which its decoder defines the core's instructions (`i860_cpu_device::insn_ld_ctrl()`
+/// and the others), so the decoder keeps MAME's names.
+using i860_cpu_device = NdI860;
+
+// MAME's decoder with Previously's patches (scripts/build/mame_i860.mk), from the build's copy, as a system header. It
+// defines most of the core's member functions and the macros that read and write the core's registers, which the
+// functions below use as well, and its functions call the inline ones below, so it is built into this file.
+#include <i860dec.hxx>
+
+namespace {
+
+/// DIRBASE.ATE, address translation on: bit `0`.
+constexpr unsigned kDirbaseAte = 0;
+/// DIRBASE.CS8, instruction fetches from the 8-bit boot ROM: bit `7`.
+constexpr unsigned kDirbaseCs8 = 7;
+/// PSR.IM, the external interrupt enabled: bit `4`.
+constexpr unsigned kPsrIm = 4;
+/// PSR.PIM, PSR.IM before the last trap: bit `5`.
+constexpr unsigned kPsrPim = 5;
+/// PSR.U, user mode: bit `6`.
+constexpr unsigned kPsrU = 6;
+/// PSR.PU, PSR.U before the last trap: bit `7`.
+constexpr unsigned kPsrPu = 7;
+/// PSR.IN, the external interrupt taken: bit `9`.
+constexpr unsigned kPsrIn = 9;
+/// PSR.IAT, an instruction access fault: bit `10`.
+constexpr unsigned kPsrIat = 10;
+/// PSR.DAT, a data access fault: bit `11`.
+constexpr unsigned kPsrDat = 11;
+/// PSR.FT, a floating-point fault: bit `12`.
+constexpr unsigned kPsrFt = 12;
+/// PSR.DS, the dual-instruction mode about to change at the trap: bit `13`.
+constexpr unsigned kPsrDs = 13;
+/// PSR.DIM, the dual-instruction mode on at the trap: bit `14`.
+constexpr unsigned kPsrDim = 14;
+/// FSR.FTE, floating-point traps enabled: bit `5`.
+constexpr unsigned kFsrFte = 5;
+/// FSR.SE, a source exception: bit `8`.
+constexpr unsigned kFsrSe = 8;
+/// FSR.AO, the adder's last-stage result overflowed: bit `14`.
+constexpr unsigned kFsrAo = 14;
+
+/**
+ * @brief Reads one bit of a control register, as the decoder's `GET_` macros do.
+ * @param word The register's word.
+ * @param bit The bit's number.
+ * @return The bit, `0` or `1`.
+ */
+constexpr std::uint32_t Bit(std::uint32_t word, unsigned bit) { return (word >> bit) & 1U; }
+
+/**
+ * @brief Sets one bit of a control register to the low bit of a value, as the decoder's `SET_` macros do.
+ * @param word The register's word.
+ * @param bit The bit's number.
+ * @param value The value, whose low bit the bit takes.
+ * @return The word with the bit set or cleared.
+ */
+constexpr std::uint32_t WithBit(std::uint32_t word, unsigned bit, std::uint32_t value) { return (word & ~(1U << bit)) | ((value & 1U) << bit); }
+
+}  // namespace
+
+inline NdI860::insn_exec_func NdI860::PrimaryHandler(std::uint32_t insn) { return decode_tbl[(insn >> 26) & 0x3f].insn_exec; }
+
+std::uint64_t NdI860::fetch_pair(std::uint32_t pc) {
+  const std::uint32_t vaddr = pc & ~7U;
+  const std::size_t index = InstructionCacheIndex(vaddr);
+  std::uint32_t paddr = vaddr;
+
+  // A pair from the bus changes what the cache holds, which is an effect (`Effects()`).
+  CountEffect();
+
+  if (Bit(m_cregs[CR_DIRBASE], kDirbaseAte) != 0) {
+    // Instructions come through the bus, which may give them in an order of its own, so the page's host memory is of
+    // no use.
+    HostPage unused{};
+    paddr = get_address_translation(pc, 0, 0, unused) & ~7U;
+    m_exiting_ifetch = 0;
+    if (m_pending_trap && (Bit(m_cregs[CR_PSR], kPsrDat) != 0 || Bit(m_cregs[CR_PSR], kPsrIat) != 0)) {
+      m_exiting_ifetch = 1;
+      return 0xffeeffeeffeeffeeULL;
+    }
+  }
+
+  std::uint64_t pair = 0;
+  if (Bit(m_cregs[CR_DIRBASE], kDirbaseCs8) != 0) {
+    for (unsigned byte = 0; byte < 8; ++byte) {
+      pair |= static_cast<std::uint64_t>(m_pBus->ReadCs8(paddr + byte)) << (byte * 8);
+    }
+  } else {
+    const auto words = m_pBus->Read64(paddr, true);
+    pair = static_cast<std::uint64_t>(std::get<0>(words)) | (static_cast<std::uint64_t>(std::get<1>(words)) << 32U);
+  }
+  m_InstructionCacheAddress[index] = vaddr;  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): InstructionCacheIndex() masks the index to the cache's size
+  m_InstructionCache[index] = pair;  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): as above
+
+  const auto low = static_cast<std::uint32_t>(pair);
+  const auto high = static_cast<std::uint32_t>(pair >> 32);
+  m_DecodedPairs[index] = DecodedPair{PrimaryHandler(low), PrimaryHandler(high), KindOfPair(low, high)};  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): as above
+  // A block translated from other words at this address is wrong now.
+  m_Translator->Refilled(vaddr, pair);
+  return pair;
+}
+
+inline std::uint64_t NdI860::ifetch64(std::uint32_t pc) {
+  const std::uint32_t vaddr = pc & ~7U;
+  const std::size_t index = InstructionCacheIndex(vaddr);
+  if (m_InstructionCacheAddress[index] != vaddr) {  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): InstructionCacheIndex() masks the index to the cache's size
+    return fetch_pair(pc);
+  }
+  return m_InstructionCache[index];  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): as above
+}
+
+std::uint32_t NdI860::ifetch(std::uint32_t pc) {
+  const std::uint64_t pair = ifetch64(pc);
+  return (pc & 4) != 0 ? static_cast<std::uint32_t>(pair >> 32) : static_cast<std::uint32_t>(pair);
+}
+
+std::uint32_t NdI860::translate_by_walk(std::uint32_t vaddr, int is_dataref, int is_write, std::uint32_t kind) {  // NOLINT(bugprone-easily-swappable-parameters): MAME's order of the walk's arguments
+  const std::uint32_t page = vaddr & ~kPageOffsetMask;
+  Translation &entry = m_TranslationCache[(vaddr >> kPageShift) & (kTranslationEntries - 1)];  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): the mask keeps the index below kTranslationEntries
+  bool translated = false;
+
+  // A walk changes what the cache holds and sets the accessed bits of the tables, which is an effect (`Effects()`).
+  CountEffect();
+
+  const std::uint32_t paddr = walk_page_tables(vaddr, is_dataref, is_write, translated);
+  if (!translated) {
+    // A trap is never answered from the cache, and it ends what the cache held for its page.
+    if (entry.page == page) {
+      entry = Translation{};
+    }
+    return paddr;
+  }
+
+  const std::uint32_t frame = paddr & ~kPageOffsetMask;
+  if (entry.page != page || entry.frame != frame) {
+    entry = Translation{page, frame, 0, OfferedPage(frame)};
+  }
+  entry.kinds |= 1U << kind;
+  return paddr;
+}
+
+inline std::uint32_t NdI860::get_address_translation(std::uint32_t vaddr, int is_dataref, int is_write, HostPage &host) {
+  const std::uint32_t kind = TranslationKind(is_dataref && is_write);
+  const std::uint32_t page = vaddr & ~kPageOffsetMask;
+  const Translation &entry = m_TranslationCache[(vaddr >> kPageShift) & (kTranslationEntries - 1)];  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): the mask keeps the index below kTranslationEntries
+
+  if (entry.page == page && ((entry.kinds >> kind) & 1) != 0) {
+    host = entry.host;
+    return entry.frame | (vaddr & kPageOffsetMask);
+  }
+
+  // A walk that translates leaves the page in this entry, and one that traps leaves the entry without it.
+  const std::uint32_t paddr = translate_by_walk(vaddr, is_dataref, is_write, kind);
+  host = entry.page == page ? entry.host : HostPage{};
+  return paddr;
+}
+
+inline void NdI860::get_physical_page(std::uint32_t paddr, HostPage &host) {
+  const std::uint32_t page = paddr & ~kPageOffsetMask;
+  Translation &entry = m_TranslationCache[(paddr >> kPageShift) & (kTranslationEntries - 1)];  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): the mask keeps the index below kTranslationEntries
+  if (entry.page != page) {
+    entry = Translation{page, page, 0, OfferedPage(page)};
+  }
+  host = entry.host;
+}
+
+void NdI860::insn_fix(std::uint32_t insn) {
+  const std::uint32_t fsrc1 = get_fsrc1(insn);
+  const std::uint32_t fdest = get_fdest(insn);
+  const std::uint32_t src_prec = insn & 0x100;
+  const double source = src_prec != 0 ? get_fregval_d(static_cast<int>(fsrc1)) : static_cast<double>(get_fregval_s(static_cast<int>(fsrc1)));
+  const std::uint32_t rounding = (m_cregs[CR_FSR] >> 2) & 0x3;
+  double rounded = 0.0;
+  if (rounding == 0) {
+    rounded = std::nearbyint(source);
+  } else if (rounding == 1) {
+    rounded = std::floor(source);
+  } else if (rounding == 2) {
+    rounded = std::ceil(source);
+  } else {
+    rounded = std::trunc(source);
+  }
+
+  WriteConvertedInteger(fdest, source, rounded);
+}
+
+void NdI860::WriteConvertedInteger(std::uint32_t fdest, double source, double integral) {  // NOLINT(bugprone-easily-swappable-parameters): the register, then the value and its integer, as the conversion reads them
+  const bool valid = std::isfinite(source);
+  const bool fits = valid && integral >= static_cast<double>(INT32_MIN) && integral <= static_cast<double>(INT32_MAX);
+  std::int32_t converted = INT32_MIN;
+  if (fits) {
+    converted = static_cast<std::int32_t>(integral);
+  }
+  m_cregs[CR_FSR] = WithBit(m_cregs[CR_FSR], kFsrSe, valid ? 0U : 1U);
+  m_cregs[CR_FSR] = WithBit(m_cregs[CR_FSR], kFsrAo, valid && !fits ? 1U : 0U);
+  if (!fits && Bit(m_cregs[CR_FSR], kFsrFte) != 0) {
+    m_cregs[CR_PSR] = WithBit(m_cregs[CR_PSR], kPsrFt, 1U);
+    RaiseFault(I860Fault::kFloatingPoint);
+    m_pending_trap = 1;
+  }
+  float result{};
+  std::memcpy(&result, &converted, sizeof(result));
+  set_fregval_s(static_cast<int>(fdest), result);
+}
+
+void NdI860::insn_unknown(std::uint32_t insn) { unrecog_opcode(m_pc, insn); }
+
+inline void NdI860::decode_exec(std::uint32_t insn) {
+  if (m_exiting_ifetch != 0) {
+    return;
+  }
+
+  PrimaryHandler(insn)(*this, insn);
+}
+
+inline void NdI860::DimSwitch() {
+  // Outside dual-instruction mode, and with no instruction asking for it, there is nothing to advance. Every cycle comes
+  // through here.
+  if (m_Dim == DualMode::None && !m_DimOp) {
+    return;
+  }
+
+  switch (m_Dim) {
+    case DualMode::None:
+      if (m_DimOp) {
+        m_Dim = DualMode::Temp;
+      }
+      break;
+    case DualMode::Temp:
+      m_Dim = m_DimOp ? DualMode::Full : DualMode::None;
+      break;
+    case DualMode::Full:
+      if (!m_DimOp) {
+        m_Dim = DualMode::Temp;
+      }
+      break;
+  }
+  m_DimOp = false;
+}
+
+void NdI860::HandleTrap(std::uint32_t savepc) {
+  // A trap taken is an effect (`Effects()`).
+  CountEffect();
+
+  m_cregs[CR_FIR] = (m_pending_trap & TRAP_IN_DELAY_SLOT) != 0 ? m_DelaySlotPc : savepc;
+  // The faults this trap was taken for count (`Faults()`), unless the external interrupt alone raised it.
+  CountFaults((m_pending_trap & TRAP_NORMAL) != 0);
+  m_fir_gets_trap_addr = 1;
+  std::uint32_t &psr = m_cregs[CR_PSR];
+  psr = WithBit(psr, kPsrPu, Bit(psr, kPsrU));
+  psr = WithBit(psr, kPsrPim, Bit(psr, kPsrIm));
+  psr = WithBit(psr, kPsrU, 0U);
+  psr = WithBit(psr, kPsrIm, 0U);
+  psr = WithBit(psr, kPsrDim, m_Dim != DualMode::None ? 1U : 0U);
+  psr = WithBit(psr, kPsrDs, (m_Dim == DualMode::None && m_DimOp) || (m_Dim == DualMode::Temp && !m_DimOp) ? 1U : 0U);
+  m_DimCc = false;
+  m_DimCcValid = false;
+  m_pc = kTrapVector;
+}
+
+void NdI860::ReturnFromTrap() {
+  const bool dual_slot = Bit(m_cregs[CR_PSR], kPsrDs) != 0;
+  if (Bit(m_cregs[CR_PSR], kPsrDim) != 0) {
+    m_Dim = DualMode::Full;
+    m_DimOp = !dual_slot;
+  } else {
+    m_Dim = DualMode::None;
+    m_DimOp = dual_slot;
+  }
+  m_fir_gets_trap_addr = 0;
+}
+
+inline void NdI860::EndCycle() {
+  if (m_FpOpSkipped) {
+    m_FpOpSkipped = false;
+    m_cregs[CR_PSR] &= ~kPsrKnf;
+  }
+  if ((m_pc & 4) == 0) {
+    DimSwitch();
+  }
+}
+
+void NdI860::TranslatedCycleEnds(NdI860 &core, std::uint32_t savepc, std::uint32_t start) {
+  if (core.m_pending_trap) {
+    // In the dual-instruction mode a trap in a pair's high instruction saves the address the cycle began at, as
+    // `StepPair()` keeps it.
+    const bool dual_high = (savepc & 4) != 0 && core.m_Dim != DualMode::None;
+    core.HandleTrap(dual_high ? start : savepc);
+    if (dual_high) {
+      core.m_FpOpSkipped = false;
+    }
+  }
+  core.EndCycle();
+}
+
+template <bool kPlainPair>
+inline void NdI860::StepPair(std::size_t index) {
+  // Only this thread writes the count, so it needs no atomic add.
+  m_CyclesRun.store(m_CyclesRun.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+
+  ClearFlow();
+  m_DimCcValid = false;
+  std::uint32_t savepc = m_pc;
+  const bool starts_high = (m_pc & 4) != 0;
+  // A plain or dual pair is in the cache, so it is read there without a fetch. Its handlers are taken before the first
+  // instruction executes, as the pair itself is: a write of dirbase with ITI in the low slot leaves the high slot to
+  // execute what was fetched.
+  const std::uint64_t pair = kPlainPair ? m_InstructionCache[index] : ifetch64(m_pc);  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): InstructionCacheIndex() masks the index to the cache's size
+  const DecodedPair decoded = kPlainPair ? m_DecodedPairs[index] : DecodedPair{};  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): as above
+  // Kept for the snapshot of a fault this or a later cycle takes (`TakeSnapshot()`).
+  RecordPair(savepc, pair);
+  const std::uint32_t first_insn = starts_high ? static_cast<std::uint32_t>(pair >> 32) : static_cast<std::uint32_t>(pair);
+
+  if ((m_pc & 4) == 0) {
+    if constexpr (kPlainPair) {
+      if (decoded.kind == PairKind::kDual) {
+        MarkDualInstruction(first_insn);
+      }
+      decoded.low(*this, first_insn);
+    } else {
+      MarkDualInstruction(first_insn);
+      if (!SkipFloatingInstruction(first_insn)) {
+        decode_exec(first_insn);
+      }
+    }
+
+    if (m_pending_trap) {
+      HandleTrap(savepc);
+      goto done;  // NOLINT(cppcoreguidelines-avoid-goto): both ends of the cycle meet at its end, which the hot loop keeps in one place
+    }
+    if (m_pc_updated) {
+      goto done;  // NOLINT(cppcoreguidelines-avoid-goto): as above
+    }
+
+    m_pc += 4;
+    ClearFlow();
+  }
+
+  if ((m_pc & 4) != 0) {
+    if (m_Dim == DualMode::None) {
+      savepc = m_pc;
+    }
+    const auto high_insn = static_cast<std::uint32_t>(pair >> 32);
+    if constexpr (kPlainPair) {
+      decoded.high(*this, high_insn);
+    } else if (!SkipFloatingInstruction(high_insn)) {
+      decode_exec(high_insn);
+    }
+
+    if (m_pending_trap) {
+      HandleTrap(savepc);
+      if (m_Dim != DualMode::None) {
+        m_FpOpSkipped = false;
+      }
+    } else if (!m_pc_updated) {
+      m_pc += 4;
+    }
+  }
+
+done:
+  EndCycle();
+
+  // The decoded form's caller takes the interrupt (`RunToBatchEnd()`).
+  if constexpr (!kPlainPair) {
+    TakeExternalInterrupt();
+  }
+}
+
+inline void NdI860::TakeExternalInterrupt() {
+  // Only the external interrupt sets TRAP_WAS_EXTERNAL.
+  if (m_ExternalInterrupt && Bit(m_cregs[CR_PSR], kPsrIm) != 0) {
+    m_cregs[CR_PSR] = WithBit(m_cregs[CR_PSR], kPsrIn, 1U);
+    m_pending_trap |= TRAP_WAS_EXTERNAL;
+  }
+  if ((m_pending_trap & TRAP_WAS_EXTERNAL) != 0) {
+    HandleTrap(m_pc);
+  }
+}
+
+void NdI860::RunToBatchEnd() {
+  // The same thread changes the external interrupt between calls of `RunCycles()` and `RunBatches()`
+  // (`SetExternalInterrupt()`), so it holds for every batch of one.
+  const bool interrupt = m_ExternalInterrupt;
+  while (m_PairsRecorded < m_BatchEnd) {
+    const std::uint32_t vaddr = m_pc & ~7U;
+    const std::size_t index = InstructionCacheIndex(vaddr);
+    // The decoded form leaves the floating-point instructions to their handlers, so PSR.KNF has to be clear for it,
+    // and `m_FpOpSkipped` is, as `EndCycle()` clears it. With the interrupt asserted, PSR.IM has to be clear, so the
+    // pair takes no interrupt; it stays clear to a block's end, as only st.c and bri set it, which end their block
+    // (`TreatmentOf()` in i860_translator.cpp).
+    const PairKind kind = m_DecodedPairs[index].kind;  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): InstructionCacheIndex() masks the index to the cache's size
+    if (m_UseDecodedPairs && m_InstructionCacheAddress[index] == vaddr && kind != PairKind::kGeneral && (m_cregs[CR_PSR] & kPsrKnf) == 0 &&  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): as above
+        !(interrupt && Bit(m_cregs[CR_PSR], kPsrIm) != 0)) {
+      // A translated block runs as many plain and dual cycles as it can, and none where there is no block yet or the
+      // block holds only plain pairs while the dual-instruction mode is on.
+      if (!(m_UseTranslation && m_Translator->Run(*this))) {
+        StepPair<true>(index);
+      }
+      if (interrupt) {
+        TakeExternalInterrupt();
+      }
+    } else {
+      StepPair<false>(index);
+    }
+  }
+}
+
+void NdI860::RunCycles(int count) {
+  // Only the thread that runs the core pauses it, and never within a batch, so one look before the first pair answers
+  // for all.
+  if (count <= 0 || m_Halted.load(std::memory_order_relaxed)) {
+    return;
+  }
+  // One batch, which a block never moves on from.
+  m_BatchEnd = m_PairsRecorded + static_cast<std::size_t>(count);
+  m_RoundEnd = m_BatchEnd;
+  m_BatchStartEffects = m_Effects;
+  RunToBatchEnd();
+}
+
+int NdI860::RunBatches(int batches, int batch_cycles) {  // NOLINT(bugprone-easily-swappable-parameters): how many batches, then how long each, as the runner asks
+  m_BatchStartEffects = m_Effects;
+  if (m_Halted.load(std::memory_order_relaxed)) {
+    return 1;
+  }
+  const std::size_t start = m_PairsRecorded;
+  m_BatchCycles = static_cast<std::size_t>(batch_cycles);
+  m_BatchEnd = start + m_BatchCycles;
+  m_RoundEnd = start + (static_cast<std::size_t>(batches) * m_BatchCycles);
+  for (;;) {
+    RunToBatchEnd();
+    // A block that ended at a batch end has looked at it already, and this finds the same answer.
+    if (m_BatchEnd >= m_RoundEnd || m_Effects == m_BatchStartEffects) {
+      break;
+    }
+    m_BatchStartEffects = m_Effects;
+    m_BatchEnd += m_BatchCycles;
+  }
+  return static_cast<int>((m_BatchEnd - start) / m_BatchCycles);
+}
+
+void NdI860::RunCycle() { RunCycles(1); }
 
 namespace {
 

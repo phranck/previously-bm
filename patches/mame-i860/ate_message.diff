@@ -1,0 +1,15 @@
+--- a/i860dec.hxx
++++ b/i860dec.hxx
+@@ -959,12 +959,6 @@
+ 
+ 		/* Make sure ITI isn't actually written.  */
+ 		set_iregval (isrc1, (get_iregval (isrc1) & ~0x20));
+-	}
+-
+-	if (csrc2 == CR_DIRBASE && (get_iregval (isrc1) & 1)
+-		&& GET_DIRBASE_ATE () == 0)
+-	{
+-		fprintf (stderr, "0x%08x: ** ATE going high!\n", m_pc);
+ 	}
+ 
+ 	/* Update the register -- unless it is fir which cannot be updated.  */

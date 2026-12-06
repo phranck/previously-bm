@@ -1,0 +1,43 @@
+--- a/i860dec.hxx
++++ b/i860dec.hxx
+@@ -40,7 +40,6 @@
+ 
+ #pragma once
+ 
+-#include "i860.h"
+ #include <cmath>
+ 
+ 
+@@ -269,7 +268,7 @@
+ #define GET_FSR_SE()  ((m_cregs[CR_FSR] >> 8) & 1)
+ #define SET_FSR_SE(val)  (m_cregs[CR_FSR] = (m_cregs[CR_FSR] & ~(1 << 8)) | (((val) & 1) << 8))
+ 
+-
++#if 0
+ int i860_cpu_device::has_delay_slot(uint32_t insn)
+ {
+ 	int opc = (insn >> 26) & 0x3f;
+@@ -346,6 +345,7 @@
+ #endif /* HOST_MSB.  */
+ 	return w1;
+ }
++#endif
+ 
+ 
+ /* Given a virtual address, perform the i860 address translation and
+@@ -4394,6 +4394,7 @@
+ /* MAME execution hook for i860 emulator. */
+ /*=================================================================*/
+ 
++#if 0
+ void i860_cpu_device::execute_run()
+ {
+ 	/* Check if the data bus is held by another device, and bail if so.
+@@ -4478,6 +4479,7 @@
+ 		    debugger (cpustate); */
+ 	}
+ }
++#endif
+ /*=================================================================*/
+ 
+ 

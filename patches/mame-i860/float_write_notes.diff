@@ -1,0 +1,20 @@
+--- a/i860dec.hxx
++++ b/i860dec.hxx
+@@ -108,6 +108,8 @@
+ 	}
+ 	else
+ 	{
++		/* Kept for the snapshot of a later fault (TakeSnapshot()).  */
++		NoteFloatWrite (static_cast<uint32_t>(fr), 1);
+ #ifndef HOST_MSB
+ 		tp[0] = f[3]; tp[1] = f[2]; tp[2] = f[1]; tp[3] = f[0];
+ #else
+@@ -133,6 +135,8 @@
+ 	}
+ 	else
+ 	{
++		/* Kept for the snapshot of a later fault (TakeSnapshot()).  */
++		NoteFloatWrite (static_cast<uint32_t>(fr), 2);
+ #ifndef HOST_MSB
+ 		tp[0] = f[7]; tp[1] = f[6]; tp[2] = f[5]; tp[3] = f[4];
+ 		tp[4] = f[3]; tp[5] = f[2]; tp[6] = f[1]; tp[7] = f[0];

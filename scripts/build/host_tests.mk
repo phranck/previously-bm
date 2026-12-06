@@ -60,6 +60,8 @@ endif
 # included.
 include scripts/build/previous_flags.mk
 include scripts/build/previous_patches.mk
+MAME_I860_PATCHED_DIR := $(OUT)/mame-i860-patched
+include scripts/build/mame_i860.mk
 include scripts/build/lzma_sdk.mk
 include scripts/build/modules.mk
 include scripts/build/compiler_cache.mk
@@ -122,8 +124,10 @@ $(OUT)/third_party/%.o: third_party/%.c
 	@echo "  CC    $@"
 	@$(CC) -O1 -g $(LZMA_SDK_CFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $<
 
-# The standalone core's implementation includes this decoder directly.
-$(OUT)/emulator/dimension/i860_test: third_party/mame-i860/i860dec.hxx
+# The standalone core builds MAME's decoder in, from this build's patched
+# copy (scripts/build/mame_i860.mk), which its test's module.mk gives the
+# compiler.
+$(OBJECTS)/emulator/dimension/i860_test/emulator/dimension/i860.o: $(MAME_I860_STAMP)
 
 # The tests of the test loops, the gates and the build, and the host tests of
 # Circle's own unittest/ that the integration carries (CIRCLE_UNITTESTS in

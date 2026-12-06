@@ -7,19 +7,14 @@
 # third_party/previous (a/src/dma.c). A build applies them to a copy of the
 # files they change, so the working tree stays as the export was made.
 #
-# A copy is made again when a file it copies or a patch it applies changes,
-# and when a patch or a file joins its set or leaves it. Taking a patch away
-# leaves nothing whose time make could compare, so a stamp beside each copy's
-# folder holds the names of its files and its patches and is rewritten only
-# when they change
-# (scripts/build/stamp.mk). The stamp is not inside the folder, because
-# making the copy empties the folder.
+# scripts/build/patched_copy.mk makes each copy, and makes it again when a
+# file it copies or a patch it applies changes, joins its set or leaves it.
 #
 # PREVIOUS comes from scripts/build/previous_flags.mk, which the including
 # makefile reads first.
 #
 
-include scripts/build/stamp.mk
+include scripts/build/patched_copy.mk
 
 # The patches, in the order a build applies them. A test gives its own on
 # the command line (scripts/build/previous_patches_test.py).
@@ -31,17 +26,15 @@ PREVIOUS_PATCHES := $(sort $(wildcard patches/previous/*.diff))
 # order a build applies them. Empty where none does.
 prvsly_patches_changing = $(if $(PREVIOUS_PATCHES),$(sort $(shell grep -lxF '+++ b/src/$(1)' $(PREVIOUS_PATCHES))))
 
+# The export's own folder, the one the patches' paths start from.
+PREVIOUS_ROOT := $(patsubst %/src,%,$(PREVIOUS))
+
 # $(call prvsly_patched_copy_inputs,FOLDER,FILES,PATCHES): what the copy in
 # FOLDER of FILES of third_party/previous/src with PATCHES applied is made
-# from: the files, the patches, and the stamp FOLDER.patches, which this
-# writes when FILES or PATCHES name others than it holds.
-prvsly_patched_copy_inputs = $(addprefix $(PREVIOUS)/,$(2)) $(3) \
-        $(call prvsly_write_if_changed,$(1).patches,$(2) $(3))$(1).patches
+# from (prvsly_copy_inputs).
+prvsly_patched_copy_inputs = $(call prvsly_copy_inputs,$(1),$(PREVIOUS_ROOT),$(addprefix src/,$(2)),$(3))
 
 # $(call prvsly_patched_copy,FOLDER,FILES,PATCHES): the recipe that makes the
-# copy. FOLDER is emptied, FILES of third_party/previous/src are copied to
-# FOLDER/src, and PATCHES are applied there in their order. A patch that
-# does not apply stops the build.
-prvsly_patched_copy = rm -rf $(1) && mkdir -p $(1)/src && \
-        for file in $(2); do mkdir -p $(1)/src/$$(dirname $$file) && cp $(PREVIOUS)/$$file $(1)/src/$$file || exit 1; done && \
-        for patch in $(3); do echo "  PATCH $$patch"; patch -s -p1 -d $(1) < $$patch || exit 1; done
+# copy: FILES of third_party/previous/src go to FOLDER/src, and PATCHES are
+# applied there in their order (prvsly_copy_and_patch).
+prvsly_patched_copy = $(call prvsly_copy_and_patch,$(1),$(PREVIOUS_ROOT),$(addprefix src/,$(2)),$(3))

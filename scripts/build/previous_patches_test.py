@@ -162,7 +162,7 @@ class PatchRuleTest(unittest.TestCase):
         including = sorted("cpu/" + source.name for source in (PREVIOUS_SRC / "cpu").glob("*.c")
                            if INCLUDES_PATCHED_HEADER.search(source.read_text(encoding=SOURCE_ENCODING)))
         self.assertIn("cpu/newcpu.c", including)
-        self.assertEqual(sorted(copied), sorted(including + ["cpu/" + PATCHED_HEADER]))
+        self.assertEqual(sorted(copied), sorted("src/" + path for path in including + ["cpu/" + PATCHED_HEADER]))
         self.assertEqual(self.compile_line(output, objects["cpu/newcpu.o"])[-1], copy + "/cpu/newcpu.c")
         self.assertEqual(self.compile_line(output, objects["cpu/memory.o"])[-1], "third_party/previous/src/cpu/memory.c")
         words = self.compile_line(output, objects["m68000.o"])

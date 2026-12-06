@@ -1,0 +1,73 @@
+--- a/i860dec.hxx
++++ b/i860dec.hxx
+@@ -535,6 +535,9 @@
+ 		return 0;
+ 	}
+ 
++	/* What the bus reads is an effect (Effects()).  */
++	CountEffect ();
++
+ 	/* Now do the actual read.  */
+ 	if (size == 1)
+ 	{
+@@ -574,6 +577,9 @@
+ 	fprintf (stderr, "writememi_emu: (ATE=%d) addr = 0x%08x, size = %d, data = 0x%08x\n",
+ 				GET_DIRBASE_ATE (), addr, size, data);
+ #endif
++
++	/* A store is an effect, wherever it goes (Effects()).  */
++	CountEffect ();
+ 
+ 	/* If virtual mode, do translation.  */
+ 	if (GET_DIRBASE_ATE ())
+@@ -700,6 +706,9 @@
+ #endif
+ 
+ 	assert (size == 4 || size == 8 || size == 16);
++
++	/* A store is an effect, wherever it goes (Effects()).  */
++	CountEffect ();
+ 
+ 	/* If virtual mode, do translation.  */
+ 	if (GET_DIRBASE_ATE ())
+@@ -941,6 +950,9 @@
+ 	uint32_t csrc2 = get_creg (insn);
+ 	uint32_t isrc1 = get_isrc1 (insn);
+ 
++	/* A write of a control register is an effect (Effects()).  */
++	CountEffect ();
++
+ #ifdef TRACE_UNDEFINED_I860
+ 	if (csrc2 > 5)
+ 	{
+@@ -1196,6 +1208,10 @@
+ 	int auto_inc = (insn & 1);
+ 	int piped = (insn & 0x40000000);
+ 
++	/* A load into a floating-point register or the load pipeline is an
++	   effect (Effects()).  */
++	CountEffect ();
++
+ 	/* Bits 2 and 1 determine the operand size.  */
+ 	size = sizes[((insn >> 1) & 3)];
+ 
+@@ -1429,6 +1445,9 @@
+ 	uint32_t isrc1 = get_isrc1 (insn);
+ 	uint32_t fdest = get_fdest (insn);
+ 	uint32_t iv = 0;
++
++	/* A write of a floating-point register is an effect (Effects()).  */
++	CountEffect ();
+ 
+ 	/* This is a bit-pattern transfer, not a conversion.  */
+ 	iv = get_iregval (isrc1);
+@@ -4302,6 +4321,9 @@
+ 			char fp_flags = fp_decode_tbl[insn & 0x7f].flags;
+ 			if (fp_flags & DEC_DECODED)
+ 			{
++				/* A floating-point or graphics instruction is an
++				   effect (Effects()).  */
++				CountEffect ();
+ 				(this->*fp_decode_tbl[insn & 0x7f].insn_exec)(insn);
+ 				unrecognized = 0;
+ 			}

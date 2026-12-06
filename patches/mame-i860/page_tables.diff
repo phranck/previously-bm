@@ -1,0 +1,61 @@
+--- a/i860dec.hxx
++++ b/i860dec.hxx
+@@ -358,12 +358,14 @@
+      vaddr:      virtual address
+      is_dataref: 1 = load/store, 0 = instruction fetch.
+      is_write:   1 = writing to vaddr, 0 = reading from vaddr
+-   The last two arguments are only used to determine what types
++     translated: set where the walk gives an address, cleared where
++                 it traps.
++   The second and third arguments are only used to determine what types
+    of traps should be taken.
+ 
+    Page tables must always be in memory (not cached).  So the routine
+    here only accesses memory.  */
+-uint32_t i860_cpu_device::get_address_translation (uint32_t vaddr, int is_dataref, int is_write)
++uint32_t i860_cpu_device::walk_page_tables (uint32_t vaddr, int is_dataref, int is_write, bool &translated)
+ {
+ 	uint32_t vdir = (vaddr >> 22) & 0x3ff;
+ 	uint32_t vpage = (vaddr >> 12) & 0x3ff;
+@@ -379,11 +381,12 @@
+ 	uint32_t ttpde = 0;
+ 	uint32_t ttpte = 0;
+ 
++	translated = false;
+ 	assert (GET_DIRBASE_ATE ());
+ 
+ 	/* Get page directory entry at DTB:DIR:00.  */
+ 	pg_dir_entry_a = dtb | (vdir << 2);
+-	pg_dir_entry = m_program->read_dword(pg_dir_entry_a);
++	pg_dir_entry = m_pBus->Read32 (pg_dir_entry_a, false);
+ #ifdef HOST_MSB
+ 	pg_dir_entry = swapendian_int32(pg_dir_entry);
+ #endif
+@@ -431,7 +434,7 @@
+ 	/* Get page table entry at PFA1:PAGE:00.  */
+ 	pfa1 = pg_dir_entry & 0xfffff000;
+ 	pg_tbl_entry_a = pfa1 | (vpage << 2);
+-	pg_tbl_entry = m_program->read_dword(pg_tbl_entry_a);
++	pg_tbl_entry = m_pBus->Read32 (pg_tbl_entry_a, false);
+ #ifdef HOST_MSB
+ 	pg_tbl_entry = swapendian_int32(pg_tbl_entry);
+ #endif
+@@ -481,8 +484,8 @@
+ 	ttpde = swapendian_int32(ttpde);
+ 	ttpte = swapendian_int32(ttpte);
+ #endif
+-	m_program->write_dword(pg_dir_entry_a, ttpde);
+-	m_program->write_dword(pg_tbl_entry_a, ttpte);
++	m_pBus->Write32 (pg_dir_entry_a, ttpde, false);
++	m_pBus->Write32 (pg_tbl_entry_a, ttpte, false);
+ 
+ 	if (is_write && is_dataref && (pg_tbl_entry & 0x40) == 0)
+ 	{
+@@ -502,6 +505,7 @@
+ 				vaddr, ret);
+ #endif
+ 
++	translated = true;
+ 	return ret;
+ }
+ 

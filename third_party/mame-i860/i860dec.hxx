@@ -21,8 +21,8 @@
  * been adapted to (and simplified for) MAME.
  * MAME-specific notes:
  * - i860XR emulation only (i860XP unnecessary for MAME).
- * - MAME has no DIM, CS8 or instruction-cache support. The NeXTdimension
- *   adapter adds all three.
+ * - No emulation of data and instruction caches (unnecessary for MAME version).
+ * - No emulation of DIM mode or CS8 mode (unnecessary for MAME version).
  * - No BL/IL/locked sequences (unnecessary for MAME).
  * - Emulate only the i860's LSB-first mode (BE = 0).
  * Generic notes:
@@ -35,19 +35,13 @@
  *   today also use IEEE FP.
  *
  */
-/** @cond */
 #ifndef MAME_CPU_I860_I860DEC_HXX
 #define MAME_CPU_I860_I860DEC_HXX
 
 #pragma once
 
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wconversion"
-#pragma GCC diagnostic ignored "-Wsign-conversion"
-#pragma GCC diagnostic ignored "-Wshadow"
-#pragma GCC diagnostic ignored "-Wunused-parameter"
-
-#include "emulator/dimension/i860.hpp"
+#include "i860.h"
+#include <cmath>
 
 
 #undef HOST_MSB
@@ -56,6 +50,7 @@
 #undef  TRACE_ADDR_TRANSLATION
 #undef  TRACE_PAGE_FAULT
 #define TRACE_UNDEFINED_I860
+#undef  TRACE_EXT_INT
 #define TRACE_UNALIGNED_MEM
 
 
@@ -71,7 +66,7 @@ enum {
 #define get_iregval(gr)       (m_iregs[(gr)])
 #define set_iregval(gr, val)  (m_iregs[(gr)] = ((gr) == 0 ? 0 : (val)))
 
-float NdI860::get_fregval_s (int fr)
+float i860_cpu_device::get_fregval_s (int fr)
 {
 	float f;
 	uint32_t x;
@@ -80,11 +75,11 @@ float NdI860::get_fregval_s (int fr)
 	tp = (uint8_t *)(&m_frg[fr * 4]);
 	x = ((uint32_t)tp[0] << 24) | ((uint32_t)tp[1] << 16) |
 		((uint32_t)tp[2] << 8) | ((uint32_t)tp[3]);
-	std::memcpy (&f, &x, sizeof(f));
+	f = *(float *)(&x);
 	return f;
 }
 
-double NdI860::get_fregval_d (int fr)
+double i860_cpu_device::get_fregval_d (int fr)
 {
 	double d;
 	uint64_t x;
@@ -95,11 +90,11 @@ double NdI860::get_fregval_d (int fr)
 		((uint64_t)tp[2] << 40) | ((uint64_t)tp[3] << 32) |
 		((uint64_t)tp[4] << 24) | ((uint64_t)tp[5] << 16) |
 		((uint64_t)tp[6] << 8) | ((uint64_t)tp[7]);
-	std::memcpy (&d, &x, sizeof(d));
+	d = *(double *)(&x);
 	return d;
 }
 
-void NdI860::set_fregval_s (int fr, float s)
+void i860_cpu_device::set_fregval_s (int fr, float s)
 {
 	uint8_t *f = (uint8_t *)&s;
 	uint8_t *tp;
@@ -114,8 +109,6 @@ void NdI860::set_fregval_s (int fr, float s)
 	}
 	else
 	{
-		/* Kept for the snapshot of a later fault (TakeSnapshot()).  */
-		NoteFloatWrite (static_cast<uint32_t>(fr), 1);
 #ifndef HOST_MSB
 		tp[0] = f[3]; tp[1] = f[2]; tp[2] = f[1]; tp[3] = f[0];
 #else
@@ -124,7 +117,7 @@ void NdI860::set_fregval_s (int fr, float s)
 	}
 }
 
-void NdI860::set_fregval_d (int fr, double d)
+void i860_cpu_device::set_fregval_d (int fr, double d)
 {
 	uint8_t *f = (uint8_t *)&d;
 	uint8_t *tp;
@@ -141,8 +134,6 @@ void NdI860::set_fregval_d (int fr, double d)
 	}
 	else
 	{
-		/* Kept for the snapshot of a later fault (TakeSnapshot()).  */
-		NoteFloatWrite (static_cast<uint32_t>(fr), 2);
 #ifndef HOST_MSB
 		tp[0] = f[7]; tp[1] = f[6]; tp[2] = f[5]; tp[3] = f[4];
 		tp[4] = f[3]; tp[5] = f[2]; tp[6] = f[1]; tp[7] = f[0];
@@ -187,10 +178,9 @@ void NdI860::set_fregval_d (int fr, double d)
 #define GET_PSR_SC()  ((m_cregs[CR_PSR] >> 17) & 0x1f)
 #define SET_PSR_SC(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~0x003e0000) | (((val) & 0x1f) << 17))
 
-/* PSR: CC flag (PSR[2]):  set/get. Integer operations preserve a saved DIM CC.  */
+/* PSR: CC flag (PSR[2]):  set/get.  */
 #define GET_PSR_CC()  ((m_cregs[CR_PSR] >> 2) & 1)
-#define SET_PSR_CC(val)  (SetConditionCode (val))
-#define SET_PSR_CC_F(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 2)) | (((val) & 1) << 2))
+#define SET_PSR_CC(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 2)) | (((val) & 1) << 2))
 
 /* PSR: IT flag (PSR[8]):  set/get.  */
 #define GET_PSR_IT()  ((m_cregs[CR_PSR] >> 8) & 1)
@@ -200,17 +190,17 @@ void NdI860::set_fregval_d (int fr, double d)
 #define GET_PSR_IN()  ((m_cregs[CR_PSR] >> 9) & 1)
 #define SET_PSR_IN(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 9)) | (((val) & 1) << 9))
 
-/* PSR: IAT flag (PSR[10]):  set/get.  Setting it notes the fault for the trap's count (RaiseFault()).  */
+/* PSR: IAT flag (PSR[10]):  set/get.  */
 #define GET_PSR_IAT()  ((m_cregs[CR_PSR] >> 10) & 1)
-#define SET_PSR_IAT(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 10)) | (((val) & 1) << 10), RaiseFault (I860Fault::kInstructionAccess, ((val) & 1) != 0))
+#define SET_PSR_IAT(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 10)) | (((val) & 1) << 10))
 
-/* PSR: DAT flag (PSR[11]):  set/get.  Setting it notes the fault for the trap's count (RaiseFault()).  */
+/* PSR: DAT flag (PSR[11]):  set/get.  */
 #define GET_PSR_DAT()  ((m_cregs[CR_PSR] >> 11) & 1)
-#define SET_PSR_DAT(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 11)) | (((val) & 1) << 11), RaiseFault (I860Fault::kDataAccess, ((val) & 1) != 0))
+#define SET_PSR_DAT(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 11)) | (((val) & 1) << 11))
 
-/* PSR: FT flag (PSR[12]):  set/get.  Setting it notes the fault for the trap's count (RaiseFault()).  */
+/* PSR: FT flag (PSR[12]):  set/get.  */
 #define GET_PSR_FT()  ((m_cregs[CR_PSR] >> 12) & 1)
-#define SET_PSR_FT(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 12)) | (((val) & 1) << 12), RaiseFault (I860Fault::kFloatingPoint, ((val) & 1) != 0))
+#define SET_PSR_FT(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 12)) | (((val) & 1) << 12))
 
 /* PSR: DS flag (PSR[13]):  set/get.  */
 #define GET_PSR_DS()  ((m_cregs[CR_PSR] >> 13) & 1)
@@ -219,10 +209,6 @@ void NdI860::set_fregval_d (int fr, double d)
 /* PSR: DIM flag (PSR[14]):  set/get.  */
 #define GET_PSR_DIM()  ((m_cregs[CR_PSR] >> 14) & 1)
 #define SET_PSR_DIM(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 14)) | (((val) & 1) << 14))
-
-/* PSR: KNF flag (PSR[15]):  set/get.  */
-#define GET_PSR_KNF()  ((m_cregs[CR_PSR] >> 15) & 1)
-#define SET_PSR_KNF(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 15)) | (((val) & 1) << 15))
 
 /* PSR: LCC (PSR[3]):  set/get.  */
 #define GET_PSR_LCC()  ((m_cregs[CR_PSR] >> 3) & 1)
@@ -256,6 +242,10 @@ void NdI860::set_fregval_d (int fr, double d)
 #define GET_EPSR_WP()  ((m_cregs[CR_EPSR] >> 14) & 1)
 #define SET_EPSR_WP(val)  (m_cregs[CR_EPSR] = (m_cregs[CR_EPSR] & ~(1 << 14)) | (((val) & 1) << 14))
 
+/* EPSR: INT bit (EPSR[17]):  set/get.  */
+#define GET_EPSR_INT()  ((m_cregs[CR_EPSR] >> 17) & 1)
+#define SET_EPSR_INT(val)  (m_cregs[CR_EPSR] = (m_cregs[CR_EPSR] & ~(1 << 17)) | (((val) & 1) << 17))
+
 
 /* EPSR: OF flag (EPSR[24]):  set/get.  */
 #define GET_EPSR_OF()  ((m_cregs[CR_EPSR] >> 24) & 1)
@@ -279,84 +269,82 @@ void NdI860::set_fregval_d (int fr, double d)
 #define GET_FSR_SE()  ((m_cregs[CR_FSR] >> 8) & 1)
 #define SET_FSR_SE(val)  (m_cregs[CR_FSR] = (m_cregs[CR_FSR] & ~(1 << 8)) | (((val) & 1) << 8))
 
-/* FSR: AO bit (FSR[14]), the adder's last-stage result overflowed:  set.  */
-#define SET_FSR_AO(val)  (m_cregs[CR_FSR] = (m_cregs[CR_FSR] & ~(1 << 14)) | (((val) & 1) << 14))
 
-
-/* What executes `insn': its entry in the first decode table, by its six
-   primary opcode bits.  */
-inline NdI860::insn_exec_func NdI860::PrimaryHandler (uint32_t insn)
+int i860_cpu_device::has_delay_slot(uint32_t insn)
 {
-	return decode_tbl[(insn >> 26) & 0x3f].insn_exec;
+	int opc = (insn >> 26) & 0x3f;
+	if (opc == 0x10 || opc == 0x1a || opc == 0x1b || opc == 0x1d ||
+		opc == 0x1f || opc == 0x2d || (opc == 0x13 && (insn & 3) == 2))
+	return 1;
+	return 0;
 }
 
-/* Fetch an aligned instruction pair the cache does not hold, and keep it
-   there, decoded beside it (DecodedPair), unless its page traps.  */
-uint64_t NdI860::fetch_pair (uint32_t pc)
+/* This is the external interface for asserting/deasserting pins on
+   the i860.  */
+void i860_cpu_device::i860_set_pin (int pin, int val)
 {
-	const uint32_t vaddr = pc & ~7U;
-	const std::size_t index = InstructionCacheIndex (vaddr);
-	uint32_t paddr = vaddr;
+	if (pin == DEC_PIN_BUS_HOLD)
+		m_pin_bus_hold = val;
+	else if (pin == DEC_PIN_RESET)
+		m_pin_reset = val;
+	else
+		assert (0);
+}
 
-	/* A pair from the bus changes what the cache holds, which is an
-	   effect (Effects()).  */
-	CountEffect ();
 
+/* This is the external interface for indicating an external interrupt
+   to the i860.  */
+void i860_cpu_device::i860_gen_interrupt()
+{
+	/* If interrupts are enabled, then set PSR.IN and prepare for trap.
+	   Otherwise, the external interrupt is ignored.  We also set
+	   bit EPSR.INT (which tracks the INT pin).  */
+	if (GET_PSR_IM ())
+	{
+		SET_PSR_IN (1);
+		SET_EPSR_INT (1);
+		m_pending_trap = TRAP_WAS_EXTERNAL;
+	}
+
+#ifdef TRACE_EXT_INT
+	fprintf (stderr, "i860_gen_interrupt: External interrupt received ");
+	if (GET_PSR_IM ())
+		fprintf (stderr, "[PSR.IN set, preparing to trap]\n");
+	else
+		fprintf (stderr, "[ignored (interrupts disabled)]\n");
+#endif
+}
+
+
+/* Fetch instructions from instruction cache.
+   Note: The instruction cache is not implemented for MAME version,
+   this just fetches and returns 1 instruction from memory.  */
+uint32_t i860_cpu_device::ifetch (uint32_t pc)
+{
+	uint32_t phys_pc = 0;
+	uint32_t w1 = 0;
+
+	/* If virtual mode, get translation.  */
 	if (GET_DIRBASE_ATE ())
 	{
-		/* Instructions come through the bus, which may give them in an
-		   order of its own, so the page's host memory is of no use.  */
-		HostPage unused{};
-		paddr = get_address_translation (pc, 0, 0, unused) & ~7U;
+		phys_pc = get_address_translation (pc, 0  /* is_dataref */, 0 /* is_write */);
 		m_exiting_ifetch = 0;
 		if (m_pending_trap && (GET_PSR_DAT () || GET_PSR_IAT ()))
 		{
 			m_exiting_ifetch = 1;
-			return 0xffeeffeeffeeffeeULL;
+			return 0xffeeffee;
 		}
 	}
-
-	uint64_t pair = 0;
-	if (GET_DIRBASE_CS8 ())
-	{
-		for (unsigned i = 0; i < 8; ++i)
-			pair |= static_cast<uint64_t>(m_pBus->ReadCs8 (paddr + i)) << (i * 8);
-	}
 	else
-	{
-		const auto words = m_pBus->Read64 (paddr, true);
-		pair = static_cast<uint64_t>(words[0]) | (static_cast<uint64_t>(words[1]) << 32);
-	}
-	m_InstructionCacheAddress[index] = vaddr;
-	m_InstructionCache[index] = pair;
+		phys_pc = pc;
 
-	const uint32_t low = static_cast<uint32_t>(pair);
-	const uint32_t high = static_cast<uint32_t>(pair >> 32);
-	m_DecodedPairs[index] = DecodedPair{
-		PrimaryHandler (low),
-		PrimaryHandler (high),
-		KindOfPair (low, high)};
-	/* A block translated from other words at this address is wrong now.  */
-	m_Translator->Refilled (vaddr, pair);
-	return pair;
-}
-
-/* Fetch an aligned instruction pair through the virtual-address-tagged
-   cache.  Every cycle comes through here, so only the cache's answer is
-   inline.  */
-inline uint64_t NdI860::ifetch64 (uint32_t pc)
-{
-	const uint32_t vaddr = pc & ~7U;
-	const std::size_t index = InstructionCacheIndex (vaddr);
-	if (m_InstructionCacheAddress[index] != vaddr)
-		return fetch_pair (pc);
-	return m_InstructionCache[index];
-}
-
-uint32_t NdI860::ifetch (uint32_t pc)
-{
-	const uint64_t pair = ifetch64 (pc);
-	return (pc & 4) ? static_cast<uint32_t>(pair >> 32) : static_cast<uint32_t>(pair);
+	/* Since i860 instructions are always stored LSB first (regardless of
+	   the BE bit), we need to adjust the instruction below on MSB hosts.  */
+	w1 = m_program->read_dword(phys_pc);
+#ifdef HOST_MSB
+	w1 = swapendian_int32(w1);
+#endif /* HOST_MSB.  */
+	return w1;
 }
 
 
@@ -365,14 +353,12 @@ uint32_t NdI860::ifetch (uint32_t pc)
      vaddr:      virtual address
      is_dataref: 1 = load/store, 0 = instruction fetch.
      is_write:   1 = writing to vaddr, 0 = reading from vaddr
-     translated: set where the walk gives an address, cleared where
-                 it traps.
-   The second and third arguments are only used to determine what types
+   The last two arguments are only used to determine what types
    of traps should be taken.
 
    Page tables must always be in memory (not cached).  So the routine
    here only accesses memory.  */
-uint32_t NdI860::walk_page_tables (uint32_t vaddr, int is_dataref, int is_write, bool &translated)
+uint32_t i860_cpu_device::get_address_translation (uint32_t vaddr, int is_dataref, int is_write)
 {
 	uint32_t vdir = (vaddr >> 22) & 0x3ff;
 	uint32_t vpage = (vaddr >> 12) & 0x3ff;
@@ -388,12 +374,11 @@ uint32_t NdI860::walk_page_tables (uint32_t vaddr, int is_dataref, int is_write,
 	uint32_t ttpde = 0;
 	uint32_t ttpte = 0;
 
-	translated = false;
 	assert (GET_DIRBASE_ATE ());
 
 	/* Get page directory entry at DTB:DIR:00.  */
 	pg_dir_entry_a = dtb | (vdir << 2);
-	pg_dir_entry = m_pBus->Read32 (pg_dir_entry_a, false);
+	pg_dir_entry = m_program->read_dword(pg_dir_entry_a);
 #ifdef HOST_MSB
 	pg_dir_entry = swapendian_int32(pg_dir_entry);
 #endif
@@ -441,7 +426,7 @@ uint32_t NdI860::walk_page_tables (uint32_t vaddr, int is_dataref, int is_write,
 	/* Get page table entry at PFA1:PAGE:00.  */
 	pfa1 = pg_dir_entry & 0xfffff000;
 	pg_tbl_entry_a = pfa1 | (vpage << 2);
-	pg_tbl_entry = m_pBus->Read32 (pg_tbl_entry_a, false);
+	pg_tbl_entry = m_program->read_dword(pg_tbl_entry_a);
 #ifdef HOST_MSB
 	pg_tbl_entry = swapendian_int32(pg_tbl_entry);
 #endif
@@ -491,8 +476,8 @@ uint32_t NdI860::walk_page_tables (uint32_t vaddr, int is_dataref, int is_write,
 	ttpde = swapendian_int32(ttpde);
 	ttpte = swapendian_int32(ttpte);
 #endif
-	m_pBus->Write32 (pg_dir_entry_a, ttpde, false);
-	m_pBus->Write32 (pg_tbl_entry_a, ttpte, false);
+	m_program->write_dword(pg_dir_entry_a, ttpde);
+	m_program->write_dword(pg_tbl_entry_a, ttpte);
 
 	if (is_write && is_dataref && (pg_tbl_entry & 0x40) == 0)
 	{
@@ -512,391 +497,35 @@ uint32_t NdI860::walk_page_tables (uint32_t vaddr, int is_dataref, int is_write,
 				vaddr, ret);
 #endif
 
-	translated = true;
 	return ret;
-}
-
-
-/* Walk the page tables for an access the cache of walked pages does not
-   answer, and keep in the cache what the walk allows.  The first three
-   arguments are walk_page_tables()'s, and so are the address returned
-   and the traps taken.
-     kind: TranslationKind() of the access.  */
-uint32_t NdI860::translate_by_walk (uint32_t vaddr, int is_dataref, int is_write, uint32_t kind)
-{
-	const uint32_t page = vaddr & ~kPageOffsetMask;
-	Translation &entry = m_TranslationCache[(vaddr >> kPageShift) & (kTranslationEntries - 1)];
-	bool translated = false;
-
-	/* A walk changes what the cache holds and sets the accessed bits of
-	   the tables, which is an effect (Effects()).  */
-	CountEffect ();
-
-	const uint32_t paddr = walk_page_tables (vaddr, is_dataref, is_write, translated);
-	if (!translated)
-	{
-		/* A trap is never answered from the cache, and it ends what the
-		   cache held for its page.  */
-		if (entry.page == page)
-			entry = Translation{};
-		return paddr;
-	}
-
-	const uint32_t frame = paddr & ~kPageOffsetMask;
-	if (entry.page != page || entry.frame != frame)
-		entry = Translation{page, frame, 0, OfferedPage (frame)};
-	entry.kinds |= 1U << kind;
-	return paddr;
-}
-
-
-/* Translate a virtual address through the cache of walked pages (see
-   NdI860::Translation for what it holds and what it relies on).  The
-   first three arguments are walk_page_tables()'s, and so are the address
-   returned and the traps taken.  Every load and store comes through
-   here, so only the cache's answer is inline.
-     host: set to the page's host memory and its layout where the bus
-           offers the page in place (OfferedPage()), and to no memory
-           where it does not or the access traps.  */
-inline uint32_t NdI860::get_address_translation (uint32_t vaddr, int is_dataref, int is_write, HostPage &host)
-{
-	const uint32_t kind = TranslationKind (is_dataref && is_write);
-	const uint32_t page = vaddr & ~kPageOffsetMask;
-	const Translation &entry = m_TranslationCache[(vaddr >> kPageShift) & (kTranslationEntries - 1)];
-
-	if (entry.page == page && ((entry.kinds >> kind) & 1))
-	{
-		host = entry.host;
-		return entry.frame | (vaddr & kPageOffsetMask);
-	}
-
-	/* A walk that translates leaves the page in this entry, and one that
-	   traps leaves the entry without it.  */
-	const uint32_t paddr = translate_by_walk (vaddr, is_dataref, is_write, kind);
-	host = entry.page == page ? entry.host : HostPage{};
-	return paddr;
-}
-
-
-/* Give a physical page's host memory with translation off, through the
-   translation cache, whose entries then each hold a page as itself (see
-   NdI860::Translation).  Every load and store with translation off comes
-   through here, so it is inline.
-     paddr: the physical address.
-     host:  set to the page's host memory and its layout where the bus
-            offers the page in place (OfferedPage()), and to no memory
-            where it does not.  */
-inline void NdI860::get_physical_page (uint32_t paddr, HostPage &host)
-{
-	const uint32_t page = paddr & ~kPageOffsetMask;
-	Translation &entry = m_TranslationCache[(paddr >> kPageShift) & (kTranslationEntries - 1)];
-	if (entry.page != page)
-		entry = Translation{page, page, 0, OfferedPage (page)};
-	host = entry.host;
-}
-
-
-/* The four bytes at `bytes' as one word, the first of them its most
-   significant.  */
-static inline uint32_t get_word_msb_first (const uint8_t *bytes)
-{
-	return ((uint32_t)bytes[0] << 24) | ((uint32_t)bytes[1] << 16) |
-		((uint32_t)bytes[2] << 8) | ((uint32_t)bytes[3]);
-}
-
-/* A word as four bytes at `bytes', its most significant the first.  */
-static inline void put_word_msb_first (uint8_t *bytes, uint32_t word)
-{
-	bytes[0] = static_cast<uint8_t>(word >> 24);
-	bytes[1] = static_cast<uint8_t>(word >> 16);
-	bytes[2] = static_cast<uint8_t>(word >> 8);
-	bytes[3] = static_cast<uint8_t>(word);
-}
-
-/* The four bytes at `bytes' as one word, the first of them its least
-   significant.  */
-static inline uint32_t get_word_lsb_first (const uint8_t *bytes)
-{
-	return ((uint32_t)bytes[0]) | ((uint32_t)bytes[1] << 8) |
-		((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
-}
-
-/* A word as four bytes at `bytes', its least significant the first.  */
-static inline void put_word_lsb_first (uint8_t *bytes, uint32_t word)
-{
-	bytes[0] = static_cast<uint8_t>(word);
-	bytes[1] = static_cast<uint8_t>(word >> 8);
-	bytes[2] = static_cast<uint8_t>(word >> 16);
-	bytes[3] = static_cast<uint8_t>(word >> 24);
-}
-
-/* A word with its four bytes in the opposite order.  */
-static inline uint32_t reverse_word (uint32_t word)
-{
-	return (word >> 24) | ((word >> 8) & 0x0000ff00) |
-		((word << 8) & 0x00ff0000) | (word << 24);
-}
-
-/* The word the bus takes for four bytes of the register file:
-     bytes = the bytes, the most significant of their value first.
-     big   = whether the data is big-endian (EPSR.BE), which leaves the
-             word as it is; little-endian data reverses its bytes.  */
-static inline uint32_t get_bus_word (const uint8_t *bytes, bool big)
-{
-	const uint32_t word = get_word_msb_first (bytes);
-	return big ? word : reverse_word (word);
-}
-
-/* Four bytes of the register file from a word of the bus, the reverse of
-   get_bus_word().  */
-static inline void put_bus_word (uint8_t *bytes, uint32_t word, bool big)
-{
-	put_word_msb_first (bytes, big ? word : reverse_word (word));
-}
-
-/* Eight bytes of the register file from the two words Read64() gives.
-   The last word of the bus is the first of the register file.  */
-static inline void put_register_words (uint8_t *bytes, const std::array<std::uint32_t, 2> &words, bool big)
-{
-	put_bus_word (bytes, words[1], big);
-	put_bus_word (bytes + 4, words[0], big);
-}
-
-/* Sixteen bytes of the register file from the four words Read128()
-   gives.  The bus orders the words of each 64-bit half by the byte order,
-   and the halves by their address in both, so the half at the address
-   belongs to the lower register pair either way.  */
-static inline void put_register_words (uint8_t *bytes, const std::array<std::uint32_t, 4> &words, bool big)
-{
-	put_bus_word (bytes, words[3], big);
-	put_bus_word (bytes + 4, words[2], big);
-	put_bus_word (bytes + 8, words[1], big);
-	put_bus_word (bytes + 12, words[0], big);
-}
-
-/* The two words Write64() takes for eight bytes of the register file,
-   the reverse of put_register_words().  */
-static inline std::array<std::uint32_t, 2> get_register_words64 (const uint8_t *bytes, bool big)
-{
-	return {get_bus_word (bytes + 4, big), get_bus_word (bytes, big)};
-}
-
-/* The four words Write128() takes for sixteen bytes of the register
-   file, the reverse of put_register_words().  */
-static inline std::array<std::uint32_t, 4> get_register_words128 (const uint8_t *bytes, bool big)
-{
-	return {get_bus_word (bytes + 12, big), get_bus_word (bytes + 8, big),
-		get_bus_word (bytes + 4, big), get_bus_word (bytes, big)};
-}
-
-
-/* The bytes of the aligned 64-bit word a little-endian access of 1, 2 or
-   4 bytes stays in: 8.  */
-constexpr uint32_t kLittleEndianSpan = 8;
-
-/* The bits by which the host's little-endian word of video memory is the
-   bus's word rotated right: 8, one byte (Bus::VideoPage()).  */
-constexpr int kVideoWordRotation = 8;
-
-/* The address at which a little-endian access of `size' bytes, 1, 2 or
-   4, at `address' reaches its bytes in the bus's calls: `address' with
-   its low three bits flipped for a byte, its bits 1 and 2 for a 16-bit
-   word and its bit 2 for a 32-bit word.  */
-static inline uint32_t little_endian_address (uint32_t address, int size)
-{
-	return address ^ (kLittleEndianSpan - static_cast<uint32_t>(size));
-}
-
-/* The address of the first byte an access of `size' bytes at `address'
-   reaches, as a big-endian access of one byte reaches it: `address'
-   itself where the data is big-endian (`big') or the access has 8 or 16
-   bytes, and little_endian_address() otherwise.  */
-static inline uint32_t first_byte_address (uint32_t address, int size, bool big)
-{
-	if (big || static_cast<uint32_t>(size) >= kLittleEndianSpan)
-		return address;
-	return little_endian_address (address, size);
-}
-
-
-/* What the bus's calls give and take in a page the bus offers in place
-   (Bus::PlainPage(), Bus::VideoPage()), whose bytes lie as `Layout'
-   says.  In all of them:
-     page   = the page's host memory.
-     offset = the access's offset in the page, a multiple of its size.
-     big    = whether the data is big-endian (EPSR.BE).  */
-
-/* The offset in the page's host memory of the byte a big-endian access of
-   one byte reaches at `offset'.  RAM keeps every byte at its own offset;
-   video memory keeps the bytes at a word's offsets 0 and 2 swapped.  */
-template <PageLayout Layout>
-static inline uint32_t host_offset (uint32_t offset)
-{
-	if constexpr (Layout == PageLayout::Video)
-		return offset ^ ((~offset & 1U) << 1);
-	else
-		return offset;
-}
-
-/* The word a big-endian Read32() gives at an aligned `offset'.  RAM keeps
-   its bytes most significant first; the host's little-endian word of
-   video memory is the word rotated right by kVideoWordRotation.  */
-template <PageLayout Layout>
-static inline uint32_t get_page_word (const uint8_t *page, uint32_t offset)
-{
-	if constexpr (Layout == PageLayout::Video)
-		return std::rotl (get_word_lsb_first (page + offset), kVideoWordRotation);
-	else
-		return get_word_msb_first (page + offset);
-}
-
-/* The word a big-endian Write32() stores at an aligned `offset', the
-   reverse of get_page_word().  */
-template <PageLayout Layout>
-static inline void put_page_word (uint8_t *page, uint32_t offset, uint32_t word)
-{
-	if constexpr (Layout == PageLayout::Video)
-		put_word_lsb_first (page + offset, std::rotr (word, kVideoWordRotation));
-	else
-		put_word_msb_first (page + offset, word);
-}
-
-/* Read8(), Read16() or Read32(), by `size' of 1, 2 or 4.  */
-template <PageLayout Layout>
-static inline uint32_t in_place_read (const uint8_t *page, uint32_t offset, int size, bool big)
-{
-	const uint32_t at = big ? offset : little_endian_address (offset, size);
-	if (size == 1)
-		return page[host_offset<Layout> (at)];
-	if (size == 2)
-		return ((uint32_t)page[host_offset<Layout> (at)] << 8) | ((uint32_t)page[host_offset<Layout> (at + 1)]);
-	return get_page_word<Layout> (page, at);
-}
-
-/* Write8(), Write16() or Write32(), by `size' of 1, 2 or 4.  */
-template <PageLayout Layout>
-static inline void in_place_write (uint8_t *page, uint32_t offset, int size, uint32_t data, bool big)
-{
-	const uint32_t at = big ? offset : little_endian_address (offset, size);
-	if (size == 1)
-		page[host_offset<Layout> (at)] = static_cast<uint8_t>(data);
-	else if (size == 2)
-	{
-		page[host_offset<Layout> (at)] = static_cast<uint8_t>(data >> 8);
-		page[host_offset<Layout> (at + 1)] = static_cast<uint8_t>(data);
-	}
-	else
-		put_page_word<Layout> (page, at, data);
-}
-
-/* Read64().  */
-template <PageLayout Layout>
-static inline std::array<std::uint32_t, 2> in_place_read64 (const uint8_t *page, uint32_t offset, bool big)
-{
-	const uint32_t first = get_page_word<Layout> (page, offset);
-	const uint32_t second = get_page_word<Layout> (page, offset + 4);
-	if (big)
-		return {second, first};
-	return {first, second};
-}
-
-/* Write64().  */
-template <PageLayout Layout>
-static inline void in_place_write64 (uint8_t *page, uint32_t offset, const std::array<std::uint32_t, 2> &words, bool big)
-{
-	put_page_word<Layout> (page, offset, big ? words[1] : words[0]);
-	put_page_word<Layout> (page, offset + 4, big ? words[0] : words[1]);
-}
-
-/* Read128(): two halves in Read64()'s order, the one at the address
-   first.  */
-template <PageLayout Layout>
-static inline std::array<std::uint32_t, 4> in_place_read128 (const uint8_t *page, uint32_t offset, bool big)
-{
-	const auto low = in_place_read64<Layout> (page, offset, big);
-	const auto high = in_place_read64<Layout> (page, offset + 8, big);
-	return {low[0], low[1], high[0], high[1]};
-}
-
-/* Write128().  */
-template <PageLayout Layout>
-static inline void in_place_write128 (uint8_t *page, uint32_t offset, const std::array<std::uint32_t, 4> &words, bool big)
-{
-	in_place_write64<Layout> (page, offset, {words[0], words[1]}, big);
-	in_place_write64<Layout> (page, offset + 8, {words[2], words[3]}, big);
-}
-
-/* A floating-point load of `size' bytes, 4, 8 or 16, into `dest', the
-   register file's bytes.  The register file keeps each value with its
-   most significant byte first.  A word of the bus goes into it whole: as
-   it is where the data is big-endian, and with its bytes reversed where
-   it is little-endian.  The last word of the bus is the first of the
-   register file.  */
-template <PageLayout Layout>
-static inline void fp_read_in_place (const uint8_t *page, uint32_t offset, int size, uint8_t *dest, bool big)
-{
-	if (size == 4)
-		put_word_msb_first (dest, in_place_read<Layout> (page, offset, 4, big));
-	else if (size == 8)
-		put_register_words (dest, in_place_read64<Layout> (page, offset, big), big);
-	else
-		put_register_words (dest, in_place_read128<Layout> (page, offset, big), big);
-}
-
-/* A floating-point store of `size' bytes, 4, 8 or 16, from `data', the
-   register file's bytes, the reverse of fp_read_in_place().  pst.d
-   writes the bytes its pixel mask `wmask' chooses, the byte of the
-   highest address from the first of the register file; every other
-   store has a `wmask' of 0xff.  */
-template <PageLayout Layout>
-static inline void fp_write_in_place (uint8_t *page, uint32_t offset, int size, const uint8_t *data, uint32_t wmask, bool big)
-{
-	if (size == 4)
-		in_place_write<Layout> (page, offset, 4, get_word_msb_first (data), big);
-	else if (size == 8 && wmask == 0xff)
-		in_place_write64<Layout> (page, offset, get_register_words64 (data, big), big);
-	else if (size == 16)
-		in_place_write128<Layout> (page, offset, get_register_words128 (data, big), big);
-	else
-	{
-		for (uint32_t byte = 0; byte < 8; ++byte)
-		{
-			if (wmask & (0x80U >> byte))
-				in_place_write<Layout> (page, offset + 7 - byte, 1, data[byte], big);
-		}
-	}
 }
 
 
 /* Read memory emulation.
      addr = address to read.
      size = size of read in bytes.  */
-uint32_t NdI860::readmemi_emu (uint32_t addr, int size)
+uint32_t i860_cpu_device::readmemi_emu (uint32_t addr, int size)
 {
 #ifdef TRACE_RDWR_MEM
 	fprintf (stderr, "readmemi_emu: (ATE=%d) addr = 0x%08x, size = %d\n",
 				GET_DIRBASE_ATE (), addr, size);
 #endif
 
-	HostPage host{};
-
 	/* If virtual mode, do translation.  */
 	if (GET_DIRBASE_ATE ())
 	{
-		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 0 /* is_write */, host);
+		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 0 /* is_write */);
 		if (m_pending_trap && (GET_PSR_IAT () || GET_PSR_DAT ()))
 		{
 #ifdef TRACE_PAGE_FAULT
 			fprintf (stderr, "0x%08x: ## Page fault (readmemi_emu).\n",
 						m_pc);
 #endif
-			m_exiting_readmem = kIntegerLoadFault;
+			m_exiting_readmem = 1;
 			return 0;
 		}
 		addr = phys;
 	}
-	else
-		get_physical_page (addr, host);
 
 	/* First check for match to db register (before read).  */
 	if (((addr & ~(size - 1)) == m_cregs[CR_DB]) && GET_PSR_BR ())
@@ -906,31 +535,15 @@ uint32_t NdI860::readmemi_emu (uint32_t addr, int size)
 		return 0;
 	}
 
-	/* A page the bus offers in place is read there, where the access lies
-	   in its page; the bus reads everything else.  */
-	if (host.bytes && !(addr & (size - 1)))
-	{
-		const uint32_t offset = addr & kPageOffsetMask;
-		if (host.layout == PageLayout::Video)
-			return in_place_read<PageLayout::Video> (host.bytes, offset, size, GET_EPSR_BE ());
-		return in_place_read<PageLayout::Plain> (host.bytes, offset, size, GET_EPSR_BE ());
-	}
-
-	/* What the bus reads is an effect (Effects()), unless the bus offers
-	   it in place all the same, as for a load not aligned to its
-	   width.  */
-	if (!host.bytes)
-		CountEffect ();
-
 	/* Now do the actual read.  */
 	if (size == 1)
 	{
-		uint32_t ret = m_Program.read_byte(addr);
+		uint32_t ret = m_program->read_byte(addr);
 		return ret & 0xff;
 	}
 	else if (size == 2)
 	{
-		uint32_t ret = m_Program.read_word(addr);
+		uint32_t ret = m_program->read_word(addr);
 #ifdef HOST_MSB
 		ret = swapendian_int16(ret);
 #endif
@@ -938,7 +551,7 @@ uint32_t NdI860::readmemi_emu (uint32_t addr, int size)
 	}
 	else if (size == 4)
 	{
-		uint32_t ret = m_Program.read_dword(addr);
+		uint32_t ret = m_program->read_dword(addr);
 #ifdef HOST_MSB
 		ret = swapendian_int32(ret);
 #endif
@@ -955,35 +568,28 @@ uint32_t NdI860::readmemi_emu (uint32_t addr, int size)
      addr = address to write.
      size = size of write in bytes.
      data = data to write.  */
-void NdI860::writememi_emu (uint32_t addr, int size, uint32_t data)
+void i860_cpu_device::writememi_emu (uint32_t addr, int size, uint32_t data)
 {
 #ifdef TRACE_RDWR_MEM
 	fprintf (stderr, "writememi_emu: (ATE=%d) addr = 0x%08x, size = %d, data = 0x%08x\n",
 				GET_DIRBASE_ATE (), addr, size, data);
 #endif
 
-	HostPage host{};
-
-	/* A store is an effect, wherever it goes (Effects()).  */
-	CountEffect ();
-
 	/* If virtual mode, do translation.  */
 	if (GET_DIRBASE_ATE ())
 	{
-		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 1 /* is_write */, host);
+		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 1 /* is_write */);
 		if (m_pending_trap && (GET_PSR_IAT () || GET_PSR_DAT ()))
 		{
 #ifdef TRACE_PAGE_FAULT
 			fprintf (stderr, "0x%08x: ## Page fault (writememi_emu).\n",
 						m_pc);
 #endif
-			m_exiting_readmem = kIntegerStoreFault;
+			m_exiting_readmem = 2;
 			return;
 		}
 		addr = phys;
 	}
-	else
-		get_physical_page (addr, host);
 
 	/* First check for match to db register (before write).  */
 	if (((addr & ~(size - 1)) == m_cregs[CR_DB]) && GET_PSR_BW ())
@@ -993,39 +599,22 @@ void NdI860::writememi_emu (uint32_t addr, int size, uint32_t data)
 		return;
 	}
 
-	/* A page the bus offers in place is written there, where the access
-	   lies in its page; the bus writes everything else.  A store to video
-	   memory tells the bus afterwards which bytes it wrote.  */
-	if (host.bytes && !(addr & (size - 1)))
-	{
-		const bool big = GET_EPSR_BE ();
-		const uint32_t offset = addr & kPageOffsetMask;
-		if (host.layout == PageLayout::Video)
-		{
-			in_place_write<PageLayout::Video> (host.bytes, offset, size, data, big);
-			m_pBus->VideoStored (first_byte_address (addr, size, big), static_cast<uint32_t>(size));
-		}
-		else
-			in_place_write<PageLayout::Plain> (host.bytes, offset, size, data, big);
-		return;
-	}
-
 	/* Now do the actual write.  */
 	if (size == 1)
-		m_Program.write_byte(addr, data);
+		m_program->write_byte(addr, data);
 	else if (size == 2)
 	{
 #ifdef HOST_MSB
 		data = swapendian_int16(data);
 #endif
-		m_Program.write_word(addr, data);
+		m_program->write_word(addr, data);
 	}
 	else if (size == 4)
 	{
 #ifdef HOST_MSB
 		data = swapendian_int32(data);
 #endif
-		m_Program.write_dword(addr, data);
+		m_program->write_dword(addr, data);
 	}
 	else
 		assert (0);
@@ -1036,23 +625,32 @@ void NdI860::writememi_emu (uint32_t addr, int size, uint32_t data)
      addr = address to read.
      size = size of read in bytes.
      dest = memory to put read data.  */
-void NdI860::fp_readmem_emu (uint32_t addr, int size, uint8_t *dest)
+void i860_cpu_device::fp_readmem_emu (uint32_t addr, int size, uint8_t *dest)
 {
+#ifdef TRACE_RDWR_MEM
+	fprintf (stderr, "fp_readmem_emu: (ATE=%d) addr = 0x%08x, size = %d\n",
+				GET_DIRBASE_ATE (), addr, size);
+#endif
+
 	assert (size == 4 || size == 8 || size == 16);
-	HostPage host{};
+
+	/* If virtual mode, do translation.  */
 	if (GET_DIRBASE_ATE ())
 	{
-		uint32_t phys = get_address_translation (addr, 1, 0, host);
+		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 0 /* is_write */);
 		if (m_pending_trap && (GET_PSR_IAT () || GET_PSR_DAT ()))
 		{
-			m_exiting_readmem = kFloatLoadFault;
+#ifdef TRACE_PAGE_FAULT
+			fprintf (stderr, "0x%08x: ## Page fault (fp_readmem_emu).\n",
+						m_pc);
+#endif
+			m_exiting_readmem = 3;
 			return;
 		}
 		addr = phys;
 	}
-	else
-		get_physical_page (addr, host);
 
+	/* First check for match to db register (before read).  */
 	if (((addr & ~(size - 1)) == m_cregs[CR_DB]) && GET_PSR_BR ())
 	{
 		SET_PSR_DAT (1);
@@ -1060,26 +658,32 @@ void NdI860::fp_readmem_emu (uint32_t addr, int size, uint8_t *dest)
 		return;
 	}
 
-	/* A page the bus offers in place is read there, where the access lies
-	   in its page; the bus reads everything else.  Either way the words go
-	   into the register file as fp_read_in_place() says.  */
-	const bool big = GET_EPSR_BE ();
-	if (host.bytes && !(addr & (size - 1)))
-	{
-		const uint32_t offset = addr & kPageOffsetMask;
-		if (host.layout == PageLayout::Video)
-			fp_read_in_place<PageLayout::Video> (host.bytes, offset, size, dest, big);
-		else
-			fp_read_in_place<PageLayout::Plain> (host.bytes, offset, size, dest, big);
-		return;
-	}
-
 	if (size == 4)
-		put_word_msb_first (dest, m_pBus->Read32 (addr, big));
+	{
+		dest[0] = m_program->read_byte(addr+3);
+		dest[1] = m_program->read_byte(addr+2);
+		dest[2] = m_program->read_byte(addr+1);
+		dest[3] = m_program->read_byte(addr+0);
+	}
 	else if (size == 8)
-		put_register_words (dest, m_pBus->Read64 (addr, big), big);
-	else
-		put_register_words (dest, m_pBus->Read128 (addr, big), big);
+	{
+		dest[0] = m_program->read_byte(addr+7);
+		dest[1] = m_program->read_byte(addr+6);
+		dest[2] = m_program->read_byte(addr+5);
+		dest[3] = m_program->read_byte(addr+4);
+		dest[4] = m_program->read_byte(addr+3);
+		dest[5] = m_program->read_byte(addr+2);
+		dest[6] = m_program->read_byte(addr+1);
+		dest[7] = m_program->read_byte(addr+0);
+	}
+	else if (size == 16)
+	{
+		int i;
+		for (i = 0; i < 16; i++)
+		{
+			dest[i] = m_program->read_byte(addr+15-i);
+		}
+	}
 }
 
 
@@ -1088,27 +692,32 @@ void NdI860::fp_readmem_emu (uint32_t addr, int size, uint8_t *dest)
      size = size of read in bytes.
      data = pointer to the data.
      wmask = bit mask of bytes to write (only for pst.d).  */
-void NdI860::fp_writemem_emu (uint32_t addr, int size, uint8_t *data, uint32_t wmask)
+void i860_cpu_device::fp_writemem_emu (uint32_t addr, int size, uint8_t *data, uint32_t wmask)
 {
+#ifdef TRACE_RDWR_MEM
+	fprintf (stderr, "fp_writemem_emu: (ATE=%d) addr = 0x%08x, size = %d\n",
+				GET_DIRBASE_ATE (), addr, size);
+#endif
+
 	assert (size == 4 || size == 8 || size == 16);
-	HostPage host{};
 
-	/* A store is an effect, wherever it goes (Effects()).  */
-	CountEffect ();
-
+	/* If virtual mode, do translation.  */
 	if (GET_DIRBASE_ATE ())
 	{
-		uint32_t phys = get_address_translation (addr, 1, 1, host);
+		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 1 /* is_write */);
 		if (m_pending_trap && GET_PSR_DAT ())
 		{
-			m_exiting_readmem = kFloatStoreFault;
+#ifdef TRACE_PAGE_FAULT
+			fprintf (stderr, "0x%08x: ## Page fault (fp_writememi_emu).\n",
+						m_pc);
+#endif
+			m_exiting_readmem = 4;
 			return;
 		}
 		addr = phys;
 	}
-	else
-		get_physical_page (addr, host);
 
+	/* First check for match to db register (before read).  */
 	if (((addr & ~(size - 1)) == m_cregs[CR_DB]) && GET_PSR_BW ())
 	{
 		SET_PSR_DAT (1);
@@ -1116,43 +725,165 @@ void NdI860::fp_writemem_emu (uint32_t addr, int size, uint8_t *data, uint32_t w
 		return;
 	}
 
-	/* A page the bus offers in place is written there, where the access
-	   lies in its page; the bus writes everything else.  Either way pst.d
-	   writes the bytes its pixel mask chooses, as fp_write_in_place()
-	   says.  A store to video memory tells the bus afterwards which bytes
-	   it wrote, pst.d all eight it may write.  */
-	const bool big = GET_EPSR_BE ();
-	if (host.bytes && !(addr & (size - 1)))
+	if (size == 4)
 	{
-		const uint32_t offset = addr & kPageOffsetMask;
-		if (host.layout == PageLayout::Video)
+#if 1
+		m_program->write_byte(addr+3, data[0]);
+		m_program->write_byte(addr+2, data[1]);
+		m_program->write_byte(addr+1, data[2]);
+		m_program->write_byte(addr+0, data[3]);
+#else
+		uint32_t ddd = (data[3]) | (data[2] << 8) | (data[1] << 16) |(data[0] << 24);
+		m_program->write_dword(addr+0, ddd);
+#endif
+	}
+	else if (size == 8)
+	{
+		/* Special: watch for wmask != 0xff, which means we're doing pst.d.  */
+		if (wmask == 0xff)
 		{
-			fp_write_in_place<PageLayout::Video> (host.bytes, offset, size, data, wmask, big);
-			m_pBus->VideoStored (first_byte_address (addr, size, big), static_cast<uint32_t>(size));
+			m_program->write_byte(addr+7, data[0]);
+			m_program->write_byte(addr+6, data[1]);
+			m_program->write_byte(addr+5, data[2]);
+			m_program->write_byte(addr+4, data[3]);
+			m_program->write_byte(addr+3, data[4]);
+			m_program->write_byte(addr+2, data[5]);
+			m_program->write_byte(addr+1, data[6]);
+			m_program->write_byte(addr+0, data[7]);
 		}
 		else
-			fp_write_in_place<PageLayout::Plain> (host.bytes, offset, size, data, wmask, big);
-		return;
+		{
+			if (wmask & 0x80) m_program->write_byte(addr+7, data[0]);
+			if (wmask & 0x40) m_program->write_byte(addr+6, data[1]);
+			if (wmask & 0x20) m_program->write_byte(addr+5, data[2]);
+			if (wmask & 0x10) m_program->write_byte(addr+4, data[3]);
+			if (wmask & 0x08) m_program->write_byte(addr+3, data[4]);
+			if (wmask & 0x04) m_program->write_byte(addr+2, data[5]);
+			if (wmask & 0x02) m_program->write_byte(addr+1, data[6]);
+			if (wmask & 0x01) m_program->write_byte(addr+0, data[7]);
+		}
+	}
+	else if (size == 16)
+	{
+		int i;
+		for (i = 0; i < 16; i++)
+		{
+			m_program->write_byte(addr+15-i, data[i]);
+		}
 	}
 
-	if (size == 4)
-		m_pBus->Write32 (addr, get_word_msb_first (data), big);
-	else if (size == 8 && wmask == 0xff)
-		m_pBus->Write64 (addr, get_register_words64 (data, big), big);
-	else if (size == 16)
-		m_pBus->Write128 (addr, get_register_words128 (data, big), big);
-	else
+}
+
+
+#if 0
+/* Do a pipeline dump.
+    type: 0 (all), 1 (add), 2 (mul), 3 (load), 4 (graphics).  */
+void i860_cpu_device::dump_pipe (int type)
+{
+	int i = 0;
+
+	fprintf (stderr, "pipeline state:\n");
+	/* Dump the adder pipeline, if requested.  */
+	if (type == 0 || type == 1)
 	{
-		if (wmask & 0x80) m_Program.write_byte(addr+7, data[0]);
-		if (wmask & 0x40) m_Program.write_byte(addr+6, data[1]);
-		if (wmask & 0x20) m_Program.write_byte(addr+5, data[2]);
-		if (wmask & 0x10) m_Program.write_byte(addr+4, data[3]);
-		if (wmask & 0x08) m_Program.write_byte(addr+3, data[4]);
-		if (wmask & 0x04) m_Program.write_byte(addr+2, data[5]);
-		if (wmask & 0x02) m_Program.write_byte(addr+1, data[6]);
-		if (wmask & 0x01) m_Program.write_byte(addr+0, data[7]);
+		fprintf (stderr, "  A: ");
+		for (i = 0; i < 3; i++)
+		{
+			if (m_A[i].stat.arp)
+				fprintf (stderr, "[%dd] 0x%016llx ", i + 1,
+							*(uint64_t *)(&m_A[i].val.d));
+			else
+				fprintf (stderr, "[%ds] 0x%08x ", i + 1,
+							*(uint32_t *)(&m_A[i].val.s));
+		}
+		fprintf (stderr, "\n");
+	}
+
+
+	/* Dump the multiplier pipeline, if requested.  */
+	if (type == 0 || type == 2)
+	{
+		fprintf (stderr, "  M: ");
+		for (i = 0; i < 3; i++)
+		{
+			if (m_M[i].stat.mrp)
+				fprintf (stderr, "[%dd] 0x%016llx ", i + 1,
+							*(uint64_t *)(&m_M[i].val.d));
+			else
+				fprintf (stderr, "[%ds] 0x%08x ", i + 1,
+							*(uint32_t *)(&m_M[i].val.s));
+		}
+		fprintf (stderr, "\n");
+	}
+
+	/* Dump the load pipeline, if requested.  */
+	if (type == 0 || type == 3)
+	{
+		fprintf (stderr, "  L: ");
+		for (i = 0; i < 3; i++)
+		{
+			if (m_L[i].stat.lrp)
+				fprintf (stderr, "[%dd] 0x%016llx ", i + 1,
+							*(uint64_t *)(&m_L[i].val.d));
+			else
+				fprintf (stderr, "[%ds] 0x%08x ", i + 1,
+							*(uint32_t *)(&m_L[i].val.s));
+		}
+		fprintf (stderr, "\n");
+	}
+
+	/* Dump the graphics pipeline, if requested.  */
+	if (type == 0 || type == 4)
+	{
+		fprintf (stderr, "  I: ");
+		if (m_G.stat.irp)
+			fprintf (stderr, "[1d] 0x%016llx\n",
+						*(uint64_t *)(&m_G.val.d));
+		else
+			fprintf (stderr, "[1s] 0x%08x\n",
+						*(uint32_t *)(&m_G.val.s));
 	}
 }
+
+
+/* Do a register/state dump.  */
+void i860_cpu_device::dump_state (i860s *cpustate)
+{
+	int rn;
+
+	/* GR's first, 4 per line.  */
+	for (rn = 0; rn < 32; rn++)
+	{
+		if ((rn % 4) == 0)
+			fprintf (stderr, "\n");
+		fprintf (stderr, "%%r%-3d: 0x%08x  ", rn, get_iregval (rn));
+	}
+	fprintf (stderr, "\n");
+
+	/* FR's (as 32-bits), 4 per line.  */
+	for (rn = 0; rn < 32; rn++)
+	{
+		float ff = get_fregval_s (rn);
+		if ((rn % 4) == 0)
+			fprintf (stderr, "\n");
+		fprintf (stderr, "%%f%-3d: 0x%08x  ", rn, *(uint32_t *)&ff);
+	}
+	fprintf (stderr, "\n");
+
+	fprintf (stderr, " psr: CC = %d, LCC = %d, SC = %d, IM = %d, U = %d\n",
+				GET_PSR_CC (), GET_PSR_LCC (), GET_PSR_SC (), GET_PSR_IM (),
+				GET_PSR_U ());
+	fprintf (stderr, "      IT/FT/IAT/DAT/IN = %d/%d/%d/%d/%d\n",
+				GET_PSR_IT (), GET_PSR_FT (), GET_PSR_IAT (),
+				GET_PSR_DAT (), GET_PSR_IN ());
+	fprintf (stderr, "epsr: INT = %d, OF = %d, BE = %d\n",
+				GET_EPSR_INT (), GET_EPSR_OF (), GET_EPSR_BE ());
+	fprintf (stderr, " fir: 0x%08x  dirbase: 0x%08x  fsr: 0x%08x\n",
+				m_cregs[CR_FIR], m_cregs[CR_DIRBASE],
+				m_cregs[CR_FSR]);
+	fprintf (stderr, "  pc: 0x%08x\n", m_pc);
+}
+#endif
 
 /* Sign extend N-bit number.  */
 static inline int32_t sign_ext (uint32_t x, int n)
@@ -1163,30 +894,15 @@ static inline int32_t sign_ext (uint32_t x, int n)
 	return t;
 }
 
-/**
- * @brief Says whether the true sum of two signed 32-bit integers is negative, as `adds` sets PSR.CC and `bla` clears
- *        PSR.LCC by it (Intel's i860 Programmer's Reference Manual, sections 7.7 and 7.11). The sum is taken in 64 bits,
- *        where it always fits, so the most negative operand needs no negation.
- * @param a One operand's bits.
- * @param b The other operand's bits.
- * @return `true` where the sum is below `0`.
- */
-static inline bool signed_sum_negative (uint32_t a, uint32_t b)
-{
-	return static_cast<int64_t>(static_cast<int32_t>(a)) + static_cast<int64_t>(static_cast<int32_t>(b)) < 0;
-}
 
-
-void NdI860::unrecog_opcode ()
+void i860_cpu_device::unrecog_opcode (uint32_t pc, uint32_t insn)
 {
-	SET_PSR_IT (1);
-	RaiseFault (I860Fault::kUnknownInstruction);
-	m_pending_trap = 1;
+	fprintf (stderr, "0x%08x: 0x%08x   (unrecognized opcode)\n", pc, insn);
 }
 
 
 /* Execute "ld.c csrc2,idest" instruction.  */
-void NdI860::insn_ld_ctrl (uint32_t insn)
+void i860_cpu_device::insn_ld_ctrl (uint32_t insn)
 {
 	uint32_t csrc2 = get_creg (insn);
 	uint32_t idest = get_idest (insn);
@@ -1220,13 +936,10 @@ void NdI860::insn_ld_ctrl (uint32_t insn)
 
 
 /* Execute "st.c isrc1,csrc2" instruction.  */
-void NdI860::insn_st_ctrl (uint32_t insn)
+void i860_cpu_device::insn_st_ctrl (uint32_t insn)
 {
 	uint32_t csrc2 = get_creg (insn);
 	uint32_t isrc1 = get_isrc1 (insn);
-
-	/* A write of a control register is an effect (Effects()).  */
-	CountEffect ();
 
 #ifdef TRACE_UNDEFINED_I860
 	if (csrc2 > 5)
@@ -1241,10 +954,17 @@ void NdI860::insn_st_ctrl (uint32_t insn)
 	   it always appears to be 0).  */
 	if (csrc2 == CR_DIRBASE && (get_iregval (isrc1) & 0x20))
 	{
-		InvalidateInstructionCache ();
+		/* NOTE: The actual icache and TLB flush are unimplemented for
+		   the MAME version.  */
 
 		/* Make sure ITI isn't actually written.  */
 		set_iregval (isrc1, (get_iregval (isrc1) & ~0x20));
+	}
+
+	if (csrc2 == CR_DIRBASE && (get_iregval (isrc1) & 1)
+		&& GET_DIRBASE_ATE () == 0)
+	{
+		fprintf (stderr, "0x%08x: ** ATE going high!\n", m_pc);
 	}
 
 	/* Update the register -- unless it is fir which cannot be updated.  */
@@ -1285,12 +1005,6 @@ void NdI860::insn_st_ctrl (uint32_t insn)
 		uint32_t tmp = m_cregs[CR_FSR] & ~0x003e01ef;
 		m_cregs[CR_FSR] = enew | tmp;
 	}
-	else if (csrc2 == CR_DIRBASE)
-	{
-		/* Every store empties the translation cache, as ITI empties
-		   the i860's own.  */
-		SetDirbase (get_iregval (isrc1));
-	}
 	else if (csrc2 != CR_FIR)
 		m_cregs[csrc2] = get_iregval (isrc1);
 }
@@ -1298,7 +1012,7 @@ void NdI860::insn_st_ctrl (uint32_t insn)
 
 /* Execute "ld.{s,b,l} isrc1(isrc2),idest" or
    "ld.{s,b,l} #const(isrc2),idest".  */
-void NdI860::insn_ldx (uint32_t insn)
+void i860_cpu_device::insn_ldx (uint32_t insn)
 {
 	uint32_t isrc1 = get_isrc1 (insn);
 	int32_t immsrc1 = sign_ext (get_imm16 (insn), 16);
@@ -1368,7 +1082,7 @@ void NdI860::insn_ldx (uint32_t insn)
 /* Execute "st.x isrc1ni,#const(isrc2)" instruction (there is no
    (reg + reg form).  Store uses the split immediate, not the normal
    16-bit immediate as in ld.x.  */
-void NdI860::insn_stx (uint32_t insn)
+void i860_cpu_device::insn_stx (uint32_t insn)
 {
 	int32_t immsrc = sign_ext ((((insn >> 5) & 0xf800) | (insn & 0x07ff)), 16);
 	uint32_t isrc1 = get_isrc1 (insn);
@@ -1397,7 +1111,7 @@ void NdI860::insn_stx (uint32_t insn)
 /* Execute "fst.y fdest,isrc1(isrc2)", "fst.y fdest,isrc1(isrc2)++",
            "fst.y fdest,#const(isrc2)" or "fst.y fdest,#const(isrc2)++"
    instruction.  */
-void NdI860::insn_fsty (uint32_t insn)
+void i860_cpu_device::insn_fsty (uint32_t insn)
 {
 	uint32_t isrc1 = get_isrc1 (insn);
 	int32_t immsrc1 = sign_ext (get_imm16 (insn), 16);
@@ -1469,7 +1183,7 @@ void NdI860::insn_fsty (uint32_t insn)
 /* Execute "fld.y isrc1(isrc2),fdest", "fld.y isrc1(isrc2)++,idest",
            "fld.y #const(isrc2),fdest" or "fld.y #const(isrc2)++,idest".
    Where y = {l,d,q}.  Note, there is no pfld.q, though.  */
-void NdI860::insn_fldy (uint32_t insn)
+void i860_cpu_device::insn_fldy (uint32_t insn)
 {
 	uint32_t isrc1 = get_isrc1 (insn);
 	int32_t immsrc1 = sign_ext (get_imm16 (insn), 16);
@@ -1483,10 +1197,6 @@ void NdI860::insn_fldy (uint32_t insn)
 	int auto_inc = (insn & 1);
 	int piped = (insn & 0x40000000);
 
-	/* A load into a floating-point register or the load pipeline is an
-	   effect (Effects()).  */
-	CountEffect ();
-
 	/* Bits 2 and 1 determine the operand size.  */
 	size = sizes[((insn >> 1) & 3)];
 
@@ -1496,7 +1206,7 @@ void NdI860::insn_fldy (uint32_t insn)
 	/* There is no pipelined load quad.  */
 	if (piped && size == 16)
 	{
-		unrecog_opcode ();
+		unrecog_opcode (m_pc, insn);
 		return;
 	}
 
@@ -1543,29 +1253,17 @@ void NdI860::insn_fldy (uint32_t insn)
 	/* FIXME: Copy result-status bits to fsr from last stage.  */
 	if (!piped)
 	{
-		/* Scalar version writes fdest and the registers after it that
-		   the load fills.  The data goes through a buffer, because f0
-		   and f1 always read 0 while the registers above them take their
-		   words: a quad load into f0 writes f2 and f3, which is how the
-		   NeXTdimension kernel's return from a trap restores them.  A
-		   load that traps writes no register.  */
-		const uint32_t registers = static_cast<uint32_t>(size) / 4;
-		uint8_t buffer[16] = {};
-		fp_readmem_emu (eff, size, buffer);
-		if (!m_pending_trap)
+		/* Scalar version writes the current result to fdest.  */
+		/* Read data at 'eff' into freg 'fdest' (reads to f0 or f1 are
+		   thrown away).  */
+		if (fdest > 1)
 		{
-			/* The buffer holds the registers as the register file does,
-			   the highest-numbered first.  */
-			for (uint32_t index = 0; index < registers; ++index)
-			{
-				const uint32_t reg = fdest + registers - 1 - index;
-				if (reg > 1)
-				{
-					std::memcpy (&m_frg[4 * (31 - reg)], &buffer[4 * index], 4);
-					/* Kept for the snapshot of a later fault (TakeSnapshot()).  */
-					NoteFloatWrite (reg, 1);
-				}
-			}
+			if (size == 4)
+				fp_readmem_emu (eff, size, (uint8_t *)&(m_frg[4 * (31 - fdest)]));
+			else if (size == 8)
+				fp_readmem_emu (eff, size, (uint8_t *)&(m_frg[4 * (31 - (fdest + 1))]));
+			else if (size == 16)
+				fp_readmem_emu (eff, size, (uint8_t *)&(m_frg[4 * (31 - (fdest + 3))]));
 		}
 	}
 	else
@@ -1627,7 +1325,7 @@ void NdI860::insn_fldy (uint32_t insn)
 
 /* Execute "pst.d fdest,#const(isrc2)" or "fst.d fdest,#const(isrc2)++"
    instruction.  */
-void NdI860::insn_pstd (uint32_t insn)
+void i860_cpu_device::insn_pstd (uint32_t insn)
 {
 	int32_t immsrc1 = sign_ext (get_imm16 (insn), 16);
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -1727,25 +1425,20 @@ void NdI860::insn_pstd (uint32_t insn)
 
 
 /* Execute "ixfr isrc1ni,fdest" instruction.  */
-void NdI860::insn_ixfr (uint32_t insn)
+void i860_cpu_device::insn_ixfr (uint32_t insn)
 {
 	uint32_t isrc1 = get_isrc1 (insn);
 	uint32_t fdest = get_fdest (insn);
 	uint32_t iv = 0;
 
-	/* A write of a floating-point register is an effect (Effects()).  */
-	CountEffect ();
-
 	/* This is a bit-pattern transfer, not a conversion.  */
 	iv = get_iregval (isrc1);
-	float converted;
-	std::memcpy (&converted, &iv, sizeof(converted));
-	set_fregval_s (fdest, converted);
+	set_fregval_s (fdest, *(float *)&iv);
 }
 
 
 /* Execute "addu isrc1,isrc2,idest".  */
-void NdI860::insn_addu (uint32_t insn)
+void i860_cpu_device::insn_addu (uint32_t insn)
 {
 	uint32_t src1val;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -1783,7 +1476,7 @@ void NdI860::insn_addu (uint32_t insn)
 
 
 /* Execute "addu #const,isrc2,idest".  */
-void NdI860::insn_addu_imm (uint32_t insn)
+void i860_cpu_device::insn_addu_imm (uint32_t insn)
 {
 	uint32_t src1val;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -1821,7 +1514,7 @@ void NdI860::insn_addu_imm (uint32_t insn)
 
 
 /* Execute "adds isrc1,isrc2,idest".  */
-void NdI860::insn_adds (uint32_t insn)
+void i860_cpu_device::insn_adds (uint32_t insn)
 {
 	uint32_t src1val;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -1839,8 +1532,8 @@ void NdI860::insn_adds (uint32_t insn)
 	/* Set OF and CC flags.
 	   For signed:
 	     OF = standard signed overflow.
-	     CC set   if isrc2 + isrc1 < 0, the true sum
-	     CC clear if isrc2 + isrc1 >= 0
+	     CC set   if isrc2 < -isrc1
+	     CC clear if isrc2 >= -isrc1
 	 */
 	sa = src1val & 0x80000000;
 	sb = get_iregval (isrc2) & 0x80000000;
@@ -1850,7 +1543,10 @@ void NdI860::insn_adds (uint32_t insn)
 	else
 		SET_EPSR_OF (0);
 
-	SET_PSR_CC (signed_sum_negative (src1val, get_iregval (isrc2)) ? 1 : 0);
+	if ((int32_t)get_iregval (isrc2) < -(int32_t)(src1val))
+		SET_PSR_CC (1);
+	else
+		SET_PSR_CC (0);
 
 	/* Now update the destination register.  */
 	set_iregval (idest, tmp_dest_val);
@@ -1858,7 +1554,7 @@ void NdI860::insn_adds (uint32_t insn)
 
 
 /* Execute "adds #const,isrc2,idest".  */
-void NdI860::insn_adds_imm (uint32_t insn)
+void i860_cpu_device::insn_adds_imm (uint32_t insn)
 {
 	uint32_t src1val;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -1876,8 +1572,8 @@ void NdI860::insn_adds_imm (uint32_t insn)
 	/* Set OF and CC flags.
 	   For signed:
 	     OF = standard signed overflow.
-	     CC set   if isrc2 + isrc1 < 0, the true sum
-	     CC clear if isrc2 + isrc1 >= 0
+	     CC set   if isrc2 < -isrc1
+	     CC clear if isrc2 >= -isrc1
 	 */
 	sa = src1val & 0x80000000;
 	sb = get_iregval (isrc2) & 0x80000000;
@@ -1887,7 +1583,10 @@ void NdI860::insn_adds_imm (uint32_t insn)
 	else
 		SET_EPSR_OF (0);
 
-	SET_PSR_CC (signed_sum_negative (src1val, get_iregval (isrc2)) ? 1 : 0);
+	if ((int32_t)get_iregval (isrc2) < -(int32_t)(src1val))
+		SET_PSR_CC (1);
+	else
+		SET_PSR_CC (0);
 
 	/* Now update the destination register.  */
 	set_iregval (idest, tmp_dest_val);
@@ -1895,7 +1594,7 @@ void NdI860::insn_adds_imm (uint32_t insn)
 
 
 /* Execute "subu isrc1,isrc2,idest".  */
-void NdI860::insn_subu (uint32_t insn)
+void i860_cpu_device::insn_subu (uint32_t insn)
 {
 	uint32_t src1val;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -1933,7 +1632,7 @@ void NdI860::insn_subu (uint32_t insn)
 
 
 /* Execute "subu #const,isrc2,idest".  */
-void NdI860::insn_subu_imm (uint32_t insn)
+void i860_cpu_device::insn_subu_imm (uint32_t insn)
 {
 	uint32_t src1val;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -1971,7 +1670,7 @@ void NdI860::insn_subu_imm (uint32_t insn)
 
 
 /* Execute "subs isrc1,isrc2,idest".  */
-void NdI860::insn_subs (uint32_t insn)
+void i860_cpu_device::insn_subs (uint32_t insn)
 {
 	uint32_t src1val;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2011,7 +1710,7 @@ void NdI860::insn_subs (uint32_t insn)
 
 
 /* Execute "subs #const,isrc2,idest".  */
-void NdI860::insn_subs_imm (uint32_t insn)
+void i860_cpu_device::insn_subs_imm (uint32_t insn)
 {
 	uint32_t src1val;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2051,37 +1750,37 @@ void NdI860::insn_subs_imm (uint32_t insn)
 
 
 /* Execute "shl isrc1,isrc2,idest".  */
-void NdI860::insn_shl (uint32_t insn)
+void i860_cpu_device::insn_shl (uint32_t insn)
 {
 	uint32_t src1val = 0;
 	uint32_t isrc2 = get_isrc2 (insn);
 	uint32_t idest = get_idest (insn);
 
-	src1val = get_iregval (get_isrc1 (insn)) & kShiftCountMask;
+	src1val = get_iregval (get_isrc1 (insn));
 	set_iregval (idest, get_iregval (isrc2) << src1val);
 }
 
 
 /* Execute "shl #const,isrc2,idest".  */
-void NdI860::insn_shl_imm (uint32_t insn)
+void i860_cpu_device::insn_shl_imm (uint32_t insn)
 {
 	uint32_t src1val = 0;
 	uint32_t isrc2 = get_isrc2 (insn);
 	uint32_t idest = get_idest (insn);
 
-	src1val = sign_ext (get_imm16 (insn), 16) & kShiftCountMask;
+	src1val = sign_ext (get_imm16 (insn), 16);
 	set_iregval (idest, get_iregval (isrc2) << src1val);
 }
 
 
 /* Execute "shr isrc1,isrc2,idest".  */
-void NdI860::insn_shr (uint32_t insn)
+void i860_cpu_device::insn_shr (uint32_t insn)
 {
 	uint32_t src1val = 0;
 	uint32_t isrc2 = get_isrc2 (insn);
 	uint32_t idest = get_idest (insn);
 
-	src1val = get_iregval (get_isrc1 (insn)) & kShiftCountMask;
+	src1val = get_iregval (get_isrc1 (insn));
 
 	/* The iregs array is uint32_t, so this is a logical shift.  */
 	set_iregval (idest, get_iregval (isrc2) >> src1val);
@@ -2092,13 +1791,13 @@ void NdI860::insn_shr (uint32_t insn)
 
 
 /* Execute "shr #const,isrc2,idest".  */
-void NdI860::insn_shr_imm (uint32_t insn)
+void i860_cpu_device::insn_shr_imm (uint32_t insn)
 {
 	uint32_t src1val = 0;
 	uint32_t isrc2 = get_isrc2 (insn);
 	uint32_t idest = get_idest (insn);
 
-	src1val = sign_ext (get_imm16 (insn), 16) & kShiftCountMask;
+	src1val = sign_ext (get_imm16 (insn), 16);
 
 	/* The iregs array is uint32_t, so this is a logical shift.  */
 	set_iregval (idest, get_iregval (isrc2) >> src1val);
@@ -2109,13 +1808,13 @@ void NdI860::insn_shr_imm (uint32_t insn)
 
 
 /* Execute "shra isrc1,isrc2,idest".  */
-void NdI860::insn_shra (uint32_t insn)
+void i860_cpu_device::insn_shra (uint32_t insn)
 {
 	uint32_t src1val = 0;
 	uint32_t isrc2 = get_isrc2 (insn);
 	uint32_t idest = get_idest (insn);
 
-	src1val = get_iregval (get_isrc1 (insn)) & kShiftCountMask;
+	src1val = get_iregval (get_isrc1 (insn));
 
 	/* The iregs array is uint32_t, so cast isrc2 to get arithmetic shift.  */
 	set_iregval (idest, (int32_t)get_iregval (isrc2) >> src1val);
@@ -2123,13 +1822,13 @@ void NdI860::insn_shra (uint32_t insn)
 
 
 /* Execute "shra #const,isrc2,idest".  */
-void NdI860::insn_shra_imm (uint32_t insn)
+void i860_cpu_device::insn_shra_imm (uint32_t insn)
 {
 	uint32_t src1val = 0;
 	uint32_t isrc2 = get_isrc2 (insn);
 	uint32_t idest = get_idest (insn);
 
-	src1val = sign_ext (get_imm16 (insn), 16) & kShiftCountMask;
+	src1val = sign_ext (get_imm16 (insn), 16);
 
 	/* The iregs array is uint32_t, so cast isrc2 to get arithmetic shift.  */
 	set_iregval (idest, (int32_t)get_iregval (isrc2) >> src1val);
@@ -2137,7 +1836,7 @@ void NdI860::insn_shra_imm (uint32_t insn)
 
 
 /* Execute "shrd isrc1ni,isrc2,idest" instruction.  */
-void NdI860::insn_shrd (uint32_t insn)
+void i860_cpu_device::insn_shrd (uint32_t insn)
 {
 	uint32_t isrc1 = get_isrc1 (insn);
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2159,7 +1858,7 @@ void NdI860::insn_shrd (uint32_t insn)
 
 
 /* Execute "and isrc1,isrc2,idest".  */
-void NdI860::insn_and (uint32_t insn)
+void i860_cpu_device::insn_and (uint32_t insn)
 {
 	uint32_t isrc1 = get_isrc1 (insn);
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2180,7 +1879,7 @@ void NdI860::insn_and (uint32_t insn)
 
 
 /* Execute "and #const,isrc2,idest".  */
-void NdI860::insn_and_imm (uint32_t insn)
+void i860_cpu_device::insn_and_imm (uint32_t insn)
 {
 	uint32_t src1val = 0;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2202,7 +1901,7 @@ void NdI860::insn_and_imm (uint32_t insn)
 
 
 /* Execute "andh #const,isrc2,idest".  */
-void NdI860::insn_andh_imm (uint32_t insn)
+void i860_cpu_device::insn_andh_imm (uint32_t insn)
 {
 	uint32_t src1val = 0;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2224,7 +1923,7 @@ void NdI860::insn_andh_imm (uint32_t insn)
 
 
 /* Execute "andnot isrc1,isrc2,idest".  */
-void NdI860::insn_andnot (uint32_t insn)
+void i860_cpu_device::insn_andnot (uint32_t insn)
 {
 	uint32_t isrc1 = get_isrc1 (insn);
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2245,7 +1944,7 @@ void NdI860::insn_andnot (uint32_t insn)
 
 
 /* Execute "andnot #const,isrc2,idest".  */
-void NdI860::insn_andnot_imm (uint32_t insn)
+void i860_cpu_device::insn_andnot_imm (uint32_t insn)
 {
 	uint32_t src1val = 0;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2267,7 +1966,7 @@ void NdI860::insn_andnot_imm (uint32_t insn)
 
 
 /* Execute "andnoth #const,isrc2,idest".  */
-void NdI860::insn_andnoth_imm (uint32_t insn)
+void i860_cpu_device::insn_andnoth_imm (uint32_t insn)
 {
 	uint32_t src1val = 0;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2289,7 +1988,7 @@ void NdI860::insn_andnoth_imm (uint32_t insn)
 
 
 /* Execute "or isrc1,isrc2,idest".  */
-void NdI860::insn_or (uint32_t insn)
+void i860_cpu_device::insn_or (uint32_t insn)
 {
 	uint32_t isrc1 = get_isrc1 (insn);
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2310,7 +2009,7 @@ void NdI860::insn_or (uint32_t insn)
 
 
 /* Execute "or #const,isrc2,idest".  */
-void NdI860::insn_or_imm (uint32_t insn)
+void i860_cpu_device::insn_or_imm (uint32_t insn)
 {
 	uint32_t src1val = 0;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2332,7 +2031,7 @@ void NdI860::insn_or_imm (uint32_t insn)
 
 
 /* Execute "orh #const,isrc2,idest".  */
-void NdI860::insn_orh_imm (uint32_t insn)
+void i860_cpu_device::insn_orh_imm (uint32_t insn)
 {
 	uint32_t src1val = 0;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2354,7 +2053,7 @@ void NdI860::insn_orh_imm (uint32_t insn)
 
 
 /* Execute "xor isrc1,isrc2,idest".  */
-void NdI860::insn_xor (uint32_t insn)
+void i860_cpu_device::insn_xor (uint32_t insn)
 {
 	uint32_t isrc1 = get_isrc1 (insn);
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2375,7 +2074,7 @@ void NdI860::insn_xor (uint32_t insn)
 
 
 /* Execute "xor #const,isrc2,idest".  */
-void NdI860::insn_xor_imm (uint32_t insn)
+void i860_cpu_device::insn_xor_imm (uint32_t insn)
 {
 	uint32_t src1val = 0;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2397,7 +2096,7 @@ void NdI860::insn_xor_imm (uint32_t insn)
 
 
 /* Execute "xorh #const,isrc2,idest".  */
-void NdI860::insn_xorh_imm (uint32_t insn)
+void i860_cpu_device::insn_xorh_imm (uint32_t insn)
 {
 	uint32_t src1val = 0;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2419,28 +2118,26 @@ void NdI860::insn_xorh_imm (uint32_t insn)
 
 
 /* Execute "trap isrc1ni,isrc2,idest" instruction.  */
-void NdI860::insn_trap (uint32_t insn)
+void i860_cpu_device::insn_trap (uint32_t insn)
 {
 	SET_PSR_IT (1);
-	RaiseFault (I860Fault::kTrapInstruction);
 	m_pending_trap = 1;
 }
 
 
 /* Execute "intovr" instruction.  */
-void NdI860::insn_intovr (uint32_t insn)
+void i860_cpu_device::insn_intovr (uint32_t insn)
 {
 	if (GET_EPSR_OF ())
 	{
 		SET_PSR_IT (1);
-		RaiseFault (I860Fault::kOverflow);
 		m_pending_trap = 1;
 	}
 }
 
 
 /* Execute "bte isrc1,isrc2,sbroff".  */
-void NdI860::insn_bte (uint32_t insn)
+void i860_cpu_device::insn_bte (uint32_t insn)
 {
 	uint32_t src1val = 0;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2468,7 +2165,7 @@ void NdI860::insn_bte (uint32_t insn)
 
 
 /* Execute "bte #const5,isrc2,sbroff".  */
-void NdI860::insn_bte_imm (uint32_t insn)
+void i860_cpu_device::insn_bte_imm (uint32_t insn)
 {
 	uint32_t src1val = 0;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2496,7 +2193,7 @@ void NdI860::insn_bte_imm (uint32_t insn)
 
 
 /* Execute "btne isrc1,isrc2,sbroff".  */
-void NdI860::insn_btne (uint32_t insn)
+void i860_cpu_device::insn_btne (uint32_t insn)
 {
 	uint32_t src1val = 0;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2524,7 +2221,7 @@ void NdI860::insn_btne (uint32_t insn)
 
 
 /* Execute "btne #const5,isrc2,sbroff".  */
-void NdI860::insn_btne_imm (uint32_t insn)
+void i860_cpu_device::insn_btne_imm (uint32_t insn)
 {
 	uint32_t src1val = 0;
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2552,7 +2249,7 @@ void NdI860::insn_btne_imm (uint32_t insn)
 
 
 /* Execute "bc lbroff" instruction.  */
-void NdI860::insn_bc (uint32_t insn)
+void i860_cpu_device::insn_bc (uint32_t insn)
 {
 	uint32_t target_addr = 0;
 	int32_t lbroff = 0;
@@ -2562,8 +2259,8 @@ void NdI860::insn_bc (uint32_t insn)
 	lbroff = sign_ext ((insn & 0x03ffffff), 26);
 	target_addr = (int32_t)m_pc + 4 + (lbroff << 2);
 
-	/* A DIM pair branches on the CC saved by its FP instruction.  */
-	res = m_DimCcValid ? m_DimCc : (GET_PSR_CC () == 1);
+	/* Determine comparison result.  */
+	res = (GET_PSR_CC () == 1);
 
 	/* Branch routines always update the PC.  */
 	if (res)
@@ -2576,7 +2273,7 @@ void NdI860::insn_bc (uint32_t insn)
 
 
 /* Execute "bnc lbroff" instruction.  */
-void NdI860::insn_bnc (uint32_t insn)
+void i860_cpu_device::insn_bnc (uint32_t insn)
 {
 	uint32_t target_addr = 0;
 	int32_t lbroff = 0;
@@ -2586,8 +2283,8 @@ void NdI860::insn_bnc (uint32_t insn)
 	lbroff = sign_ext ((insn & 0x03ffffff), 26);
 	target_addr = (int32_t)m_pc + 4 + (lbroff << 2);
 
-	/* A DIM pair branches on the inverse of the CC saved by its FP instruction.  */
-	res = m_DimCcValid ? !m_DimCc : (GET_PSR_CC () == 0);
+	/* Determine comparison result.  */
+	res = (GET_PSR_CC () == 0);
 
 	/* Branch routines always update the PC, since pc_updated is set
 	   in the decode routine.  */
@@ -2601,7 +2298,7 @@ void NdI860::insn_bnc (uint32_t insn)
 
 
 /* Execute "bc.t lbroff" instruction.  */
-void NdI860::insn_bct (uint32_t insn)
+void i860_cpu_device::insn_bct (uint32_t insn)
 {
 	uint32_t target_addr = 0;
 	int32_t lbroff = 0;
@@ -2620,7 +2317,8 @@ void NdI860::insn_bct (uint32_t insn)
 	if (res)
 	{
 		/* Execute delay slot instruction.  */
-		ExecuteDelaySlot (orig_pc);
+		m_pc += 4;
+		decode_exec (ifetch (orig_pc + 4), 0);
 		m_pc = orig_pc;
 		if (m_pending_trap)
 		{
@@ -2634,7 +2332,7 @@ void NdI860::insn_bct (uint32_t insn)
 	if (res)
 		m_pc = target_addr;
 	else
-		m_pc += DelayNotTakenOffset ();
+		m_pc += 8;
 
 	m_pc_updated = 1;
 
@@ -2644,7 +2342,7 @@ void NdI860::insn_bct (uint32_t insn)
 
 
 /* Execute "bnc.t lbroff" instruction.  */
-void NdI860::insn_bnct (uint32_t insn)
+void i860_cpu_device::insn_bnct (uint32_t insn)
 {
 	uint32_t target_addr = 0;
 	int32_t lbroff = 0;
@@ -2663,7 +2361,8 @@ void NdI860::insn_bnct (uint32_t insn)
 	if (res)
 	{
 		/* Execute delay slot instruction.  */
-		ExecuteDelaySlot (orig_pc);
+		m_pc += 4;
+		decode_exec (ifetch (orig_pc + 4), 0);
 		m_pc = orig_pc;
 		if (m_pending_trap)
 		{
@@ -2677,7 +2376,7 @@ void NdI860::insn_bnct (uint32_t insn)
 	if (res)
 		m_pc = target_addr;
 	else
-		m_pc += DelayNotTakenOffset ();
+		m_pc += 8;
 
 	m_pc_updated = 1;
 
@@ -2687,7 +2386,7 @@ void NdI860::insn_bnct (uint32_t insn)
 
 
 /* Execute "call lbroff" instruction.  */
-void NdI860::insn_call (uint32_t insn)
+void i860_cpu_device::insn_call (uint32_t insn)
 {
 	uint32_t target_addr = 0;
 	int32_t lbroff = 0;
@@ -2698,7 +2397,8 @@ void NdI860::insn_call (uint32_t insn)
 	target_addr = (int32_t)m_pc + 4 + (lbroff << 2);
 
 	/* Execute the delay slot instruction.  */
-	ExecuteDelaySlot (orig_pc);
+	m_pc += 4;
+	decode_exec (ifetch (orig_pc + 4), 0);
 	m_pc = orig_pc;
 	if (m_pending_trap)
 	{
@@ -2707,7 +2407,7 @@ void NdI860::insn_call (uint32_t insn)
 	}
 
 	/* Sets the return pointer (r1).  */
-	set_iregval (1, orig_pc + DelayReturnOffset ());
+	set_iregval (1, orig_pc + 8);
 
 	/* New target.  */
 	m_pc = target_addr;
@@ -2718,7 +2418,7 @@ void NdI860::insn_call (uint32_t insn)
 
 
 /* Execute "br lbroff".  */
-void NdI860::insn_br (uint32_t insn)
+void i860_cpu_device::insn_br (uint32_t insn)
 {
 	uint32_t target_addr = 0;
 	int32_t lbroff = 0;
@@ -2729,7 +2429,8 @@ void NdI860::insn_br (uint32_t insn)
 	target_addr = (int32_t)m_pc + 4 + (lbroff << 2);
 
 	/* Execute the delay slot instruction.  */
-	ExecuteDelaySlot (orig_pc);
+	m_pc += 4;
+	decode_exec (ifetch (orig_pc + 4), 0);
 	m_pc = orig_pc;
 	if (m_pending_trap)
 	{
@@ -2748,7 +2449,7 @@ void NdI860::insn_br (uint32_t insn)
 /* Execute "bri isrc1ni" instruction.
    Note: I didn't merge this code with calli because bri must do
    a lot of flag manipulation if any trap bits are set.  */
-void NdI860::insn_bri (uint32_t insn)
+void i860_cpu_device::insn_bri (uint32_t insn)
 {
 	uint32_t isrc1 = get_isrc1 (insn);
 	uint32_t orig_pc = m_pc;
@@ -2759,11 +2460,9 @@ void NdI860::insn_bri (uint32_t insn)
 	m_cregs[CR_PSR] &= ~PSR_ALL_TRAP_BITS_MASK;
 #endif
 
-	if (m_Dim != DualMode::None && m_pending_trap)
-		goto ab_op;
-
 	/* Execute the delay slot instruction.  */
-	ExecuteDelaySlot (orig_pc);
+	m_pc += 4;
+	decode_exec (ifetch (orig_pc + 4), 0);
 	m_pc = orig_pc;
 
 	/* Delay slot insn caused a trap, abort operation.  */
@@ -2780,10 +2479,11 @@ void NdI860::insn_bri (uint32_t insn)
 	   be set.  */
 	if (orig_psr & PSR_ALL_TRAP_BITS_MASK)
 	{
-		/* Restore U, IM and the execution-side DIM state.  */
+		/* Restore U and IM from their previous copies.  */
 		SET_PSR_U (GET_PSR_PU ());
 		SET_PSR_IM (GET_PSR_PIM ());
-		ReturnFromTrap ();
+
+		m_fir_gets_trap_addr = 0;
 	}
 
 	/* Update PC.  */
@@ -2794,7 +2494,7 @@ void NdI860::insn_bri (uint32_t insn)
 }
 
 /* Execute "calli isrc1ni" instruction.  */
-void NdI860::insn_calli (uint32_t insn)
+void i860_cpu_device::insn_calli (uint32_t insn)
 {
 	uint32_t isrc1 = get_isrc1 (insn);
 	uint32_t orig_pc = m_pc;
@@ -2810,10 +2510,11 @@ void NdI860::insn_calli (uint32_t insn)
 #endif
 
 	/* Set return pointer before executing delay slot instruction.  */
-	set_iregval (1, m_pc + DelayReturnOffset ());
+	set_iregval (1, m_pc + 8);
 
 	/* Execute the delay slot instruction.  */
-	ExecuteDelaySlot (orig_pc);
+	m_pc += 4;
+	decode_exec (ifetch (orig_pc + 4), 0);
 	m_pc = orig_pc;
 	if (m_pending_trap)
 	{
@@ -2831,7 +2532,7 @@ void NdI860::insn_calli (uint32_t insn)
 
 
 /* Execute "bla isrc1ni,isrc2,sbroff" instruction.  */
-void NdI860::insn_bla (uint32_t insn)
+void i860_cpu_device::insn_bla (uint32_t insn)
 {
 	uint32_t isrc1 = get_isrc1 (insn);
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2856,12 +2557,13 @@ void NdI860::insn_bla (uint32_t insn)
 	target_addr = (int32_t)m_pc + 4 + (sbroff << 2);
 
 	/* Determine comparison result based on opcode.  */
-	lcc_tmp = signed_sum_negative (get_iregval (isrc1), orig_isrc2val) ? 0 : 1;
+	lcc_tmp = ((int32_t)get_iregval (isrc2) >= -(int32_t)get_iregval (isrc1));
 
 	set_iregval (isrc2, get_iregval (isrc1) + orig_isrc2val);
 
 	/* Execute the delay slot instruction.  */
-	ExecuteDelaySlot (orig_pc);
+	m_pc += 4;
+	decode_exec (ifetch (orig_pc + 4), 0);
 	m_pc = orig_pc;
 	if (m_pending_trap)
 	{
@@ -2875,7 +2577,7 @@ void NdI860::insn_bla (uint32_t insn)
 	{
 		/* Since this branch is delayed, we must jump 2 instructions if
 		   if isn't taken.  */
-		m_pc += DelayNotTakenOffset ();
+		m_pc += 8;
 	}
 	SET_PSR_LCC (lcc_tmp);
 
@@ -2885,7 +2587,7 @@ void NdI860::insn_bla (uint32_t insn)
 
 
 /* Execute "flush #const(isrc2)" or "flush #const(isrc2)++" instruction.  */
-void NdI860::insn_flush (uint32_t insn)
+void i860_cpu_device::insn_flush (uint32_t insn)
 {
 	uint32_t src1val = sign_ext (get_imm16 (insn), 16);
 	uint32_t isrc2 = get_isrc2 (insn);
@@ -2923,7 +2625,7 @@ void NdI860::insn_flush (uint32_t insn)
 
    The pfmul3.dd differs from pfmul.dd in that it treats the pipeline
    as 3 stages, even though it is a double precision multiply.  */
-void NdI860::insn_fmul (uint32_t insn)
+void i860_cpu_device::insn_fmul (uint32_t insn)
 {
 	uint32_t fsrc1 = get_fsrc1 (insn);
 	uint32_t fsrc2 = get_fsrc2 (insn);
@@ -2941,14 +2643,14 @@ void NdI860::insn_fmul (uint32_t insn)
 	/* Only .dd is valid for pfmul.  */
 	if (is_pfmul3 && (insn & 0x180) != 0x180)
 	{
-		unrecog_opcode ();
+		unrecog_opcode (m_pc, insn);
 		return;
 	}
 
 	/* Check for invalid .ds combination.  */
 	if ((insn & 0x180) == 0x100)
 	{
-		unrecog_opcode ();
+		unrecog_opcode (m_pc, insn);
 		return;
 	}
 
@@ -3058,65 +2760,41 @@ void NdI860::insn_fmul (uint32_t insn)
 }
 
 
-/* Execute "fmlow.dd fsrc1,fsrc2,fdest" instruction, which multiplies the
-   operands' 53-bit mantissas and writes bits 0..52 of their 106-bit
-   product to fdest, with its bit 105 in bit 53 (Intel 240875-001, section
-   8.2.2).  A mantissa is 1.f where the exponent field is not zero.  Where
-   it is zero the mantissa is 0.f, which gives the low 53 bits of the
-   integer product that the same section states for integers in the
-   operands' low-order parts; Figure 8-2 alone would add the 1 there too,
-   and no other source says which.  Bits 54..63 are undefined, and hold
-   the product of the signs in bit 63.  */
-void NdI860::insn_fmlow (uint32_t insn)
+/* Execute "fmlow.dd fsrc1,fsrc2,fdest" instruction.  */
+void i860_cpu_device::insn_fmlow (uint32_t insn)
 {
-	/* A double's fraction, bits 0..51.  */
-	constexpr uint64_t kFraction = (UINT64_C(1) << 52) - 1;
-	/* A double's exponent field, bits 52..62.  */
-	constexpr uint64_t kExponent = UINT64_C(0x7ff) << 52;
-	/* The implicit 1 of a mantissa whose exponent field is not zero.  */
-	constexpr uint64_t kImplicitOne = UINT64_C(1) << 52;
-	/* A double's sign, bit 63.  */
-	constexpr uint64_t kSign = UINT64_C(1) << 63;
-	/* The product's bits that fdest gets in the same place, 0..52.  */
-	constexpr uint64_t kLowBits = (UINT64_C(1) << 53) - 1;
-	/* The product's top bit, which fdest gets in bit 53.  */
-	constexpr unsigned kTopBit = 105;
-	/* Where fdest gets the product's top bit.  */
-	constexpr unsigned kTopBitPlace = 53;
-
 	uint32_t fsrc1 = get_fsrc1 (insn);
 	uint32_t fsrc2 = get_fsrc2 (insn);
 	uint32_t fdest = get_fdest (insn);
 
+	double v1 = get_fregval_d (fsrc1);
+	double v2 = get_fregval_d (fsrc2);
+	int64_t i1 = *(uint64_t *)&v1;
+	int64_t i2 = *(uint64_t *)&v2;
+	int64_t tmp = 0;
+
 	/* Only .dd is valid for fmlow.  */
 	if ((insn & 0x180) != 0x180)
 	{
-		unrecog_opcode ();
+		unrecog_opcode (m_pc, insn);
 		return;
 	}
 
-	double v1 = get_fregval_d (fsrc1);
-	double v2 = get_fregval_d (fsrc2);
-	uint64_t i1 = 0;
-	uint64_t i2 = 0;
-	std::memcpy (&i1, &v1, sizeof(i1));
-	std::memcpy (&i2, &v2, sizeof(i2));
-	const auto mantissa = [] (uint64_t bits) {
-		return (bits & kFraction) | ((bits & kExponent) != 0 ? kImplicitOne : 0);
-	};
-	__extension__ using Product = unsigned __int128;
-	const Product product = static_cast<Product>(mantissa (i1)) * mantissa (i2);
-	uint64_t tmp = static_cast<uint64_t>(product) & kLowBits;
-	tmp |= static_cast<uint64_t>(product >> kTopBit) << kTopBitPlace;
-	tmp |= (i1 ^ i2) & kSign;
-	double converted;
-	std::memcpy (&converted, &tmp, sizeof(converted));
-	set_fregval_d (fdest, converted);
+	/* The lower 32-bits are obvious.  What exactly goes in the upper
+	   bits?
+	   Technically, the upper-most 10 bits are undefined, but i'd like
+	   to be undefined in the same way as the real i860 if possible.  */
+
+	/* Keep lower 53 bits of multiply.  */
+	tmp = i1 * i2;
+	tmp &= 0x001fffffffffffffULL;
+	tmp |= (i1 & 0x8000000000000000LL) ^ (i2 & 0x8000000000000000LL);
+	set_fregval_d (fdest, *(double *)&tmp);
 }
 
 
 /* Execute [p]fadd.{ss,sd,dd} fsrc1,fsrc2,fdest (.ds disallowed above).  */
-void NdI860::insn_fadd_sub (uint32_t insn)
+void i860_cpu_device::insn_fadd_sub (uint32_t insn)
 {
 	uint32_t fsrc1 = get_fsrc1 (insn);
 	uint32_t fsrc2 = get_fsrc2 (insn);
@@ -3133,7 +2811,7 @@ void NdI860::insn_fadd_sub (uint32_t insn)
 	/* Check for invalid .ds combination.  */
 	if ((insn & 0x180) == 0x100)
 	{
-		unrecog_opcode ();
+		unrecog_opcode (m_pc, insn);
 		return;
 	}
 
@@ -3281,7 +2959,7 @@ static const struct
 	/* 1111 */ { OP_SRC1, OP_SRC2,        OP_T,           OP_APIPE|FLAGM, 0, 0}
 };
 
-float NdI860::get_fval_from_optype_s (uint32_t insn, int optype)
+float i860_cpu_device::get_fval_from_optype_s (uint32_t insn, int optype)
 {
 	float retval = 0.0;
 	uint32_t fsrc1 = get_fsrc1 (insn);
@@ -3320,7 +2998,7 @@ float NdI860::get_fval_from_optype_s (uint32_t insn, int optype)
 }
 
 
-double NdI860::get_fval_from_optype_d (uint32_t insn, int optype)
+double i860_cpu_device::get_fval_from_optype_d (uint32_t insn, int optype)
 {
 	double retval = 0.0;
 	uint32_t fsrc1 = get_fsrc1 (insn);
@@ -3369,7 +3047,7 @@ double NdI860::get_fval_from_optype_d (uint32_t insn, int optype)
    floating point operations.  The S bit denotes the precision of the
    multiplication source, while the R bit denotes the precision of
    the addition source as well as precision of all results.  */
-void NdI860::insn_dualop (uint32_t insn)
+void i860_cpu_device::insn_dualop (uint32_t insn)
 {
 	uint32_t fsrc1 = get_fsrc1 (insn);
 	uint32_t fsrc2 = get_fsrc2 (insn);
@@ -3399,7 +3077,7 @@ void NdI860::insn_dualop (uint32_t insn)
 	/* Check for invalid .ds combination.  */
 	if ((insn & 0x180) == 0x100)
 	{
-		unrecog_opcode ();
+		unrecog_opcode (m_pc, insn);
 		return;
 	}
 
@@ -3408,7 +3086,7 @@ void NdI860::insn_dualop (uint32_t insn)
 		/* Check for invalid DPC combination 16 for PFMAM.  */
 		if (dpc == 16)
 		{
-			unrecog_opcode ();
+			unrecog_opcode (m_pc, insn);
 			return;
 		}
 
@@ -3630,7 +3308,7 @@ void NdI860::insn_dualop (uint32_t insn)
 
 
 /* Execute frcp.{ss,sd,dd} fsrc2,fdest (.ds disallowed above).  */
-void NdI860::insn_frcp (uint32_t insn)
+void i860_cpu_device::insn_frcp (uint32_t insn)
 {
 	uint32_t fsrc2 = get_fsrc2 (insn);
 	uint32_t fdest = get_fdest (insn);
@@ -3659,15 +3337,9 @@ void NdI860::insn_frcp (uint32_t insn)
 			/* Real i860 isn't a precise as a real divide, but this should
 			   be okay.  */
 			SET_FSR_SE (0);
-			uint64_t bits;
-		std::memcpy (&bits, &v, sizeof(bits));
-		bits &= 0xfffff00000000000ULL;
-		std::memcpy (&v, &bits, sizeof(v));
+			*((uint64_t *)&v) &= 0xfffff00000000000ULL;
 			res = (double)1.0/v;
-			uint64_t result_bits;
-		std::memcpy (&result_bits, &res, sizeof(result_bits));
-		result_bits &= 0xfffff00000000000ULL;
-		std::memcpy (&res, &result_bits, sizeof(res));
+			*((uint64_t *)&res) &= 0xfffff00000000000ULL;
 			if (res_prec)
 				set_fregval_d (fdest, res);
 			else
@@ -3694,15 +3366,9 @@ void NdI860::insn_frcp (uint32_t insn)
 			/* Real i860 isn't a precise as a real divide, but this should
 			   be okay.  */
 			SET_FSR_SE (0);
-			uint32_t bits;
-		std::memcpy (&bits, &v, sizeof(bits));
-		bits &= 0xffff8000;
-		std::memcpy (&v, &bits, sizeof(v));
+			*((uint32_t *)&v) &= 0xffff8000;
 			res = (float)1.0/v;
-			uint32_t result_bits;
-		std::memcpy (&result_bits, &res, sizeof(result_bits));
-		result_bits &= 0xffff8000;
-		std::memcpy (&res, &result_bits, sizeof(res));
+			*((uint32_t *)&res) &= 0xffff8000;
 			if (res_prec)
 				set_fregval_d (fdest, (double)res);
 			else
@@ -3713,7 +3379,7 @@ void NdI860::insn_frcp (uint32_t insn)
 
 
 /* Execute frsqr.{ss,sd,dd} fsrc2,fdest (.ds disallowed above).  */
-void NdI860::insn_frsqr (uint32_t insn)
+void i860_cpu_device::insn_frsqr (uint32_t insn)
 {
 	uint32_t fsrc2 = get_fsrc2 (insn);
 	uint32_t fdest = get_fdest (insn);
@@ -3723,14 +3389,14 @@ void NdI860::insn_frsqr (uint32_t insn)
 	/* Check for invalid .ds combination.  */
 	if ((insn & 0x180) == 0x100)
 	{
-		unrecog_opcode ();
+		unrecog_opcode (m_pc, insn);
 		return;
 	}
 
 	/* Check for invalid .ds combination.  */
 	if ((insn & 0x180) == 0x100)
 	{
-		unrecog_opcode ();
+		unrecog_opcode (m_pc, insn);
 		return;
 	}
 
@@ -3754,15 +3420,9 @@ void NdI860::insn_frsqr (uint32_t insn)
 		else
 		{
 			SET_FSR_SE (0);
-			uint64_t bits;
-		std::memcpy (&bits, &v, sizeof(bits));
-		bits &= 0xfffff00000000000ULL;
-		std::memcpy (&v, &bits, sizeof(v));
+			*((uint64_t *)&v) &= 0xfffff00000000000ULL;
 			res = (double)1.0/sqrt (v);
-			uint64_t result_bits;
-		std::memcpy (&result_bits, &res, sizeof(result_bits));
-		result_bits &= 0xfffff00000000000ULL;
-		std::memcpy (&res, &result_bits, sizeof(res));
+			*((uint64_t *)&res) &= 0xfffff00000000000ULL;
 			if (res_prec)
 				set_fregval_d (fdest, res);
 			else
@@ -3787,16 +3447,10 @@ void NdI860::insn_frsqr (uint32_t insn)
 		else
 		{
 			SET_FSR_SE (0);
-			uint32_t bits;
-		std::memcpy (&bits, &v, sizeof(bits));
-		bits &= 0xffff8000;
-		std::memcpy (&v, &bits, sizeof(v));
+			*((uint32_t *)&v) &= 0xffff8000;
 			// FIXME: shouldn't this be 1.0f / sqrtf(v) ?
 			res = (float) (1.0/sqrt (v));
-			uint32_t result_bits;
-		std::memcpy (&result_bits, &res, sizeof(result_bits));
-		result_bits &= 0xffff8000;
-		std::memcpy (&res, &result_bits, sizeof(res));
+			*((uint32_t *)&res) &= 0xffff8000;
 			if (res_prec)
 				set_fregval_d (fdest, (double)res);
 			else
@@ -3807,7 +3461,7 @@ void NdI860::insn_frsqr (uint32_t insn)
 
 
 /* Execute fxfr fsrc1,idest.  */
-void NdI860::insn_fxfr (uint32_t insn)
+void i860_cpu_device::insn_fxfr (uint32_t insn)
 {
 	uint32_t fsrc1 = get_fsrc1 (insn);
 	uint32_t idest = get_idest (insn);
@@ -3815,57 +3469,9 @@ void NdI860::insn_fxfr (uint32_t insn)
 
 	/* This is a bit-pattern transfer, not a conversion.  */
 	fv = get_fregval_s (fsrc1);
-	std::uint32_t bits;
-	std::memcpy (&bits, &fv, sizeof(bits));
-	set_iregval (idest, bits);
+	set_iregval (idest, *(uint32_t *)&fv);
 }
 
-
-/* Execute [p]fix.{ss,sd,dd} fsrc1,fdest with the FSR's rounding mode.  */
-void NdI860::insn_fix (uint32_t insn)
-{
-	const uint32_t fsrc1 = get_fsrc1 (insn);
-	const uint32_t fdest = get_fdest (insn);
-	const int src_prec = insn & 0x100;
-	const double source = src_prec ? get_fregval_d (fsrc1) : static_cast<double>(get_fregval_s (fsrc1));
-	const uint32_t rounding = (m_cregs[CR_FSR] >> 2) & 0x3;
-	double rounded = 0.0;
-	if (rounding == 0)
-		rounded = nearbyint (source);
-	else if (rounding == 1)
-		rounded = floor (source);
-	else if (rounding == 2)
-		rounded = ceil (source);
-	else
-		rounded = trunc (source);
-
-	WriteConvertedInteger (fdest, source, rounded);
-}
-
-/* Write a conversion's integer into the low 32 bits of fdest, checking its
-   range before the cast, which is undefined outside int32_t.  A source that
-   is not finite is a source exception (SE), and a finite one whose integer
-   does not fit is the adder's overflow (AO); a source that converts clears
-   both.  Either exception gives the most negative integer and, with FTE
-   set, the floating-point trap.  */
-void NdI860::WriteConvertedInteger (uint32_t fdest, double source, double integral)
-{
-	const bool valid = std::isfinite (source);
-	const bool fits = valid && integral >= static_cast<double>(INT32_MIN) && integral <= static_cast<double>(INT32_MAX);
-	int32_t converted = INT32_MIN;
-	if (fits)
-		converted = static_cast<int32_t>(integral);
-	SET_FSR_SE (valid ? 0 : 1);
-	SET_FSR_AO (valid && !fits ? 1 : 0);
-	if (!fits && GET_FSR_FTE ())
-	{
-		SET_PSR_FT (1);
-		m_pending_trap = 1;
-	}
-	float result;
-	std::memcpy (&result, &converted, sizeof(result));
-	set_fregval_s (fdest, result);
-}
 
 /* Execute [p]ftrunc.{ss,sd,dd} fsrc1,idest.  */
 /* FIXME: Is .ss really a valid combination?  On the one hand,
@@ -3875,7 +3481,7 @@ void NdI860::WriteConvertedInteger (uint32_t fdest, double source, double integr
    results.  Inconsistent.
    Update: The vendor SVR4 assembler does not accept .ss combination,
    so the latter sentence above appears to be the correct way.  */
-void NdI860::insn_ftrunc (uint32_t insn)
+void i860_cpu_device::insn_ftrunc (uint32_t insn)
 {
 	uint32_t fsrc1 = get_fsrc1 (insn);
 	uint32_t fdest = get_fdest (insn);
@@ -3886,17 +3492,29 @@ void NdI860::insn_ftrunc (uint32_t insn)
 	/* Check for invalid .ds or .ss combinations.  */
 	if ((insn & 0x080) == 0)
 	{
-		unrecog_opcode ();
+		unrecog_opcode (m_pc, insn);
 		return;
 	}
 
 	/* Do the operation, being careful about source and result
 	   precision.  Operation: fdest = integer part of fsrc1 in
-	   lower 32-bits, which a single write gives (the even numbered
-	   reg is the lower).  A source out of range takes the path fix
-	   takes.  */
-	const double source = src_prec ? get_fregval_d (fsrc1) : static_cast<double>(get_fregval_s (fsrc1));
-	WriteConvertedInteger (fdest, source, trunc (source));
+	   lower 32-bits.  */
+	if (src_prec)
+	{
+		double v1 = get_fregval_d (fsrc1);
+		int32_t iv = (int32_t)v1;
+		/* We always write a single, since the lower 32-bits of fdest
+		   get the result (and the even numbered reg is the lower).  */
+		set_fregval_s (fdest, *(float *)&iv);
+	}
+	else
+	{
+		float v1 = get_fregval_s (fsrc1);
+		int32_t iv = (int32_t)v1;
+		/* We always write a single, since the lower 32-bits of fdest
+		   get the result (and the even numbered reg is the lower).  */
+		set_fregval_s (fdest, *(float *)&iv);
+	}
 
 	/* FIXME: Handle updating of pipestages for pftrunc.  */
 	/* Includes looking at ARP (add result precision.) */
@@ -3912,7 +3530,7 @@ void NdI860::insn_ftrunc (uint32_t insn)
 
 
 /* Execute [p]famov.{ss,sd,ds,dd} fsrc1,fdest.  */
-void NdI860::insn_famov (uint32_t insn)
+void i860_cpu_device::insn_famov (uint32_t insn)
 {
 	uint32_t fsrc1 = get_fsrc1 (insn);
 	uint32_t fdest = get_fdest (insn);
@@ -3920,7 +3538,7 @@ void NdI860::insn_famov (uint32_t insn)
 	int res_prec = insn & 0x080;     /* 1 = double, 0 = single.  */
 	int piped = insn & 0x400;        /* 1 = pipelined, 0 = scalar.  */
 	double dbl_tmp_dest = 0.0;
-	float sgl_tmp_dest = 0.0;
+	double sgl_tmp_dest = 0.0;
 
 	/* Do the operation, being careful about source and result
 	   precision.  */
@@ -3989,7 +3607,7 @@ void NdI860::insn_famov (uint32_t insn)
 
 
 /* Execute [p]fiadd/sub.{ss,dd} fsrc1,fsrc2,fdest.  */
-void NdI860::insn_fiadd_sub (uint32_t insn)
+void i860_cpu_device::insn_fiadd_sub (uint32_t insn)
 {
 	uint32_t fsrc1 = get_fsrc1 (insn);
 	uint32_t fsrc2 = get_fsrc2 (insn);
@@ -4005,7 +3623,7 @@ void NdI860::insn_fiadd_sub (uint32_t insn)
 	if ((insn & 0x180) == 0x100
 		|| (insn & 0x180) == 0x080)
 	{
-		unrecog_opcode ();
+		unrecog_opcode (m_pc, insn);
 		return;
 	}
 
@@ -4015,16 +3633,15 @@ void NdI860::insn_fiadd_sub (uint32_t insn)
 	{
 		double v1 = get_fregval_d (fsrc1);
 		double v2 = get_fregval_d (fsrc2);
-		uint64_t iv1, iv2;
-		std::memcpy (&iv1, &v1, sizeof(iv1));
-		std::memcpy (&iv2, &v2, sizeof(iv2));
+		uint64_t iv1 = *(uint64_t *)&v1;
+		uint64_t iv2 = *(uint64_t *)&v2;
 		uint64_t r;
 		if (is_sub)
 			r = iv1 - iv2;
 		else
 			r = iv1 + iv2;
 		if (res_prec)
-			std::memcpy (&dbl_tmp_dest, &r, sizeof(dbl_tmp_dest));
+			dbl_tmp_dest = *(double *)&r;
 		else
 			assert (0);    /* .ds not allowed.  */
 	}
@@ -4032,9 +3649,8 @@ void NdI860::insn_fiadd_sub (uint32_t insn)
 	{
 		float v1 = get_fregval_s (fsrc1);
 		float v2 = get_fregval_s (fsrc2);
-		uint32_t iv1, iv2;
-		std::memcpy (&iv1, &v1, sizeof(iv1));
-		std::memcpy (&iv2, &v2, sizeof(iv2));
+		uint64_t iv1 = (uint64_t)(*(uint32_t *)&v1);
+		uint64_t iv2 = (uint64_t)(*(uint32_t *)&v2);
 		uint32_t r;
 		if (is_sub)
 			r = (uint32_t)(iv1 - iv2);
@@ -4043,7 +3659,7 @@ void NdI860::insn_fiadd_sub (uint32_t insn)
 		if (res_prec)
 			assert (0);    /* .sd not allowed.  */
 		else
-			std::memcpy (&sgl_tmp_dest, &r, sizeof(sgl_tmp_dest));
+			sgl_tmp_dest = *(float *)&r;
 	}
 
 	/* FIXME: Copy result-status bit IRP to fsr from last stage.  */
@@ -4091,21 +3707,17 @@ void NdI860::insn_fiadd_sub (uint32_t insn)
 
 /* Execute pf{gt,le,eq}.{ss,dd} fsrc1,fsrc2,fdest.
    Opcode pfgt has R bit cleared; pfle has R bit set.  */
-void NdI860::insn_fcmp (uint32_t insn)
+void i860_cpu_device::insn_fcmp (uint32_t insn)
 {
 	uint32_t fsrc1 = get_fsrc1 (insn);
 	uint32_t fsrc2 = get_fsrc2 (insn);
 	uint32_t fdest = get_fdest (insn);
 	int src_prec = insn & 0x100;     /* 1 = double, 0 = single.  */
 	double dbl_tmp_dest = 0.0;
-	float sgl_tmp_dest = 0.0;
+	double sgl_tmp_dest = 0.0;
 	/* int is_eq = insn & 1; */
 	int is_gt = ((insn & 0x81) == 0x00);
 	int is_le = ((insn & 0x81) == 0x80);
-
-	/* The core instruction of a DIM pair uses the CC from before this comparison.  */
-	m_DimCc = GET_PSR_CC ();
-	m_DimCcValid = m_Dim != DualMode::None;
 
 	/* Do the operation.  Source and result precision must be the same.
 	     pfgt: CC set     if fsrc1 > fsrc2, else cleared.
@@ -4120,22 +3732,22 @@ void NdI860::insn_fcmp (uint32_t insn)
 		double v1 = get_fregval_d (fsrc1);
 		double v2 = get_fregval_d (fsrc2);
 		if (is_gt)                /* gt.  */
-			SET_PSR_CC_F (v1 > v2 ? 1 : 0);
+			SET_PSR_CC (v1 > v2 ? 1 : 0);
 		else if (is_le)           /* le.  */
-			SET_PSR_CC_F (v1 <= v2 ? 0 : 1);
+			SET_PSR_CC (v1 <= v2 ? 0 : 1);
 		else                      /* eq.  */
-			SET_PSR_CC_F (v1 == v2 ? 1 : 0);
+			SET_PSR_CC (v1 == v2 ? 1 : 0);
 	}
 	else
 	{
 		float v1 = get_fregval_s (fsrc1);
 		float v2 = get_fregval_s (fsrc2);
 		if (is_gt)                /* gt.  */
-			SET_PSR_CC_F (v1 > v2 ? 1 : 0);
+			SET_PSR_CC (v1 > v2 ? 1 : 0);
 		else if (is_le)           /* le.  */
-			SET_PSR_CC_F (v1 <= v2 ? 0 : 1);
+			SET_PSR_CC (v1 <= v2 ? 0 : 1);
 		else                      /* eq.  */
-			SET_PSR_CC_F (v1 == v2 ? 1 : 0);
+			SET_PSR_CC (v1 == v2 ? 1 : 0);
 	}
 
 	/* FIXME: Set result-status bits besides ARP. And copy to fsr from
@@ -4174,7 +3786,7 @@ void NdI860::insn_fcmp (uint32_t insn)
 
 /* Execute [p]fzchk{l,s} fsrc1,fsrc2,fdest.
    The fzchk instructions have S and R bits set.  */
-void NdI860::insn_fzchk (uint32_t insn)
+void i860_cpu_device::insn_fzchk (uint32_t insn)
 {
 	uint32_t fsrc1 = get_fsrc1 (insn);
 	uint32_t fsrc2 = get_fsrc2 (insn);
@@ -4185,16 +3797,15 @@ void NdI860::insn_fzchk (uint32_t insn)
 	int i;
 	double v1 = get_fregval_d (fsrc1);
 	double v2 = get_fregval_d (fsrc2);
-	uint64_t iv1, iv2;
-	std::memcpy (&iv1, &v1, sizeof(iv1));
-	std::memcpy (&iv2, &v2, sizeof(iv2));
+	uint64_t iv1 = *(uint64_t *)&v1;
+	uint64_t iv2 = *(uint64_t *)&v2;
 	uint64_t r = 0;
 	char pm = GET_PSR_PM ();
 
 	/* Check for S and R bits set.  */
 	if ((insn & 0x180) != 0x180)
 	{
-		unrecog_opcode ();
+		unrecog_opcode (m_pc, insn);
 		return;
 	}
 
@@ -4240,7 +3851,7 @@ void NdI860::insn_fzchk (uint32_t insn)
 		}
 	}
 
-	std::memcpy (&dbl_tmp_dest, &r, sizeof(dbl_tmp_dest));
+	dbl_tmp_dest = *(double *)&r;
 	SET_PSR_PM (pm);
 	m_merge = 0;
 
@@ -4271,25 +3882,24 @@ void NdI860::insn_fzchk (uint32_t insn)
 
 /* Execute [p]form.dd fsrc1,fdest.
    The form.dd instructions have S and R bits set.  */
-void NdI860::insn_form (uint32_t insn)
+void i860_cpu_device::insn_form (uint32_t insn)
 {
 	uint32_t fsrc1 = get_fsrc1 (insn);
 	uint32_t fdest = get_fdest (insn);
 	int piped = insn & 0x400;        /* 1 = pipelined, 0 = scalar.  */
 	double dbl_tmp_dest = 0.0;
 	double v1 = get_fregval_d (fsrc1);
-	uint64_t iv1;
-	std::memcpy (&iv1, &v1, sizeof(iv1));
+	uint64_t iv1 = *(uint64_t *)&v1;
 
 	/* Check for S and R bits set.  */
 	if ((insn & 0x180) != 0x180)
 	{
-		unrecog_opcode ();
+		unrecog_opcode (m_pc, insn);
 		return;
 	}
 
 	iv1 |= m_merge;
-	std::memcpy (&dbl_tmp_dest, &iv1, sizeof(dbl_tmp_dest));
+	dbl_tmp_dest = *(double *)&iv1;
 	m_merge = 0;
 
 	/* FIXME: Copy result-status bit IRP to fsr from last stage.  */
@@ -4318,7 +3928,7 @@ void NdI860::insn_form (uint32_t insn)
 
 
 /* Execute [p]faddp fsrc1,fsrc2,fdest.  */
-void NdI860::insn_faddp (uint32_t insn)
+void i860_cpu_device::insn_faddp (uint32_t insn)
 {
 	uint32_t fsrc1 = get_fsrc1 (insn);
 	uint32_t fsrc2 = get_fsrc2 (insn);
@@ -4327,14 +3937,13 @@ void NdI860::insn_faddp (uint32_t insn)
 	double dbl_tmp_dest = 0.0;
 	double v1 = get_fregval_d (fsrc1);
 	double v2 = get_fregval_d (fsrc2);
-	uint64_t iv1, iv2;
-	std::memcpy (&iv1, &v1, sizeof(iv1));
-	std::memcpy (&iv2, &v2, sizeof(iv2));
+	uint64_t iv1 = *(uint64_t *)&v1;
+	uint64_t iv2 = *(uint64_t *)&v2;
 	uint64_t r = 0;
 	int ps = GET_PSR_PS ();
 
 	r = iv1 + iv2;
-	std::memcpy (&dbl_tmp_dest, &r, sizeof(dbl_tmp_dest));
+	dbl_tmp_dest = *(double *)&r;
 
 	/* Update the merge register depending on the pixel size.
 	   PS: 0 = 8 bits, 1 = 16 bits, 2 = 32-bits.  */
@@ -4384,7 +3993,7 @@ void NdI860::insn_faddp (uint32_t insn)
 
 
 /* Execute [p]faddz fsrc1,fsrc2,fdest.  */
-void NdI860::insn_faddz (uint32_t insn)
+void i860_cpu_device::insn_faddz (uint32_t insn)
 {
 	uint32_t fsrc1 = get_fsrc1 (insn);
 	uint32_t fsrc2 = get_fsrc2 (insn);
@@ -4393,13 +4002,12 @@ void NdI860::insn_faddz (uint32_t insn)
 	double dbl_tmp_dest = 0.0;
 	double v1 = get_fregval_d (fsrc1);
 	double v2 = get_fregval_d (fsrc2);
-	uint64_t iv1, iv2;
-	std::memcpy (&iv1, &v1, sizeof(iv1));
-	std::memcpy (&iv2, &v2, sizeof(iv2));
+	uint64_t iv1 = *(uint64_t *)&v1;
+	uint64_t iv2 = *(uint64_t *)&v2;
 	uint64_t r = 0;
 
 	r = iv1 + iv2;
-	std::memcpy (&dbl_tmp_dest, &r, sizeof(dbl_tmp_dest));
+	dbl_tmp_dest = *(double *)&r;
 
 	/* Update the merge register depending on the pixel size.  */
 	m_merge = ((m_merge >> 16) & ~0xffff0000ffff0000ULL);
@@ -4438,84 +4046,84 @@ enum {
 
 
 /* First-level decode table (i.e., for the 6 primary opcode bits).  */
-const NdI860::decode_tbl_t NdI860::decode_tbl[64] = {
+const i860_cpu_device::decode_tbl_t i860_cpu_device::decode_tbl[64] = {
 	/* A slight bit of decoding for loads and stores is done in the
 	   execution routines (operand size and addressing mode), which
 	   is why their respective entries are identical.  */
-	{ &NdI860::Execute<&NdI860::insn_ldx>, DEC_DECODED}, /* ld.b isrc1(isrc2),idest.  */
-	{ &NdI860::Execute<&NdI860::insn_ldx>, DEC_DECODED}, /* ld.b #const(isrc2),idest.  */
-	{ &NdI860::Execute<&NdI860::insn_ixfr>, DEC_DECODED}, /* ixfr isrc1ni,fdest.  */
-	{ &NdI860::Execute<&NdI860::insn_stx>, DEC_DECODED}, /* st.b isrc1ni,#const(isrc2).  */
-	{ &NdI860::Execute<&NdI860::insn_ldx>, DEC_DECODED}, /* ld.{s,l} isrc1(isrc2),idest.  */
-	{ &NdI860::Execute<&NdI860::insn_ldx>, DEC_DECODED}, /* ld.{s,l} #const(isrc2),idest.  */
-	{ &NdI860::Execute<&NdI860::insn_unknown>, 0},
-	{ &NdI860::Execute<&NdI860::insn_stx>, DEC_DECODED}, /* st.{s,l} isrc1ni,#const(isrc2),idest.*/
-	{ &NdI860::Execute<&NdI860::insn_fldy>, DEC_DECODED}, /* fld.{l,d,q} isrc1(isrc2)[++],fdest. */
-	{ &NdI860::Execute<&NdI860::insn_fldy>, DEC_DECODED}, /* fld.{l,d,q} #const(isrc2)[++],fdest. */
-	{ &NdI860::Execute<&NdI860::insn_fsty>, DEC_DECODED}, /* fst.{l,d,q} fdest,isrc1(isrc2)[++] */
-	{ &NdI860::Execute<&NdI860::insn_fsty>, DEC_DECODED}, /* fst.{l,d,q} fdest,#const(isrc2)[++] */
-	{ &NdI860::Execute<&NdI860::insn_ld_ctrl>, DEC_DECODED}, /* ld.c csrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_flush>, DEC_DECODED}, /* flush #const(isrc2) (or autoinc).  */
-	{ &NdI860::Execute<&NdI860::insn_st_ctrl>, DEC_DECODED}, /* st.c isrc1,csrc2.  */
-	{ &NdI860::Execute<&NdI860::insn_pstd>, DEC_DECODED}, /* pst.d fdest,#const(isrc2)[++].  */
-	{ &NdI860::Execute<&NdI860::insn_bri>, DEC_DECODED}, /* bri isrc1ni.  */
-	{ &NdI860::Execute<&NdI860::insn_trap>, DEC_DECODED}, /* trap isrc1ni,isrc2,idest.   */
-	{ &NdI860::Execute<&NdI860::decode_escape>, DEC_MORE}, /* FP ESCAPE FORMAT, more decode.  */
-	{ &NdI860::Execute<&NdI860::decode_escape>, DEC_MORE}, /* CORE ESCAPE FORMAT, more decode.  */
-	{ &NdI860::Execute<&NdI860::insn_btne>, DEC_DECODED}, /* btne isrc1,isrc2,sbroff.  */
-	{ &NdI860::Execute<&NdI860::insn_btne_imm>, DEC_DECODED}, /* btne #const,isrc2,sbroff.  */
-	{ &NdI860::Execute<&NdI860::insn_bte>, DEC_DECODED}, /* bte isrc1,isrc2,sbroff.  */
-	{ &NdI860::Execute<&NdI860::insn_bte_imm>, DEC_DECODED}, /* bte #const5,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_fldy>, DEC_DECODED}, /* pfld.{l,d,q} isrc1(isrc2)[++],fdest.*/
-	{ &NdI860::Execute<&NdI860::insn_fldy>, DEC_DECODED}, /* pfld.{l,d,q} #const(isrc2)[++],fdest.*/
-	{ &NdI860::Execute<&NdI860::insn_br>, DEC_DECODED}, /* br lbroff.  */
-	{ &NdI860::Execute<&NdI860::insn_call>, DEC_DECODED}, /* call lbroff .  */
-	{ &NdI860::Execute<&NdI860::insn_bc>, DEC_DECODED}, /* bc lbroff.  */
-	{ &NdI860::Execute<&NdI860::insn_bct>, DEC_DECODED}, /* bc.t lbroff.  */
-	{ &NdI860::Execute<&NdI860::insn_bnc>, DEC_DECODED}, /* bnc lbroff.  */
-	{ &NdI860::Execute<&NdI860::insn_bnct>, DEC_DECODED}, /* bnc.t lbroff.  */
-	{ &NdI860::Execute<&NdI860::insn_addu>, DEC_DECODED}, /* addu isrc1,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_addu_imm>, DEC_DECODED}, /* addu #const,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_subu>, DEC_DECODED}, /* subu isrc1,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_subu_imm>, DEC_DECODED}, /* subu #const,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_adds>, DEC_DECODED}, /* adds isrc1,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_adds_imm>, DEC_DECODED}, /* adds #const,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_subs>, DEC_DECODED}, /* subs isrc1,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_subs_imm>, DEC_DECODED}, /* subs #const,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_shl>, DEC_DECODED}, /* shl isrc1,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_shl_imm>, DEC_DECODED}, /* shl #const,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_shr>, DEC_DECODED}, /* shr isrc1,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_shr_imm>, DEC_DECODED}, /* shr #const,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_shrd>, DEC_DECODED}, /* shrd isrc1ni,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_bla>, DEC_DECODED}, /* bla isrc1ni,isrc2,sbroff.  */
-	{ &NdI860::Execute<&NdI860::insn_shra>, DEC_DECODED}, /* shra isrc1,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_shra_imm>, DEC_DECODED}, /* shra #const,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_and>, DEC_DECODED}, /* and isrc1,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_and_imm>, DEC_DECODED}, /* and #const,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_unknown>, 0},
-	{ &NdI860::Execute<&NdI860::insn_andh_imm>, DEC_DECODED}, /* andh #const,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_andnot>, DEC_DECODED}, /* andnot isrc1,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_andnot_imm>, DEC_DECODED}, /* andnot #const,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_unknown>, 0},
-	{ &NdI860::Execute<&NdI860::insn_andnoth_imm>, DEC_DECODED}, /* andnoth #const,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_or>, DEC_DECODED}, /* or isrc1,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_or_imm>, DEC_DECODED}, /* or #const,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_unknown>, 0},
-	{ &NdI860::Execute<&NdI860::insn_orh_imm>, DEC_DECODED}, /* orh #const,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_xor>, DEC_DECODED}, /* xor isrc1,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_xor_imm>, DEC_DECODED}, /* xor #const,isrc2,idest.  */
-	{ &NdI860::Execute<&NdI860::insn_unknown>, 0},
-	{ &NdI860::Execute<&NdI860::insn_xorh_imm>, DEC_DECODED}, /* xorh #const,isrc2,idest.  */
+	{ &i860_cpu_device::insn_ldx,         DEC_DECODED}, /* ld.b isrc1(isrc2),idest.  */
+	{ &i860_cpu_device::insn_ldx,         DEC_DECODED}, /* ld.b #const(isrc2),idest.  */
+	{ &i860_cpu_device::insn_ixfr,        DEC_DECODED}, /* ixfr isrc1ni,fdest.  */
+	{ &i860_cpu_device::insn_stx,         DEC_DECODED}, /* st.b isrc1ni,#const(isrc2).  */
+	{ &i860_cpu_device::insn_ldx,         DEC_DECODED}, /* ld.{s,l} isrc1(isrc2),idest.  */
+	{ &i860_cpu_device::insn_ldx,         DEC_DECODED}, /* ld.{s,l} #const(isrc2),idest.  */
+	{ nullptr,                0},
+	{ &i860_cpu_device::insn_stx,         DEC_DECODED}, /* st.{s,l} isrc1ni,#const(isrc2),idest.*/
+	{ &i860_cpu_device::insn_fldy,        DEC_DECODED}, /* fld.{l,d,q} isrc1(isrc2)[++],fdest. */
+	{ &i860_cpu_device::insn_fldy,        DEC_DECODED}, /* fld.{l,d,q} #const(isrc2)[++],fdest. */
+	{ &i860_cpu_device::insn_fsty,        DEC_DECODED}, /* fst.{l,d,q} fdest,isrc1(isrc2)[++] */
+	{ &i860_cpu_device::insn_fsty,        DEC_DECODED}, /* fst.{l,d,q} fdest,#const(isrc2)[++] */
+	{ &i860_cpu_device::insn_ld_ctrl,     DEC_DECODED}, /* ld.c csrc2,idest.  */
+	{ &i860_cpu_device::insn_flush,       DEC_DECODED}, /* flush #const(isrc2) (or autoinc).  */
+	{ &i860_cpu_device::insn_st_ctrl,     DEC_DECODED}, /* st.c isrc1,csrc2.  */
+	{ &i860_cpu_device::insn_pstd,        DEC_DECODED}, /* pst.d fdest,#const(isrc2)[++].  */
+	{ &i860_cpu_device::insn_bri,         DEC_DECODED}, /* bri isrc1ni.  */
+	{ &i860_cpu_device::insn_trap,        DEC_DECODED}, /* trap isrc1ni,isrc2,idest.   */
+	{ nullptr,                DEC_MORE}, /* FP ESCAPE FORMAT, more decode.  */
+	{ nullptr,                DEC_MORE}, /* CORE ESCAPE FORMAT, more decode.  */
+	{ &i860_cpu_device::insn_btne,        DEC_DECODED}, /* btne isrc1,isrc2,sbroff.  */
+	{ &i860_cpu_device::insn_btne_imm,    DEC_DECODED}, /* btne #const,isrc2,sbroff.  */
+	{ &i860_cpu_device::insn_bte,         DEC_DECODED}, /* bte isrc1,isrc2,sbroff.  */
+	{ &i860_cpu_device::insn_bte_imm,     DEC_DECODED}, /* bte #const5,isrc2,idest.  */
+	{ &i860_cpu_device::insn_fldy,        DEC_DECODED}, /* pfld.{l,d,q} isrc1(isrc2)[++],fdest.*/
+	{ &i860_cpu_device::insn_fldy,        DEC_DECODED}, /* pfld.{l,d,q} #const(isrc2)[++],fdest.*/
+	{ &i860_cpu_device::insn_br,          DEC_DECODED}, /* br lbroff.  */
+	{ &i860_cpu_device::insn_call,        DEC_DECODED}, /* call lbroff .  */
+	{ &i860_cpu_device::insn_bc,          DEC_DECODED}, /* bc lbroff.  */
+	{ &i860_cpu_device::insn_bct,         DEC_DECODED}, /* bc.t lbroff.  */
+	{ &i860_cpu_device::insn_bnc,         DEC_DECODED}, /* bnc lbroff.  */
+	{ &i860_cpu_device::insn_bnct,        DEC_DECODED}, /* bnc.t lbroff.  */
+	{ &i860_cpu_device::insn_addu,        DEC_DECODED}, /* addu isrc1,isrc2,idest.  */
+	{ &i860_cpu_device::insn_addu_imm,    DEC_DECODED}, /* addu #const,isrc2,idest.  */
+	{ &i860_cpu_device::insn_subu,        DEC_DECODED}, /* subu isrc1,isrc2,idest.  */
+	{ &i860_cpu_device::insn_subu_imm,    DEC_DECODED}, /* subu #const,isrc2,idest.  */
+	{ &i860_cpu_device::insn_adds,        DEC_DECODED}, /* adds isrc1,isrc2,idest.  */
+	{ &i860_cpu_device::insn_adds_imm,    DEC_DECODED}, /* adds #const,isrc2,idest.  */
+	{ &i860_cpu_device::insn_subs,        DEC_DECODED}, /* subs isrc1,isrc2,idest.  */
+	{ &i860_cpu_device::insn_subs_imm,    DEC_DECODED}, /* subs #const,isrc2,idest.  */
+	{ &i860_cpu_device::insn_shl,         DEC_DECODED}, /* shl isrc1,isrc2,idest.  */
+	{ &i860_cpu_device::insn_shl_imm,     DEC_DECODED}, /* shl #const,isrc2,idest.  */
+	{ &i860_cpu_device::insn_shr,         DEC_DECODED}, /* shr isrc1,isrc2,idest.  */
+	{ &i860_cpu_device::insn_shr_imm,     DEC_DECODED}, /* shr #const,isrc2,idest.  */
+	{ &i860_cpu_device::insn_shrd,        DEC_DECODED}, /* shrd isrc1ni,isrc2,idest.  */
+	{ &i860_cpu_device::insn_bla,         DEC_DECODED}, /* bla isrc1ni,isrc2,sbroff.  */
+	{ &i860_cpu_device::insn_shra,        DEC_DECODED}, /* shra isrc1,isrc2,idest.  */
+	{ &i860_cpu_device::insn_shra_imm,    DEC_DECODED}, /* shra #const,isrc2,idest.  */
+	{ &i860_cpu_device::insn_and,         DEC_DECODED}, /* and isrc1,isrc2,idest.  */
+	{ &i860_cpu_device::insn_and_imm,     DEC_DECODED}, /* and #const,isrc2,idest.  */
+	{ nullptr,                0},
+	{ &i860_cpu_device::insn_andh_imm,    DEC_DECODED}, /* andh #const,isrc2,idest.  */
+	{ &i860_cpu_device::insn_andnot,      DEC_DECODED}, /* andnot isrc1,isrc2,idest.  */
+	{ &i860_cpu_device::insn_andnot_imm,  DEC_DECODED}, /* andnot #const,isrc2,idest.  */
+	{ nullptr,                0},
+	{ &i860_cpu_device::insn_andnoth_imm, DEC_DECODED}, /* andnoth #const,isrc2,idest.  */
+	{ &i860_cpu_device::insn_or,          DEC_DECODED}, /* or isrc1,isrc2,idest.  */
+	{ &i860_cpu_device::insn_or_imm,      DEC_DECODED}, /* or #const,isrc2,idest.  */
+	{ nullptr,                0},
+	{ &i860_cpu_device::insn_orh_imm,     DEC_DECODED}, /* orh #const,isrc2,idest.  */
+	{ &i860_cpu_device::insn_xor,         DEC_DECODED}, /* xor isrc1,isrc2,idest.  */
+	{ &i860_cpu_device::insn_xor_imm,     DEC_DECODED}, /* xor #const,isrc2,idest.  */
+	{ nullptr,                0},
+	{ &i860_cpu_device::insn_xorh_imm,    DEC_DECODED}, /* xorh #const,isrc2,idest.  */
 };
 
 
 /* Second-level decode table (i.e., for the 3 core escape opcode bits).  */
-const NdI860::decode_tbl_t NdI860::core_esc_decode_tbl[8] = {
+const i860_cpu_device::decode_tbl_t i860_cpu_device::core_esc_decode_tbl[8] = {
 	{ nullptr,                0},
 	{ nullptr,                0}, /* lock  (FIXME: unimplemented).  */
-	{ &NdI860::Execute<&NdI860::insn_calli>, DEC_DECODED}, /* calli isrc1ni.                 */
+	{ &i860_cpu_device::insn_calli,       DEC_DECODED}, /* calli isrc1ni.                 */
 	{ nullptr,                0},
-	{ &NdI860::Execute<&NdI860::insn_intovr>, DEC_DECODED}, /* intovr.                        */
+	{ &i860_cpu_device::insn_intovr,      DEC_DECODED}, /* intovr.                        */
 	{ nullptr,                0},
 	{ nullptr,                0},
 	{ nullptr,                0}, /* unlock (FIXME: unimplemented). */
@@ -4523,49 +4131,49 @@ const NdI860::decode_tbl_t NdI860::core_esc_decode_tbl[8] = {
 
 
 /* Second-level decode table (i.e., for the 7 FP extended opcode bits).  */
-const NdI860::decode_tbl_t NdI860::fp_decode_tbl[128] = {
+const i860_cpu_device::decode_tbl_t i860_cpu_device::fp_decode_tbl[128] = {
 	/* Floating point instructions.  The least significant 7 bits are
 	   the (extended) opcode and bits 10:7 are P,D,S,R respectively
 	   ([p]ipelined, [d]ual, [s]ource prec., [r]esult prec.).
 	   For some operations, I defer decoding the P,S,R bits to the
 	   emulation routine for them.  */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x00 pf[m]am */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x01 pf[m]am */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x02 pf[m]am */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x03 pf[m]am */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x04 pf[m]am */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x05 pf[m]am */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x06 pf[m]am */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x07 pf[m]am */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x08 pf[m]am */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x09 pf[m]am */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x0A pf[m]am */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x0B pf[m]am */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x0C pf[m]am */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x0D pf[m]am */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x0E pf[m]am */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x0F pf[m]am */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x10 pf[m]sm */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x11 pf[m]sm */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x12 pf[m]sm */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x13 pf[m]sm */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x14 pf[m]sm */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x15 pf[m]sm */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x16 pf[m]sm */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x17 pf[m]sm */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x18 pf[m]sm */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x19 pf[m]sm */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x1A pf[m]sm */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x1B pf[m]sm */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x1C pf[m]sm */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x1D pf[m]sm */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x1E pf[m]sm */
-	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x1F pf[m]sm */
-	{ &NdI860::Execute<&NdI860::insn_fmul>, DEC_DECODED}, /* 0x20 [p]fmul */
-	{ &NdI860::Execute<&NdI860::insn_fmlow>, DEC_DECODED}, /* 0x21 fmlow.dd */
-	{ &NdI860::Execute<&NdI860::insn_frcp>, DEC_DECODED}, /* 0x22 frcp.{ss,sd,dd} */
-	{ &NdI860::Execute<&NdI860::insn_frsqr>, DEC_DECODED}, /* 0x23 frsqr.{ss,sd,dd} */
-	{ &NdI860::Execute<&NdI860::insn_fmul>, DEC_DECODED}, /* 0x24 pfmul3.dd */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x00 pf[m]am */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x01 pf[m]am */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x02 pf[m]am */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x03 pf[m]am */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x04 pf[m]am */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x05 pf[m]am */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x06 pf[m]am */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x07 pf[m]am */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x08 pf[m]am */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x09 pf[m]am */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x0A pf[m]am */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x0B pf[m]am */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x0C pf[m]am */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x0D pf[m]am */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x0E pf[m]am */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x0F pf[m]am */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x10 pf[m]sm */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x11 pf[m]sm */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x12 pf[m]sm */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x13 pf[m]sm */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x14 pf[m]sm */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x15 pf[m]sm */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x16 pf[m]sm */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x17 pf[m]sm */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x18 pf[m]sm */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x19 pf[m]sm */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x1A pf[m]sm */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x1B pf[m]sm */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x1C pf[m]sm */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x1D pf[m]sm */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x1E pf[m]sm */
+	{ &i860_cpu_device::insn_dualop,      DEC_DECODED}, /* 0x1F pf[m]sm */
+	{ &i860_cpu_device::insn_fmul,        DEC_DECODED}, /* 0x20 [p]fmul */
+	{ &i860_cpu_device::insn_fmlow,       DEC_DECODED}, /* 0x21 fmlow.dd */
+	{ &i860_cpu_device::insn_frcp,        DEC_DECODED}, /* 0x22 frcp.{ss,sd,dd} */
+	{ &i860_cpu_device::insn_frsqr,       DEC_DECODED}, /* 0x23 frsqr.{ss,sd,dd} */
+	{ &i860_cpu_device::insn_fmul,        DEC_DECODED}, /* 0x24 pfmul3.dd */
 	{ nullptr,                0}, /* 0x25 */
 	{ nullptr,                0}, /* 0x26 */
 	{ nullptr,                0}, /* 0x27 */
@@ -4577,23 +4185,23 @@ const NdI860::decode_tbl_t NdI860::fp_decode_tbl[128] = {
 	{ nullptr,                0}, /* 0x2D */
 	{ nullptr,                0}, /* 0x2E */
 	{ nullptr,                0}, /* 0x2F */
-	{ &NdI860::Execute<&NdI860::insn_fadd_sub>, DEC_DECODED}, /* 0x30, [p]fadd.{ss,sd,dd} */
-	{ &NdI860::Execute<&NdI860::insn_fadd_sub>, DEC_DECODED}, /* 0x31, [p]fsub.{ss,sd,dd} */
-	{ &NdI860::Execute<&NdI860::insn_fix>, DEC_DECODED}, /* 0x32, [p]fix.{ss,sd,dd} */
-	{ &NdI860::Execute<&NdI860::insn_famov>, DEC_DECODED}, /* 0x33, [p]famov.{ss,sd,ds,dd} */
-	{ &NdI860::Execute<&NdI860::insn_fcmp>, DEC_DECODED}, /* 0x34, pf{gt,le}.{ss,dd} */
-	{ &NdI860::Execute<&NdI860::insn_fcmp>, DEC_DECODED}, /* 0x35, pfeq.{ss,dd} */
+	{ &i860_cpu_device::insn_fadd_sub,    DEC_DECODED}, /* 0x30, [p]fadd.{ss,sd,dd} */
+	{ &i860_cpu_device::insn_fadd_sub,    DEC_DECODED}, /* 0x31, [p]fsub.{ss,sd,dd} */
+	{ nullptr,                0}, /* 0x32, [p]fix.{ss,sd,dd}  FIXME: nyi. */
+	{ &i860_cpu_device::insn_famov,       DEC_DECODED}, /* 0x33, [p]famov.{ss,sd,ds,dd} */
+	{ &i860_cpu_device::insn_fcmp,        DEC_DECODED}, /* 0x34, pf{gt,le}.{ss,dd} */
+	{ &i860_cpu_device::insn_fcmp,        DEC_DECODED}, /* 0x35, pfeq.{ss,dd} */
 	{ nullptr,                0}, /* 0x36 */
 	{ nullptr,                0}, /* 0x37 */
 	{ nullptr,                0}, /* 0x38 */
 	{ nullptr,                0}, /* 0x39 */
-	{ &NdI860::Execute<&NdI860::insn_ftrunc>, DEC_DECODED}, /* 0x3A, [p]ftrunc.{ss,sd,dd} */
+	{ &i860_cpu_device::insn_ftrunc,      DEC_DECODED}, /* 0x3A, [p]ftrunc.{ss,sd,dd} */
 	{ nullptr,                0}, /* 0x3B */
 	{ nullptr,                0}, /* 0x3C */
 	{ nullptr,                0}, /* 0x3D */
 	{ nullptr,                0}, /* 0x3E */
 	{ nullptr,                0}, /* 0x3F */
-	{ &NdI860::Execute<&NdI860::insn_fxfr>, DEC_DECODED}, /* 0x40, fxfr */
+	{ &i860_cpu_device::insn_fxfr,        DEC_DECODED}, /* 0x40, fxfr */
 	{ nullptr,                0}, /* 0x41 */
 	{ nullptr,                0}, /* 0x42 */
 	{ nullptr,                0}, /* 0x43 */
@@ -4602,29 +4210,29 @@ const NdI860::decode_tbl_t NdI860::fp_decode_tbl[128] = {
 	{ nullptr,                0}, /* 0x46 */
 	{ nullptr,                0}, /* 0x47 */
 	{ nullptr,                0}, /* 0x48 */
-	{ &NdI860::Execute<&NdI860::insn_fiadd_sub>, DEC_DECODED}, /* 0x49, [p]fiadd.{ss,dd} */
+	{ &i860_cpu_device::insn_fiadd_sub,   DEC_DECODED}, /* 0x49, [p]fiadd.{ss,dd} */
 	{ nullptr,                0}, /* 0x4A */
 	{ nullptr,                0}, /* 0x4B */
 	{ nullptr,                0}, /* 0x4C */
-	{ &NdI860::Execute<&NdI860::insn_fiadd_sub>, DEC_DECODED}, /* 0x4D, [p]fisub.{ss,dd} */
+	{ &i860_cpu_device::insn_fiadd_sub,   DEC_DECODED}, /* 0x4D, [p]fisub.{ss,dd} */
 	{ nullptr,                0}, /* 0x4E */
 	{ nullptr,                0}, /* 0x4F */
-	{ &NdI860::Execute<&NdI860::insn_faddp>, DEC_DECODED}, /* 0x50, [p]faddp */
-	{ &NdI860::Execute<&NdI860::insn_faddz>, DEC_DECODED}, /* 0x51, [p]faddz */
+	{ &i860_cpu_device::insn_faddp,       DEC_DECODED}, /* 0x50, [p]faddp */
+	{ &i860_cpu_device::insn_faddz,       DEC_DECODED}, /* 0x51, [p]faddz */
 	{ nullptr,                0}, /* 0x52 */
 	{ nullptr,                0}, /* 0x53 */
 	{ nullptr,                0}, /* 0x54 */
 	{ nullptr,                0}, /* 0x55 */
 	{ nullptr,                0}, /* 0x56 */
-	{ &NdI860::Execute<&NdI860::insn_fzchk>, DEC_DECODED}, /* 0x57, [p]fzchkl */
+	{ &i860_cpu_device::insn_fzchk,       DEC_DECODED}, /* 0x57, [p]fzchkl */
 	{ nullptr,                0}, /* 0x58 */
 	{ nullptr,                0}, /* 0x59 */
-	{ &NdI860::Execute<&NdI860::insn_form>, DEC_DECODED}, /* 0x5A, [p]form.dd */
+	{ &i860_cpu_device::insn_form,        DEC_DECODED}, /* 0x5A, [p]form.dd */
 	{ nullptr,                0}, /* 0x5B */
 	{ nullptr,                0}, /* 0x5C */
 	{ nullptr,                0}, /* 0x5D */
 	{ nullptr,                0}, /* 0x5E */
-	{ &NdI860::Execute<&NdI860::insn_fzchk>, DEC_DECODED}, /* 0x5F, [p]fzchks */
+	{ &i860_cpu_device::insn_fzchk,       DEC_DECODED}, /* 0x5F, [p]fzchks */
 	{ nullptr,                0}, /* 0x60 */
 	{ nullptr,                0}, /* 0x61 */
 	{ nullptr,                0}, /* 0x62 */
@@ -4661,16 +4269,33 @@ const NdI860::decode_tbl_t NdI860::fp_decode_tbl[128] = {
 
 
 /*
- * Decode what the first-level table does not execute by itself: the FP
- * and the core escape formats, and what no table knows.
+ * Main decoder driver.
  *  insn = instruction at the current PC to execute.
+ *  non_shadow = This insn is not in the shadow of a delayed branch).
  */
-void NdI860::decode_escape (uint32_t insn)
+void i860_cpu_device::decode_exec (uint32_t insn, uint32_t non_shadow)
 {
 	int upper_6bits = (insn >> 26) & 0x3f;
+	char flags = 0;
 	int unrecognized = 1;
 
-	if (decode_tbl[upper_6bits].flags & DEC_MORE)
+	if (m_exiting_ifetch)
+		return;
+
+	if ((upper_6bits == 0x12 || upper_6bits == 0x2c) && insn & 0x0200)
+		logerror("D-bit seen.\n");
+	if (GET_EPSR_BE ())
+		logerror("BE-bit high.\n");
+	if (GET_DIRBASE_CS8 ())
+		logerror("CS8-bit high.\n");
+
+	flags = decode_tbl[upper_6bits].flags;
+	if (flags & DEC_DECODED)
+	{
+		(this->*decode_tbl[upper_6bits].insn_exec)(insn);
+		unrecognized = 0;
+	}
+	else if (flags & DEC_MORE)
 	{
 		if (upper_6bits == 0x12)
 		{
@@ -4678,57 +4303,33 @@ void NdI860::decode_escape (uint32_t insn)
 			char fp_flags = fp_decode_tbl[insn & 0x7f].flags;
 			if (fp_flags & DEC_DECODED)
 			{
-				/* A floating-point or graphics instruction is an
-				   effect (Effects()).  */
-				CountEffect ();
-				fp_decode_tbl[insn & 0x7f].insn_exec (*this, insn);
+				(this->*fp_decode_tbl[insn & 0x7f].insn_exec)(insn);
 				unrecognized = 0;
 			}
 		}
 		else if (upper_6bits == 0x13)
 		{
-			/* Core escape instruction format handled here.  The escape
-			   code's low three bits pick the table's entry, so intovr's
-			   code 4 reaches its own.  */
-			const std::size_t esc_code = insn & (std::size (core_esc_decode_tbl) - 1);
-			char esc_flags = core_esc_decode_tbl[esc_code].flags;
+			/* Core escape instruction format handled here.  */
+			char esc_flags = core_esc_decode_tbl[insn & 0x3].flags;
 			if (esc_flags & DEC_DECODED)
 			{
-				core_esc_decode_tbl[esc_code].insn_exec (*this, insn);
+				(this->*core_esc_decode_tbl[insn & 0x3].insn_exec)(insn);
 				unrecognized = 0;
 			}
 		}
 	}
 
 	if (unrecognized)
-		unrecog_opcode ();
-}
+		unrecog_opcode (m_pc, insn);
 
-
-/* An opcode the i860 lacks takes the instruction trap.  */
-void NdI860::insn_unknown (uint32_t)
-{
-	unrecog_opcode ();
-}
-
-
-/*
- * Main decoder driver.  Every instruction comes through here, and every
- * entry of the first-level table executes something, so this is one
- * load and one call.
- *  insn = instruction at the current PC to execute.
- */
-inline void NdI860::decode_exec (uint32_t insn)
-{
-	if (m_exiting_ifetch)
-		return;
-
-	PrimaryHandler (insn) (*this, insn);
+	/* For now, just treat every instruction as taking the same number of
+	   clocks-- a major oversimplification.  */
+	m_icount -= 9;
 }
 
 
 /* Set-up all the default power-on/reset values.  */
-void NdI860::reset_i860 ()
+void i860_cpu_device::reset_i860 ()
 {
 	int i;
 	/* On power-up/reset, i860 has values:
@@ -4750,7 +4351,7 @@ void NdI860::reset_i860 ()
 	   try to detect defective i860 software.  */
 
 	/* PC is at trap address after reset.  */
-	m_pc = kTrapVector;
+	m_pc = 0xffffff00;
 
 	/* Set grs and frs to undefined/nonsense values, except r0.  */
 	for (i = 0; i < 32; i++)
@@ -4776,11 +4377,10 @@ void NdI860::reset_i860 ()
 	   Proc type: 1 = XR, 2 = XP   (XR has 8KB data cache -> DCS = 1).
 	   Steppings (XR): 3,4,5,6,7 = (B2, C0, B3, C1, D0 respectively).
 	   Steppings (XP): 0, 2, 3, 4 = (A0, B0, B1, B2) (any others?).  */
-	m_cregs[CR_EPSR] = 0x00040601;
+	m_cregs[CR_EPSR] = 0x00040701;
 
-	/* NeXTdimension reset starts through CS8, with an empty translation
-	   cache.  */
-	SetDirbase (0x00000080);
+	/* Set DPS, BL, ATE = 0 and the undefined parts also to 0.  */
+	m_cregs[CR_DIRBASE] = 0x00000000;
 
 	/* Set fir, fsr, KR, KI, MERGE, T to undefined.  */
 	m_cregs[CR_FIR] = 0xaa55aa55;
@@ -4788,268 +4388,292 @@ void NdI860::reset_i860 ()
 	m_KR.d = 0.0;
 	m_KI.d = 0.0;
 	m_T.d = 0.0;
-	m_merge = 0;
-	InvalidateInstructionCache ();
+	m_merge = 0xaa55aa55;
 
 	m_fir_gets_trap_addr = 0;
 }
 
 
 
-
-/* Advance the execution-side DIM state at a 64-bit boundary.  */
-inline void NdI860::DimSwitch ()
-{
-	/* Outside dual-instruction mode, and with no instruction asking for
-	   it, there is nothing to advance.  Every cycle comes through here.  */
-	if (m_Dim == DualMode::None && !m_DimOp)
-		return;
-
-	switch (m_Dim)
-	{
-	case DualMode::None:
-		if (m_DimOp)
-			m_Dim = DualMode::Temp;
-		break;
-	case DualMode::Temp:
-		m_Dim = m_DimOp ? DualMode::Full : DualMode::None;
-		break;
-	case DualMode::Full:
-		if (!m_DimOp)
-			m_Dim = DualMode::Temp;
-		break;
-	}
-	m_DimOp = false;
-}
-
-/* Enter the trap vector and save the architectural trap state.  */
-void NdI860::HandleTrap (uint32_t savepc)
-{
-	/* A trap taken is an effect (Effects()).  */
-	CountEffect ();
-
-	m_cregs[CR_FIR] = (m_pending_trap & TRAP_IN_DELAY_SLOT) ? m_DelaySlotPc : savepc;
-	/* The faults this trap was taken for count (Faults()), unless the external interrupt alone raised it.  */
-	CountFaults ((m_pending_trap & TRAP_NORMAL) != 0);
-	m_fir_gets_trap_addr = 1;
-	SET_PSR_PU (GET_PSR_U ());
-	SET_PSR_PIM (GET_PSR_IM ());
-	SET_PSR_U (0);
-	SET_PSR_IM (0);
-	SET_PSR_DIM (m_Dim != DualMode::None);
-	SET_PSR_DS ((m_Dim == DualMode::None && m_DimOp) || (m_Dim == DualMode::Temp && !m_DimOp));
-	m_DimCc = false;
-	m_DimCcValid = false;
-	m_pc = kTrapVector;
-}
-
-/* Restore the execution-side DIM state saved by HandleTrap.  */
-void NdI860::ReturnFromTrap ()
-{
-	if (GET_PSR_DIM ())
-	{
-		m_Dim = DualMode::Full;
-		m_DimOp = !GET_PSR_DS ();
-	}
-	else
-	{
-		m_Dim = DualMode::None;
-		m_DimOp = GET_PSR_DS ();
-	}
-	m_fir_gets_trap_addr = 0;
-}
 
 /*=================================================================*/
 /* MAME execution hook for i860 emulator. */
 /*=================================================================*/
 
-inline void NdI860::EndCycle ()
+void i860_cpu_device::execute_run()
 {
-	if (m_FpOpSkipped)
+	/* Check if the data bus is held by another device, and bail if so.
+	   Also check for reset.  */
+	if (m_pin_reset)
+		reset_i860 ();
+	if (m_pin_bus_hold)
 	{
-		m_FpOpSkipped = false;
-		SET_PSR_KNF (0);
+		m_icount = 0;
+		return;
 	}
-	if (!(m_pc & 4))
-		DimSwitch ();
-}
 
-void NdI860::TranslatedCycleEnds (NdI860 &core, uint32_t savepc, uint32_t start)
-{
-	if (core.m_pending_trap)
+	m_exiting_readmem = 0;
+	m_exiting_ifetch = 0;
+
+	/* Decode and execute loop.  */
+	while (m_icount > 0)
 	{
-		/* In the dual-instruction mode a trap in a pair's high instruction
-		   saves the address the cycle began at, as StepPair() keeps it.  */
-		const bool dual_high = (savepc & 4) != 0 && core.m_Dim != DualMode::None;
-		core.HandleTrap (dual_high ? start : savepc);
-		if (dual_high)
-			core.m_FpOpSkipped = false;
-	}
-	core.EndCycle ();
-}
+		uint32_t savepc = m_pc;
+		m_pc_updated = 0;
+		m_pending_trap = 0;
 
-template <bool kPlainPair>
-inline void NdI860::StepPair (std::size_t index)
-{
-	/* Only this thread writes the count, so it needs no atomic add.  */
-	m_CyclesRun.store (m_CyclesRun.load (std::memory_order_relaxed) + 1, std::memory_order_relaxed);
-
-	ClearFlow ();
-	m_DimCcValid = false;
-	uint32_t savepc = m_pc;
-	const bool starts_high = (m_pc & 4) != 0;
-	/* A plain or dual pair is in the cache, so it is read there without a fetch.
-	   Its handlers are taken before the first instruction executes, as
-	   the pair itself is: a write of dirbase with ITI in the low slot
-	   leaves the high slot to execute what was fetched.  */
-	const uint64_t pair = kPlainPair ? m_InstructionCache[index] : ifetch64 (m_pc);
-	const DecodedPair decoded = kPlainPair ? m_DecodedPairs[index] : DecodedPair{};
-	/* Kept for the snapshot of a fault this or a later cycle takes (TakeSnapshot()).  */
-	RecordPair (savepc, pair);
-	const uint32_t first_insn = starts_high ? static_cast<uint32_t>(pair >> 32) : static_cast<uint32_t>(pair);
-
-	if (!(m_pc & 4))
-	{
-		if constexpr (kPlainPair)
+#if 1 /* Delete me soon, for debugging VC inter-processor synch.  */
+		if (m_pc == 0xfffc0370 ||
+			m_pc == 0xfffc03a4)
 		{
-			if (decoded.kind == PairKind::kDual)
-				MarkDualInstruction (first_insn);
-			decoded.low (*this, first_insn);
+			fprintf(stderr, "(%s) 0x%08x: snag 0x20000000\n", tag(), m_pc);
+			m_single_stepping = 0;
 		}
-		else
+		else if (m_pc == 0xfffc0384 ||
+					m_pc == 0xfffc03b8)
 		{
-			MarkDualInstruction (first_insn);
-			if (!SkipFloatingInstruction (first_insn))
-				decode_exec (first_insn);
+			fprintf(stderr, "(%s) 0x%08x: passed 0x20000000\n", tag(), m_pc);
+			m_single_stepping = 0;
 		}
+#endif
+
+		savepc = m_pc;
+		debugger_instruction_hook(m_pc);
+		decode_exec (ifetch (m_pc), 1);
+
+		m_exiting_ifetch = 0;
+		m_exiting_readmem = 0;
 
 		if (m_pending_trap)
 		{
-			HandleTrap (savepc);
-			goto done;
-		}
-		if (m_pc_updated)
-			goto done;
+			/* If we need to trap, change PC to trap address.
+			   Also set supervisor mode, copy U and IM to their
+			   previous versions, clear IM.  */
+			if ((m_pending_trap & TRAP_WAS_EXTERNAL) || (GET_EPSR_INT () && GET_PSR_IN ()))
+			{
+				if (!m_pc_updated)
+					m_cregs[CR_FIR] = savepc + 4;
+				else
+					m_cregs[CR_FIR] = m_pc;
+			}
+			else if (m_pending_trap & TRAP_IN_DELAY_SLOT)
+			{
+				m_cregs[CR_FIR] = savepc + 4;
+			}
+			else
+				m_cregs[CR_FIR] = savepc;
 
-		m_pc += 4;
-		ClearFlow ();
-	}
-
-	if (m_pc & 4)
-	{
-		if (m_Dim == DualMode::None)
-			savepc = m_pc;
-		const uint32_t high_insn = static_cast<uint32_t>(pair >> 32);
-		if constexpr (kPlainPair)
-			decoded.high (*this, high_insn);
-		else if (!SkipFloatingInstruction (high_insn))
-			decode_exec (high_insn);
-
-		if (m_pending_trap)
-		{
-			HandleTrap (savepc);
-			if (m_Dim != DualMode::None)
-				m_FpOpSkipped = false;
+			m_fir_gets_trap_addr = 1;
+			SET_PSR_PU (GET_PSR_U ());
+			SET_PSR_PIM (GET_PSR_IM ());
+			SET_PSR_U (0);
+			SET_PSR_IM (0);
+			SET_PSR_DIM (0);
+			SET_PSR_DS (0);
+			m_pc = 0xffffff00;
+			m_pending_trap = 0;
 		}
 		else if (!m_pc_updated)
-			m_pc += 4;
-	}
-
-done:
-	EndCycle ();
-
-	/* The decoded form's caller takes the interrupt (RunToBatchEnd()).  */
-	if constexpr (!kPlainPair)
-		TakeExternalInterrupt ();
-}
-
-inline void NdI860::TakeExternalInterrupt ()
-{
-	/* Only the external interrupt sets TRAP_WAS_EXTERNAL.  */
-	if (m_ExternalInterrupt && GET_PSR_IM ())
-	{
-		SET_PSR_IN (1);
-		m_pending_trap |= TRAP_WAS_EXTERNAL;
-	}
-	if (m_pending_trap & TRAP_WAS_EXTERNAL)
-		HandleTrap (m_pc);
-}
-
-void NdI860::RunToBatchEnd ()
-{
-	/* The same thread changes the external interrupt between calls of
-	   RunCycles() and RunBatches() (SetExternalInterrupt()), so it holds for
-	   every batch of one.  */
-	const bool interrupt = m_ExternalInterrupt;
-	while (m_PairsRecorded < m_BatchEnd)
-	{
-		const uint32_t vaddr = m_pc & ~7U;
-		const std::size_t index = InstructionCacheIndex (vaddr);
-		/* The decoded form leaves the floating-point instructions to their
-		   handlers, so PSR.KNF has to be clear for it, and m_FpOpSkipped
-		   is, as EndCycle() clears it.  With the interrupt asserted, PSR.IM
-		   has to be clear, so the pair takes no interrupt; it stays clear
-		   to a block's end, as only st.c and bri set it, which end their
-		   block (TreatmentOf() in i860_translator.cpp).  */
-		const PairKind kind = m_DecodedPairs[index].kind;
-		if (m_UseDecodedPairs && m_InstructionCacheAddress[index] == vaddr && kind != PairKind::kGeneral
-			&& !GET_PSR_KNF () && !(interrupt && GET_PSR_IM ()))
 		{
-			/* A translated block runs as many plain and dual cycles as it
-			   can, and none where there is no block yet or the block holds
-			   only plain pairs while the dual-instruction mode is on.  */
-			if (!(m_UseTranslation && m_Translator->Run (*this)))
-				StepPair<true> (index);
-			if (interrupt)
-				TakeExternalInterrupt ();
+			/* If the PC wasn't updated by a control flow instruction, just
+			   bump to next sequential instruction.  */
+			m_pc += 4;
+		}
+
+		/*if (m_single_stepping)
+		    debugger (cpustate); */
+	}
+}
+/*=================================================================*/
+
+
+
+
+#if 0
+/*=================================================================*/
+/* Internal debugger-related stuff.  */
+
+extern unsigned disasm_i860 (char *buf, unsigned int pc, unsigned int insn);
+
+
+/* Disassemble `len' instructions starting at `addr'.  */
+void i860_cpu_device::disasm (uint32_t addr, int len)
+{
+	uint32_t insn;
+	int j;
+	for (j = 0; j < len; j++)
+	{
+		char buf[256];
+		uint32_t phys_addr = addr;
+		if (GET_DIRBASE_ATE ())
+			phys_addr = get_address_translation (addr, 1  /* is_dataref */, 0 /* is_write */);
+
+		/* Note that we print the incoming (possibly virtual) address as the
+		   PC rather than the translated address.  */
+		fprintf (stderr, "  (%s) 0x%08x: ", m_device->tag(), addr);
+		insn = m_program->read_dword(phys_addr);
+#ifdef HOST_MSB
+		insn = swapendian_int32(insn);
+#endif /* HOST_MSB.  */
+		disasm_i860 (buf, addr, insn); fprintf (stderr, "%s", buf);
+		fprintf (stderr, "\n");
+		addr += 4;
+#if 1
+		if (m_single_stepping == 1 && has_delay_slot (insn))
+			len += 1;
+#endif
+	}
+}
+
+
+/* Dump `len' bytes starting at `addr'.  */
+void i860_cpu_device::dbg_db (uint32_t addr, int len)
+{
+	uint8_t b[16];
+	int i;
+	/* This will always dump a multiple of 16 bytes, even if 'len' isn't.  */
+	while (len > 0)
+	{
+		/* Note that we print the incoming (possibly virtual) address
+		   rather than the translated address.  */
+		fprintf (stderr, "0x%08x: ", addr);
+		for (i = 0; i < 16; i++)
+		{
+			uint32_t phys_addr = addr;
+			if (GET_DIRBASE_ATE ())
+				phys_addr = get_address_translation (addr, 1  /* is_dataref */, 0 /* is_write */);
+
+			b[i] = m_program->read_byte(phys_addr);
+			fprintf (stderr, "%02x ", b[i]);
+			addr++;
+		}
+		fprintf (stderr, "| ");
+		for (i = 0; i < 16; i++)
+		{
+			if (isprint (b[i]))
+				fprintf (stderr, "%c", b[i]);
+			else
+				fprintf (stderr, ".");
+		}
+		fprintf (stderr, "\n");
+		len -= 16;
+	}
+}
+
+
+/* A simple internal debugger.  */
+void debugger (i860s *cpustate)
+{
+	char buf[256];
+	uint32_t curr_disasm = m_pc;
+	uint32_t curr_dumpdb = 0;
+	int c = 0;
+
+	if (m_single_stepping > 1 && m_single_stepping != m_pc)
+		return;
+
+	buf[0] = 0;
+
+	/* Always disassemble the upcoming instruction when single-stepping.  */
+	if (m_single_stepping)
+	{
+		disasm (m_pc, 1);
+		if (has_delay_slot (2))
+			disasm (m_pc + 4, 1);
+	}
+	else
+		fprintf (stderr, "\nEmulator: internal debugger started (? for help).\n");
+
+	fflush (stdin);
+
+	m_single_stepping = 0;
+	while (!m_single_stepping)
+	{
+		fprintf (stderr, "- ");
+#if 0  /* Doesn't work on MacOSX BSD flavor.  */
+		fscanf (stdin, "%s", buf);
+#else
+		while (1)
+		{
+			char it = 0;
+			if (read(STDIN_FILENO, &it, 1) == 1)
+			{
+				if (it == '\n')
+				{
+					buf[c] = 0;
+					c = 0;
+					break;
+				}
+				buf[c++] = it;
+			}
+		}
+#endif
+		if (buf[0] == 'g')
+		{
+			if (buf[1] == '0')
+				sscanf (buf + 1, "%x", &m_single_stepping);
+			else
+				break;
+			buf[1] = 0;
+			fprintf (stderr, "go until pc = 0x%08x.\n",
+						m_single_stepping);
+			m_single_stepping = 0;    /* HACK */
+		}
+		else if (buf[0] == 'r')
+			dump_state (cpustate);
+		else if (buf[0] == 'u')
+		{
+			if (buf[1] == '0')
+				sscanf (buf + 1, "%x", &curr_disasm);
+			disasm (curr_disasm, 10);
+			curr_disasm += 10 * 4;
+			buf[1] = 0;
+		}
+		else if (buf[0] == 'p')
+		{
+			if (buf[1] >= '0' && buf[1] <= '4')
+				dump_pipe (buf[1] - 0x30);
+			buf[1] = 0;
+		}
+		else if (buf[0] == 's')
+			m_single_stepping = 1;
+		else if (buf[0] == 'l')
+			; //m_pc = elf_load(buf + 1);
+		else if (buf[0] == 'd' && buf[1] == 'b')
+		{
+			if (buf[2] == '0')
+				sscanf (buf + 2, "%x", &curr_dumpdb);
+			dbg_db (curr_dumpdb, 32);
+			curr_dumpdb += 32;
+		}
+		else if (buf[0] == 'x' && buf[1] == '0')
+		{
+			uint32_t v;
+			sscanf (buf + 1, "%x", &v);
+			if (GET_DIRBASE_ATE ())
+				fprintf (stderr, "vma 0x%08x ==> phys 0x%08x\n", v,
+							get_address_translation (v, 1, 0));
+			else
+				fprintf (stderr, "not in virtual address mode.\n");
+		}
+		else if (buf[0] == 'B')
+		{
+			;//m_pc = elf_load("bins/bsd");
+			break;
+		}
+		else if (buf[0] == '?')
+		{
+			fprintf (stderr, "  db: dump bytes (db[0xaddress])\n   r: dump registers\n   s: single-step\n   g: go back to emulator (g[0xaddress])\n   u: disassemble (u[0xaddress])\n   p: dump pipelines (p{0-4} for all, add, mul, load, graphics)\n   l: load an ELF binary (lpath)\n   x: give virt->phys translation (x{0xaddress})\n");
 		}
 		else
-			StepPair<false> (index);
+			fprintf (stderr, "Bad command '%s'.\n", buf);
 	}
+
+	/* Less noise when single-stepping.  */
+	if (m_single_stepping != 1)
+		fprintf (stderr, "Debugger done, continuing emulation.\n");
 }
 
-void NdI860::RunCycles (int count)
-{
-	/* Only the thread that runs the core pauses it, and never within a
-	   batch, so one look before the first pair answers for all.  */
-	if (count <= 0 || m_Halted.load (std::memory_order_relaxed))
-		return;
-	/* One batch, which a block never moves on from.  */
-	m_BatchEnd = m_PairsRecorded + static_cast<std::size_t> (count);
-	m_RoundEnd = m_BatchEnd;
-	m_BatchStartEffects = m_Effects;
-	RunToBatchEnd ();
-}
-
-int NdI860::RunBatches (int batches, int batch_cycles)
-{
-	m_BatchStartEffects = m_Effects;
-	if (m_Halted.load (std::memory_order_relaxed))
-		return 1;
-	const std::size_t start = m_PairsRecorded;
-	m_BatchCycles = static_cast<std::size_t> (batch_cycles);
-	m_BatchEnd = start + m_BatchCycles;
-	m_RoundEnd = start + (static_cast<std::size_t> (batches) * m_BatchCycles);
-	for (;;)
-	{
-		RunToBatchEnd ();
-		/* A block that ended at a batch end has looked at it already, and
-		   this finds the same answer.  */
-		if (m_BatchEnd >= m_RoundEnd || m_Effects == m_BatchStartEffects)
-			break;
-		m_BatchStartEffects = m_Effects;
-		m_BatchEnd += m_BatchCycles;
-	}
-	return static_cast<int> ((m_BatchEnd - start) / m_BatchCycles);
-}
-
-void NdI860::RunCycle()
-{
-	RunCycles (1);
-}
+#endif
 
 #endif // MAME_CPU_I860_I860DEC_HXX
-
-#pragma GCC diagnostic pop
-
-/** @endcond */

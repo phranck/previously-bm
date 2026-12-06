@@ -1,0 +1,44 @@
+--- a/i860dec.hxx
++++ b/i860dec.hxx
+@@ -190,17 +190,17 @@
+ #define GET_PSR_IN()  ((m_cregs[CR_PSR] >> 9) & 1)
+ #define SET_PSR_IN(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 9)) | (((val) & 1) << 9))
+ 
+-/* PSR: IAT flag (PSR[10]):  set/get.  */
++/* PSR: IAT flag (PSR[10]):  set/get.  Setting it notes the fault for the trap's count (RaiseFault()).  */
+ #define GET_PSR_IAT()  ((m_cregs[CR_PSR] >> 10) & 1)
+-#define SET_PSR_IAT(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 10)) | (((val) & 1) << 10))
+-
+-/* PSR: DAT flag (PSR[11]):  set/get.  */
++#define SET_PSR_IAT(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 10)) | (((val) & 1) << 10), RaiseFault (I860Fault::kInstructionAccess, ((val) & 1) != 0))
++
++/* PSR: DAT flag (PSR[11]):  set/get.  Setting it notes the fault for the trap's count (RaiseFault()).  */
+ #define GET_PSR_DAT()  ((m_cregs[CR_PSR] >> 11) & 1)
+-#define SET_PSR_DAT(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 11)) | (((val) & 1) << 11))
+-
+-/* PSR: FT flag (PSR[12]):  set/get.  */
++#define SET_PSR_DAT(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 11)) | (((val) & 1) << 11), RaiseFault (I860Fault::kDataAccess, ((val) & 1) != 0))
++
++/* PSR: FT flag (PSR[12]):  set/get.  Setting it notes the fault for the trap's count (RaiseFault()).  */
+ #define GET_PSR_FT()  ((m_cregs[CR_PSR] >> 12) & 1)
+-#define SET_PSR_FT(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 12)) | (((val) & 1) << 12))
++#define SET_PSR_FT(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 12)) | (((val) & 1) << 12), RaiseFault (I860Fault::kFloatingPoint, ((val) & 1) != 0))
+ 
+ /* PSR: DS flag (PSR[13]):  set/get.  */
+ #define GET_PSR_DS()  ((m_cregs[CR_PSR] >> 13) & 1)
+@@ -2140,6 +2140,7 @@
+ void i860_cpu_device::insn_trap (uint32_t insn)
+ {
+ 	SET_PSR_IT (1);
++	RaiseFault (I860Fault::kTrapInstruction);
+ 	m_pending_trap = 1;
+ }
+ 
+@@ -2150,6 +2151,7 @@
+ 	if (GET_EPSR_OF ())
+ 	{
+ 		SET_PSR_IT (1);
++		RaiseFault (I860Fault::kOverflow);
+ 		m_pending_trap = 1;
+ 	}
+ }

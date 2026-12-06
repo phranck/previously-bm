@@ -98,12 +98,14 @@ check-static:
 define prvsly_check_rules
 check-$(1): $(call prvsly_libraries,$(1)) $(PRVSLY_TOOLCHAIN_GCC) $(PRVSLY_KIT_HEADERS)
 	$(if $(filter pi4,$(1)),@python3 scripts/build/kernel_dependencies_test.py)
+	@$$(MAKE) --no-print-directory -f scripts/build/kernel.mk BOARD=$(1) PRVSLY_TEST_API=1 mame-i860-patched
 	@scripts/gates/tidy.sh $(1)
 	@scripts/gates/docs.sh $(1)
 endef
 $(foreach board,$(PRVSLY_BOARDS),$(eval $(call prvsly_check_rules,$(board))))
 
 check-desktop: $(PRVSLY_KIT_HEADERS)
+	@$(MAKE) --no-print-directory -f scripts/build/desktop.mk mame-i860-patched
 	@scripts/gates/tidy.sh desktop
 	@scripts/gates/docs.sh desktop
 

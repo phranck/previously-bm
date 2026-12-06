@@ -181,6 +181,13 @@ $(OBJS): | $(PREVIOUS_HEADERS_MADE)
 # not zlib's.
 $(OBJ)/core/png/%.o: CPPFLAGS += -isystem $(ZLIB)
 
+# The NeXTdimension's core builds MAME's decoder in, from this build's patched
+# copy (scripts/build/mame_i860.mk).
+MAME_I860_PATCHED_DIR := $(B)/mame-i860-patched
+include scripts/build/mame_i860.mk
+$(OBJ)/emulator/dimension/i860.o: CPPFLAGS += $(MAME_I860_FLAGS)
+$(OBJ)/emulator/dimension/i860.o: $(MAME_I860_STAMP)
+
 # NeXTSTEP's zone files are checked with zlib's CRC-32 before its localtime
 # is pointed at one (core/next/next_zone.cpp), for the same reason.
 $(OBJ)/core/next/%.o: CPPFLAGS += -isystem $(ZLIB)

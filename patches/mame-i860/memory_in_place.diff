@@ -1,0 +1,289 @@
+--- a/i860dec.hxx
++++ b/i860dec.hxx
+@@ -516,10 +516,12 @@
+ 				GET_DIRBASE_ATE (), addr, size);
+ #endif
+ 
++	HostPage host{};
++
+ 	/* If virtual mode, do translation.  */
+ 	if (GET_DIRBASE_ATE ())
+ 	{
+-		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 0 /* is_write */);
++		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 0 /* is_write */, host);
+ 		if (m_pending_trap && (GET_PSR_IAT () || GET_PSR_DAT ()))
+ 		{
+ #ifdef TRACE_PAGE_FAULT
+@@ -531,6 +533,8 @@
+ 		}
+ 		addr = phys;
+ 	}
++	else
++		get_physical_page (addr, host);
+ 
+ 	/* First check for match to db register (before read).  */
+ 	if (((addr & ~(size - 1)) == m_cregs[CR_DB]) && GET_PSR_BR ())
+@@ -540,8 +544,21 @@
+ 		return 0;
+ 	}
+ 
+-	/* What the bus reads is an effect (Effects()).  */
+-	CountEffect ();
++	/* A page the bus offers in place is read there, where the access lies
++	   in its page; the bus reads everything else.  */
++	if (host.bytes && !(addr & (size - 1)))
++	{
++		const uint32_t offset = addr & kPageOffsetMask;
++		if (host.layout == PageLayout::Video)
++			return in_place_read<PageLayout::Video> (host.bytes, offset, size, GET_EPSR_BE ());
++		return in_place_read<PageLayout::Plain> (host.bytes, offset, size, GET_EPSR_BE ());
++	}
++
++	/* What the bus reads is an effect (Effects()), unless the bus offers
++	   it in place all the same, as for a load not aligned to its
++	   width.  */
++	if (!host.bytes)
++		CountEffect ();
+ 
+ 	/* Now do the actual read.  */
+ 	if (size == 1)
+@@ -583,13 +600,15 @@
+ 				GET_DIRBASE_ATE (), addr, size, data);
+ #endif
+ 
++	HostPage host{};
++
+ 	/* A store is an effect, wherever it goes (Effects()).  */
+ 	CountEffect ();
+ 
+ 	/* If virtual mode, do translation.  */
+ 	if (GET_DIRBASE_ATE ())
+ 	{
+-		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 1 /* is_write */);
++		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 1 /* is_write */, host);
+ 		if (m_pending_trap && (GET_PSR_IAT () || GET_PSR_DAT ()))
+ 		{
+ #ifdef TRACE_PAGE_FAULT
+@@ -601,12 +620,31 @@
+ 		}
+ 		addr = phys;
+ 	}
++	else
++		get_physical_page (addr, host);
+ 
+ 	/* First check for match to db register (before write).  */
+ 	if (((addr & ~(size - 1)) == m_cregs[CR_DB]) && GET_PSR_BW ())
+ 	{
+ 		SET_PSR_DAT (1);
+ 		m_pending_trap = 1;
++		return;
++	}
++
++	/* A page the bus offers in place is written there, where the access
++	   lies in its page; the bus writes everything else.  A store to video
++	   memory tells the bus afterwards which bytes it wrote.  */
++	if (host.bytes && !(addr & (size - 1)))
++	{
++		const bool big = GET_EPSR_BE ();
++		const uint32_t offset = addr & kPageOffsetMask;
++		if (host.layout == PageLayout::Video)
++		{
++			in_place_write<PageLayout::Video> (host.bytes, offset, size, data, big);
++			m_pBus->VideoStored (first_byte_address (addr, size, big), static_cast<uint32_t>(size));
++		}
++		else
++			in_place_write<PageLayout::Plain> (host.bytes, offset, size, data, big);
+ 		return;
+ 	}
+ 
+@@ -644,11 +682,12 @@
+ #endif
+ 
+ 	assert (size == 4 || size == 8 || size == 16);
++	HostPage host{};
+ 
+ 	/* If virtual mode, do translation.  */
+ 	if (GET_DIRBASE_ATE ())
+ 	{
+-		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 0 /* is_write */);
++		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 0 /* is_write */, host);
+ 		if (m_pending_trap && (GET_PSR_IAT () || GET_PSR_DAT ()))
+ 		{
+ #ifdef TRACE_PAGE_FAULT
+@@ -660,6 +699,8 @@
+ 		}
+ 		addr = phys;
+ 	}
++	else
++		get_physical_page (addr, host);
+ 
+ 	/* First check for match to db register (before read).  */
+ 	if (((addr & ~(size - 1)) == m_cregs[CR_DB]) && GET_PSR_BR ())
+@@ -669,32 +710,26 @@
+ 		return;
+ 	}
+ 
++	/* A page the bus offers in place is read there, where the access lies
++	   in its page; the bus reads everything else.  Either way the words go
++	   into the register file as fp_read_in_place() says.  */
++	const bool big = GET_EPSR_BE ();
++	if (host.bytes && !(addr & (size - 1)))
++	{
++		const uint32_t offset = addr & kPageOffsetMask;
++		if (host.layout == PageLayout::Video)
++			fp_read_in_place<PageLayout::Video> (host.bytes, offset, size, dest, big);
++		else
++			fp_read_in_place<PageLayout::Plain> (host.bytes, offset, size, dest, big);
++		return;
++	}
++
+ 	if (size == 4)
+-	{
+-		dest[0] = m_program->read_byte(addr+3);
+-		dest[1] = m_program->read_byte(addr+2);
+-		dest[2] = m_program->read_byte(addr+1);
+-		dest[3] = m_program->read_byte(addr+0);
+-	}
++		put_word_msb_first (dest, m_pBus->Read32 (addr, big));
+ 	else if (size == 8)
+-	{
+-		dest[0] = m_program->read_byte(addr+7);
+-		dest[1] = m_program->read_byte(addr+6);
+-		dest[2] = m_program->read_byte(addr+5);
+-		dest[3] = m_program->read_byte(addr+4);
+-		dest[4] = m_program->read_byte(addr+3);
+-		dest[5] = m_program->read_byte(addr+2);
+-		dest[6] = m_program->read_byte(addr+1);
+-		dest[7] = m_program->read_byte(addr+0);
+-	}
+-	else if (size == 16)
+-	{
+-		int i;
+-		for (i = 0; i < 16; i++)
+-		{
+-			dest[i] = m_program->read_byte(addr+15-i);
+-		}
+-	}
++		put_register_words (dest, m_pBus->Read64 (addr, big), big);
++	else
++		put_register_words (dest, m_pBus->Read128 (addr, big), big);
+ }
+ 
+ 
+@@ -711,6 +746,7 @@
+ #endif
+ 
+ 	assert (size == 4 || size == 8 || size == 16);
++	HostPage host{};
+ 
+ 	/* A store is an effect, wherever it goes (Effects()).  */
+ 	CountEffect ();
+@@ -718,7 +754,7 @@
+ 	/* If virtual mode, do translation.  */
+ 	if (GET_DIRBASE_ATE ())
+ 	{
+-		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 1 /* is_write */);
++		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 1 /* is_write */, host);
+ 		if (m_pending_trap && GET_PSR_DAT ())
+ 		{
+ #ifdef TRACE_PAGE_FAULT
+@@ -730,6 +766,8 @@
+ 		}
+ 		addr = phys;
+ 	}
++	else
++		get_physical_page (addr, host);
+ 
+ 	/* First check for match to db register (before read).  */
+ 	if (((addr & ~(size - 1)) == m_cregs[CR_DB]) && GET_PSR_BW ())
+@@ -739,55 +777,43 @@
+ 		return;
+ 	}
+ 
++	/* A page the bus offers in place is written there, where the access
++	   lies in its page; the bus writes everything else.  Either way pst.d
++	   writes the bytes its pixel mask chooses, as fp_write_in_place()
++	   says.  A store to video memory tells the bus afterwards which bytes
++	   it wrote, pst.d all eight it may write.  */
++	const bool big = GET_EPSR_BE ();
++	if (host.bytes && !(addr & (size - 1)))
++	{
++		const uint32_t offset = addr & kPageOffsetMask;
++		if (host.layout == PageLayout::Video)
++		{
++			fp_write_in_place<PageLayout::Video> (host.bytes, offset, size, data, wmask, big);
++			m_pBus->VideoStored (first_byte_address (addr, size, big), static_cast<uint32_t>(size));
++		}
++		else
++			fp_write_in_place<PageLayout::Plain> (host.bytes, offset, size, data, wmask, big);
++		return;
++	}
++
+ 	if (size == 4)
+-	{
+-#if 1
+-		m_program->write_byte(addr+3, data[0]);
+-		m_program->write_byte(addr+2, data[1]);
+-		m_program->write_byte(addr+1, data[2]);
+-		m_program->write_byte(addr+0, data[3]);
+-#else
+-		uint32_t ddd = (data[3]) | (data[2] << 8) | (data[1] << 16) |(data[0] << 24);
+-		m_program->write_dword(addr+0, ddd);
+-#endif
+-	}
+-	else if (size == 8)
+-	{
+-		/* Special: watch for wmask != 0xff, which means we're doing pst.d.  */
+-		if (wmask == 0xff)
+-		{
+-			m_program->write_byte(addr+7, data[0]);
+-			m_program->write_byte(addr+6, data[1]);
+-			m_program->write_byte(addr+5, data[2]);
+-			m_program->write_byte(addr+4, data[3]);
+-			m_program->write_byte(addr+3, data[4]);
+-			m_program->write_byte(addr+2, data[5]);
+-			m_program->write_byte(addr+1, data[6]);
+-			m_program->write_byte(addr+0, data[7]);
+-		}
+-		else
+-		{
+-			if (wmask & 0x80) m_program->write_byte(addr+7, data[0]);
+-			if (wmask & 0x40) m_program->write_byte(addr+6, data[1]);
+-			if (wmask & 0x20) m_program->write_byte(addr+5, data[2]);
+-			if (wmask & 0x10) m_program->write_byte(addr+4, data[3]);
+-			if (wmask & 0x08) m_program->write_byte(addr+3, data[4]);
+-			if (wmask & 0x04) m_program->write_byte(addr+2, data[5]);
+-			if (wmask & 0x02) m_program->write_byte(addr+1, data[6]);
+-			if (wmask & 0x01) m_program->write_byte(addr+0, data[7]);
+-		}
+-	}
++		m_pBus->Write32 (addr, get_word_msb_first (data), big);
++	else if (size == 8 && wmask == 0xff)
++		m_pBus->Write64 (addr, get_register_words64 (data, big), big);
+ 	else if (size == 16)
+-	{
+-		int i;
+-		for (i = 0; i < 16; i++)
+-		{
+-			m_program->write_byte(addr+15-i, data[i]);
+-		}
+-	}
+-
+-}
+-
++		m_pBus->Write128 (addr, get_register_words128 (data, big), big);
++	else
++	{
++		if (wmask & 0x80) m_program->write_byte(addr+7, data[0]);
++		if (wmask & 0x40) m_program->write_byte(addr+6, data[1]);
++		if (wmask & 0x20) m_program->write_byte(addr+5, data[2]);
++		if (wmask & 0x10) m_program->write_byte(addr+4, data[3]);
++		if (wmask & 0x08) m_program->write_byte(addr+3, data[4]);
++		if (wmask & 0x04) m_program->write_byte(addr+2, data[5]);
++		if (wmask & 0x02) m_program->write_byte(addr+1, data[6]);
++		if (wmask & 0x01) m_program->write_byte(addr+0, data[7]);
++	}
++}
+ 
+ #if 0
+ /* Do a pipeline dump.

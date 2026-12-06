@@ -1,0 +1,249 @@
+--- a/i860dec.hxx
++++ b/i860dec.hxx
+@@ -74,7 +74,7 @@
+ 	tp = (uint8_t *)(&m_frg[fr * 4]);
+ 	x = ((uint32_t)tp[0] << 24) | ((uint32_t)tp[1] << 16) |
+ 		((uint32_t)tp[2] << 8) | ((uint32_t)tp[3]);
+-	f = *(float *)(&x);
++	std::memcpy (&f, &x, sizeof(f));
+ 	return f;
+ }
+ 
+@@ -89,7 +89,7 @@
+ 		((uint64_t)tp[2] << 40) | ((uint64_t)tp[3] << 32) |
+ 		((uint64_t)tp[4] << 24) | ((uint64_t)tp[5] << 16) |
+ 		((uint64_t)tp[6] << 8) | ((uint64_t)tp[7]);
+-	d = *(double *)(&x);
++	std::memcpy (&d, &x, sizeof(d));
+ 	return d;
+ }
+ 
+@@ -1482,7 +1482,9 @@
+ 
+ 	/* This is a bit-pattern transfer, not a conversion.  */
+ 	iv = get_iregval (isrc1);
+-	set_fregval_s (fdest, *(float *)&iv);
++	float converted;
++	std::memcpy (&converted, &iv, sizeof(converted));
++	set_fregval_s (fdest, converted);
+ }
+ 
+ 
+@@ -3407,9 +3409,15 @@
+ 			/* Real i860 isn't a precise as a real divide, but this should
+ 			   be okay.  */
+ 			SET_FSR_SE (0);
+-			*((uint64_t *)&v) &= 0xfffff00000000000ULL;
++			uint64_t bits;
++			std::memcpy (&bits, &v, sizeof(bits));
++		bits &= 0xfffff00000000000ULL;
++		std::memcpy (&v, &bits, sizeof(v));
+ 			res = (double)1.0/v;
+-			*((uint64_t *)&res) &= 0xfffff00000000000ULL;
++			uint64_t result_bits;
++			std::memcpy (&result_bits, &res, sizeof(result_bits));
++			result_bits &= 0xfffff00000000000ULL;
++			std::memcpy (&res, &result_bits, sizeof(res));
+ 			if (res_prec)
+ 				set_fregval_d (fdest, res);
+ 			else
+@@ -3436,9 +3444,15 @@
+ 			/* Real i860 isn't a precise as a real divide, but this should
+ 			   be okay.  */
+ 			SET_FSR_SE (0);
+-			*((uint32_t *)&v) &= 0xffff8000;
++			uint32_t bits;
++			std::memcpy (&bits, &v, sizeof(bits));
++			bits &= 0xffff8000;
++			std::memcpy (&v, &bits, sizeof(v));
+ 			res = (float)1.0/v;
+-			*((uint32_t *)&res) &= 0xffff8000;
++			uint32_t result_bits;
++			std::memcpy (&result_bits, &res, sizeof(result_bits));
++			result_bits &= 0xffff8000;
++			std::memcpy (&res, &result_bits, sizeof(res));
+ 			if (res_prec)
+ 				set_fregval_d (fdest, (double)res);
+ 			else
+@@ -3490,9 +3504,15 @@
+ 		else
+ 		{
+ 			SET_FSR_SE (0);
+-			*((uint64_t *)&v) &= 0xfffff00000000000ULL;
++			uint64_t bits;
++			std::memcpy (&bits, &v, sizeof(bits));
++		bits &= 0xfffff00000000000ULL;
++		std::memcpy (&v, &bits, sizeof(v));
+ 			res = (double)1.0/sqrt (v);
+-			*((uint64_t *)&res) &= 0xfffff00000000000ULL;
++			uint64_t result_bits;
++			std::memcpy (&result_bits, &res, sizeof(result_bits));
++			result_bits &= 0xfffff00000000000ULL;
++			std::memcpy (&res, &result_bits, sizeof(res));
+ 			if (res_prec)
+ 				set_fregval_d (fdest, res);
+ 			else
+@@ -3517,10 +3537,16 @@
+ 		else
+ 		{
+ 			SET_FSR_SE (0);
+-			*((uint32_t *)&v) &= 0xffff8000;
++			uint32_t bits;
++			std::memcpy (&bits, &v, sizeof(bits));
++			bits &= 0xffff8000;
++			std::memcpy (&v, &bits, sizeof(v));
+ 			// FIXME: shouldn't this be 1.0f / sqrtf(v) ?
+ 			res = (float) (1.0/sqrt (v));
+-			*((uint32_t *)&res) &= 0xffff8000;
++			uint32_t result_bits;
++			std::memcpy (&result_bits, &res, sizeof(result_bits));
++			result_bits &= 0xffff8000;
++			std::memcpy (&res, &result_bits, sizeof(res));
+ 			if (res_prec)
+ 				set_fregval_d (fdest, (double)res);
+ 			else
+@@ -3539,7 +3565,9 @@
+ 
+ 	/* This is a bit-pattern transfer, not a conversion.  */
+ 	fv = get_fregval_s (fsrc1);
+-	set_iregval (idest, *(uint32_t *)&fv);
++	std::uint32_t bits;
++	std::memcpy (&bits, &fv, sizeof(bits));
++	set_iregval (idest, bits);
+ }
+ 
+ 
+@@ -3596,7 +3624,7 @@
+ 	int res_prec = insn & 0x080;     /* 1 = double, 0 = single.  */
+ 	int piped = insn & 0x400;        /* 1 = pipelined, 0 = scalar.  */
+ 	double dbl_tmp_dest = 0.0;
+-	double sgl_tmp_dest = 0.0;
++	float sgl_tmp_dest = 0.0;
+ 
+ 	/* Do the operation, being careful about source and result
+ 	   precision.  */
+@@ -3691,15 +3719,16 @@
+ 	{
+ 		double v1 = get_fregval_d (fsrc1);
+ 		double v2 = get_fregval_d (fsrc2);
+-		uint64_t iv1 = *(uint64_t *)&v1;
+-		uint64_t iv2 = *(uint64_t *)&v2;
++		uint64_t iv1, iv2;
++		std::memcpy (&iv1, &v1, sizeof(iv1));
++		std::memcpy (&iv2, &v2, sizeof(iv2));
+ 		uint64_t r;
+ 		if (is_sub)
+ 			r = iv1 - iv2;
+ 		else
+ 			r = iv1 + iv2;
+ 		if (res_prec)
+-			dbl_tmp_dest = *(double *)&r;
++			std::memcpy (&dbl_tmp_dest, &r, sizeof(dbl_tmp_dest));
+ 		else
+ 			assert (0);    /* .ds not allowed.  */
+ 	}
+@@ -3707,8 +3736,9 @@
+ 	{
+ 		float v1 = get_fregval_s (fsrc1);
+ 		float v2 = get_fregval_s (fsrc2);
+-		uint64_t iv1 = (uint64_t)(*(uint32_t *)&v1);
+-		uint64_t iv2 = (uint64_t)(*(uint32_t *)&v2);
++		uint32_t iv1, iv2;
++		std::memcpy (&iv1, &v1, sizeof(iv1));
++		std::memcpy (&iv2, &v2, sizeof(iv2));
+ 		uint32_t r;
+ 		if (is_sub)
+ 			r = (uint32_t)(iv1 - iv2);
+@@ -3717,7 +3747,7 @@
+ 		if (res_prec)
+ 			assert (0);    /* .sd not allowed.  */
+ 		else
+-			sgl_tmp_dest = *(float *)&r;
++			std::memcpy (&sgl_tmp_dest, &r, sizeof(sgl_tmp_dest));
+ 	}
+ 
+ 	/* FIXME: Copy result-status bit IRP to fsr from last stage.  */
+@@ -3772,7 +3802,7 @@
+ 	uint32_t fdest = get_fdest (insn);
+ 	int src_prec = insn & 0x100;     /* 1 = double, 0 = single.  */
+ 	double dbl_tmp_dest = 0.0;
+-	double sgl_tmp_dest = 0.0;
++	float sgl_tmp_dest = 0.0;
+ 	/* int is_eq = insn & 1; */
+ 	int is_gt = ((insn & 0x81) == 0x00);
+ 	int is_le = ((insn & 0x81) == 0x80);
+@@ -3859,8 +3889,9 @@
+ 	int i;
+ 	double v1 = get_fregval_d (fsrc1);
+ 	double v2 = get_fregval_d (fsrc2);
+-	uint64_t iv1 = *(uint64_t *)&v1;
+-	uint64_t iv2 = *(uint64_t *)&v2;
++	uint64_t iv1, iv2;
++	std::memcpy (&iv1, &v1, sizeof(iv1));
++	std::memcpy (&iv2, &v2, sizeof(iv2));
+ 	uint64_t r = 0;
+ 	char pm = GET_PSR_PM ();
+ 
+@@ -3913,7 +3944,7 @@
+ 		}
+ 	}
+ 
+-	dbl_tmp_dest = *(double *)&r;
++	std::memcpy (&dbl_tmp_dest, &r, sizeof(dbl_tmp_dest));
+ 	SET_PSR_PM (pm);
+ 	m_merge = 0;
+ 
+@@ -3951,7 +3982,8 @@
+ 	int piped = insn & 0x400;        /* 1 = pipelined, 0 = scalar.  */
+ 	double dbl_tmp_dest = 0.0;
+ 	double v1 = get_fregval_d (fsrc1);
+-	uint64_t iv1 = *(uint64_t *)&v1;
++	uint64_t iv1;
++	std::memcpy (&iv1, &v1, sizeof(iv1));
+ 
+ 	/* Check for S and R bits set.  */
+ 	if ((insn & 0x180) != 0x180)
+@@ -3961,7 +3993,7 @@
+ 	}
+ 
+ 	iv1 |= m_merge;
+-	dbl_tmp_dest = *(double *)&iv1;
++	std::memcpy (&dbl_tmp_dest, &iv1, sizeof(dbl_tmp_dest));
+ 	m_merge = 0;
+ 
+ 	/* FIXME: Copy result-status bit IRP to fsr from last stage.  */
+@@ -3999,13 +4031,14 @@
+ 	double dbl_tmp_dest = 0.0;
+ 	double v1 = get_fregval_d (fsrc1);
+ 	double v2 = get_fregval_d (fsrc2);
+-	uint64_t iv1 = *(uint64_t *)&v1;
+-	uint64_t iv2 = *(uint64_t *)&v2;
++	uint64_t iv1, iv2;
++	std::memcpy (&iv1, &v1, sizeof(iv1));
++	std::memcpy (&iv2, &v2, sizeof(iv2));
+ 	uint64_t r = 0;
+ 	int ps = GET_PSR_PS ();
+ 
+ 	r = iv1 + iv2;
+-	dbl_tmp_dest = *(double *)&r;
++	std::memcpy (&dbl_tmp_dest, &r, sizeof(dbl_tmp_dest));
+ 
+ 	/* Update the merge register depending on the pixel size.
+ 	   PS: 0 = 8 bits, 1 = 16 bits, 2 = 32-bits.  */
+@@ -4064,12 +4097,13 @@
+ 	double dbl_tmp_dest = 0.0;
+ 	double v1 = get_fregval_d (fsrc1);
+ 	double v2 = get_fregval_d (fsrc2);
+-	uint64_t iv1 = *(uint64_t *)&v1;
+-	uint64_t iv2 = *(uint64_t *)&v2;
++	uint64_t iv1, iv2;
++	std::memcpy (&iv1, &v1, sizeof(iv1));
++	std::memcpy (&iv2, &v2, sizeof(iv2));
+ 	uint64_t r = 0;
+ 
+ 	r = iv1 + iv2;
+-	dbl_tmp_dest = *(double *)&r;
++	std::memcpy (&dbl_tmp_dest, &r, sizeof(dbl_tmp_dest));
+ 
+ 	/* Update the merge register depending on the pixel size.  */
+ 	m_merge = ((m_merge >> 16) & ~0xffff0000ffff0000ULL);

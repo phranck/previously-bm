@@ -1,0 +1,205 @@
+--- a/i860dec.hxx
++++ b/i860dec.hxx
+@@ -177,9 +177,10 @@
+ #define GET_PSR_SC()  ((m_cregs[CR_PSR] >> 17) & 0x1f)
+ #define SET_PSR_SC(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~0x003e0000) | (((val) & 0x1f) << 17))
+ 
+-/* PSR: CC flag (PSR[2]):  set/get.  */
++/* PSR: CC flag (PSR[2]):  set/get. Integer operations preserve a saved DIM CC.  */
+ #define GET_PSR_CC()  ((m_cregs[CR_PSR] >> 2) & 1)
+-#define SET_PSR_CC(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 2)) | (((val) & 1) << 2))
++#define SET_PSR_CC(val)  (SetConditionCode (val))
++#define SET_PSR_CC_F(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 2)) | (((val) & 1) << 2))
+ 
+ /* PSR: IT flag (PSR[8]):  set/get.  */
+ #define GET_PSR_IT()  ((m_cregs[CR_PSR] >> 8) & 1)
+@@ -2277,8 +2278,8 @@
+ 	lbroff = sign_ext ((insn & 0x03ffffff), 26);
+ 	target_addr = (int32_t)m_pc + 4 + (lbroff << 2);
+ 
+-	/* Determine comparison result.  */
+-	res = (GET_PSR_CC () == 1);
++	/* A DIM pair branches on the CC saved by its FP instruction.  */
++	res = m_DimCcValid ? m_DimCc : (GET_PSR_CC () == 1);
+ 
+ 	/* Branch routines always update the PC.  */
+ 	if (res)
+@@ -2301,8 +2302,8 @@
+ 	lbroff = sign_ext ((insn & 0x03ffffff), 26);
+ 	target_addr = (int32_t)m_pc + 4 + (lbroff << 2);
+ 
+-	/* Determine comparison result.  */
+-	res = (GET_PSR_CC () == 0);
++	/* A DIM pair branches on the inverse of the CC saved by its FP instruction.  */
++	res = m_DimCcValid ? !m_DimCc : (GET_PSR_CC () == 0);
+ 
+ 	/* Branch routines always update the PC, since pc_updated is set
+ 	   in the decode routine.  */
+@@ -2335,8 +2336,7 @@
+ 	if (res)
+ 	{
+ 		/* Execute delay slot instruction.  */
+-		m_pc += 4;
+-		decode_exec (ifetch (orig_pc + 4), 0);
++		ExecuteDelaySlot (orig_pc);
+ 		m_pc = orig_pc;
+ 		if (m_pending_trap)
+ 		{
+@@ -2350,7 +2350,7 @@
+ 	if (res)
+ 		m_pc = target_addr;
+ 	else
+-		m_pc += 8;
++		m_pc += DelayNotTakenOffset ();
+ 
+ 	m_pc_updated = 1;
+ 
+@@ -2379,8 +2379,7 @@
+ 	if (res)
+ 	{
+ 		/* Execute delay slot instruction.  */
+-		m_pc += 4;
+-		decode_exec (ifetch (orig_pc + 4), 0);
++		ExecuteDelaySlot (orig_pc);
+ 		m_pc = orig_pc;
+ 		if (m_pending_trap)
+ 		{
+@@ -2394,7 +2393,7 @@
+ 	if (res)
+ 		m_pc = target_addr;
+ 	else
+-		m_pc += 8;
++		m_pc += DelayNotTakenOffset ();
+ 
+ 	m_pc_updated = 1;
+ 
+@@ -2415,8 +2414,7 @@
+ 	target_addr = (int32_t)m_pc + 4 + (lbroff << 2);
+ 
+ 	/* Execute the delay slot instruction.  */
+-	m_pc += 4;
+-	decode_exec (ifetch (orig_pc + 4), 0);
++	ExecuteDelaySlot (orig_pc);
+ 	m_pc = orig_pc;
+ 	if (m_pending_trap)
+ 	{
+@@ -2425,7 +2423,7 @@
+ 	}
+ 
+ 	/* Sets the return pointer (r1).  */
+-	set_iregval (1, orig_pc + 8);
++	set_iregval (1, orig_pc + DelayReturnOffset ());
+ 
+ 	/* New target.  */
+ 	m_pc = target_addr;
+@@ -2447,8 +2445,7 @@
+ 	target_addr = (int32_t)m_pc + 4 + (lbroff << 2);
+ 
+ 	/* Execute the delay slot instruction.  */
+-	m_pc += 4;
+-	decode_exec (ifetch (orig_pc + 4), 0);
++	ExecuteDelaySlot (orig_pc);
+ 	m_pc = orig_pc;
+ 	if (m_pending_trap)
+ 	{
+@@ -2478,9 +2475,11 @@
+ 	m_cregs[CR_PSR] &= ~PSR_ALL_TRAP_BITS_MASK;
+ #endif
+ 
++	if (m_Dim != DualMode::None && m_pending_trap)
++		goto ab_op;
++
+ 	/* Execute the delay slot instruction.  */
+-	m_pc += 4;
+-	decode_exec (ifetch (orig_pc + 4), 0);
++	ExecuteDelaySlot (orig_pc);
+ 	m_pc = orig_pc;
+ 
+ 	/* Delay slot insn caused a trap, abort operation.  */
+@@ -2497,11 +2496,10 @@
+ 	   be set.  */
+ 	if (orig_psr & PSR_ALL_TRAP_BITS_MASK)
+ 	{
+-		/* Restore U and IM from their previous copies.  */
++		/* Restore U, IM and the execution-side DIM state.  */
+ 		SET_PSR_U (GET_PSR_PU ());
+ 		SET_PSR_IM (GET_PSR_PIM ());
+-
+-		m_fir_gets_trap_addr = 0;
++		ReturnFromTrap ();
+ 	}
+ 
+ 	/* Update PC.  */
+@@ -2528,11 +2526,10 @@
+ #endif
+ 
+ 	/* Set return pointer before executing delay slot instruction.  */
+-	set_iregval (1, m_pc + 8);
++	set_iregval (1, m_pc + DelayReturnOffset ());
+ 
+ 	/* Execute the delay slot instruction.  */
+-	m_pc += 4;
+-	decode_exec (ifetch (orig_pc + 4), 0);
++	ExecuteDelaySlot (orig_pc);
+ 	m_pc = orig_pc;
+ 	if (m_pending_trap)
+ 	{
+@@ -2580,8 +2577,7 @@
+ 	set_iregval (isrc2, get_iregval (isrc1) + orig_isrc2val);
+ 
+ 	/* Execute the delay slot instruction.  */
+-	m_pc += 4;
+-	decode_exec (ifetch (orig_pc + 4), 0);
++	ExecuteDelaySlot (orig_pc);
+ 	m_pc = orig_pc;
+ 	if (m_pending_trap)
+ 	{
+@@ -2595,7 +2591,7 @@
+ 	{
+ 		/* Since this branch is delayed, we must jump 2 instructions if
+ 		   if isn't taken.  */
+-		m_pc += 8;
++		m_pc += DelayNotTakenOffset ();
+ 	}
+ 	SET_PSR_LCC (lcc_tmp);
+ 
+@@ -3737,6 +3733,10 @@
+ 	int is_gt = ((insn & 0x81) == 0x00);
+ 	int is_le = ((insn & 0x81) == 0x80);
+ 
++	/* The core instruction of a DIM pair uses the CC from before this comparison.  */
++	m_DimCc = GET_PSR_CC ();
++	m_DimCcValid = m_Dim != DualMode::None;
++
+ 	/* Do the operation.  Source and result precision must be the same.
+ 	     pfgt: CC set     if fsrc1 > fsrc2, else cleared.
+ 	     pfle: CC cleared if fsrc1 <= fsrc2, else set.
+@@ -3750,22 +3750,22 @@
+ 		double v1 = get_fregval_d (fsrc1);
+ 		double v2 = get_fregval_d (fsrc2);
+ 		if (is_gt)                /* gt.  */
+-			SET_PSR_CC (v1 > v2 ? 1 : 0);
++			SET_PSR_CC_F (v1 > v2 ? 1 : 0);
+ 		else if (is_le)           /* le.  */
+-			SET_PSR_CC (v1 <= v2 ? 0 : 1);
++			SET_PSR_CC_F (v1 <= v2 ? 0 : 1);
+ 		else                      /* eq.  */
+-			SET_PSR_CC (v1 == v2 ? 1 : 0);
++			SET_PSR_CC_F (v1 == v2 ? 1 : 0);
+ 	}
+ 	else
+ 	{
+ 		float v1 = get_fregval_s (fsrc1);
+ 		float v2 = get_fregval_s (fsrc2);
+ 		if (is_gt)                /* gt.  */
+-			SET_PSR_CC (v1 > v2 ? 1 : 0);
++			SET_PSR_CC_F (v1 > v2 ? 1 : 0);
+ 		else if (is_le)           /* le.  */
+-			SET_PSR_CC (v1 <= v2 ? 0 : 1);
++			SET_PSR_CC_F (v1 <= v2 ? 0 : 1);
+ 		else                      /* eq.  */
+-			SET_PSR_CC (v1 == v2 ? 1 : 0);
++			SET_PSR_CC_F (v1 == v2 ? 1 : 0);
+ 	}
+ 
+ 	/* FIXME: Set result-status bits besides ARP. And copy to fsr from

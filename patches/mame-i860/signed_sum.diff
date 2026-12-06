@@ -1,0 +1,57 @@
+--- a/i860dec.hxx
++++ b/i860dec.hxx
+@@ -1599,8 +1599,8 @@
+ 	/* Set OF and CC flags.
+ 	   For signed:
+ 	     OF = standard signed overflow.
+-	     CC set   if isrc2 < -isrc1
+-	     CC clear if isrc2 >= -isrc1
++	     CC set   if isrc2 + isrc1 < 0, the true sum
++	     CC clear if isrc2 + isrc1 >= 0
+ 	 */
+ 	sa = src1val & 0x80000000;
+ 	sb = get_iregval (isrc2) & 0x80000000;
+@@ -1610,10 +1610,7 @@
+ 	else
+ 		SET_EPSR_OF (0);
+ 
+-	if ((int32_t)get_iregval (isrc2) < -(int32_t)(src1val))
+-		SET_PSR_CC (1);
+-	else
+-		SET_PSR_CC (0);
++	SET_PSR_CC (SignedSumNegative (src1val, get_iregval (isrc2)) ? 1 : 0);
+ 
+ 	/* Now update the destination register.  */
+ 	set_iregval (idest, tmp_dest_val);
+@@ -1639,8 +1636,8 @@
+ 	/* Set OF and CC flags.
+ 	   For signed:
+ 	     OF = standard signed overflow.
+-	     CC set   if isrc2 < -isrc1
+-	     CC clear if isrc2 >= -isrc1
++	     CC set   if isrc2 + isrc1 < 0, the true sum
++	     CC clear if isrc2 + isrc1 >= 0
+ 	 */
+ 	sa = src1val & 0x80000000;
+ 	sb = get_iregval (isrc2) & 0x80000000;
+@@ -1650,10 +1647,7 @@
+ 	else
+ 		SET_EPSR_OF (0);
+ 
+-	if ((int32_t)get_iregval (isrc2) < -(int32_t)(src1val))
+-		SET_PSR_CC (1);
+-	else
+-		SET_PSR_CC (0);
++	SET_PSR_CC (SignedSumNegative (src1val, get_iregval (isrc2)) ? 1 : 0);
+ 
+ 	/* Now update the destination register.  */
+ 	set_iregval (idest, tmp_dest_val);
+@@ -2622,7 +2616,7 @@
+ 	target_addr = (int32_t)m_pc + 4 + (sbroff << 2);
+ 
+ 	/* Determine comparison result based on opcode.  */
+-	lcc_tmp = ((int32_t)get_iregval (isrc2) >= -(int32_t)get_iregval (isrc1));
++	lcc_tmp = SignedSumNegative (get_iregval (isrc1), orig_isrc2val) ? 0 : 1;
+ 
+ 	set_iregval (isrc2, get_iregval (isrc1) + orig_isrc2val);
+ 

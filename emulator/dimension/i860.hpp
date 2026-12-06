@@ -415,6 +415,12 @@ private:
     void write_word(std::uint32_t address, std::uint16_t value);
     /** @brief Writes one 32-bit word. @param address Its physical address. @param value The word. */
     void write_dword(std::uint32_t address, std::uint32_t value);
+    /**
+     * @brief Gives these calls as MAME's decoder reaches its address space, through a pointer
+     *        (`m_program->read_dword()`).
+     * @return This object.
+     */
+    Program *operator->() { return this; }
 
   private:
     NdI860 *m_pCore;  ///< The core whose bus serves these calls.
@@ -457,6 +463,20 @@ private:
   static constexpr std::uint32_t kDualBit = 0x200U;
   /// The address the i860 starts at after a reset and enters at every trap: `0xffffff00`, the last 256 bytes of its address space. `reset_i860()` and `HandleTrap()` set `m_pc` to it.
   static constexpr std::uint32_t kTrapVector = 0xffffff00U;
+  /// PSR.KNF, which makes the core skip the next floating-point instruction: bit 15, `0x8000`. Only `st.c` sets it,
+  /// and the cycle that skipped an instruction clears it (`SkipFloatingInstruction()`, `EndCycle()`).
+  static constexpr std::uint32_t kPsrKnf = 1U << 15;
+  /**
+   * @brief Says whether the true sum of two signed 32-bit integers is negative, as `adds` sets PSR.CC and `bla` clears
+   *        PSR.LCC by it (Intel's i860 Programmer's Reference Manual, sections 7.7 and 7.11). The sum is taken in 64
+   *        bits, where it always fits, so the most negative operand needs no negation.
+   * @param first One operand's bits.
+   * @param second The other operand's bits.
+   * @return `true` where the sum is below `0`.
+   */
+  [[nodiscard]] static constexpr bool SignedSumNegative(std::uint32_t first, std::uint32_t second) {
+    return static_cast<std::int64_t>(static_cast<std::int32_t>(first)) + static_cast<std::int64_t>(static_cast<std::int32_t>(second)) < 0;
+  }
   /// The bits of a shift count the i860 uses: the low five, `0x1f`, as section 7.8 of Intel's i860 Programmer's Reference Manual takes shift counts modulo 32. `insn_shl()`, `insn_shr()`, `insn_shra()` and their constant forms mask their count with it, so no count of 32 or more and no negative constant reaches the C++ shift.
   static constexpr std::uint32_t kShiftCountMask = 0x1fU;
 
@@ -880,8 +900,8 @@ private:
   std::array<Translation, kTranslationEntries> m_TranslationCache{};  ///< The walked pages with translation on, and the physical pages with it off (`Translation`), each at the index its page number's low ten bits give; every entry empty at the start.
   /// The board's memory, which the constructor's `bus` names and which outlives the core; never `nullptr`.
   Bus *m_pBus;
-  /// MAME's address space calls, which forward to `m_pBus` with EPSR.BE as the byte order, and through which the decoder reaches every address the bus offers no page for in place.
-  Program m_Program;
+  /// MAME's address space calls, which forward to `m_pBus` with EPSR.BE as the byte order, and through which the decoder reaches every address the bus offers no page for in place. It has MAME's name for its address space, which the decoder calls through `->`.
+  Program m_program;
   /// The translator of hot plain and dual pairs into AArch64 code, made by the constructor; never `nullptr` after it. `fetch_pair()` tells it each refill; an emptied cache needs no word, as its blocks look at the cache's addresses themselves.
   std::unique_ptr<I860Translator> m_Translator;
   /// Whether execution is paused: `false` from construction and every `Reset()`. The thread that runs the core and the
@@ -929,7 +949,7 @@ private:
    * `get_physical_page()`. A store whose address, rounded down to its
    * width, matches `db` while PSR.BW is set takes a data access trap instead. An aligned store to a page the bus offers in
    * place is written there, followed by `Bus::VideoStored()` for video memory, and every other store goes through
-   * `m_Program`.
+   * `m_program`.
    *
    * @param addr The virtual address, or the physical one with translation off.
    * @param size The width in bytes: `1`, `2` or `4`; any other fails an assertion.
@@ -964,9 +984,11 @@ private:
   /**
    * @brief Takes the instruction trap for an instruction the decoder does not know: sets PSR.IT, notes
    *        `I860Fault::kUnknownInstruction` (`RaiseFault()`) and makes the trap pending (`TRAP_NORMAL`).
+   * @param pc The instruction's address, which it does not read; MAME's decoder passes it.
+   * @param insn The instruction word, which it does not read; MAME's decoder passes it.
    */
-  void unrecog_opcode();
-  /** @brief Executes an instruction whose primary opcode the i860 lacks: the instruction trap (`unrecog_opcode()`), for the empty entries of `decode_tbl`. @param insn The instruction word, which it does not read. */
+  void unrecog_opcode(std::uint32_t pc, std::uint32_t insn);
+  /** @brief Executes an instruction whose primary opcode the i860 lacks: the instruction trap (`unrecog_opcode()`), for the empty entries of `decode_tbl`. @param insn The instruction word. */
   void insn_unknown(std::uint32_t insn);
   /** @brief Executes `ld.c csrc2,idest`, which copies a control register into an integer register. The first `ld.c` of `fir` after a trap gives the address the trap saved, and every other gives the `ld.c`'s own address and stores it in `fir` (`m_fir_gets_trap_addr`). A register number above that of `epsr` warns on standard error and does nothing. @param insn The instruction word. */
   void insn_ld_ctrl(std::uint32_t insn);
@@ -988,7 +1010,7 @@ private:
   void insn_addu(std::uint32_t insn);
   /** @brief Executes `addu #const,isrc2,idest`, which is `insn_addu()` with the sign-extended 16-bit constant in place of `isrc1`. @param insn The instruction word. */
   void insn_addu_imm(std::uint32_t insn);
-  /** @brief Executes `adds isrc1,isrc2,idest`, a signed add: EPSR.OF says whether it overflowed, and PSR.CC is set where the true sum of `isrc1` and `isrc2` is negative (`signed_sum_negative()` in `i860dec.hxx`). @param insn The instruction word. */
+  /** @brief Executes `adds isrc1,isrc2,idest`, a signed add: EPSR.OF says whether it overflowed, and PSR.CC is set where the true sum of `isrc1` and `isrc2` is negative (`SignedSumNegative()`). @param insn The instruction word. */
   void insn_adds(std::uint32_t insn);
   /** @brief Executes `adds #const,isrc2,idest`, which is `insn_adds()` with the sign-extended 16-bit constant in place of `isrc1`. @param insn The instruction word. */
   void insn_adds_imm(std::uint32_t insn);
@@ -1066,7 +1088,7 @@ private:
   void insn_bri(std::uint32_t insn);
   /** @brief Executes `calli isrc1`: sets `r1` to the return address (`DelayReturnOffset()`), executes the delay slot and jumps to the value `isrc1` had before it. A trap in the delay slot sets `r1` to that value and is taken there. @param insn The instruction word. */
   void insn_calli(std::uint32_t insn);
-  /** @brief Executes `bla isrc1,isrc2,sbroff`: adds `isrc1` to `isrc2`, executes the delay slot, branches by the split 16-bit offset where PSR.LCC was set and skips the delay slot otherwise, and sets PSR.LCC to whether the true sum of `isrc1` and `isrc2` was `0` or more (`signed_sum_negative()` in `i860dec.hxx`). With `isrc1` the same register as `isrc2` it warns on standard error and does nothing. @param insn The instruction word. */
+  /** @brief Executes `bla isrc1,isrc2,sbroff`: adds `isrc1` to `isrc2`, executes the delay slot, branches by the split 16-bit offset where PSR.LCC was set and skips the delay slot otherwise, and sets PSR.LCC to whether the true sum of `isrc1` and `isrc2` was `0` or more (`SignedSumNegative()`). With `isrc1` the same register as `isrc2` it warns on standard error and does nothing. @param insn The instruction word. */
   void insn_bla(std::uint32_t insn);
   /** @brief Executes `flush #const(isrc2)`, with `isrc2` set to the 16-byte aligned address where the instruction asks for the increment. It flushes nothing, as the data cache is not emulated. @param insn The instruction word. */
   void insn_flush(std::uint32_t insn);
@@ -1206,7 +1228,7 @@ private:
    * refuse sets `m_exiting_readmem` to `kIntegerLoadFault`. With translation off the page comes from
    * `get_physical_page()`. A load whose address, rounded down to its width, matches `db`
    * while PSR.BR is set takes a data access trap. An aligned load from a page the bus offers in place is read there, and
-   * every other load goes through `m_Program`, which counts as an effect (`Effects()`) where the bus offers no page there.
+   * every other load goes through `m_program`, which counts as an effect (`Effects()`) where the bus offers no page there.
    *
    * @param addr The virtual address, or the physical one with translation off.
    * @param size The width in bytes: `1`, `2` or `4`; any other fails an assertion.

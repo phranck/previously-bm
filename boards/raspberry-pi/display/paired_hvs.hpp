@@ -59,12 +59,6 @@ public:
   }
 
 protected:
-  /**
-   * @brief The HVS at an address, paired with none.
-   * @param base Its first register, from the board's `regs.hpp`.
-   */
-  explicit PairedHvs(Mmio base) : HvsChannel(base) {}
-
   /** @brief Unpairs it from the other output's, if paired. */
   ~PairedHvs() { Unpair(); }
 
@@ -89,6 +83,15 @@ protected:
   }
 
 private:
+  /// Only the board's `Hvs` makes one.
+  friend Board;
+
+  /**
+   * @brief The HVS at an address, paired with none.
+   * @param base Its first register, from the board's `regs.hpp`.
+   */
+  explicit PairedHvs(Mmio base) : HvsChannel(base) {}
+
   /** @brief Ends the pairing on both sides; nothing while unpaired. */
   void Unpair() {
     if (m_pOther != nullptr) {

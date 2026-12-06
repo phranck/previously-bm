@@ -1,0 +1,6 @@
+{
+  "raw": "https://raw.githubusercontent.com/mamedev/mame",
+  "commit": "5cfcb7fec6ce311c08f18edc18cee5e6db1b9774",
+  "path": "src/devices/cpu/i860/i860dec.hxx",
+  "sha256": "ce877c0de3a769e013662e94f5bfe94a88fdc03f26fe87bf0b45f97cd930e668"
+}

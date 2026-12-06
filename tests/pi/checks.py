@@ -687,7 +687,8 @@ SEND_WINDOW_FIELD = 10
 MOUSE_STEP = 2
 # The pause between two of those requests, in seconds: `0.03`.
 MOUSE_PAUSE_SECONDS = 0.03
-# The mouse's units that take the pointer into the top left corner from anywhere: `2400`, more than the screen's width.
+# The mouse's units that take the pointer into a corner from anywhere: `2400`, more than the width of the cube's display
+# and a NeXTdimension's together.
 HOME_DISTANCE = 2400
 # The mouse's units one request moves the pointer by on its way there: `50`.
 HOME_STEP = 50
@@ -2285,6 +2286,23 @@ def move(host, dx, dy, buttons=NO_BUTTON, step=MOUSE_STEP, pause=pause_between_m
         pause()
 
 
+def home_on_workspace(host):
+    """Takes HOST's pointer into the top left corner of the NeXTSTEP screen testloop.screenshot() shows: by
+    HOME_DISTANCE right and down, by HOME_DISTANCE up, and by HOME_DISTANCE left.
+
+    NeXTSTEP keeps the pointer on its displays. With a NeXTdimension running, the cube's own display stands above the
+    one testloop.screenshot() shows, which lies below it and further right (next5, 2026-12-06), so the top left corner
+    of all displays is the cube's. The bottom right corner of all of them is the NeXTdimension's, nothing stands above
+    its right end, and its top row leads left to its top left corner. From there pointer_to()'s first move goes right
+    and down, and one that goes too far stops at the NeXTdimension display's right or bottom edge. A move up from its
+    bottom left corner that goes too far ends on the cube's display: 1367 units up toward the Workspace's File item
+    went 854 pixels on next5 (2026-12-06), past the 830 there were. Without a NeXTdimension the moves stay on the one
+    display."""
+    move(host, HOME_DISTANCE, HOME_DISTANCE, step=HOME_STEP)
+    move(host, 0, -HOME_DISTANCE, step=HOME_STEP)
+    move(host, -HOME_DISTANCE, 0, step=HOME_STEP)
+
+
 def pointer_moved(before, after, old_tip, folder):
     """Where the pointer's tip is in the screenshot AFTER, having been at OLD_TIP in BEFORE: pointer_tip() of the
     parts that changed, leaving out the pointer's old box. None where nothing changed."""
@@ -2297,10 +2315,10 @@ def pointer_moved(before, after, old_tip, folder):
 
 
 def grab_title_bar(host, folder):
-    """Takes HOST's pointer to the File Viewer's title bar (pointer_to()). Returns the screenshot with the pointer
-    there, the bar (left, top, width) and the pointer's tip. Raises CheckFailed where there is no title bar or the
-    pointer does not get there."""
-    move(host, -HOME_DISTANCE, -HOME_DISTANCE, step=HOME_STEP)
+    """Takes HOST's pointer from the top left corner of NeXTSTEP's screen (home_on_workspace()) to the File Viewer's
+    title bar (pointer_to()). Returns the screenshot with the pointer there, the bar (left, top, width) and the
+    pointer's tip. Raises CheckFailed where there is no title bar or the pointer does not get there."""
+    home_on_workspace(host)
     home = testloop.screenshot(host)
     bar = title_bar(home)
     if bar is None:
@@ -3458,10 +3476,10 @@ def check_load(host):
 
 def click_on_workspace(host, target, folder):
     """Clicks HOST's left button with the pointer at TARGET, (x, y) on NeXTSTEP's screen: the pointer taken into the
-    top left corner, the screen left to settle (settled_screenshot()), as a click before may still be drawing and a
-    change of its own would pass for the pointer, and the pointer taken from there to TARGET (pointer_to()). The
-    pictures are files in FOLDER."""
-    move(host, -HOME_DISTANCE, -HOME_DISTANCE, step=HOME_STEP)
+    top left corner (home_on_workspace()), the screen left to settle (settled_screenshot()), as a click before may still
+    be drawing and a change of its own would pass for the pointer, and the pointer taken from there to TARGET
+    (pointer_to()). The pictures are files in FOLDER."""
+    home_on_workspace(host)
     pointer_to(host, settled_screenshot(host, folder), target, folder)
     click(host)
 
@@ -3495,7 +3513,7 @@ def open_backspace(host, folder):
     bar is the first title_bar() finds. Raises CheckFailed where there is no File Viewer, where the typed name changes
     nothing, and where the screen stands still after the open, as a running Boink changes it all the time. The pictures
     are files in FOLDER."""
-    move(host, -HOME_DISTANCE, -HOME_DISTANCE, step=HOME_STEP)
+    home_on_workspace(host)
     bar = title_bar(testloop.screenshot(host))
     if bar is None:
         raise CheckFailed("no title bar on the screen: a File Viewer has to be open on the Workspace")
@@ -3524,7 +3542,7 @@ def file_menu_shown(ppm):
 def close_file_menu(host, folder):
     """Closes the Workspace's File submenu on HOST with a click on its item where the settled screen shows it
     (file_menu_shown()), and leaves the screen as it is where it does not. The pictures are files in FOLDER."""
-    move(host, -HOME_DISTANCE, -HOME_DISTANCE, step=HOME_STEP)
+    home_on_workspace(host)
     if file_menu_shown(settled_screenshot(host, folder)):
         click_on_workspace(host, WORKSPACE_FILE_ITEM, folder)
 

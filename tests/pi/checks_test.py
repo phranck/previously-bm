@@ -4742,6 +4742,67 @@ class PointerTest(unittest.TestCase):
         self.assertEqual(screens.picture(cropped), (3, 3, WHITE * 2 + BACKGROUND + WHITE * 2 + BACKGROUND + BACKGROUND * 3))
 
 
+# The displays of next5 with its NeXTdimension running as NeXTSTEP arranges them, as (left, top, right, bottom) with
+# right and bottom excluded, in pixels: the cube's own display, and below it the NeXTdimension's, whose left edge
+# stands under the cube's column 576 (2026-12-06).
+CUBE_DISPLAY = (0, 0, WIDTH, HEIGHT)
+DIMENSION_DISPLAY = (576, HEIGHT, 576 + WIDTH, 2 * HEIGHT)
+
+
+class WorkspaceHomeTest(unittest.TestCase):
+    """home_on_workspace() takes the pointer into the top left corner of the display testloop.screenshot() shows,
+    with a NeXTdimension running and without one, and a move from there that goes too far stays on that display.
+    NeXTSTEP is played by a stand-in that moves the pointer a pixel a mouse unit and keeps it on its displays: a move
+    that would end on none of them stops at the edge of the display the pointer was on, as next5 showed (2026-12-06)."""
+
+    @staticmethod
+    def kept_on(displays, before, point):
+        """POINT, (x, y), where it lies on one of DISPLAYS, else the point of the display holding BEFORE, (x, y), that
+        is nearest to it."""
+        def holds(display, spot):
+            return display[0] <= spot[0] < display[2] and display[1] <= spot[1] < display[3]
+
+        if any(holds(display, point) for display in displays):
+            return point
+        left, top, right, bottom = next(display for display in displays if holds(display, before))
+        return min(max(point[0], left), right - 1), min(max(point[1], top), bottom - 1)
+
+    def pointer_after(self, displays, start, *moves):
+        """Where the pointer ends on DISPLAYS from START, (x, y), after home_on_workspace() and then move() by each of
+        MOVES, (dx, dy)."""
+        pointer = [start]
+
+        def mouse(host, dx, dy, buttons):
+            pointer[0] = self.kept_on(displays, pointer[0], (pointer[0][0] + dx, pointer[0][1] + dy))
+
+        with unittest.mock.patch.object(testloop, "mouse", mouse), \
+                unittest.mock.patch.object(checks.time, "sleep"):
+            checks.home_on_workspace(PI)
+            for dx, dy in moves:
+                checks.move(PI, dx, dy, step=checks.HOME_STEP)
+        return pointer[0]
+
+    def test_with_a_nextdimension_the_pointer_comes_to_its_top_left_corner_from_anywhere(self):
+        displays = (CUBE_DISPLAY, DIMENSION_DISPLAY)
+        for start in ((0, 0), (WIDTH - 1, 0), (0, HEIGHT - 1), (WIDTH - 1, HEIGHT - 1), (1000, 1000),
+                      (DIMENSION_DISPLAY[2] - 1, DIMENSION_DISPLAY[3] - 1)):
+            with self.subTest(start=start):
+                self.assertEqual(self.pointer_after(displays, start), DIMENSION_DISPLAY[:2])
+
+    def test_on_one_display_the_pointer_comes_to_its_top_left_corner(self):
+        for start in ((0, 0), (WIDTH - 1, 0), (500, 400), (WIDTH - 1, HEIGHT - 1)):
+            with self.subTest(start=start):
+                self.assertEqual(self.pointer_after((CUBE_DISPLAY,), start), (0, 0))
+
+    def test_a_move_from_home_that_goes_too_far_stays_on_the_nextdimensions_display(self):
+        displays = (CUBE_DISPLAY, DIMENSION_DISPLAY)
+        too_far = (2 * WIDTH, 2 * HEIGHT)
+        self.assertEqual(self.pointer_after(displays, (0, 0), (too_far[0], 0)),
+                         (DIMENSION_DISPLAY[2] - 1, DIMENSION_DISPLAY[1]))
+        self.assertEqual(self.pointer_after(displays, (0, 0), (0, too_far[1])),
+                         (DIMENSION_DISPLAY[0], DIMENSION_DISPLAY[3] - 1))
+
+
 # The pace PaceTest spaces its requests at, in seconds: `0.1`, the load check's (checks.LOAD_PACE_SECONDS). The time a
 # quick answer takes, and a slow one's, which is longer than two periods: `0.02` and `0.25`.
 PACE_PERIOD = 0.1

@@ -205,6 +205,9 @@ void TestRegionBase() {
   Check(kms::ListRegion::FindBase(lists, {}) == 3072U, name, "nothing in the way: the first base");
   const kms::Area console = kms::ListRegion(3072).Words();
   Check(console.base == 3072 && console.size == kWords, name, "a region's words from its base");
+  const kms::ListRegion second(2048);
+  Check(second.Kernel(false) == 2048U && second.Kernel(true) == 2048U + kms::hvs::KernelWords, name,
+        "the smooth kernel at its base, the sharp one after it");
   Check(kms::ListRegion::FindBase(lists, console) == 2048U, name,
         "the console's region at the first base: the second output's at the next");
   lists.Add({.base = 2000, .size = 100});

@@ -670,35 +670,61 @@ class BoinkTest(unittest.TestCase):
     File > Open, and lets
     NeXTSTEP's Command go wherever its key's request fails."""
 
-    def test_backspace_is_opened_by_the_shelf_its_name_and_file_open(self):
-        bar = (446, 119, 594)
+    # The title bar of the File Viewer in the stand-ins' home screenshot, as title_bar() finds it.
+    BAR = (446, 119, 594)
+    # The settled screen after the second click on the shelf, before the name is typed.
+    UNNAMED = b"unnamed"
+    # A screenshot that shows BackSpace.app selected.
+    SELECTED = b"selected"
+
+    def open(self, pictures, steps):
+        """Runs open_backspace() where the screenshots after the home one are PICTURES, an iterable, every picture is
+        its name and two pictures differ where their names do, and the settled screen is UNNAMED. Each screenshot,
+        typed text and click target is appended to STEPS, a list, in its order."""
+        def shot(host):
+            picture = next(pictures)
+            steps.append(picture)
+            return picture
+
+        def clicked(host, target, folder):
+            steps.append(target)
+
         with unittest.mock.patch.object(checks, "move"), \
-                unittest.mock.patch.object(testloop, "screenshot", side_effect=[b"home", b"first", b"second"]), \
-                unittest.mock.patch.object(checks, "title_bar", return_value=bar), \
-                unittest.mock.patch.object(checks, "click_on_workspace") as clicked, \
-                unittest.mock.patch.object(checks, "settled_screenshot"), \
-                unittest.mock.patch.object(testloop, "type_text") as typed, \
+                unittest.mock.patch.object(testloop, "screenshot", side_effect=shot), \
+                unittest.mock.patch.object(checks, "title_bar", return_value=self.BAR), \
+                unittest.mock.patch.object(checks, "click_on_workspace", side_effect=clicked), \
+                unittest.mock.patch.object(checks, "settled_screenshot", return_value=self.UNNAMED), \
+                unittest.mock.patch.object(testloop, "type_text", side_effect=lambda host, text: steps.append(text)), \
+                unittest.mock.patch.object(checks, "SELECTION_WAIT_SECONDS", QUICK_SECONDS), \
                 unittest.mock.patch.object(checks.time, "sleep"), \
                 unittest.mock.patch.object(checks, "screen_only", side_effect=lambda picture: picture), \
-                unittest.mock.patch.object(checks, "differences", return_value=(1, None)):
+                unittest.mock.patch.object(checks, "differences",
+                                           lambda first, second, folder, masks=(): (int(first != second), None)):
             checks.open_backspace(PI, "folder")
-        shelf = (bar[0] + checks.DEMOS_SHELF_OFFSET[0], bar[1] + checks.DEMOS_SHELF_OFFSET[1])
-        self.assertEqual([call.args[1] for call in clicked.call_args_list],
-                         [shelf, shelf, checks.WORKSPACE_FILE_ITEM, checks.FILE_OPEN_ITEM])
-        typed.assert_called_once_with(PI, checks.BACKSPACE_NAME)
+
+    def test_backspace_is_opened_by_the_shelf_its_name_and_file_open(self):
+        steps = []
+        self.open(iter([b"home", self.UNNAMED, self.SELECTED, b"first", b"second"]), steps)
+        shelf = (self.BAR[0] + checks.DEMOS_SHELF_OFFSET[0], self.BAR[1] + checks.DEMOS_SHELF_OFFSET[1])
+        self.assertEqual(steps, [b"home", shelf, shelf, checks.BACKSPACE_NAME, self.UNNAMED, self.SELECTED,
+                                 checks.WORKSPACE_FILE_ITEM, checks.FILE_OPEN_ITEM, b"first", b"second"])
+
+    def test_file_open_waits_until_the_typed_name_shows_its_selection(self):
+        steps = []
+        self.open(iter([b"home"] + [self.UNNAMED] * 5 + [self.SELECTED, b"first", b"second"]), steps)
+        self.assertEqual(steps.index(checks.WORKSPACE_FILE_ITEM), steps.index(self.SELECTED) + 1)
+
+    def test_a_typed_name_that_selects_nothing_fails_before_file_open(self):
+        steps = []
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.open(itertools.chain([b"home"], itertools.repeat(self.UNNAMED)), steps)
+        self.assertIn("selected by its typed name did not show", str(raised.exception))
+        self.assertNotIn(checks.WORKSPACE_FILE_ITEM, steps)
 
     def test_a_still_screen_after_the_open_fails(self):
-        with unittest.mock.patch.object(checks, "move"), \
-                unittest.mock.patch.object(testloop, "screenshot", return_value=b"same"), \
-                unittest.mock.patch.object(checks, "title_bar", return_value=(0, 0, 400)), \
-                unittest.mock.patch.object(checks, "click_on_workspace"), \
-                unittest.mock.patch.object(checks, "settled_screenshot"), \
-                unittest.mock.patch.object(testloop, "type_text"), \
-                unittest.mock.patch.object(checks.time, "sleep"), \
-                unittest.mock.patch.object(checks, "screen_only", side_effect=lambda picture: picture), \
-                unittest.mock.patch.object(checks, "differences", return_value=(0, None)):
-            with self.assertRaises(checks.CheckFailed):
-                checks.open_backspace(PI, "folder")
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.open(iter([b"home", self.SELECTED, b"same", b"same"]), [])
+        self.assertIn("stands still", str(raised.exception))
 
     def test_the_file_menu_shows_where_its_title_bar_is_black(self):
         width, height = 220, 20

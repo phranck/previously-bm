@@ -465,7 +465,7 @@ private:
   static constexpr std::uint32_t kTrapVector = 0xffffff00U;
   /// PSR.KNF, which makes the core skip the next floating-point instruction: bit 15, `0x8000`. Only `st.c` sets it,
   /// and the cycle that skipped an instruction clears it (`SkipFloatingInstruction()`, `EndCycle()`).
-  static constexpr std::uint32_t kPsrKnf = 1U << 15;
+  static constexpr std::uint32_t kPsrKnf = 0x8000U;
   /**
    * @brief Says whether the true sum of two signed 32-bit integers is negative, as `adds` sets PSR.CC and `bla` clears
    *        PSR.LCC by it (Intel's i860 Programmer's Reference Manual, sections 7.7 and 7.11). The sum is taken in 64

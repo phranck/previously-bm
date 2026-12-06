@@ -29,8 +29,8 @@ namespace prvsly::dimension {
  * @return The word.
  */
 static inline std::uint32_t get_word_msb_first(const std::uint8_t *bytes) {
-  return (static_cast<std::uint32_t>(bytes[0]) << 24) | (static_cast<std::uint32_t>(bytes[1]) << 16) |
-         (static_cast<std::uint32_t>(bytes[2]) << 8) | static_cast<std::uint32_t>(bytes[3]);
+  return (static_cast<std::uint32_t>(bytes[0]) << 24U) | (static_cast<std::uint32_t>(bytes[1]) << 16U) |
+         (static_cast<std::uint32_t>(bytes[2]) << 8U) | static_cast<std::uint32_t>(bytes[3]);
 }
 
 /**
@@ -39,9 +39,9 @@ static inline std::uint32_t get_word_msb_first(const std::uint8_t *bytes) {
  * @param word The word.
  */
 static inline void put_word_msb_first(std::uint8_t *bytes, std::uint32_t word) {
-  bytes[0] = static_cast<std::uint8_t>(word >> 24);
-  bytes[1] = static_cast<std::uint8_t>(word >> 16);
-  bytes[2] = static_cast<std::uint8_t>(word >> 8);
+  bytes[0] = static_cast<std::uint8_t>(word >> 24U);
+  bytes[1] = static_cast<std::uint8_t>(word >> 16U);
+  bytes[2] = static_cast<std::uint8_t>(word >> 8U);
   bytes[3] = static_cast<std::uint8_t>(word);
 }
 
@@ -51,8 +51,8 @@ static inline void put_word_msb_first(std::uint8_t *bytes, std::uint32_t word) {
  * @return The word.
  */
 static inline std::uint32_t get_word_lsb_first(const std::uint8_t *bytes) {
-  return static_cast<std::uint32_t>(bytes[0]) | (static_cast<std::uint32_t>(bytes[1]) << 8) |
-         (static_cast<std::uint32_t>(bytes[2]) << 16) | (static_cast<std::uint32_t>(bytes[3]) << 24);
+  return static_cast<std::uint32_t>(bytes[0]) | (static_cast<std::uint32_t>(bytes[1]) << 8U) |
+         (static_cast<std::uint32_t>(bytes[2]) << 16U) | (static_cast<std::uint32_t>(bytes[3]) << 24U);
 }
 
 /**
@@ -62,9 +62,9 @@ static inline std::uint32_t get_word_lsb_first(const std::uint8_t *bytes) {
  */
 static inline void put_word_lsb_first(std::uint8_t *bytes, std::uint32_t word) {
   bytes[0] = static_cast<std::uint8_t>(word);
-  bytes[1] = static_cast<std::uint8_t>(word >> 8);
-  bytes[2] = static_cast<std::uint8_t>(word >> 16);
-  bytes[3] = static_cast<std::uint8_t>(word >> 24);
+  bytes[1] = static_cast<std::uint8_t>(word >> 8U);
+  bytes[2] = static_cast<std::uint8_t>(word >> 16U);
+  bytes[3] = static_cast<std::uint8_t>(word >> 24U);
 }
 
 /**
@@ -73,7 +73,7 @@ static inline void put_word_lsb_first(std::uint8_t *bytes, std::uint32_t word) {
  * @return The word with its bytes in the opposite order.
  */
 static inline std::uint32_t reverse_word(std::uint32_t word) {
-  return (word >> 24) | ((word >> 8) & 0x0000ff00U) | ((word << 8) & 0x00ff0000U) | (word << 24);
+  return (word >> 24U) | ((word >> 8U) & 0x0000ff00U) | ((word << 8U) & 0x00ff0000U) | (word << 24U);
 }
 
 /**
@@ -104,8 +104,8 @@ static inline void put_bus_word(std::uint8_t *bytes, std::uint32_t word, bool bi
  * @param big Whether the data is big-endian (EPSR.BE).
  */
 static inline void put_register_words(std::uint8_t *bytes, const std::array<std::uint32_t, 2> &words, bool big) {
-  put_bus_word(bytes, words[1], big);
-  put_bus_word(bytes + 4, words[0], big);
+  put_bus_word(bytes, std::get<1>(words), big);
+  put_bus_word(bytes + 4, std::get<0>(words), big);
 }
 
 /**
@@ -117,10 +117,10 @@ static inline void put_register_words(std::uint8_t *bytes, const std::array<std:
  * @param big Whether the data is big-endian (EPSR.BE).
  */
 static inline void put_register_words(std::uint8_t *bytes, const std::array<std::uint32_t, 4> &words, bool big) {
-  put_bus_word(bytes, words[3], big);
-  put_bus_word(bytes + 4, words[2], big);
-  put_bus_word(bytes + 8, words[1], big);
-  put_bus_word(bytes + 12, words[0], big);
+  put_bus_word(bytes, std::get<3>(words), big);
+  put_bus_word(bytes + 4, std::get<2>(words), big);
+  put_bus_word(bytes + 8, std::get<1>(words), big);
+  put_bus_word(bytes + 12, std::get<0>(words), big);
 }
 
 /**
@@ -184,7 +184,7 @@ static inline std::uint32_t first_byte_address(std::uint32_t address, int size, 
 template <PageLayout Layout>
 static inline std::uint32_t host_offset(std::uint32_t offset) {
   if constexpr (Layout == PageLayout::Video) {
-    return offset ^ ((~offset & 1U) << 1);
+    return offset ^ ((~offset & 1U) << 1U);
   } else {
     return offset;
   }
@@ -239,7 +239,7 @@ static inline std::uint32_t in_place_read(const std::uint8_t *page, std::uint32_
     return page[host_offset<Layout>(at)];
   }
   if (size == 2) {
-    return (static_cast<std::uint32_t>(page[host_offset<Layout>(at)]) << 8) | static_cast<std::uint32_t>(page[host_offset<Layout>(at + 1)]);
+    return (static_cast<std::uint32_t>(page[host_offset<Layout>(at)]) << 8U) | static_cast<std::uint32_t>(page[host_offset<Layout>(at + 1)]);
   }
   return get_page_word<Layout>(page, at);
 }
@@ -254,12 +254,12 @@ static inline std::uint32_t in_place_read(const std::uint8_t *page, std::uint32_
  * @param big Whether the data is big-endian (EPSR.BE).
  */
 template <PageLayout Layout>
-static inline void in_place_write(std::uint8_t *page, std::uint32_t offset, int size, std::uint32_t data, bool big) {
+static inline void in_place_write(std::uint8_t *page, std::uint32_t offset, int size, std::uint32_t data, bool big) {  // NOLINT(bugprone-easily-swappable-parameters): the order is the bus's calls'
   const std::uint32_t at = big ? offset : little_endian_address(offset, size);
   if (size == 1) {
     page[host_offset<Layout>(at)] = static_cast<std::uint8_t>(data);
   } else if (size == 2) {
-    page[host_offset<Layout>(at)] = static_cast<std::uint8_t>(data >> 8);
+    page[host_offset<Layout>(at)] = static_cast<std::uint8_t>(data >> 8U);
     page[host_offset<Layout>(at + 1)] = static_cast<std::uint8_t>(data);
   } else {
     put_page_word<Layout>(page, at, data);
@@ -294,8 +294,8 @@ static inline std::array<std::uint32_t, 2> in_place_read64(const std::uint8_t *p
  */
 template <PageLayout Layout>
 static inline void in_place_write64(std::uint8_t *page, std::uint32_t offset, const std::array<std::uint32_t, 2> &words, bool big) {
-  put_page_word<Layout>(page, offset, big ? words[1] : words[0]);
-  put_page_word<Layout>(page, offset + 4, big ? words[0] : words[1]);
+  put_page_word<Layout>(page, offset, big ? std::get<1>(words) : std::get<0>(words));
+  put_page_word<Layout>(page, offset + 4, big ? std::get<0>(words) : std::get<1>(words));
 }
 
 /**
@@ -311,7 +311,7 @@ template <PageLayout Layout>
 static inline std::array<std::uint32_t, 4> in_place_read128(const std::uint8_t *page, std::uint32_t offset, bool big) {
   const auto low = in_place_read64<Layout>(page, offset, big);
   const auto high = in_place_read64<Layout>(page, offset + 8, big);
-  return {low[0], low[1], high[0], high[1]};
+  return {std::get<0>(low), std::get<1>(low), std::get<0>(high), std::get<1>(high)};
 }
 
 /**
@@ -324,8 +324,8 @@ static inline std::array<std::uint32_t, 4> in_place_read128(const std::uint8_t *
  */
 template <PageLayout Layout>
 static inline void in_place_write128(std::uint8_t *page, std::uint32_t offset, const std::array<std::uint32_t, 4> &words, bool big) {
-  in_place_write64<Layout>(page, offset, {words[0], words[1]}, big);
-  in_place_write64<Layout>(page, offset + 8, {words[2], words[3]}, big);
+  in_place_write64<Layout>(page, offset, {std::get<0>(words), std::get<1>(words)}, big);
+  in_place_write64<Layout>(page, offset + 8, {std::get<2>(words), std::get<3>(words)}, big);
 }
 
 /**
@@ -340,7 +340,7 @@ static inline void in_place_write128(std::uint8_t *page, std::uint32_t offset, c
  * @param big Whether the data is big-endian (EPSR.BE).
  */
 template <PageLayout Layout>
-static inline void fp_read_in_place(const std::uint8_t *page, std::uint32_t offset, int size, std::uint8_t *dest, bool big) {
+static inline void fp_read_in_place(const std::uint8_t *page, std::uint32_t offset, int size, std::uint8_t *dest, bool big) {  // NOLINT(bugprone-easily-swappable-parameters): the order is the bus's calls'
   if (size == 4) {
     put_word_msb_first(dest, in_place_read<Layout>(page, offset, 4, big));
   } else if (size == 8) {

@@ -375,14 +375,14 @@ std::uint64_t NdI860::fetch_pair(std::uint32_t pc) {
     }
   } else {
     const auto words = m_pBus->Read64(paddr, true);
-    pair = static_cast<std::uint64_t>(words[0]) | (static_cast<std::uint64_t>(words[1]) << 32);
+    pair = static_cast<std::uint64_t>(std::get<0>(words)) | (static_cast<std::uint64_t>(std::get<1>(words)) << 32U);
   }
-  m_InstructionCacheAddress[index] = vaddr;
-  m_InstructionCache[index] = pair;
+  m_InstructionCacheAddress[index] = vaddr;  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): InstructionCacheIndex() masks the index to the cache's size
+  m_InstructionCache[index] = pair;  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): as above
 
   const auto low = static_cast<std::uint32_t>(pair);
   const auto high = static_cast<std::uint32_t>(pair >> 32);
-  m_DecodedPairs[index] = DecodedPair{PrimaryHandler(low), PrimaryHandler(high), KindOfPair(low, high)};
+  m_DecodedPairs[index] = DecodedPair{PrimaryHandler(low), PrimaryHandler(high), KindOfPair(low, high)};  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): as above
   // A block translated from other words at this address is wrong now.
   m_Translator->Refilled(vaddr, pair);
   return pair;
@@ -391,10 +391,10 @@ std::uint64_t NdI860::fetch_pair(std::uint32_t pc) {
 inline std::uint64_t NdI860::ifetch64(std::uint32_t pc) {
   const std::uint32_t vaddr = pc & ~7U;
   const std::size_t index = InstructionCacheIndex(vaddr);
-  if (m_InstructionCacheAddress[index] != vaddr) {
+  if (m_InstructionCacheAddress[index] != vaddr) {  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): InstructionCacheIndex() masks the index to the cache's size
     return fetch_pair(pc);
   }
-  return m_InstructionCache[index];
+  return m_InstructionCache[index];  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): as above
 }
 
 std::uint32_t NdI860::ifetch(std::uint32_t pc) {
@@ -402,9 +402,9 @@ std::uint32_t NdI860::ifetch(std::uint32_t pc) {
   return (pc & 4) != 0 ? static_cast<std::uint32_t>(pair >> 32) : static_cast<std::uint32_t>(pair);
 }
 
-std::uint32_t NdI860::translate_by_walk(std::uint32_t vaddr, int is_dataref, int is_write, std::uint32_t kind) {
+std::uint32_t NdI860::translate_by_walk(std::uint32_t vaddr, int is_dataref, int is_write, std::uint32_t kind) {  // NOLINT(bugprone-easily-swappable-parameters): MAME's order of the walk's arguments
   const std::uint32_t page = vaddr & ~kPageOffsetMask;
-  Translation &entry = m_TranslationCache[(vaddr >> kPageShift) & (kTranslationEntries - 1)];
+  Translation &entry = m_TranslationCache[(vaddr >> kPageShift) & (kTranslationEntries - 1)];  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): the mask keeps the index below kTranslationEntries
   bool translated = false;
 
   // A walk changes what the cache holds and sets the accessed bits of the tables, which is an effect (`Effects()`).
@@ -430,7 +430,7 @@ std::uint32_t NdI860::translate_by_walk(std::uint32_t vaddr, int is_dataref, int
 inline std::uint32_t NdI860::get_address_translation(std::uint32_t vaddr, int is_dataref, int is_write, HostPage &host) {
   const std::uint32_t kind = TranslationKind(is_dataref && is_write);
   const std::uint32_t page = vaddr & ~kPageOffsetMask;
-  const Translation &entry = m_TranslationCache[(vaddr >> kPageShift) & (kTranslationEntries - 1)];
+  const Translation &entry = m_TranslationCache[(vaddr >> kPageShift) & (kTranslationEntries - 1)];  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): the mask keeps the index below kTranslationEntries
 
   if (entry.page == page && ((entry.kinds >> kind) & 1) != 0) {
     host = entry.host;
@@ -445,7 +445,7 @@ inline std::uint32_t NdI860::get_address_translation(std::uint32_t vaddr, int is
 
 inline void NdI860::get_physical_page(std::uint32_t paddr, HostPage &host) {
   const std::uint32_t page = paddr & ~kPageOffsetMask;
-  Translation &entry = m_TranslationCache[(paddr >> kPageShift) & (kTranslationEntries - 1)];
+  Translation &entry = m_TranslationCache[(paddr >> kPageShift) & (kTranslationEntries - 1)];  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): the mask keeps the index below kTranslationEntries
   if (entry.page != page) {
     entry = Translation{page, page, 0, OfferedPage(page)};
   }
@@ -472,7 +472,7 @@ void NdI860::insn_fix(std::uint32_t insn) {
   WriteConvertedInteger(fdest, source, rounded);
 }
 
-void NdI860::WriteConvertedInteger(std::uint32_t fdest, double source, double integral) {
+void NdI860::WriteConvertedInteger(std::uint32_t fdest, double source, double integral) {  // NOLINT(bugprone-easily-swappable-parameters): the register, then the value and its integer, as the conversion reads them
   const bool valid = std::isfinite(source);
   const bool fits = valid && integral >= static_cast<double>(INT32_MIN) && integral <= static_cast<double>(INT32_MAX);
   std::int32_t converted = INT32_MIN;
@@ -593,8 +593,8 @@ inline void NdI860::StepPair(std::size_t index) {
   // A plain or dual pair is in the cache, so it is read there without a fetch. Its handlers are taken before the first
   // instruction executes, as the pair itself is: a write of dirbase with ITI in the low slot leaves the high slot to
   // execute what was fetched.
-  const std::uint64_t pair = kPlainPair ? m_InstructionCache[index] : ifetch64(m_pc);
-  const DecodedPair decoded = kPlainPair ? m_DecodedPairs[index] : DecodedPair{};
+  const std::uint64_t pair = kPlainPair ? m_InstructionCache[index] : ifetch64(m_pc);  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): InstructionCacheIndex() masks the index to the cache's size
+  const DecodedPair decoded = kPlainPair ? m_DecodedPairs[index] : DecodedPair{};  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): as above
   // Kept for the snapshot of a fault this or a later cycle takes (`TakeSnapshot()`).
   RecordPair(savepc, pair);
   const std::uint32_t first_insn = starts_high ? static_cast<std::uint32_t>(pair >> 32) : static_cast<std::uint32_t>(pair);
@@ -676,8 +676,8 @@ void NdI860::RunToBatchEnd() {
     // and `m_FpOpSkipped` is, as `EndCycle()` clears it. With the interrupt asserted, PSR.IM has to be clear, so the
     // pair takes no interrupt; it stays clear to a block's end, as only st.c and bri set it, which end their block
     // (`TreatmentOf()` in i860_translator.cpp).
-    const PairKind kind = m_DecodedPairs[index].kind;
-    if (m_UseDecodedPairs && m_InstructionCacheAddress[index] == vaddr && kind != PairKind::kGeneral && (m_cregs[CR_PSR] & kPsrKnf) == 0 &&
+    const PairKind kind = m_DecodedPairs[index].kind;  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): InstructionCacheIndex() masks the index to the cache's size
+    if (m_UseDecodedPairs && m_InstructionCacheAddress[index] == vaddr && kind != PairKind::kGeneral && (m_cregs[CR_PSR] & kPsrKnf) == 0 &&  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): as above
         !(interrupt && Bit(m_cregs[CR_PSR], kPsrIm) != 0)) {
       // A translated block runs as many plain and dual cycles as it can, and none where there is no block yet or the
       // block holds only plain pairs while the dual-instruction mode is on.
@@ -706,7 +706,7 @@ void NdI860::RunCycles(int count) {
   RunToBatchEnd();
 }
 
-int NdI860::RunBatches(int batches, int batch_cycles) {
+int NdI860::RunBatches(int batches, int batch_cycles) {  // NOLINT(bugprone-easily-swappable-parameters): how many batches, then how long each, as the runner asks
   m_BatchStartEffects = m_Effects;
   if (m_Halted.load(std::memory_order_relaxed)) {
     return 1;

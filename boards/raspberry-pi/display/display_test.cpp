@@ -3,12 +3,16 @@
 //
 // Tests of the filter kernels both direct display drivers give the HVS
 // (scaler_kernels.hpp), against the words the HVS has always been given and the
-// shape each kernel must have, and of the order both try the HDMI ports in
-// (port_choice.hpp).
+// shape each kernel must have, of the order both try the HDMI ports in
+// (port_choice.hpp), and of how both split the HVS's memories between the
+// firmware's lists and the kernel's two outputs (memory_areas.hpp,
+// hvs_region.hpp).
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
 
+#include "boards/raspberry-pi/display/hvs_region.hpp"
+#include "boards/raspberry-pi/display/memory_areas.hpp"
 #include "boards/raspberry-pi/display/port_choice.hpp"
 #include "boards/raspberry-pi/display/scaler_kernels.hpp"
 #include "core/testing/check.hpp"
@@ -148,10 +152,79 @@ void TestTakePort() {
   Check(!run(2U, {true, true}, {true, true}) && count == 0, name, "a port that doesn't exist: none");
 }
 
+// The firmware's allocations in one of the HVS's memories, and a free
+// stretch found clear of them.
+void TestMemoryAreas() {
+  const char *name = "memory areas";
+  kms::MemoryAreas memory(1024);
+  Check(memory.FindFree(36) == 988U, name, "nothing used: the top");
+  memory.Add({.base = 900, .size = 124});
+  Check(memory.FindFree(36) == 864U, name, "the top used: just below it");
+  Check(!memory.Overlaps({.base = 864, .size = 36}) && memory.Overlaps({.base = 864, .size = 37}), name,
+        "touching is not overlapping");
+  memory.Add({.base = 0, .size = 864});
+  Check(memory.FindFree(36) == 864U && !memory.FindFree(37), name, "only the gap between them, if it fits");
+  memory.Clear();
+  for (unsigned area = 0; area < 9; area++) {
+    memory.Add({.base = 100 * area, .size = 50});
+  }
+  Check(memory.Overlaps({.base = 700, .size = 1}) && !memory.Overlaps({.base = 800, .size = 1}), name,
+        "past eight areas none are noted");
+  Check(!kms::MemoryAreas(16).FindFree(17), name, "nothing larger than the memory");
+  kms::MemoryAreas middle(1024);
+  middle.Add({.base = 500, .size = 100});
+  Check(middle.FindFree(36) == 988U, name, "of two free stretches, the higher");
+}
+
+// What the other output's plane takes is kept clear of, as the firmware's
+// allocations are.
+void TestAreasTakenByTheOtherOutput() {
+  const char *name = "memory beside the other output";
+  kms::MemoryAreas memory(1024);
+  const std::array<kms::Area, 1> other_upm = {{{.base = 988, .size = 36}}};
+  Check(memory.FindFree(36, other_upm) == 952U, name, "the other output's prefetch buffer at the top: just below it");
+  memory.Add({.base = 900, .size = 60});
+  Check(memory.FindFree(36, other_upm) == 864U, name, "below both the firmware's and the other output's");
+  const std::array<kms::Area, 3> nothing_left = {
+      {{.base = 0, .size = 864}, {.base = 864, .size = 36}, {.base = 960, .size = 64}}};
+  Check(!memory.FindFree(36, nothing_left), name, "no room left between them");
+  const std::array<kms::Area, 1> empty = {{{.base = 500, .size = 0}}};
+  Check(memory.FindFree(36, empty) == 988U, name, "an area of no size takes nothing");
+
+  Check(kms::HighestFreeHandle(0) == 31U, name, "no handle used: the highest");
+  Check(kms::HighestFreeHandle(0xC0000000U) == 29U, name, "the two highest used: the next");
+  Check(!kms::HighestFreeHandle(0xFFFFFFFFU), name, "every handle used: none");
+}
+
+// Where each output's list region goes: clear of the lists on every enabled
+// channel and of the other output's region, so two outputs never share one.
+void TestRegionBase() {
+  const char *name = "list region";
+  constexpr unsigned kWords = kms::ListRegion::kWords;
+  kms::MemoryAreas lists(kms::hvs::DlistWords);
+  Check(kms::ListRegion::FindBase(lists, {}) == 3072U, name, "nothing in the way: the first base");
+  const kms::Area console = kms::ListRegion(3072).Words();
+  Check(console.base == 3072 && console.size == kWords, name, "a region's words from its base");
+  Check(kms::ListRegion::FindBase(lists, console) == 2048U, name,
+        "the console's region at the first base: the second output's at the next");
+  lists.Add({.base = 2000, .size = 100});
+  Check(kms::ListRegion::FindBase(lists, console) == 1024U, name,
+        "the other channel's firmware list at the next: past it too");
+  lists.Add({.base = 1000, .size = 100});
+  Check(!kms::ListRegion::FindBase(lists, console), name, "none clear of both: not taken over");
+  kms::MemoryAreas touching(kms::hvs::DlistWords);
+  touching.Add({.base = 0, .size = 3072});
+  Check(kms::ListRegion::FindBase(touching, {.base = 3072 + kWords, .size = kWords}) == 3072U, name,
+        "a list and a region that only touch it leave it free");
+}
+
 }  // namespace
 
 int main() {
   TestKernels();
   TestTakePort();
+  TestMemoryAreas();
+  TestAreasTakenByTheOtherOutput();
+  TestRegionBase();
   return prvsly::test::Finish();
 }

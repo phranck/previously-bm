@@ -1,20 +1,21 @@
 /**
  * @file memory_areas.hpp
- * @brief Stretches of one of the BCM2712 HVS's memories that the
- *        firmware's lists use, and a free stretch clear of them.
+ * @brief Stretches of one of the HVS's memories that the firmware's lists
+ *        use, and a free stretch clear of them.
  *
- * The memories are display list words, prefetch units and line buffer
- * blocks; the kernel's own plane takes what the firmware's lists leave, and,
- * with a picture on each HDMI output, what the other output's plane leaves.
- * The Pi 5's `Hvs` keeps one of each (`hvs_output.hpp`).
+ * The memories are display list words, line buffer memory and, on the
+ * BCM2712, prefetch units. The kernel's own plane takes what the firmware's
+ * lists leave, and, with a picture on each HDMI output, what the other
+ * output's plane leaves. Both boards' `Hvs` use it (`pi4/hvs_output.hpp`,
+ * `pi5/hvs_output.hpp`).
  *
- * Pure computation, the host tests (`scripts/build/host_tests.mk`) cover it.
+ * Pure computation, the host tests (`display_test.cpp`) cover it.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
-#ifndef PRVSLY_BOARDS_RASPBERRY_PI_DISPLAY_PI5_MEMORY_AREAS_HPP_
-#define PRVSLY_BOARDS_RASPBERRY_PI_DISPLAY_PI5_MEMORY_AREAS_HPP_
+#ifndef PRVSLY_BOARDS_RASPBERRY_PI_DISPLAY_MEMORY_AREAS_HPP_
+#define PRVSLY_BOARDS_RASPBERRY_PI_DISPLAY_MEMORY_AREAS_HPP_
 
 #include <array>
 #include <cstddef>
@@ -35,8 +36,9 @@ class MemoryAreas {
 public:
   /**
    * @brief A memory with nothing noted in it.
-   * @param total The memory's units: `4096` list words, `1024` prefetch units
-   *        or `1024` line buffer blocks.
+   * @param total The memory's units: `4096` list words; on the BCM2712
+   *        `1024` prefetch units or `1024` line buffer blocks, on the BCM2711
+   *        `61440` line buffer words.
    */
   explicit MemoryAreas(unsigned total) : m_nTotal(total) {}
 
@@ -70,7 +72,7 @@ public:
    *
    * @param size The stretch's units.
    * @param taken Areas kept clear of as well, beside those noted: what the
-   *        other HDMI output's plane uses (`Hvs::KernelUse()`); none by
+   *        other HDMI output's plane uses (`PairedHvs::Paired()`); none by
    *        default. An area of size `0` takes nothing.
    * @return Its first unit, or `std::nullopt` if there is no room, and the
    *         plane then isn't shown.
@@ -124,4 +126,4 @@ inline constexpr unsigned kHandleMaskHandles = 32;
 
 }  // namespace kms
 
-#endif  // PRVSLY_BOARDS_RASPBERRY_PI_DISPLAY_PI5_MEMORY_AREAS_HPP_
+#endif  // PRVSLY_BOARDS_RASPBERRY_PI_DISPLAY_MEMORY_AREAS_HPP_

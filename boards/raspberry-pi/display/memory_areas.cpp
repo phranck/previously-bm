@@ -5,7 +5,7 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
-#include "boards/raspberry-pi/display/pi5/memory_areas.hpp"
+#include "boards/raspberry-pi/display/memory_areas.hpp"
 
 #include <cstdint>
 #include <optional>

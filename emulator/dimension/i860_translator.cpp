@@ -1168,7 +1168,7 @@ std::size_t I860Translator::NoteOf(std::uint32_t vaddr) const {
   return note;
 }
 
-void I860Translator::Note(std::uint32_t vaddr, std::uint64_t pair) {
+void I860Translator::Note(std::uint32_t vaddr, std::uint64_t pair) {  // NOLINT(bugprone-easily-swappable-parameters): the address, then its pair, as `Refilled()` takes them.
   const std::size_t index = NdI860::InstructionCacheIndex(vaddr);
   std::size_t note = NoteOf(vaddr);
   if (note == kCheckedAddresses) {

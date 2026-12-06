@@ -28,8 +28,10 @@
 
 namespace prvsly::dimension {
 
-/// The bytes of code memory a `CodeMemory` holds: `256 KiB`, room for some hundreds of the translator's blocks.
-inline constexpr std::size_t kCodeMemoryBytes = std::size_t{256} * 1024U;
+/// The bytes of code memory a `CodeMemory` holds: `4 MiB`, which the blocks of a NeXTSTEP start, a window dragged and
+/// Boink fill in about three minutes on next500, so a full memory drops every block only that often. The kernel image
+/// holds it, which leaves it far below the 48 MB `configure` allows (`prvsly_kernel_max_mb`).
+inline constexpr std::size_t kCodeMemoryBytes = std::size_t{4096} * 1024U;
 
 /** @brief Memory for code written at run time, which the calling thread either writes or runs. */
 class CodeMemory {

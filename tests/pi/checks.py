@@ -692,10 +692,6 @@ MOUSE_PAUSE_SECONDS = 0.03
 HOME_DISTANCE = 2400
 # The mouse's units one request moves the pointer by on its way there: `50`.
 HOME_STEP = 50
-# How many rows above the bottom edge of NeXTSTEP's screen pointer_tip() finds the pointer in its bottom left corner
-# (home_on_workspace()): `2`, as only its pixels on the two last rows show, measured on next5 with its NeXTdimension
-# running (2026-12-06) on rows 830 and 831 of 832.
-HOME_TIP_ABOVE_BOTTOM = 2
 # The mouse's buttons: none held, and the left one held (bit 0, testloop.mouse()).
 NO_BUTTON = 0
 LEFT_BUTTON = 1
@@ -2291,22 +2287,20 @@ def move(host, dx, dy, buttons=NO_BUTTON, step=MOUSE_STEP, pause=pause_between_m
 
 
 def home_on_workspace(host):
-    """Takes HOST's pointer into the bottom left corner of the NeXTSTEP screen testloop.screenshot() shows: by
-    HOME_DISTANCE right and down, then by HOME_DISTANCE left.
+    """Takes HOST's pointer into the top left corner of the NeXTSTEP screen testloop.screenshot() shows: by
+    HOME_DISTANCE right and down, by HOME_DISTANCE up, and by HOME_DISTANCE left.
 
     NeXTSTEP keeps the pointer on its displays. With a NeXTdimension running, the cube's own display stands above the
     one testloop.screenshot() shows, which lies below it and further right (next5, 2026-12-06), so the top left corner
-    of all displays is the cube's, and the bottom right corner the NeXTdimension's, whose bottom row the pointer then
-    follows to its left end. Without a NeXTdimension both moves stay on the one display."""
+    of all displays is the cube's. The bottom right corner of all of them is the NeXTdimension's, nothing stands above
+    its right end, and its top row leads left to its top left corner. From there pointer_to()'s first move goes right
+    and down, and one that goes too far stops at the NeXTdimension display's right or bottom edge. A move up from its
+    bottom left corner that goes too far ends on the cube's display: 1367 units up toward the Workspace's File item
+    went 854 pixels on next5 (2026-12-06), past the 830 there were. Without a NeXTdimension the moves stay on the one
+    display."""
     move(host, HOME_DISTANCE, HOME_DISTANCE, step=HOME_STEP)
+    move(host, 0, -HOME_DISTANCE, step=HOME_STEP)
     move(host, -HOME_DISTANCE, 0, step=HOME_STEP)
-
-
-def workspace_home_tip(ppm):
-    """Where pointer_tip() finds the pointer in the screenshot PPM of NeXTSTEP's screen once home_on_workspace() took
-    it into the bottom left corner, as (x, y): column 0, HOME_TIP_ABOVE_BOTTOM rows above the bottom edge."""
-    _, height, _ = screens.picture(ppm)
-    return 0, height - HOME_TIP_ABOVE_BOTTOM
 
 
 def pointer_moved(before, after, old_tip, folder):
@@ -2321,7 +2315,7 @@ def pointer_moved(before, after, old_tip, folder):
 
 
 def grab_title_bar(host, folder):
-    """Takes HOST's pointer from the bottom left corner of NeXTSTEP's screen (home_on_workspace()) to the File Viewer's
+    """Takes HOST's pointer from the top left corner of NeXTSTEP's screen (home_on_workspace()) to the File Viewer's
     title bar (pointer_to()). Returns the screenshot with the pointer there, the bar (left, top, width) and the
     pointer's tip. Raises CheckFailed where there is no title bar or the pointer does not get there."""
     home_on_workspace(host)
@@ -2329,23 +2323,21 @@ def grab_title_bar(host, folder):
     bar = title_bar(home)
     if bar is None:
         raise CheckFailed("no title bar on the screen: a File Viewer has to be open on the Workspace")
-    after, tip, _ = pointer_to(host, home, pointer_target(bar), folder, home_tip=workspace_home_tip(home))
+    after, tip, _ = pointer_to(host, home, pointer_target(bar), folder)
     return after, bar, tip
 
 
-def pointer_to(host, home, target, folder, slack=POINTER_SLACK, first_scale=(FIRST_POINTER_SCALE, FIRST_POINTER_SCALE),
-               home_tip=(0, 0)):
-    """Takes HOST's pointer from HOME_TIP, (x, y), where its tip is in the screenshot HOME, to TARGET, (x, y), in up to
+def pointer_to(host, home, target, folder, slack=POINTER_SLACK, first_scale=(FIRST_POINTER_SCALE, FIRST_POINTER_SCALE)):
+    """Takes HOST's pointer from the top left corner, where it is in the screenshot HOME, to TARGET, (x, y), in up to
     POINTER_MOVES moves, each by the pixels still to go over the pixels a mouse unit moved it so far, which start at
-    FIRST_SCALE, (across, down). HOME_TIP is the top left corner, (0, 0), by default, where the F12 menu's picture keeps
-    its pointer (open_menu_with_pointer_home()); on NeXTSTEP's screen it is workspace_home_tip(). Returns the screenshot
-    with the pointer there, its tip, and the pixels a unit moved it, as (across, down). Raises CheckFailed where the
-    pointer does not move or does not get within SLACK of TARGET (near()), POINTER_SLACK by default.
+    FIRST_SCALE, (across, down). Returns the screenshot with the pointer there, its tip, and the pixels a unit moved it, as
+    (across, down). Raises CheckFailed where the pointer does not move or does not get within SLACK of TARGET (near()),
+    POINTER_SLACK by default.
 
     Each move's screenshot is compared with HOME, never with the one before the move: the box of the pointer's old tip
     is left out of a comparison, and a pointer that moved by little lies wholly inside it, so only its outline over a
     black title bar would show, and nothing outside the box. The differences are files in FOLDER."""
-    tip = home_tip
+    home_tip = tip = (0, 0)
     scale = list(first_scale)
     for _ in range(POINTER_MOVES):
         asked = [round((target[axis] - tip[axis]) / scale[axis]) for axis in (0, 1)]
@@ -3484,12 +3476,11 @@ def check_load(host):
 
 def click_on_workspace(host, target, folder):
     """Clicks HOST's left button with the pointer at TARGET, (x, y) on NeXTSTEP's screen: the pointer taken into the
-    bottom left corner (home_on_workspace()), the screen left to settle (settled_screenshot()), as a click before may
-    still be drawing and a change of its own would pass for the pointer, and the pointer taken from there to TARGET
+    top left corner (home_on_workspace()), the screen left to settle (settled_screenshot()), as a click before may still
+    be drawing and a change of its own would pass for the pointer, and the pointer taken from there to TARGET
     (pointer_to()). The pictures are files in FOLDER."""
     home_on_workspace(host)
-    home = settled_screenshot(host, folder)
-    pointer_to(host, home, target, folder, home_tip=workspace_home_tip(home))
+    pointer_to(host, settled_screenshot(host, folder), target, folder)
     click(host)
 
 
@@ -3550,8 +3541,7 @@ def file_menu_shown(ppm):
 
 def close_file_menu(host, folder):
     """Closes the Workspace's File submenu on HOST with a click on its item where the settled screen shows it
-    (file_menu_shown()), and leaves the screen as it is where it does not. The pointer is taken out of the way into the
-    bottom left corner first (home_on_workspace()). The pictures are files in FOLDER."""
+    (file_menu_shown()), and leaves the screen as it is where it does not. The pictures are files in FOLDER."""
     home_on_workspace(host)
     if file_menu_shown(settled_screenshot(host, folder)):
         click_on_workspace(host, WORKSPACE_FILE_ITEM, folder)

@@ -152,8 +152,8 @@ public:
   /**
    * @brief Whether a second screen may show a picture on the other HDMI
    *        output beside this one's (`kms::Display::CanShowSecond()`).
-   * @return `true` on a Pi 5 whose pictures go in memory, once attached;
-   *         `false` otherwise.
+   * @return `true` on a Pi 4, and on a Pi 5 whose pictures go in memory once
+   *         attached; `false` otherwise.
    */
   [[nodiscard]] bool CanShowSecond() const { return m_Display.CanShowSecond(); }
 

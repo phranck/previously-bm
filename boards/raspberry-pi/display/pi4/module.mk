@@ -7,4 +7,4 @@ boards/raspberry-pi/display/pi4.depends := boards/raspberry-pi/display core/bits
 boards/raspberry-pi/display/pi4.test_depends := core/testing
 boards/raspberry-pi/display/pi4.raspi := 4
 boards/raspberry-pi/display/pi4.tests := boards/raspberry-pi/display/pi4/pi4_display_test
-boards/raspberry-pi/display/pi4/pi4_display_test.sources := boards/raspberry-pi/display/pi4/pi4_display_test.cpp boards/raspberry-pi/display/pi4/list_entry.cpp boards/raspberry-pi/display/pi4/phy_settings.cpp boards/raspberry-pi/display/ppf.cpp core/hdmi/edid.cpp core/hdmi/video_modes.cpp
+boards/raspberry-pi/display/pi4/pi4_display_test.sources := boards/raspberry-pi/display/pi4/pi4_display_test.cpp boards/raspberry-pi/display/memory_areas.cpp boards/raspberry-pi/display/pi4/list_entry.cpp boards/raspberry-pi/display/pi4/phy_settings.cpp boards/raspberry-pi/display/ppf.cpp core/hdmi/edid.cpp core/hdmi/video_modes.cpp

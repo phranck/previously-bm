@@ -2,7 +2,8 @@
 // pi4_display_test.cpp
 //
 // Tests of the Pi 4 direct display driver's parts that are pure
-// calculation: its display list entries (list_entry.hpp) and its HDMI PHY's
+// calculation: its display list entries and where their line buffers go
+// beside the other HDMI output's (list_entry.hpp), its HDMI PHY's
 // settings and lanes (phy_settings.hpp), and its register addresses worked out at
 // run time (regs.hpp), against the values they must produce. The register
 // writes themselves need a Pi 4.
@@ -98,6 +99,22 @@ void TestDlist() {
   Check(!BuildList(shrink, {}), "pi4 shrink entry", "refused");
 }
 
+// Where each output's plane puts its line buffer: in the kernel's part of
+// line buffer memory, from word 32768 to 61440, clear of the other output's.
+void TestLbmSplit() {
+  const char *name = "pi4 line buffer split";
+  // The NeXT's 1120 pixels scaled down the screen: 4480 words.
+  constexpr unsigned kWords = 4480;
+  Check(kms::PlaneLbmBase(kWords, {}) == 56960U, name, "one output: the top of line buffer memory");
+  const kms::Area console = {.base = 56960, .size = kWords};
+  Check(kms::PlaneLbmBase(kWords, console) == 52480U, name, "beside the console's plane: just below it");
+  Check(kms::PlaneLbmBase(28672 - kWords, console) == 32768U, name, "the rest of the kernel's part, down to 32768");
+  Check(!kms::PlaneLbmBase(28672 - kWords + 64, console), name, "more than is left beside the console's: none");
+  Check(!kms::PlaneLbmBase(28672 + 64, {}), name, "never into the firmware's part below 32768");
+  const kms::Area low = {.base = 32768, .size = kWords};
+  Check(kms::PlaneLbmBase(kWords, low) == 56960U, name, "the other output's plane lower down: the top");
+}
+
 void TestPhy() {
   std::optional<kms::PhySettings> phy = kms::ComputePhy(148500000);
   Check(phy && phy->vco_divider == 3 && phy->vco_hz == 4455000000ULL && !phy->vco_high, "phy 148.5",
@@ -156,6 +173,7 @@ void TestRegisters() {
 
 int main() {
   TestDlist();
+  TestLbmSplit();
   TestPhy();
   TestPhyLanes();
   TestRegisters();

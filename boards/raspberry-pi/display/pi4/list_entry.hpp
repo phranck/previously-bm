@@ -15,6 +15,7 @@
 #define PRVSLY_BOARDS_RASPBERRY_PI_DISPLAY_PI4_LIST_ENTRY_HPP_
 
 #include "boards/raspberry-pi/display/display_list.hpp"
+#include "boards/raspberry-pi/display/memory_areas.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -40,6 +41,22 @@ using PlaneMemory = ScalingMemory;
  *         to a multiple of `64` words; `0` without vertical scaling.
  */
 unsigned LbmWords(const Plane &plane);
+
+/**
+ * @brief Where a plane's line buffer goes in line buffer memory.
+ *
+ * The kernel's planes take the words from `32768` on (`kKernelLbmBase` in
+ * `list_entry.cpp`), the firmware's those below. Within them a plane takes
+ * the highest stretch clear of the other HDMI output's plane, so with a
+ * picture on each output the two line buffers never overlap.
+ *
+ * @param words The plane's words, more than `0` (`LbmWords()`).
+ * @param other The other output's plane's line buffer; of size `0` while
+ *        there is none (`Hvs::Show()`).
+ * @return Its first word; `std::nullopt` if there is no room, and the plane
+ *         then isn't shown.
+ */
+std::optional<unsigned> PlaneLbmBase(unsigned words, const Area &other);
 
 /**
  * @brief A list showing one plane.

@@ -83,7 +83,11 @@ def wanted(folder, system, release):
 def listing(folder, official, date, release=version.RELEASE):
     """The list for the images in the folder FOLDER of the release RELEASE, dated DATE (YYYY-MM-DD): the boards of
     OFFICIAL and, for every system in known_systems.systems()'s order, an entry for each of BOARD_TAGS, each with
-    that board's picture from OFFICIAL as its icon."""
+    that board's picture from OFFICIAL as its icon. The Imager has no field that makes an entry the default: it lists
+    the entries for the chosen board in the list's order and marks the first as "(Recommended)"
+    (OSListModel::markRecommendedIn() in src/oslistmodel.cpp of rpi-imager v2.0.12), so the default system, which
+    known_systems.systems() gives first, is the recommended one on every board. Its sorting by architecture keeps that
+    order, since no entry names an architecture (applyArchitectureSorting() in src/oslistparser.cpp)."""
     devices = boards(official)
     icons = {tag: device.get("icon", "") for device in devices for tag in device.get("tags", ())}
     entries = []

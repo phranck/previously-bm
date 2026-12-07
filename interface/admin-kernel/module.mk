@@ -1,7 +1,7 @@
-# interface/admin-kernel: A new kernel put on the card through the admin: the route that takes it as the body of one request, the upload that hands it to the card, and the order in which it takes the old kernel's place; and config.txt's arm_boost line, with the boards it raises to 1800 MHz.
+# interface/admin-kernel: A new kernel put on the card through the admin: the route that takes it as the body of one request, the upload that hands it to the card, and the order in which it takes the old kernel's place; config.txt's arm_boost line, with the boards it raises to 1800 MHz; and the public key a release's signature is checked with.
 
 MODULES += interface/admin-kernel
-interface/admin-kernel.interface := interface/admin-kernel/arm_boost.hpp interface/admin-kernel/kernel_place.hpp interface/admin-kernel/prefix_switch.hpp interface/admin-kernel/kernel_routes.hpp interface/admin-kernel/kernel_store.hpp interface/admin-kernel/kernel_upload.hpp interface/admin-kernel/memory_config_files.hpp interface/admin-kernel/memory_kernel_store.hpp
+interface/admin-kernel.interface := interface/admin-kernel/arm_boost.hpp interface/admin-kernel/kernel_place.hpp interface/admin-kernel/prefix_switch.hpp interface/admin-kernel/kernel_routes.hpp interface/admin-kernel/kernel_store.hpp interface/admin-kernel/kernel_upload.hpp interface/admin-kernel/memory_config_files.hpp interface/admin-kernel/memory_kernel_store.hpp interface/admin-kernel/release_key.hpp
 interface/admin-kernel.sources := interface/admin-kernel/arm_boost.cpp interface/admin-kernel/kernel_place.cpp interface/admin-kernel/prefix_switch.cpp interface/admin-kernel/kernel_routes.cpp interface/admin-kernel/kernel_upload.cpp
 interface/admin-kernel.depends := interface/admin-crypto interface/admin-frame interface/admin-http
 interface/admin-kernel.test_depends := core/testing

@@ -42,7 +42,8 @@ jobs:
         # besides bash and GNU getopt, which circle-stdlib's configure asks
         # of a Mac (docs/building-and-testing.md): clang-tidy from llvm and
         # ctcache for tidy.sh, Doxygen for docs.sh, ruff for lint.sh,
-        # Subversion for scripts/build/fetch_previous_test.py, and ccache.
+        # Subversion for scripts/build/fetch_previous_test.py, mtools for
+        # scripts/build/card_image_test.py, and ccache.
         # boards: the Pis whose circle-stdlib it builds.
         include:
           - name: check-pi4
@@ -59,7 +60,7 @@ jobs:
             boards: ""
           - name: test
             targets: test
-            tools: subversion ccache
+            tools: subversion mtools ccache
             boards: ""
           - name: card
             targets: card-files

@@ -26,6 +26,12 @@ kms: EDID timing 1280x720 at 60.00 Hz (74250 kHz, VIC 4)
 kms: Video mode 1920x1080 at 60.00 Hz (148500 kHz, VIC 16)
 ```
 
+Where the driver can take over neither port, the warning names what stopped it for each port it tried:
+
+```text
+kms: Neither HDMI port is fed by the HVS (HDMI0: its HVS channel is stopped, HDMI1: its pixel valve is stopped); using the firmware's framebuffer
+```
+
 A display plugged in after the Pi has started, into either port, shows the picture a second later with `kms` and `hvs`. The log says `HDMI1: a display came` (or `HDMI0`), and `kms` then sets the display's mode as *Resolution* asks. This works because the card's `config.txt` has `hdmi_force_hotplug` for both ports, so the firmware runs both of them as if a display were plugged in. With `firmware` the picture stays on the port it started on.
 
 A NeXTcube with its NeXTdimension switched on has two displays, the board's and the cube's own. With a display on each HDMI port, the Pi 4 shows the board's picture, with the F12 menu, on one and the cube's own display on the other, and the log says `video: Second display on HDMI1` (or `HDMI0`). The picture with the F12 menu stays on the display that shows it when the other display is plugged in, and the cube's display takes the other port. With one display plugged in, that display shows the board's picture on either port. The cube's display shows NeXTSTEP's grey until you switch it on in NeXTSTEP's Preferences, as [guide.md](guide.md) says under the NeXTdimension. Every other NeXT has one display, and a display on the other port then shows "This NeXT has one display." and "Please use the other HDMI port." The second display needs `kms` or `hvs`, so with `firmware` the Pi 4 shows the NeXT's picture alone. The two pictures share the HVS: each takes its own part of display list memory and of line buffer memory (`kms::PairedHvs` in `boards/raspberry-pi/display/paired_hvs.hpp`).

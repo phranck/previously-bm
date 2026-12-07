@@ -244,6 +244,17 @@ void TestRefusals() {
         name, "a port and the HVS, the port first");
   Check(written({.hvs = kms::Refusal::kHvsStopped, .ports = {}}) == "fed (the HVS is stopped)", name,
         "the HVS alone");
+
+  // Every refusal has words of its own, so the log tells each check apart.
+  constexpr auto kLast = static_cast<unsigned>(kms::Refusal::kNoPrefetchHandle);
+  bool distinct = true;
+  for (unsigned first = 0; first <= kLast; first++) {
+    for (unsigned second = first + 1; second <= kLast; second++) {
+      distinct = distinct && kms::RefusalText(static_cast<kms::Refusal>(first)) !=
+                                 kms::RefusalText(static_cast<kms::Refusal>(second));
+    }
+  }
+  Check(distinct, name, "each refusal's words differ from every other's");
 }
 
 }  // namespace

@@ -32,6 +32,7 @@
 #include "boards/desktop/picture/sim_picture.hpp"
 #include "core/memory/heap_array.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -55,9 +56,10 @@ inline constexpr std::string_view kSoundRateField = "X-Sound-Rate";
 inline constexpr int kRequestMilliseconds = 200;
 
 /// How long a send may make no progress, in milliseconds: `200`, the same
-/// deadline the live protocol gives a request's arrival. The limit restarts
-/// after bytes are sent, so an active large response is not cut off; only a
-/// connection that stops accepting bytes is closed.
+/// deadline the live protocol gives a request's arrival, and the default of
+/// `LiveServer`'s `send_wait`. The limit restarts after bytes are sent, so an
+/// active large response is not cut off; only a connection that stops
+/// accepting bytes is closed.
 inline constexpr int kLiveSendMilliseconds = 200;
 
 /// The connections answered at most each `LiveServer::Poll()`: `16`, also
@@ -83,9 +85,15 @@ public:
    *        the simulator's is not. The simulator passes `live_page.html`'s
    *        path in the tree (`kLivePageFile` in `simulator.cpp`); `/` is
    *        answered `404` while the file cannot be opened.
+   * @param send_wait How long a connection may take no byte of its answer
+   *        before the server closes it: `kLiveSendMilliseconds` by default, as
+   *        the simulator has it, or any positive time. A test whose reader
+   *        pauses on purpose gives a time no scheduling delay reaches, so the
+   *        test does not race this deadline.
    */
-  LiveServer(SimInput &input, const SimPicture &picture, std::string_view page_path)
-      : m_pInput(&input), m_pPicture(&picture), m_PagePath(page_path) {}
+  LiveServer(SimInput &input, const SimPicture &picture, std::string_view page_path,
+             std::chrono::milliseconds send_wait = std::chrono::milliseconds{kLiveSendMilliseconds})
+      : m_pInput(&input), m_pPicture(&picture), m_PagePath(page_path), m_SendWait(send_wait) {}
   LiveServer(const LiveServer &) = delete;
   LiveServer &operator=(const LiveServer &) = delete;
   LiveServer(LiveServer &&) = delete;
@@ -195,6 +203,9 @@ private:
   SimInput *m_pInput;            ///< Takes the page's keys and mouse; never null.
   const SimPicture *m_pPicture;  ///< Gives the page's frames; never null.
   std::string m_PagePath;        ///< The page's file, as the constructor names it; no default.
+  /// How long a connection may take no byte of its answer, as the constructor
+  /// names it; `kLiveSendMilliseconds` by default.
+  std::chrono::milliseconds m_SendWait{kLiveSendMilliseconds};
   int m_nListener = kNoSocket;   ///< The listening socket; `kNoSocket` before `Listen()`.
   std::uint16_t m_nPort = 0;     ///< The port it listens on; `0` before `Listen()`.
   unsigned m_nSoundRate = 0;     ///< The sound's rate in Hz; `0` before `SetSoundRate()`.

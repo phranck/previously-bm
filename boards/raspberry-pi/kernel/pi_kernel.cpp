@@ -47,6 +47,7 @@
 #endif
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -67,11 +68,21 @@ constexpr unsigned kSerialBaud = 115200;
 /// The IPI that wakes core 0 for a call from core 1. The profiler uses `IPI_USER`.
 constexpr unsigned kCore0CallIpi = IPI_USER + 1;
 /// The serial port on GPIO14/15, as on every board: Circle's device number
-/// `0`, which the Pi 5's kernel asks for. Circle's default on the Pi 5 is
-/// the 3-pin debug connector, which the Pi 500 lacks (Circle,
-/// `include/circle/serial.h`, `SERIAL_DEVICE_DEFAULT`). The Pi 4's kernel
-/// takes Circle's default.
+/// `0`, which is Circle's default on the Pi 4. Circle's default on the Pi 5
+/// is the 3-pin debug connector, which the Pi 500 lacks (Circle,
+/// `include/circle/serial.h`, `SERIAL_DEVICE_DEFAULT`).
 constexpr unsigned kSerialGpio14 = 0;
+/// The serial port takes its interrupt, not the FIQ, for its transmit
+/// buffer: `FALSE`. Circle's Pi 5 driver takes the IRQ whatever it is told.
+constexpr boolean kSerialUsesFiq = FALSE;
+/// The longest `Kernel::DrainSerial()` waits for the serial port to send
+/// what it holds: `500` ms, more than its full transmit buffer of
+/// `SERIAL_BUF_SIZE`, 2048 bytes, takes at 115200 baud, about 180 ms.
+constexpr std::chrono::milliseconds kSerialDrainLimit{500};
+/// What `Kernel::DrainSerial()` hands the serial port to have it move its
+/// buffer on: a byte it is given none of, since Circle's `Write()` needs a
+/// buffer even for no bytes.
+constexpr char kNoSerialBytes = '\0';
 /// The settings file on the card, which the menu writes and which wins over
 /// `cmdline.txt`: `"/previously.cfg"`, `PRVSLY_SETTINGS_FILE` in the card's
 /// root. `StartCard()` loads it, and its saves go there.
@@ -111,9 +122,6 @@ constexpr std::string_view kUsbDriveFileSystemStep = "the USB drive's file syste
 /// The logger's text is copied to a new log file in pieces of this size:
 /// `512` bytes, a buffer on the stack, until the logger has none left.
 constexpr std::size_t kLogCopyBytes = 512;
-/// How long the log takes to leave the serial port before the Pi switches
-/// off: `100` ms, about 1150 characters at 115200 baud.
-constexpr unsigned kUartDrainMs = 100;
 /// The firmware's mailbox tag `RPI_FIRMWARE_NOTIFY_REBOOT`, `0x00030048`,
 /// with no data (Linux, `include/soc/bcm2835/raspberrypi-firmware.h`).
 /// `PowerOff()` sends it before the halt, as Linux does.
@@ -264,10 +272,8 @@ void EmulatorCores::Run(unsigned nCore) {
 
 Kernel::Kernel()
     :
-#if RASPPI >= 5
-      m_Serial(nullptr, FALSE, kSerialGpio14),
-#endif
-      m_Log(&m_Serial),
+      // The interrupt system is constructed before the serial port, which connects its interrupt as it starts.
+      m_Serial(&m_Interrupt, kSerialUsesFiq, kSerialGpio14), m_Log(&m_Serial),
       m_Timer(&m_Interrupt),
       m_Logger(m_KernelOptions.GetLogLevel(), &m_Timer),
       m_CpuThrottle(CPUSpeedMaximum),
@@ -319,11 +325,26 @@ bool Kernel::Start() {
 }
 
 bool Kernel::StartLog() {
-  if (!m_Serial.Initialize(kSerialBaud) || !m_Interrupt.Initialize() || !m_Logger.Initialize(&m_Log)) {
+  // The serial port connects its interrupt as it starts, so the interrupt system starts first.
+  if (!m_Interrupt.Initialize() || !m_Serial.Initialize(kSerialBaud)) {
+    return false;
+  }
+  // The log device writes each line end itself (serial_text::kLineEnd), so the count the port answers names exactly
+  // the bytes it took.
+  m_Serial.SetOptions(m_Serial.GetOptions() & ~static_cast<unsigned>(SERIAL_OPTION_ONLCR));
+  if (!m_Logger.Initialize(&m_Log)) {
     return false;
   }
   m_Logger.RegisterPanicHandler(PanicHandler);
   return true;
+}
+
+void Kernel::DrainSerial() {
+  const ClockTicks start = ClockNow();
+  while (m_Serial.IsTransmitting() && ClockNow() - start < kSerialDrainLimit) {
+    // A write of no bytes moves the buffer on into the port while it has room, also where interrupts are masked.
+    static_cast<void>(m_Serial.Write(&kNoSerialBytes, 0));
+  }
 }
 
 bool Kernel::StartUsb() {
@@ -543,6 +564,7 @@ void Kernel::ReportCore1(const WatchEvent &event) {
 void Kernel::Reboot() {
   LogLine(kKernelLogSource, LogNotice) << "Rebooting";
   m_Log.Close();
+  DrainSerial();
   reboot();
 }
 
@@ -550,7 +572,7 @@ void Kernel::PowerOff() {
   LogLine(kKernelLogSource, LogNotice) << "Powering off";
   m_Log.Close();
   m_Av.Blank();
-  CTimer::SimpleMsDelay(kUartDrainMs);
+  DrainSerial();
   // First tell the firmware, as Linux does before every reboot, halt or
   // power off (drivers/firmware/raspberrypi.c, rpi_firmware_notify_reboot
   // and rpi_firmware_shutdown). Circle's GetTag() needs room for at least
@@ -580,6 +602,7 @@ void Kernel::PanicHandler() {
     // Core 3 may be halted already, so the log's card calls run where the panic is.
     kernel->m_bCardCoreOpen.store(false, std::memory_order_release);
     kernel->m_Log.FlushAfterPanic();
+    kernel->DrainSerial();
   }
 }
 

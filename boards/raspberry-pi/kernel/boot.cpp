@@ -16,7 +16,8 @@
  *
  * A start that fails writes its log, with the line that says which step
  * failed, to the card before the cores halt (`FlushStartupLog()`), since
- * the start writes the log out only between its steps.
+ * the start writes the log out only between its steps, and lets the serial
+ * port send what it holds (`prvsly::Kernel::DrainSerial()`).
  *
  * @return Nothing once the kernel runs; `EXIT_HALT` if the start failed,
  *         after halting the cores.
@@ -26,6 +27,7 @@ int main() {
   static prvsly::Kernel kernel;
   if (!kernel.Start()) {
     FlushStartupLog();
+    kernel.DrainSerial();
     halt();
     return EXIT_HALT;
   }

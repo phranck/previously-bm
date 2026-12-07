@@ -4,8 +4,10 @@
  *        log file, never both.
  *
  * The user chooses one by `enable_logging` (`docs/guide.md`, Logging). The
- * serial port is polled and busy-waits on the core that writes, so a log
- * that goes to the file keeps away from it (#623).
+ * serial port sends about 11 bytes a millisecond, and a line that finds its
+ * transmit buffer full waits on the core that writes it
+ * (`serial_text::SendWhole()`), so a log that goes to the file keeps away
+ * from it (#623).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

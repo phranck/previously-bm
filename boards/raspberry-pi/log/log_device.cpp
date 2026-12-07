@@ -40,6 +40,9 @@ namespace {
 /// 734 ms, and short enough that a Pi whose holder hangs still halts soon.
 constexpr std::chrono::seconds kPanicTurnWait{2};
 
+// Interrupts and every core read the destination, so it must never take a lock.
+static_assert(std::atomic<LogDestination>::is_always_lock_free);
+
 /** @brief Holds a spin lock while it lives. */
 class SpinLockHeld {
 public:
@@ -78,23 +81,20 @@ std::atomic<std::uint32_t> &HoldMs() {
 
 }  // namespace
 
-bool LogDevice::SetDestination(int destination) {
-  if (destination != PRVSLY_LOG_OFF && destination != PRVSLY_LOG_UART && destination != PRVSLY_LOG_FILE) {
-    return false;
-  }
+bool LogDevice::SetDestination(LogDestination destination) {
   const Turn turn = Turn::Take(m_FileTurn);
   if (destination == GetDestination()) {
     return true;
   }
   // Queueing stops before the queue is written out.
-  if (destination != PRVSLY_LOG_FILE) {
+  if (destination != LogDestination::File) {
     m_Destination.store(destination, std::memory_order_release);
     CloseFile();
     return true;
   }
   CloseFile();
   if (!OpenFile()) {
-    m_Destination.store(PRVSLY_LOG_OFF, std::memory_order_release);
+    m_Destination.store(LogDestination::Off, std::memory_order_release);
     TextLine message;
     message << "Cannot open " << kLogFilePath << "\n";
     const std::string_view text = message.View();
@@ -102,7 +102,7 @@ bool LogDevice::SetDestination(int destination) {
     return false;
   }
   m_LastSync.store(ClockNow(), std::memory_order_relaxed);
-  m_Destination.store(PRVSLY_LOG_FILE, std::memory_order_release);
+  m_Destination.store(LogDestination::File, std::memory_order_release);
   return true;
 }
 
@@ -124,7 +124,7 @@ void LogDevice::WriteSerial(std::span<const char> text) {
 }
 
 void LogDevice::WriteFile(std::span<const char> text) {
-  if (GetDestination() != PRVSLY_LOG_FILE) {
+  if (GetDestination() != LogDestination::File) {
     return;
   }
   const SpinLockHeld held(m_QueueLock);
@@ -151,7 +151,7 @@ bool LogDevice::Drain() {
 }
 
 bool LogDevice::HasWork() const {
-  return GetDestination() == PRVSLY_LOG_FILE &&
+  return GetDestination() == LogDestination::File &&
          (QueuePending() || log_sync::DueWhenIdle(m_bUnsynced.load(std::memory_order_relaxed), SinceSync()));
 }
 
@@ -271,7 +271,7 @@ bool LogDevice::WriteDroppedNote(std::size_t dropped) {
 }
 
 void LogDevice::Fail() {
-  m_Destination.store(PRVSLY_LOG_OFF, std::memory_order_release);
+  m_Destination.store(LogDestination::Off, std::memory_order_release);
   // The file already failed; closing it is all that is left to try.
   static_cast<void>(m_File.Close());
 }

@@ -17,6 +17,7 @@
 #include "boards/raspberry-pi/kernel/idle_wait.hpp"
 #include "boards/raspberry-pi/kernel/log_source.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
+#include "boards/raspberry-pi/log/log_destination.hpp"
 #include "boards/raspberry-pi/network/link.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
 #include "boards/raspberry-pi/storage/card_devices.hpp"
@@ -25,7 +26,6 @@
 #include "core/settings/settings.h"
 #include "core/settings/utcp_open.hpp"
 #include "core/text/text_line.hpp"
-#include "host/log.h"
 #include "host/system.h"
 #include "interface/admin-board/live_readings.hpp"
 
@@ -440,11 +440,10 @@ void Kernel::StartFans() {
 bool Kernel::StartConsole() {
   // Until here the log went to the serial port; without the setting it goes
   // nowhere.
-  const std::string_view logging = m_Settings.Text(PRVSLY_SETTING_LOGGING, PRVSLY_SETTING_LOGGING_DEFAULT);
-  if (logging == PRVSLY_LOGGING_FILE) {
-    SetLogDestination(PRVSLY_LOG_FILE);
-  } else if (logging != PRVSLY_LOGGING_UART) {
-    SetLogDestination(PRVSLY_LOG_OFF);
+  const LogDestination destination =
+      LogDestinationFor(m_Settings.Text(PRVSLY_SETTING_LOGGING, PRVSLY_SETTING_LOGGING_DEFAULT));
+  if (destination != LogDestination::Uart) {
+    SetLogDestination(destination);
   }
   if (!m_Console.Initialize()) {
     return StartFailed("stdio");
@@ -606,10 +605,10 @@ void Kernel::PanicHandler() {
   }
 }
 
-bool Kernel::SetLogDestination(int destination) {
+bool Kernel::SetLogDestination(LogDestination destination) {
   // Read before the change, which SetDestination() makes alone: core 0 calls
   // this as the Pi starts, before core 1 runs.
-  const bool becomes_file = destination == PRVSLY_LOG_FILE && m_Log.GetDestination() != PRVSLY_LOG_FILE;
+  const bool becomes_file = destination == LogDestination::File && m_Log.GetDestination() != LogDestination::File;
   if (!m_Log.SetDestination(destination)) {
     return false;
   }

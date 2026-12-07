@@ -28,9 +28,9 @@
 #include "core/log/log_rotation.hpp"
 
 #include "boards/raspberry-pi/circle/clock.hpp"
+#include "boards/raspberry-pi/log/log_destination.hpp"
 #include "boards/raspberry-pi/log/paths.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
-#include "host/log.h"
 
 #include <circle/device.h>
 #include <circle/spinlock.h>
@@ -134,23 +134,21 @@ public:
    * as `kOlderLogFilePath` and started anew (`LogRotation::Open()`). A file
    * that cannot be opened says so on the serial port.
    *
-   * @param destination `PRVSLY_LOG_OFF`, `0`, drops every line;
-   *        `PRVSLY_LOG_UART`, `1`, sends them to the serial port;
-   *        `PRVSLY_LOG_FILE`, `2`, to the file only. Any other
-   *        value, and the one the log already has, changes nothing.
+   * @param destination `LogDestination::Off` drops every line,
+   *        `LogDestination::Uart` sends them to the serial port, and
+   *        `LogDestination::File` to the file only. The one the log already
+   *        has changes nothing.
    * @return `true` once the log goes there, also when it already did;
-   *         `false` for any other value, and `false`, with the log off, if
-   *         the file cannot be opened.
+   *         `false`, with the log off, if the file cannot be opened.
    */
-  bool SetDestination(int destination);
+  bool SetDestination(LogDestination destination);
 
   /**
    * @brief Where the log goes; any core.
-   * @return `PRVSLY_LOG_OFF`, `PRVSLY_LOG_UART` or `PRVSLY_LOG_FILE`;
-   *         `PRVSLY_LOG_UART` until the kernel sets it, and `PRVSLY_LOG_OFF`
-   *         once the file failed.
+   * @return `LogDestination::Uart` until the kernel sets it, then the one
+   *         it set, and `LogDestination::Off` once the file failed.
    */
-  [[nodiscard]] int GetDestination() const { return m_Destination.load(std::memory_order_acquire); }
+  [[nodiscard]] LogDestination GetDestination() const { return m_Destination.load(std::memory_order_acquire); }
 
   /**
    * @brief Writes text to the serial port, or queues it for the file, by
@@ -335,12 +333,14 @@ private:
    */
   [[nodiscard]] ClockTicks SinceSync() const;
 
-  /// The serial port; every line goes there with `PRVSLY_LOG_UART`, and
-  /// with `PRVSLY_LOG_FILE` only the note that the file cannot be opened.
+  /// The serial port; every line goes there with `LogDestination::Uart`, and
+  /// with `LogDestination::File` only the note that the file cannot be
+  /// opened.
   CDevice *m_pSerial;
-  /// Where the log goes: `PRVSLY_LOG_OFF`, `PRVSLY_LOG_UART`, the start, or
-  /// `PRVSLY_LOG_FILE`.
-  std::atomic<int> m_Destination{PRVSLY_LOG_UART};
+  /// Where the log goes: `LogDestination::Uart` at the start. Any core and
+  /// interrupts read it, so it is lock free (`static_assert` in
+  /// `log_device.cpp`).
+  std::atomic<LogDestination> m_Destination{LogDestination::Uart};
   /// Guards `m_Queue`, from interrupts too.
   CSpinLock m_QueueLock;
   /// Text for the file, up to `kQueueBytes`; empty at the start.

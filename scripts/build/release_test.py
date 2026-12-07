@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Tests of release.py: the tag, SHA256SUMS, the signature and kReleaseKey, on files and keys of the tests' own.
+Neither the Keychain nor GitHub is reached.
+
+    python3 scripts/build/release_test.py
+"""
+
+import hashlib
+import os
+import tempfile
+import unittest
+
+import release
+import version
+
+# A kernel's content in the tests, by its name.
+KERNELS = {"previously-pi4.img": b"kernel for the Pi 4\n", "previously-pi5.img": b"kernel for the Pi 5\n"}
+# The prefix every DER SubjectPublicKeyInfo of a P-256 key starts with: the algorithm id-ecPublicKey, the curve
+# prime256v1 and the bit string's head, before the uncompressed point's 0x04.
+P256_KEY_PREFIX = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107034200")
+# The marker of an uncompressed point, which follows P256_KEY_PREFIX.
+UNCOMPRESSED_POINT = 0x04
+# The length of such a key: `91` bytes, P256_KEY_PREFIX, the marker and two coordinates of 32 bytes
+# (`kReleaseKeyBytes` in interface/admin-kernel/release_key.hpp).
+P256_KEY_BYTES = 91
+
+
+class ReleaseFolder(unittest.TestCase):
+    """A folder of the test's own holding KERNELS."""
+
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory()
+        self.folder = self.scratch.name
+        for name, content in KERNELS.items():
+            self.write(name, content)
+
+    def tearDown(self):
+        self.scratch.cleanup()
+
+    def write(self, name, content):
+        """Writes the bytes CONTENT to NAME in the folder and gives its path."""
+        path = os.path.join(self.folder, name)
+        with open(path, "wb") as file:
+            file.write(content)
+        return path
+
+
+class TagTest(unittest.TestCase):
+    def test_the_tag_is_the_release_after_a_v(self):
+        self.assertEqual(release.tag(), "v" + version.RELEASE)
+        self.assertRegex(release.tag(), r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
+
+    def test_a_release_carries_both_kernels_and_their_sums(self):
+        self.assertEqual(release.ASSET_NAMES,
+                         ["SHA256SUMS", "SHA256SUMS.sig", "previously-pi4.img", "previously-pi5.img"])
+
+
+class SumsTest(ReleaseFolder):
+    def test_each_kernel_has_a_line_as_sha256sum_writes_it(self):
+        text = release.sums_text(self.folder, release.KERNEL_NAMES)
+        lines = text.splitlines()
+        self.assertEqual(len(lines), len(release.KERNEL_NAMES))
+        for line, name in zip(lines, release.KERNEL_NAMES):
+            digest = hashlib.sha256(KERNELS[name]).hexdigest()
+            self.assertEqual(line, "%s  %s" % (digest, name))
+        self.assertTrue(text.endswith("\n"))
+
+    def test_the_sums_read_back_as_written(self):
+        text = release.sums_text(self.folder, release.KERNEL_NAMES)
+        self.assertEqual(sorted(release.read_sums(text)), release.KERNEL_NAMES)
+        self.assertEqual(release.sums_problems(self.folder, text, release.KERNEL_NAMES), [])
+
+    def test_a_changed_kernel_is_found(self):
+        text = release.sums_text(self.folder, release.KERNEL_NAMES)
+        self.write("previously-pi5.img", b"another kernel\n")
+        self.assertEqual(release.sums_problems(self.folder, text, release.KERNEL_NAMES),
+                         ["previously-pi5.img is not the file SHA256SUMS lists"])
+
+    def test_a_kernel_left_out_is_found(self):
+        text = release.sums_text(self.folder, ["previously-pi4.img"])
+        self.assertEqual(release.sums_problems(self.folder, text, release.KERNEL_NAMES),
+                         ["SHA256SUMS does not list previously-pi5.img"])
+
+    def test_a_file_the_release_does_not_carry_is_found(self):
+        self.write("nextagent", b"agent\n")
+        text = release.sums_text(self.folder, release.KERNEL_NAMES + ["nextagent"])
+        self.assertEqual(release.sums_problems(self.folder, text, release.KERNEL_NAMES),
+                         ["SHA256SUMS lists nextagent, which a release does not carry"])
+
+    def test_a_line_that_is_no_digest_is_refused(self):
+        problems = release.sums_problems(self.folder, "not a digest\n", release.KERNEL_NAMES)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("not a digest and a name", problems[0])
+
+    def test_a_name_listed_twice_is_refused(self):
+        line = release.sums_text(self.folder, ["previously-pi4.img"])
+        with self.assertRaises(release.ReleaseError):
+            release.read_sums(line + line)
+
+
+class SignatureTest(ReleaseFolder):
+    def setUp(self):
+        super().setUp()
+        self.private_der = release.new_private_key()
+        self.public_der = release.public_key_of(self.private_der)
+        self.write(release.SUMS_NAME, release.sums_text(self.folder, release.KERNEL_NAMES).encode())
+        self.sums = os.path.join(self.folder, release.SUMS_NAME)
+        self.signature = self.write(release.SIGNATURE_NAME, release.sign(self.sums, self.private_der))
+
+    def test_the_key_is_a_named_p256_key(self):
+        self.assertEqual(len(self.public_der), P256_KEY_BYTES)
+        self.assertTrue(self.public_der.startswith(P256_KEY_PREFIX))
+        self.assertEqual(self.public_der[len(P256_KEY_PREFIX)], UNCOMPRESSED_POINT)
+
+    def test_the_signature_verifies(self):
+        self.assertTrue(release.verifies(self.sums, self.signature, self.public_der))
+        self.assertEqual(release.folder_problems(self.folder, self.public_der), [])
+
+    def test_a_changed_sums_fails_the_signature(self):
+        with open(self.sums, "a", encoding="ascii") as file:
+            file.write(release.SUMS_LINE % ("0" * 64, "previously-pi4.img"))
+        self.assertFalse(release.verifies(self.sums, self.signature, self.public_der))
+
+    def test_a_sums_listing_another_kernel_fails_the_signature(self):
+        self.write("previously-pi4.img", b"another kernel\n")
+        self.write(release.SUMS_NAME, release.sums_text(self.folder, release.KERNEL_NAMES).encode())
+        self.assertFalse(release.verifies(self.sums, self.signature, self.public_der))
+        self.assertIn("SHA256SUMS.sig is no signature of SHA256SUMS by kReleaseKey (interface/admin-kernel/release_key.hpp)",
+                      release.folder_problems(self.folder, self.public_der))
+
+    def test_another_key_fails_the_signature(self):
+        other = release.public_key_of(release.new_private_key())
+        self.assertFalse(release.verifies(self.sums, self.signature, other))
+
+    def test_a_file_more_or_less_is_refused(self):
+        self.write("nextagent", b"agent\n")
+        self.assertEqual(len(release.folder_problems(self.folder, self.public_der)), 1)
+        os.remove(os.path.join(self.folder, "nextagent"))
+        os.remove(self.signature)
+        self.assertEqual(len(release.folder_problems(self.folder, self.public_der)), 1)
+
+
+class ReleaseKeyTest(unittest.TestCase):
+    def test_the_kernels_key_is_a_named_p256_key(self):
+        key = release.kernel_source_key()
+        self.assertEqual(len(key), P256_KEY_BYTES)
+        self.assertTrue(key.startswith(P256_KEY_PREFIX))
+        self.assertEqual(key[len(P256_KEY_PREFIX)], UNCOMPRESSED_POINT)
+
+    def test_printed_bytes_read_back_from_a_header(self):
+        key = release.public_key_of(release.new_private_key())
+        header = "inline constexpr std::array<std::uint8_t, 91> kReleaseKey{\n%s\n};\n" % release.release_key_lines(key)
+        self.assertEqual(release.release_key(header), key)
+
+    def test_a_header_without_the_key_is_refused(self):
+        with self.assertRaises(release.ReleaseError):
+            release.release_key("inline constexpr int kOther{1};\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

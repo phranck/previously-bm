@@ -331,7 +331,7 @@ bool Kernel::StartLog() {
   }
   // The log device writes each line end itself (serial_text::kLineEnd), so the count the port answers names exactly
   // the bytes it took.
-  m_Serial.SetOptions(m_Serial.GetOptions() & ~static_cast<unsigned>(SERIAL_OPTION_ONLCR));
+  m_Serial.SetOptions(m_Serial.GetOptions() & ~static_cast<unsigned>(SERIAL_OPTION_ONLCR));  // NOLINT(bugprone-signed-bitwise): Circle's macro is (1 << 0)
   if (!m_Logger.Initialize(&m_Log)) {
     return false;
   }

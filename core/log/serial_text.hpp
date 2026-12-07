@@ -95,7 +95,7 @@ bool SendWhole(std::span<const char> text, Send send) {
       }
       filled = 0;
     }
-    std::copy(out.begin(), out.end(), piece.begin() + static_cast<std::ptrdiff_t>(filled));
+    std::copy(out.begin(), out.end(), std::span<char>(piece).subspan(filled).begin());
     filled += out.size();
   }
   return SendPiece(std::span<const char>(piece).first(filled), send);

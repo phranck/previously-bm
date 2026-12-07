@@ -215,6 +215,14 @@ const JobRecord *DiskRoutes::LastRecord() const {
   return fetch->started_at > copy->started_at ? fetch : copy;
 }
 
+bool DiskRoutes::StartFetch(const KnownSystem &system, double now) {
+  if (m_pFetcher == nullptr || Busy()) {
+    return false;
+  }
+  m_pFetcher->Start(&system, m_Starts.Next(now), now, m_Listings.systems);
+  return true;
+}
+
 bool DiskRoutes::Busy() const { return m_Job.State() == CopyState::kRunning || (m_pFetcher != nullptr && m_pFetcher->Running()); }
 
 void DiskRoutes::ShowSetup(Answer &answer) {

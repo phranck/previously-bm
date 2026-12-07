@@ -23,8 +23,6 @@ namespace prvsly::admin {
 namespace {
 
 constexpr std::string_view kStepSystem = "system";          ///< The one step of `kJobFetch`, as the Python helper names it.
-constexpr std::string_view kDoingFetching = "fetching";     ///< What the step does while the archive arrives, which the page says as `installer.doing.fetching`.
-constexpr std::string_view kDoingUnpacking = "unpacking";   ///< What it does while the disk is unpacked, `installer.doing.unpacking`.
 constexpr std::string_view kLogFetched = "fetched";         ///< What the log line says of an archive that was taken.
 constexpr std::string_view kLogNoFile = "no file";          ///< What the log line says ended the fetch where the archive's file did not open, so nothing was asked.
 constexpr std::string_view kLogStored = "on the card";      ///< What the log line says where every byte that arrived was written and the file closed.
@@ -215,7 +213,7 @@ void SystemFetch::Start(const KnownSystem *system, std::int64_t started_at, doub
     return;
   }
   m_Address = std::string{kSystemArchiveAddress} + fetch::PathSegment(system->item) + "/" + fetch::PathSegment(system->archive);
-  m_Record.doing = kDoingFetching;
+  m_Record.doing = kFetchDoingFetching;
   m_Record.part_of = system->archive_bytes;
   m_Phase = Phase::kFetching;
   if (m_Fetching.runner == nullptr || !m_Fetching.runner->Begin(*this)) {
@@ -276,7 +274,7 @@ JobFailure SystemFetch::BeginUnpacking() {
   m_nRead = 0;
   m_nPieceStart = 0;
   m_nPieceEnd = 0;
-  m_Record.doing = kDoingUnpacking;
+  m_Record.doing = kFetchDoingUnpacking;
   m_Record.part_done = 0;
   m_Record.part_of = m_Found.disk_bytes;
   return JobFailure{};

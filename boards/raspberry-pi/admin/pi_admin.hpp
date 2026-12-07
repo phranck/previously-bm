@@ -19,7 +19,11 @@
  * over a connection of their own (`JobTask`, `PiTransport`). The routes about the disks
  * stand on the card and the emulator's drives (`CardDiskStore`), and fetch a
  * disk system from archive.org onto the card (`admin::SystemFetch`), in a task
- * and over a connection of its own as well. The routes
+ * and over a connection of its own as well. On a card's first start the admin
+ * fetches the system the card names with it once the network has an address
+ * (`admin::FirstStart`), puts how far it is for the screen
+ * (`shown_first_start.hpp`), and removes the card's first-system file once the
+ * disk is on the card, which the kernel read as it started (`first_start_card.hpp`). The routes
  * that download and upload the files of the list keep them on the card
  * (`CardListedFileStore`). The route that installs a new kernel keeps it on
  * the card where the firmware of this board loads it from (`CardKernelStore`).
@@ -191,6 +195,13 @@ public:
   [[nodiscard]] std::optional<std::string_view> ClaimCode() { return m_Frame.ClaimCode(); }
 
 private:
+  /**
+   * @brief Moves the first start on (`admin::FirstStart::Step()`), takes a request to try again, removes the first-system file once the disk is on the card, and puts the state for the screen; nothing for a card that names no system.
+   * @param now The time in seconds.
+   */
+  void StepFirstStart(double now);
+
+  CNetSubSystem *m_pNetwork;                   ///< Circle's network, whose address the first start waits for; never null.
   PiPlatform m_Platform;                       ///< The Pi.
   PiLogSink m_Log;                             ///< Takes the connections' log lines.
   CardPasswordFile m_File;                     ///< Where the password is kept: on the card.
@@ -235,6 +246,7 @@ private:
   JobTask *m_pSystemFetches = nullptr;
   admin::SystemFetch m_SystemFetch;            ///< The fetch of a disk system onto the card, which the disk routes start for `POST /api/setup` and so offer as the job `fetch`.
   admin::DiskRoutes m_Disks;                  ///< The routes about the disks, and the tree's folders about the card.
+  admin::FirstStart m_FirstStart;              ///< The fetch of the system the card's first start names, which the disk routes start; at `FirstStartPhase::kNone` for a card that names none.
   CardListedFileStore m_ListedStore;           ///< The files of the list, on the card.
   admin::ListedFileRoutes m_Listed;            ///< The download and the upload of the files of the list.
   admin::JsonBodies m_RomBodies;                      ///< The NeXTdimension ROM's metadata responses.

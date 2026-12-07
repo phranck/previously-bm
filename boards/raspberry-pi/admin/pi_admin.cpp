@@ -10,7 +10,9 @@
 #include "boards/raspberry-pi/admin/kept_sessions_file.hpp"
 #include "boards/raspberry-pi/admin/log_source.hpp"
 #include "boards/raspberry-pi/admin/shown_claim_code.hpp"
+#include "boards/raspberry-pi/admin/shown_first_start.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
+#include "boards/raspberry-pi/storage/card.hpp"
 #include "interface/admin-access/password_change.hpp"
 #include "interface/admin-files/built_files.hpp"
 
@@ -28,7 +30,8 @@ void YieldToTasks() { CScheduler::Get()->Yield(); }
 }  // namespace
 
 PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound, unsigned starts_read)
-    : m_Password(m_File, m_Workspace.Bytes(), YieldToTasks),
+    : m_pNetwork(&network),
+      m_Password(m_File, m_Workspace.Bytes(), YieldToTasks),
       m_Files(admin::BuiltFiles()),
       m_FolderParts{&m_Disks},
       m_pLookups(new (std::nothrow) JobTask(kLookupTaskName)),    // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
@@ -47,6 +50,7 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
       m_pSystemFetches(new (std::nothrow) JobTask(kSystemFetchTaskName)),  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
       m_SystemFetch(m_DiskStore, {.transport = &m_SystemTransport, .runner = m_pSystemFetches, .log = &m_Log}),
       m_Disks(m_DiskStore, m_Platform, m_Machine, m_Capabilities, &m_SystemFetch),
+      m_FirstStart(PublishedFirstStartSystem()),
       m_Listed(m_ListedStore),
       m_DimensionRom(m_ListedStore, m_RomBodies),
       m_Kernel(m_KernelStore),
@@ -91,6 +95,29 @@ void PiAdmin::Step(double now) {
     PublishAdminSessions(kept);
     m_Published = kept;
   }
+  StepFirstStart(now);
+}
+
+void PiAdmin::StepFirstStart(double now) {
+  const admin::KnownSystem *system = m_FirstStart.System();
+  if (system == nullptr) {
+    return;
+  }
+  if (TakeFirstStartRetry()) {
+    m_FirstStart.Retry();
+  }
+  const admin::FirstStartPhase before = m_FirstStart.State().phase;
+  m_FirstStart.Step(m_pNetwork->IsRunning(), m_Disks, now);
+  const admin::FirstStartState &state = m_FirstStart.State();
+  if (state.phase != before) {
+    LogLine(kAdminLogSource, state.phase == admin::FirstStartPhase::kFailed ? LogWarning : LogNotice)
+        << "First start of " << system->identifier << ": phase " << static_cast<unsigned>(state.phase) << ' ' << state.reason;
+  }
+  // The disk is on the card, so the next start is an ordinary one.
+  if (state.phase == admin::FirstStartPhase::kDone && before != admin::FirstStartPhase::kDone) {
+    static_cast<void>(card::Remove(admin::kFirstSystemFile));
+  }
+  PublishFirstStart(system, state);
 }
 
 bool PiAdmin::SetPassword(std::string_view typed) {

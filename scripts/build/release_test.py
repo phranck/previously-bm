@@ -6,15 +6,25 @@ Neither the Keychain nor GitHub is reached.
 """
 
 import hashlib
+import lzma
 import os
 import tempfile
 import unittest
 
+import card_image
+import imager_manifest
 import release
 import version
 
 # A kernel's content in the tests, by its name.
 KERNELS = {"previously-pi4.img": b"kernel for the Pi 4\n", "previously-pi5.img": b"kernel for the Pi 5\n"}
+# The unpacked card image in the tests.
+UNPACKED_IMAGE = b"card image\n"
+# Raspberry Pi's list of boards in the tests: the two the image starts on.
+OFFICIAL = {"imager": {"devices": [{"name": "Raspberry Pi 5", "tags": ["pi5-64bit"]},
+                                   {"name": "Raspberry Pi 4", "tags": ["pi4-64bit"]}]}}
+# The release date in the tests' manifests.
+DATE = "2026-12-07"
 # The prefix every DER SubjectPublicKeyInfo of a P-256 key starts with: the algorithm id-ecPublicKey, the curve
 # prime256v1 and the bit string's head, before the uncompressed point's 0x04.
 P256_KEY_PREFIX = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107034200")
@@ -37,6 +47,14 @@ class ReleaseFolder(unittest.TestCase):
     def tearDown(self):
         self.scratch.cleanup()
 
+    def write_image(self):
+        """Writes the card image of UNPACKED_IMAGE and the manifest that lists it to the folder."""
+        image = os.path.join(self.folder, card_image.IMAGE_NAME)
+        with lzma.open(image, "wb", format=lzma.FORMAT_XZ) as file:
+            file.write(UNPACKED_IMAGE)
+        self.write(imager_manifest.MANIFEST_NAME,
+                   imager_manifest.text(imager_manifest.listing(image, OFFICIAL, DATE)).encode())
+
     def write(self, name, content):
         """Writes the bytes CONTENT to NAME in the folder and gives its path."""
         path = os.path.join(self.folder, name)
@@ -50,9 +68,10 @@ class TagTest(unittest.TestCase):
         self.assertEqual(release.tag(), "v" + version.RELEASE)
         self.assertRegex(release.tag(), r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 
-    def test_a_release_carries_both_kernels_and_their_sums(self):
+    def test_a_release_carries_both_kernels_their_sums_and_the_card_image(self):
         self.assertEqual(release.ASSET_NAMES,
-                         ["SHA256SUMS", "SHA256SUMS.sig", "previously-pi4.img", "previously-pi5.img"])
+                         ["SHA256SUMS", "SHA256SUMS.sig", "previously-bm.img.xz", "previously-bm.rpi-imager-manifest",
+                          "previously-pi4.img", "previously-pi5.img"])
 
 
 class SumsTest(ReleaseFolder):
@@ -106,6 +125,7 @@ class SignatureTest(ReleaseFolder):
         self.write(release.SUMS_NAME, release.sums_text(self.folder, release.KERNEL_NAMES).encode())
         self.sums = os.path.join(self.folder, release.SUMS_NAME)
         self.signature = self.write(release.SIGNATURE_NAME, release.sign(self.sums, self.private_der))
+        self.write_image()
 
     def test_the_key_is_a_named_p256_key(self):
         self.assertEqual(len(self.public_der), P256_KEY_BYTES)
@@ -131,6 +151,13 @@ class SignatureTest(ReleaseFolder):
     def test_another_key_fails_the_signature(self):
         other = release.public_key_of(release.new_private_key())
         self.assertFalse(release.verifies(self.sums, self.signature, other))
+
+    def test_a_manifest_that_does_not_name_the_image_is_found(self):
+        with lzma.open(os.path.join(self.folder, card_image.IMAGE_NAME), "wb", format=lzma.FORMAT_XZ) as file:
+            file.write(b"another card image\n")
+        problems = release.folder_problems(self.folder, self.public_der)
+        self.assertTrue(problems)
+        self.assertTrue(all(line.startswith(imager_manifest.MANIFEST_NAME) for line in problems))
 
     def test_a_file_more_or_less_is_refused(self):
         self.write("nextagent", b"agent\n")

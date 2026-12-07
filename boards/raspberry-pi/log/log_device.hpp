@@ -250,6 +250,20 @@ private:
   static constexpr std::size_t kPieceBytes = 1024;
 
   /**
+   * @brief Writes text to the serial port, all of it; any core, also from
+   *        interrupts.
+   *
+   * Each line feed goes out as a line feed and a carriage return, and while
+   * the port's transmit buffer is full the call waits until the port has
+   * made room for the rest (`serial_text::SendWhole()`), so no text is lost.
+   * The port's interrupt empties the buffer, and each call moves what it
+   * holds on as well, so the text goes out also where interrupts are masked.
+   *
+   * @param text The text, any bytes.
+   */
+  void WriteSerial(std::span<const char> text);
+
+  /**
    * @brief Writes everything queued to the file and syncs it. Needs the
    *        file's turn; `Flush()` and `FlushAfterPanic()` share it.
    */

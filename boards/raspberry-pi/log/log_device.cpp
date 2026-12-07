@@ -9,6 +9,7 @@
 #include "boards/raspberry-pi/log/log_route.hpp"
 
 #include "core/log/log_sync.hpp"
+#include "core/log/serial_text.hpp"
 #include "core/text/text_line.hpp"
 #include "core/concurrency/turn.hpp"
 
@@ -97,7 +98,7 @@ bool LogDevice::SetDestination(int destination) {
     TextLine message;
     message << "Cannot open " << kLogFilePath << "\n";
     const std::string_view text = message.View();
-    m_pSerial->Write(text.data(), text.size());
+    WriteSerial(std::span<const char>(text.data(), text.size()));
     return false;
   }
   m_LastSync.store(ClockNow(), std::memory_order_relaxed);
@@ -108,12 +109,18 @@ bool LogDevice::SetDestination(int destination) {
 int LogDevice::Write(const void *buffer, size_t count) {
   const LogRoute route = RouteFor(GetDestination());
   if (route.serial) {
-    m_pSerial->Write(buffer, count);
+    WriteSerial(std::span<const char>(static_cast<const char *>(buffer), count));
   }
   if (route.file) {
     WriteFile(std::span<const char>(static_cast<const char *>(buffer), count));
   }
   return static_cast<int>(std::min(count, static_cast<size_t>(std::numeric_limits<int>::max())));
+}
+
+void LogDevice::WriteSerial(std::span<const char> text) {
+  // The log has nowhere to say that the port failed.
+  static_cast<void>(serial_text::SendWhole(
+      text, [this](std::span<const char> piece) { return m_pSerial->Write(piece.data(), piece.size()); }));
 }
 
 void LogDevice::WriteFile(std::span<const char> text) {

@@ -212,7 +212,8 @@ public:
 
   /**
    * @brief Writes the log out and restarts the Pi: logs `"Rebooting"`,
-   *        closes the log file and restarts through Circle's `reboot()`.
+   *        closes the log file, lets the serial port send what it holds
+   *        (`DrainSerial()`) and restarts through Circle's `reboot()`.
    *        `prvsly_reboot()` calls it.
    */
   [[noreturn]] void Reboot();
@@ -221,12 +222,25 @@ public:
    * @brief Writes the log out and switches the Pi off, or halts it.
    *
    * `prvsly_power_off()` calls it. It logs `"Powering off"`, closes the log
-   * file, blanks the screen, waits 100 ms for the log to leave the serial
-   * port, tells the firmware, and restarts into the halt partition: the Pi
-   * 4 B then waits for GPIO3, the Pi 400 switches off, and the Pi 5, 500
-   * and 500+ wait for their power button or key.
+   * file, blanks the screen, lets the serial port send what it holds
+   * (`DrainSerial()`), tells the firmware, and restarts into the halt
+   * partition: the Pi 4 B then waits for GPIO3, the Pi 400 switches off, and
+   * the Pi 5, 500 and 500+ wait for their power button or key.
    */
   void PowerOff();
+
+  /**
+   * @brief Lets the serial port send what its transmit buffer holds, before
+   *        the cores halt or the Pi restarts or switches off; any core, also
+   *        with its interrupts masked.
+   *
+   * The port's interrupt empties the buffer on core 0, which takes it no
+   * longer once the Pi halts. So this moves the buffer into the port itself
+   * until the port has sent the last byte, or `kSerialDrainLimit` has
+   * passed. `Reboot()`, `PowerOff()` and the panic handler call it, and
+   * `main()` after a failed start.
+   */
+  void DrainSerial();
 
   /**
    * @brief Changes where the log goes, as `StartConsole()` reads it from
@@ -335,8 +349,9 @@ public:
 
 private:
   /**
-   * @brief Starts the serial port at 115200 baud, the interrupts and the
-   *        logger, and registers the panic handler.
+   * @brief Starts the interrupts, the serial port at 115200 baud, which
+   *        connects its interrupt to them and leaves the line ends to the log
+   *        device, and the logger, and registers the panic handler.
    * @return `false` if one of them didn't start; nothing can be logged then.
    */
   bool StartLog();
@@ -486,8 +501,10 @@ private:
   CNullDevice m_NullDevice;                 ///< Circle's null device.
   CExceptionHandler m_ExceptionHandler;     ///< Circle's exception handler.
   CInterruptSystem m_Interrupt;             ///< Circle's interrupts.
-  /// The serial port, GPIO14 and GPIO15, at 115200 baud; on the Pi 5 asked
-  /// for by its device number `0` (`kSerialGpio14`).
+  /// The serial port, GPIO14 and GPIO15, at 115200 baud, asked for by its
+  /// device number `0` (`kSerialGpio14`). A write puts the text into its
+  /// transmit buffer, which its interrupt empties on core 0, so the core
+  /// that logs goes on at once while the buffer has room.
   CSerialDevice m_Serial;
   /// The logger and stdio write here; it passes it on to `m_Serial`, a file
   /// or nowhere.

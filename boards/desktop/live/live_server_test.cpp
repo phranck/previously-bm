@@ -100,6 +100,12 @@ constexpr int kSmallReceiveBytes = 4096;
 /// How long a slow client waits before it starts reading: `50` milliseconds, long enough for the server to fill the
 /// sockets' buffers and wait for room.
 constexpr std::chrono::milliseconds kSlowReaderPause{50};
+/// How long the slow reader's server lets a connection take no byte: `60` seconds, where the simulator's
+/// `kLiveSendMilliseconds` is `200` milliseconds. A loaded host can hold the reader's thread past `200` milliseconds
+/// (up to `9.7` seconds measured under background QoS beside 24 busy processes), and the server would then cut the
+/// frame short. No run waits this out, because the reader closes its connection whatever it read, which ends the
+/// server's send at once.
+constexpr std::chrono::seconds kPatientSendWait{60};
 /// The first part of a request whose rest never comes.
 constexpr std::string_view kCutRequest = "GET /fra";
 /// How long a test waits for an answer after each of the server's polls: `10` milliseconds.
@@ -533,7 +539,7 @@ void TestASlowReaderGetsTheWholeFrame() {
   SimInput input;
   SimPicture picture;
   Check(OpenCountingNextScreen(picture), kName, "the picture opens at the NeXT's size");
-  LiveServer server(input, picture, kPageFile);
+  LiveServer server(input, picture, kPageFile, kPatientSendWait);
   Check(server.Listen(0), kName, "the server listens");
   const int connection = Connect(server, kSmallReceiveBytes);
   SendRequest(connection, "GET /frame");

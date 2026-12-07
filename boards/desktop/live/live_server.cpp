@@ -88,11 +88,13 @@ constexpr std::size_t kFieldsMax = 3;
  *
  * @param connection The connection.
  * @param data The bytes, any.
+ * @param send_wait How long the connection may take no byte, the server's
+ *        (`LiveServer::m_SendWait`).
  * @return `true` once all are sent; `false` if the connection broke or made no
- *         progress for `kLiveSendMilliseconds`.
+ *         progress for @p send_wait.
  */
-bool SendAll(int connection, std::span<const char> data) {
-  auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kLiveSendMilliseconds);
+bool SendAll(int connection, std::span<const char> data, std::chrono::milliseconds send_wait) {
+  auto deadline = std::chrono::steady_clock::now() + send_wait;
   while (!data.empty()) {
     const int sent = TcpSend(connection, std::as_bytes(data));
     if (sent == kBroken) {
@@ -100,7 +102,7 @@ bool SendAll(int connection, std::span<const char> data) {
     }
     if (sent > 0) {
       data = data.subspan(static_cast<std::size_t>(sent));
-      deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kLiveSendMilliseconds);
+      deadline = std::chrono::steady_clock::now() + send_wait;
       continue;
     }
     const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
@@ -122,56 +124,61 @@ bool SendAll(int connection, std::span<const char> data) {
 /**
  * @brief Sends an answer's head.
  * @param connection The connection.
+ * @param send_wait As `SendAll()`.
  * @param head The head, whose length is the body's and which ends the
  *        connection after the answer.
  * @return `true` once it is sent; `false` if it does not fit `kHeadBytes` or
  *         the connection broke, and then no body is to follow.
  */
-bool SendHead(int connection, const http::ResponseHead &head) {
+bool SendHead(int connection, std::chrono::milliseconds send_wait, const http::ResponseHead &head) {
   std::array<char, kHeadBytes> written{};
   const std::size_t length = http::WriteResponseHead(head, written);
-  return length != 0 && SendAll(connection, std::span<const char>{written}.first(length));
+  return length != 0 && SendAll(connection, std::span<const char>{written}.first(length), send_wait);
 }
 
 /**
  * @brief Sends the head of an answer that worked, which no browser keeps.
  * @param connection The connection.
+ * @param send_wait As `SendAll()`.
  * @param type Its type, such as `kBytesType`.
  * @param length The bytes of the body that follows, any number.
  * @param extra A field after the others, or `std::nullopt` for none, the
  *        default.
  * @return As `SendHead()`.
  */
-bool SendOkHead(int connection, std::string_view type, std::size_t length,
+bool SendOkHead(int connection, std::chrono::milliseconds send_wait, std::string_view type, std::size_t length,
                 const std::optional<http::HeaderField> &extra = std::nullopt) {
   const std::array<http::HeaderField, kFieldsMax> fields{{{.name = kContentTypeField, .value = type},
                                                            {.name = kCacheControlField, .value = kNoStore},
                                                            extra.value_or(http::HeaderField{})}};
-  return SendHead(connection, {.status = http::kStatusOk,
-                               .fields = std::span<const http::HeaderField>{fields}.first(extra ? kFieldsMax : kFieldsMax - 1),
-                               .content_length = length,
-                               .closing = true,
-                               .with_length = true});
+  return SendHead(connection, send_wait,
+                  {.status = http::kStatusOk,
+                   .fields = std::span<const http::HeaderField>{fields}.first(extra ? kFieldsMax : kFieldsMax - 1),
+                   .content_length = length,
+                   .closing = true,
+                   .with_length = true});
 }
 
 /**
  * @brief Sends an answer that worked, its head and its body.
  * @param connection The connection.
+ * @param send_wait As `SendAll()`.
  * @param type Its type, such as `kPageType`.
  * @param body Its body, any bytes.
  */
-void SendOk(int connection, std::string_view type, std::span<const char> body) {
-  if (SendOkHead(connection, type, body.size())) {
-    static_cast<void>(SendAll(connection, body));  // a page that went away needs nothing more
+void SendOk(int connection, std::chrono::milliseconds send_wait, std::string_view type, std::span<const char> body) {
+  if (SendOkHead(connection, send_wait, type, body.size())) {
+    static_cast<void>(SendAll(connection, body, send_wait));  // a page that went away needs nothing more
   }
 }
 
 /**
  * @brief Sends `404` without a body.
  * @param connection The connection.
+ * @param send_wait As `SendAll()`.
  */
-void SendNotFound(int connection) {
-  static_cast<void>(SendHead(connection, {.status = http::kStatusNotFound, .fields = {}, .content_length = 0, .closing = true, .with_length = true}));  // a page that went away needs nothing more
+void SendNotFound(int connection, std::chrono::milliseconds send_wait) {
+  static_cast<void>(SendHead(connection, send_wait, {.status = http::kStatusNotFound, .fields = {}, .content_length = 0, .closing = true, .with_length = true}));  // a page that went away needs nothing more
 }
 
 /**
@@ -197,10 +204,12 @@ public:
   /**
    * @brief A sender with no words yet.
    * @param connection The connection.
+   * @param send_wait As `SendAll()`.
    * @param sending `true` if the head went out; `false` if it did not, and
    *        then no word is sent.
    */
-  WordSender(int connection, bool sending) : m_nConnection(connection), m_bSending(sending) {}
+  WordSender(int connection, std::chrono::milliseconds send_wait, bool sending)
+      : m_nConnection(connection), m_SendWait(send_wait), m_bSending(sending) {}
 
   /**
    * @brief Adds a word, sending the words before it first where they fill a
@@ -217,12 +226,15 @@ public:
 
   /** @brief Sends the words added since the last send; none once a send failed. */
   void Flush() {
-    m_bSending = m_bSending && SendAll(m_nConnection, std::span<const char>{m_Chunk}.first(m_nUsed));  // a page that went away needs nothing more
+    m_bSending = m_bSending && SendAll(m_nConnection, std::span<const char>{m_Chunk}.first(m_nUsed), m_SendWait);  // a page that went away needs nothing more
     m_nUsed = 0;
   }
 
 private:
   int m_nConnection = kNoSocket;            ///< The connection; `kNoSocket` until the constructor sets it.
+  /// How long a send may make no progress, as `SendAll()` takes it:
+  /// `kLiveSendMilliseconds` until the constructor sets the server's.
+  std::chrono::milliseconds m_SendWait{kLiveSendMilliseconds};
   /// Whether words are still sent: `true` by default, then whether the head
   /// went out, as the constructor is told, and `false` from a failed send on.
   bool m_bSending = true;
@@ -328,36 +340,36 @@ void LiveServer::Answer(int connection) {
     SendSound(connection);
   } else if (path == kKeyPath) {
     TakeKey(head.query);
-    SendOk(connection, kTextType, {});
+    SendOk(connection, m_SendWait, kTextType, {});
   } else if (path == kMousePath) {
     TakeMouse(head.query);
-    SendOk(connection, kTextType, {});
+    SendOk(connection, m_SendWait, kTextType, {});
   } else {
-    SendNotFound(connection);
+    SendNotFound(connection, m_SendWait);
   }
 }
 
 void LiveServer::SendPage(int connection) const {
   std::ifstream file(m_PagePath, std::ios::binary);
   if (!file.is_open()) {
-    SendNotFound(connection);
+    SendNotFound(connection, m_SendWait);
     return;
   }
   const std::string page{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-  SendOk(connection, kPageType, page);
+  SendOk(connection, m_SendWait, kPageType, page);
 }
 
 void LiveServer::SendFrame(int connection) const {
   const prvsly_screen screen = m_pPicture->Screen();
   const std::uint16_t *first = m_pPicture->Shown();
   if (first == nullptr || screen.width <= 0 || screen.height <= 0) {
-    SendOk(connection, kBytesType, {});
+    SendOk(connection, m_SendWait, kBytesType, {});
     return;
   }
   const auto width = static_cast<std::size_t>(screen.width);
   const auto height = static_cast<std::size_t>(screen.height);
   const auto pitch = static_cast<std::size_t>(screen.pitch);
-  WordSender body(connection, SendOkHead(connection, kBytesType, kFrameSizeBytes + (width * height * kWordBytes)));
+  WordSender body(connection, m_SendWait, SendOkHead(connection, m_SendWait, kBytesType, kFrameSizeBytes + (width * height * kWordBytes)));
   body.Put(static_cast<std::uint16_t>(width));
   body.Put(static_cast<std::uint16_t>(height));
   const std::span<const std::uint16_t> shown{first, ((height - 1) * pitch) + width};
@@ -373,8 +385,9 @@ void LiveServer::SendSound(int connection) {
   const std::span<const std::int16_t> kept = m_Sound.Span().first(m_nSoundSamples);
   m_nSoundSamples = 0;
   const std::string rate = std::to_string(m_nSoundRate);
-  WordSender body(connection, SendOkHead(connection, kBytesType, kept.size() * kWordBytes,
-                                         http::HeaderField{.name = kSoundRateField, .value = rate}));
+  WordSender body(connection, m_SendWait,
+                  SendOkHead(connection, m_SendWait, kBytesType, kept.size() * kWordBytes,
+                             http::HeaderField{.name = kSoundRateField, .value = rate}));
   for (const std::int16_t sample : kept) {
     body.Put(static_cast<std::uint16_t>(sample));
   }

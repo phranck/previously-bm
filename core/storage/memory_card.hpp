@@ -49,7 +49,8 @@ public:
    * @brief Reads whole sectors.
    * @param first The first.
    * @param bytes Where they go.
-   * @return `false` past the card's end, or once `FailReads()` was called; `true` otherwise.
+   * @return `false` past the card's end, once `FailReads()` was called, or where the sectors reach the one
+   *         `FailReadsOf()` names; `true` otherwise.
    */
   [[nodiscard]] bool Read(std::uint64_t first, std::span<std::uint8_t> bytes) override;
 
@@ -71,6 +72,12 @@ public:
   /** @brief Makes every read from now on fail. */
   void FailReads() { m_fail_reads = true; }
 
+  /**
+   * @brief Makes every read from now on fail that reaches one sector, as a card does with a bad block.
+   * @param sector The sector.
+   */
+  void FailReadsOf(std::uint64_t sector) { m_bad_sector = sector; }
+
   /** @brief How many writes it took. @return The writes since it was constructed. */
   [[nodiscard]] unsigned Writes() const { return m_writes; }
 
@@ -87,12 +94,13 @@ public:
   }
 
 private:
-  std::uint64_t m_sectors;  ///< Its length, from the constructor.
+  std::uint64_t m_sectors = 0;  ///< Its length, set by the constructor; `0` by default.
   /// The sectors written, by number; every other one is `0`. Empty at the start.
   std::map<std::uint64_t, std::array<std::uint8_t, kCardSectorBytes>> m_written{};
   std::optional<unsigned> m_writes_left{};  ///< The writes it still takes; no end by default.
   unsigned m_writes = 0;                    ///< The writes it took; `0` at the start.
   bool m_fail_reads = false;                ///< Whether reads fail; `false` by default.
+  std::optional<std::uint64_t> m_bad_sector{};  ///< The sector reads of which fail; none by default.
 };
 
 /**
@@ -113,22 +121,6 @@ inline constexpr std::size_t kInfoFreeCount = 488;
 inline constexpr std::uint32_t kInfoSector = 1;
 /// Where it puts the boot sector's backup: the partition's sector `6`.
 inline constexpr std::uint32_t kBackupSector = 6;
-
-/**
- * @brief A little endian number of 32 bits in a sector.
- * @param sector The sector.
- * @param at Its first byte.
- * @return The number.
- */
-std::uint32_t Get32(std::span<const std::uint8_t> sector, std::size_t at);
-
-/**
- * @brief Writes a little endian number of 32 bits into a sector.
- * @param sector The sector.
- * @param at Its first byte.
- * @param value The number.
- */
-void Put32(std::span<std::uint8_t> sector, std::size_t at, std::uint32_t value);
 
 }  // namespace prvsly::test
 

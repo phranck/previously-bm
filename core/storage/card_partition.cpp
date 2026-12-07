@@ -10,6 +10,8 @@
 
 #include "core/storage/card_partition.hpp"
 
+#include "core/storage/little_endian.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -84,8 +86,6 @@ constexpr std::uint64_t kFatEntryBytes = 4;
 constexpr std::uint64_t kFirstCluster = 2;
 /// The sectors the FAT's tail is read and written in at once: `128`, 64 KiB.
 constexpr std::uint64_t kChunkSectors = 128;
-/// The bits in a byte: `8`.
-constexpr unsigned kByteBits = 8;
 
 /** @brief The partition the MBR names. */
 struct Partition {
@@ -122,40 +122,13 @@ struct Fat32Layout {
 };
 
 /**
- * @brief A little endian number in a sector.
- * @param bytes The sector.
- * @param at Its first byte.
- * @param size Its bytes, `1` to `4`.
- * @return The number.
- */
-std::uint32_t Get(std::span<const std::uint8_t> bytes, std::size_t at, std::size_t size) {
-  std::uint32_t value = 0;
-  for (std::size_t index = size; index > 0; --index) {
-    value = (value << kByteBits) | bytes[at + index - 1];
-  }
-  return value;
-}
-
-/**
- * @brief Writes a little endian number of 32 bits into a sector.
- * @param bytes The sector.
- * @param at Its first byte.
- * @param value The number.
- */
-void Put32(std::span<std::uint8_t> bytes, std::size_t at, std::uint32_t value) {
-  for (std::size_t index = 0; index < sizeof value; ++index) {
-    bytes[at + index] = static_cast<std::uint8_t>(value >> (kByteBits * index));
-  }
-}
-
-/**
  * @brief The one partition the MBR names, if it is FAT32 addressed by LBA.
  * @param mbr The card's first sector.
  * @return The partition; `std::nullopt` without the MBR's signature, with a second partition, or with one of another
  *         type.
  */
 std::optional<Partition> OnePartition(const Sector &mbr) {
-  if (Get(mbr, kSignature, sizeof kSectorSignature) != kSectorSignature) {
+  if (GetLittleEndian<std::uint16_t>(mbr, kSignature) != kSectorSignature) {
     return std::nullopt;
   }
   for (std::size_t index = 1; index < kPartitionEntryCount; ++index) {
@@ -164,8 +137,8 @@ std::optional<Partition> OnePartition(const Sector &mbr) {
     }
   }
   const Partition partition{.entry = kPartitionEntries,
-                            .first = Get(mbr, kPartitionEntries + kEntryFirst, sizeof(std::uint32_t)),
-                            .sectors = Get(mbr, kPartitionEntries + kEntrySectors, sizeof(std::uint32_t))};
+                            .first = GetLittleEndian<std::uint32_t>(mbr, kPartitionEntries + kEntryFirst),
+                            .sectors = GetLittleEndian<std::uint32_t>(mbr, kPartitionEntries + kEntrySectors)};
   if (mbr.at(kPartitionEntries + kEntryType) != kFat32Lba || partition.first == 0 || partition.sectors == 0) {
     return std::nullopt;
   }
@@ -180,18 +153,18 @@ std::optional<Partition> OnePartition(const Sector &mbr) {
  *         one whose file system is longer than the partition or than its FAT reaches.
  */
 std::optional<Fat32Layout> Fat32(const Sector &sector, std::uint64_t partition_sectors) {
-  const Fat32Layout layout{.total = Get(sector, boot::kTotalSectors, sizeof(std::uint32_t)),
+  const Fat32Layout layout{.total = GetLittleEndian<std::uint32_t>(sector, boot::kTotalSectors),
                            .cluster_sectors = sector.at(boot::kSectorsPerCluster),
-                           .reserved = Get(sector, boot::kReservedSectors, sizeof(std::uint16_t)),
+                           .reserved = GetLittleEndian<std::uint16_t>(sector, boot::kReservedSectors),
                            .fats = sector.at(boot::kFatCount),
-                           .fat_sectors = Get(sector, boot::kFatSectors, sizeof(std::uint32_t)),
-                           .info_sector = Get(sector, boot::kInfoSector, sizeof(std::uint16_t)),
-                           .backup_sector = Get(sector, boot::kBackupSector, sizeof(std::uint16_t))};
-  const bool fat32 = Get(sector, kSignature, sizeof kSectorSignature) == kSectorSignature &&
-                     Get(sector, boot::kBytesPerSector, sizeof(std::uint16_t)) == kCardSectorBytes &&
-                     Get(sector, boot::kRootEntries, sizeof(std::uint16_t)) == 0 &&
-                     Get(sector, boot::kTotalSectors16, sizeof(std::uint16_t)) == 0 &&
-                     Get(sector, boot::kFatSectors16, sizeof(std::uint16_t)) == 0;
+                           .fat_sectors = GetLittleEndian<std::uint32_t>(sector, boot::kFatSectors),
+                           .info_sector = GetLittleEndian<std::uint16_t>(sector, boot::kInfoSector),
+                           .backup_sector = GetLittleEndian<std::uint16_t>(sector, boot::kBackupSector)};
+  const bool fat32 = GetLittleEndian<std::uint16_t>(sector, kSignature) == kSectorSignature &&
+                     GetLittleEndian<std::uint16_t>(sector, boot::kBytesPerSector) == kCardSectorBytes &&
+                     GetLittleEndian<std::uint16_t>(sector, boot::kRootEntries) == 0 &&
+                     GetLittleEndian<std::uint16_t>(sector, boot::kTotalSectors16) == 0 &&
+                     GetLittleEndian<std::uint16_t>(sector, boot::kFatSectors16) == 0;
   const bool cluster_ok = layout.cluster_sectors != 0 && (layout.cluster_sectors & (layout.cluster_sectors - 1)) == 0;
   if (!fat32 || !cluster_ok || layout.reserved == 0 || layout.fats == 0 || layout.fat_sectors == 0 ||
       layout.total > partition_sectors || layout.DataStart() >= layout.total || layout.total > layout.FatReach()) {
@@ -231,41 +204,52 @@ bool ZeroFatBytes(CardDisk &disk, std::uint64_t fat_first, std::uint64_t begin, 
   return true;
 }
 
-/**
- * @brief Sets the FSInfo sector's count of free clusters, where the sector holds its signatures.
- * @param disk The card.
- * @param at The FSInfo sector on the card.
- * @param free The count.
- * @return Whether the sector was read and, where it is an FSInfo sector, written.
- */
-bool SetFreeClusters(CardDisk &disk, std::uint64_t at, std::uint32_t free) {
-  Sector sector{};
-  if (!disk.Read(at, sector)) {
-    return false;
-  }
-  if (Get(sector, info::kLeadSignature, sizeof info::kLead) != info::kLead ||
-      Get(sector, info::kStructSignature, sizeof info::kStruct) != info::kStruct ||
-      Get(sector, info::kTrailSignature, sizeof info::kTrail) != info::kTrail) {
-    return true;
-  }
-  Put32(sector, info::kFreeCount, free);
-  return disk.Write(at, sector);
-}
+/** @brief The FSInfo sector on the card, whose count of free clusters the grow reads and sets. */
+class InfoSector {
+public:
+  /**
+   * @brief Names the sector.
+   * @param disk The card, which outlives this.
+   * @param at The FSInfo sector on the card.
+   */
+  InfoSector(CardDisk &disk, std::uint64_t at) : m_disk(&disk), m_at(at) {}
 
-/**
- * @brief The FSInfo sector's count of free clusters.
- * @param disk The card.
- * @param at The FSInfo sector on the card.
- * @return The count; `info::kUnknownFree` where it can't be read or holds no FSInfo signatures.
- */
-std::uint32_t FreeClusters(CardDisk &disk, std::uint64_t at) {
-  Sector sector{};
-  if (!disk.Read(at, sector) || Get(sector, info::kLeadSignature, sizeof info::kLead) != info::kLead ||
-      Get(sector, info::kStructSignature, sizeof info::kStruct) != info::kStruct) {
-    return info::kUnknownFree;
+  /**
+   * @brief The count of free clusters.
+   * @return The count; `info::kUnknownFree` where the sector can't be read or holds no FSInfo signatures.
+   */
+  [[nodiscard]] std::uint32_t FreeClusters() const {
+    Sector sector{};
+    if (!m_disk->Read(m_at, sector) || GetLittleEndian<std::uint32_t>(sector, info::kLeadSignature) != info::kLead ||
+        GetLittleEndian<std::uint32_t>(sector, info::kStructSignature) != info::kStruct) {
+      return info::kUnknownFree;
+    }
+    return GetLittleEndian<std::uint32_t>(sector, info::kFreeCount);
   }
-  return Get(sector, info::kFreeCount, sizeof(std::uint32_t));
-}
+
+  /**
+   * @brief Sets the count of free clusters, where the sector holds its signatures.
+   * @param free The count.
+   * @return Whether the sector was read and, where it is an FSInfo sector, written.
+   */
+  [[nodiscard]] bool SetFreeClusters(std::uint32_t free) const {
+    Sector sector{};
+    if (!m_disk->Read(m_at, sector)) {
+      return false;
+    }
+    if (GetLittleEndian<std::uint32_t>(sector, info::kLeadSignature) != info::kLead ||
+        GetLittleEndian<std::uint32_t>(sector, info::kStructSignature) != info::kStruct ||
+        GetLittleEndian<std::uint32_t>(sector, info::kTrailSignature) != info::kTrail) {
+      return true;
+    }
+    PutLittleEndian<std::uint32_t>(sector, info::kFreeCount, free);
+    return m_disk->Write(m_at, sector);
+  }
+
+private:
+  CardDisk *m_disk = nullptr; ///< The card, set by the constructor; never null after it.
+  std::uint64_t m_at = 0;     ///< The sector on the card, set by the constructor; `0` by default.
+};
 
 /**
  * @brief Lengthens the file system: its FSInfo count, its boot sector's backup and its boot sector, steps 3 to 5 of
@@ -280,11 +264,12 @@ std::uint32_t FreeClusters(CardDisk &disk, std::uint64_t at) {
 bool LengthenFileSystem(CardDisk &disk, std::uint64_t first, const Fat32Layout &layout, Sector boot_sector,
                         std::uint64_t sectors) {
   const bool has_info = layout.info_sector != 0 && layout.info_sector < layout.reserved;
-  const std::uint32_t free_before = has_info ? FreeClusters(disk, first + layout.info_sector) : info::kUnknownFree;
-  if (has_info && !SetFreeClusters(disk, first + layout.info_sector, info::kUnknownFree)) {
+  const InfoSector info_sector(disk, first + layout.info_sector);
+  const std::uint32_t free_before = has_info ? info_sector.FreeClusters() : info::kUnknownFree;
+  if (has_info && !info_sector.SetFreeClusters(info::kUnknownFree)) {
     return false;
   }
-  Put32(boot_sector, boot::kTotalSectors, static_cast<std::uint32_t>(sectors));
+  PutLittleEndian<std::uint32_t>(boot_sector, boot::kTotalSectors, static_cast<std::uint32_t>(sectors));
   const bool has_backup = layout.backup_sector != 0 && layout.backup_sector < layout.reserved;
   if ((has_backup && !disk.Write(first + layout.backup_sector, boot_sector)) ||
       !disk.Write(first, boot_sector)) {
@@ -295,7 +280,7 @@ bool LengthenFileSystem(CardDisk &disk, std::uint64_t first, const Fat32Layout &
     return true;
   }
   const std::uint64_t free_after = free_before + layout.Clusters(sectors) - clusters_before;
-  return SetFreeClusters(disk, first + layout.info_sector, static_cast<std::uint32_t>(free_after));
+  return info_sector.SetFreeClusters(static_cast<std::uint32_t>(free_after));
 }
 
 }  // namespace
@@ -337,7 +322,7 @@ CardGrowthReport GrowCardPartition(CardDisk &disk) {
     }
   }
   if (sectors > partition->sectors) {
-    Put32(mbr, partition->entry + kEntrySectors, static_cast<std::uint32_t>(sectors));
+    PutLittleEndian<std::uint32_t>(mbr, partition->entry + kEntrySectors, static_cast<std::uint32_t>(sectors));
     if (!disk.Write(kMbrSector, mbr)) {
       return report;
     }

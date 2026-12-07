@@ -93,3 +93,4 @@ boards/raspberry-pi/settings/card_settings.cpp          pi   deploy      the set
 boards/raspberry-pi/sound/hdmi_sound_device.cpp         pi   workspace   the HDMI sound through Circle's device
 boards/raspberry-pi/sound/sound_output.cpp              pi   workspace   the sound output the Pi chooses
 boards/raspberry-pi/storage/card.cpp                    pi   deploy      the card through Circle's FatFs
+boards/raspberry-pi/storage/card_growth.cpp             pi   deploy      the card's partition grown through Circle's block device of the card, before FatFs mounts it

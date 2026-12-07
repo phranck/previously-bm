@@ -63,10 +63,14 @@ public:
 
 protected:
   // Copies and moves belong to a derived class alone, so a card is never sliced through this one (C.67).
-  CardDisk(const CardDisk &) = default;
-  CardDisk &operator=(const CardDisk &) = default;
-  CardDisk(CardDisk &&) = default;
-  CardDisk &operator=(CardDisk &&) = default;
+  /** @brief Copies a derived card's base. @param other The card copied. */
+  CardDisk(const CardDisk &other) = default;
+  /** @brief Copies a derived card's base. @param other The card copied. @return This card. */
+  CardDisk &operator=(const CardDisk &other) = default;
+  /** @brief Moves a derived card's base. @param other The card moved. */
+  CardDisk(CardDisk &&other) = default;
+  /** @brief Moves a derived card's base. @param other The card moved. @return This card. */
+  CardDisk &operator=(CardDisk &&other) = default;
 };
 
 /** @brief How `GrowCardPartition()` ended. */

@@ -92,7 +92,7 @@ private:
     return m_device->Seek(offset) == offset;
   }
 
-  CDevice *m_device;  ///< The device, from the constructor; never null.
+  CDevice *m_device = nullptr;  ///< The device, set by the constructor; never null after it.
 };
 
 }  // namespace

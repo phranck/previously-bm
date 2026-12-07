@@ -9,6 +9,8 @@
 
 #include "core/storage/memory_card.hpp"
 
+#include "core/storage/little_endian.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -23,8 +25,6 @@ namespace {
 /// One sector's bytes.
 using Sector = std::array<std::uint8_t, kCardSectorBytes>;
 
-/// The bits in a byte: `8`.
-constexpr unsigned kByteBits = 8;
 /// The MBR's first partition entry's type: byte `450`.
 constexpr std::size_t kMbrPartitionType = 450;
 /// The MBR's first partition entry's first sector: bytes `454` to `457`.
@@ -70,17 +70,6 @@ constexpr std::uint32_t kFatEndOfChain = 0x0FFFFFFF;  ///< FAT entries 1 and of 
 constexpr std::size_t kFatEntryBytes = 4;             ///< A FAT32 entry's bytes.
 
 /**
- * @brief Writes a little endian number of 16 bits into a sector.
- * @param sector The sector.
- * @param at Its first byte.
- * @param value The number.
- */
-void Put16(Sector &sector, std::size_t at, std::uint16_t value) {
-  sector.at(at) = static_cast<std::uint8_t>(value);
-  sector.at(at + 1) = static_cast<std::uint8_t>(value >> kByteBits);
-}
-
-/**
  * @brief Writes a sector into the card, which the card's formatting does whatever writes a test allows later.
  * @param card The card.
  * @param at The sector.
@@ -92,7 +81,8 @@ void Store(MemoryCard &card, std::uint64_t at, const Sector &sector) { static_ca
 
 bool MemoryCard::Read(std::uint64_t first, std::span<std::uint8_t> bytes) {
   const std::uint64_t count = bytes.size() / kCardSectorBytes;
-  if (m_fail_reads || first + count > m_sectors) {
+  const bool bad = m_bad_sector.has_value() && *m_bad_sector >= first && *m_bad_sector < first + count;
+  if (m_fail_reads || bad || first + count > m_sectors) {
     return false;
   }
   for (std::uint64_t index = 0; index < count; ++index) {
@@ -128,41 +118,27 @@ std::array<std::uint8_t, kCardSectorBytes> MemoryCard::At(std::uint64_t at) cons
   return found == m_written.end() ? Sector{} : found->second;
 }
 
-std::uint32_t Get32(std::span<const std::uint8_t> sector, std::size_t at) {
-  std::uint32_t value = 0;
-  for (std::size_t index = sizeof value; index > 0; --index) {
-    value = (value << kByteBits) | sector[at + index - 1];
-  }
-  return value;
-}
-
-void Put32(std::span<std::uint8_t> sector, std::size_t at, std::uint32_t value) {
-  for (std::size_t index = 0; index < sizeof value; ++index) {
-    sector[at + index] = static_cast<std::uint8_t>(value >> (kByteBits * index));
-  }
-}
-
 void FormatMemoryCard(MemoryCard &card, const MemoryCardLayout &layout) {
   Sector mbr{};
   mbr.at(kMbrPartitionType) = kFat32Lba;
-  Put32(mbr, kMbrPartitionFirst, layout.partition_first);
-  Put32(mbr, kMbrPartitionSectors, layout.partition_sectors);
+  PutLittleEndian<std::uint32_t>(mbr, kMbrPartitionFirst, layout.partition_first);
+  PutLittleEndian<std::uint32_t>(mbr, kMbrPartitionSectors, layout.partition_sectors);
   std::ranges::copy(kSignatureBytes, mbr.begin() + kSignature);
   Store(card, 0, mbr);
 
   Sector boot{};
   std::ranges::copy(kJump, boot.begin());
-  Put16(boot, kBytesPerSector, static_cast<std::uint16_t>(kCardSectorBytes));
+  PutLittleEndian<std::uint16_t>(boot, kBytesPerSector, static_cast<std::uint16_t>(kCardSectorBytes));
   boot.at(kSectorsPerCluster) = layout.cluster_sectors;
-  Put16(boot, kReservedSectors, layout.reserved);
+  PutLittleEndian<std::uint16_t>(boot, kReservedSectors, layout.reserved);
   boot.at(kFatCount) = kFats;
   boot.at(kMedia) = kFixedMedia;
-  Put32(boot, kHiddenSectors, layout.partition_first);
-  Put32(boot, kBootTotalSectors, layout.partition_sectors);
-  Put32(boot, kFatSectors, layout.fat_sectors);
-  Put32(boot, kRootCluster, kRootFolderCluster);
-  Put16(boot, kInfoSectorField, kInfoSector);
-  Put16(boot, kBackupSectorField, kBackupSector);
+  PutLittleEndian<std::uint32_t>(boot, kHiddenSectors, layout.partition_first);
+  PutLittleEndian<std::uint32_t>(boot, kBootTotalSectors, layout.partition_sectors);
+  PutLittleEndian<std::uint32_t>(boot, kFatSectors, layout.fat_sectors);
+  PutLittleEndian<std::uint32_t>(boot, kRootCluster, kRootFolderCluster);
+  PutLittleEndian<std::uint16_t>(boot, kInfoSectorField, kInfoSector);
+  PutLittleEndian<std::uint16_t>(boot, kBackupSectorField, kBackupSector);
   boot.at(kBootSignature) = kExtendedBoot;
   std::ranges::copy(kFat32Type, boot.begin() + kFileSystemType);
   std::ranges::copy(kSignatureBytes, boot.begin() + kSignature);
@@ -172,17 +148,17 @@ void FormatMemoryCard(MemoryCard &card, const MemoryCardLayout &layout) {
   const std::uint64_t data_start = layout.reserved + std::uint64_t{kFats} * layout.fat_sectors;
   const std::uint64_t clusters = (layout.partition_sectors - data_start) / layout.cluster_sectors;
   Sector info{};
-  Put32(info, kInfoLead, kInfoLeadValue);
-  Put32(info, kInfoStruct, kInfoStructValue);
-  Put32(info, kInfoFreeCount, static_cast<std::uint32_t>(clusters - 1));
-  Put32(info, kInfoNextFree, kUnknown);
-  Put32(info, kInfoTrail, kInfoTrailValue);
+  PutLittleEndian<std::uint32_t>(info, kInfoLead, kInfoLeadValue);
+  PutLittleEndian<std::uint32_t>(info, kInfoStruct, kInfoStructValue);
+  PutLittleEndian<std::uint32_t>(info, kInfoFreeCount, static_cast<std::uint32_t>(clusters - 1));
+  PutLittleEndian<std::uint32_t>(info, kInfoNextFree, kUnknown);
+  PutLittleEndian<std::uint32_t>(info, kInfoTrail, kInfoTrailValue);
   Store(card, std::uint64_t{layout.partition_first} + kInfoSector, info);
 
   Sector fat{};
-  Put32(fat, 0, kFatMediaEntry);
-  Put32(fat, kFatEntryBytes, kFatEndOfChain);
-  Put32(fat, kRootFolderCluster * kFatEntryBytes, kFatEndOfChain);
+  PutLittleEndian<std::uint32_t>(fat, 0, kFatMediaEntry);
+  PutLittleEndian<std::uint32_t>(fat, kFatEntryBytes, kFatEndOfChain);
+  PutLittleEndian<std::uint32_t>(fat, kRootFolderCluster * kFatEntryBytes, kFatEndOfChain);
   for (std::uint64_t copy = 0; copy < kFats; ++copy) {
     Store(card, layout.partition_first + layout.reserved + copy * layout.fat_sectors, fat);
   }

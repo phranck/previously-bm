@@ -392,7 +392,12 @@ Kernel::CardOpening Kernel::OpenCard(std::span<const card::Device> devices) {
 }
 
 void Kernel::GrowPartition(card::Device device) {
-  CDevice *storage = device == card::Device::UsbDrive ? m_DeviceNames.GetDevice(kUsbDriveDevice, TRUE) : &*m_Emmc;
+  CDevice *storage = nullptr;
+  if (device == card::Device::UsbDrive) {
+    storage = m_DeviceNames.GetDevice(kUsbDriveDevice, TRUE);
+  } else if (m_Emmc.has_value()) {
+    storage = &m_Emmc.value();
+  }
   if (storage == nullptr) {
     return;
   }

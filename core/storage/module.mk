@@ -1,7 +1,7 @@
 # core/storage: The card's partition grown to the card, a file's modified time as FAT stores it, a path on a FatFs volume, the owner of a file opened through C's stdio, and the turn at the files both the admin and the emulator write.
 
 MODULES += core/storage
-core/storage.interface := core/storage/card_partition.hpp core/storage/fat_stamp.hpp core/storage/memory_card.hpp core/storage/open_file.hpp core/storage/shared_files.hpp
+core/storage.interface := core/storage/card_partition.hpp core/storage/fat_stamp.hpp core/storage/little_endian.hpp core/storage/memory_card.hpp core/storage/open_file.hpp core/storage/shared_files.hpp
 core/storage.sources := core/storage/card_partition.cpp core/storage/fat_stamp.cpp core/storage/open_file.cpp core/storage/shared_files.cpp
 # The card in memory the partition's tests grow, which no kernel builds.
 ifdef HOST_TESTS

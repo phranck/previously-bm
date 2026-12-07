@@ -15,6 +15,7 @@
 //
 
 #include "core/storage/card_partition.hpp"
+#include "core/storage/little_endian.hpp"
 #include "core/storage/memory_card.hpp"
 #include "core/testing/check.hpp"
 
@@ -25,10 +26,10 @@
 namespace {
 
 using prvsly::CardGrowth;
+using prvsly::GetLittleEndian;
 using prvsly::GrowCardPartition;
 using prvsly::kCardSectorBytes;
 using prvsly::test::Check;
-using prvsly::test::Get32;
 using prvsly::test::MemoryCard;
 using prvsly::test::MemoryCardLayout;
 
@@ -81,21 +82,23 @@ MemoryCard Formatted(std::uint64_t sectors, const MemoryCardLayout &layout = Ima
 }
 
 /** @brief The MBR's partition length. @param card The card. @return Its sectors. */
-std::uint32_t PartitionSectors(const MemoryCard &card) { return Get32(card.At(0), prvsly::test::kMbrPartitionSectors); }
+std::uint32_t PartitionSectors(const MemoryCard &card) {
+  return GetLittleEndian<std::uint32_t>(card.At(0), prvsly::test::kMbrPartitionSectors);
+}
 
 /** @brief The boot sector's file system length. @param card The card. @return Its sectors. */
 std::uint32_t FileSystemSectors(const MemoryCard &card) {
-  return Get32(card.At(kFirst), prvsly::test::kBootTotalSectors);
+  return GetLittleEndian<std::uint32_t>(card.At(kFirst), prvsly::test::kBootTotalSectors);
 }
 
 /** @brief The backup boot sector's file system length. @param card The card. @return Its sectors. */
 std::uint32_t BackupSectors(const MemoryCard &card) {
-  return Get32(card.At(kFirst + prvsly::test::kBackupSector), prvsly::test::kBootTotalSectors);
+  return GetLittleEndian<std::uint32_t>(card.At(kFirst + prvsly::test::kBackupSector), prvsly::test::kBootTotalSectors);
 }
 
 /** @brief The FSInfo sector's free clusters. @param card The card. @return The count. */
 std::uint32_t FreeClusters(const MemoryCard &card) {
-  return Get32(card.At(kFirst + prvsly::test::kInfoSector), prvsly::test::kInfoFreeCount);
+  return GetLittleEndian<std::uint32_t>(card.At(kFirst + prvsly::test::kInfoSector), prvsly::test::kInfoFreeCount);
 }
 
 /** @brief Checks a grow on a card longer than the image, which reaches its end. */
@@ -158,7 +161,7 @@ void TestNotGrowable() {
 
   MemoryCard longer = Formatted(kLargerCard);
   mbr = longer.At(0);
-  prvsly::test::Put32(mbr, prvsly::test::kMbrPartitionSectors, kImageSectors - 1);
+  prvsly::PutLittleEndian<std::uint32_t>(mbr, prvsly::test::kMbrPartitionSectors, kImageSectors - 1);
   static_cast<void>(longer.Write(0, mbr));
   Check(GrowCardPartition(longer).growth == CardGrowth::NotGrowable, kName,
         "a file system longer than its partition is left");
@@ -211,6 +214,48 @@ void TestFatTail() {
   }
   Check(tail_zero, kName, "the entries of the new clusters are zero, free, in both FATs");
   Check(kept, kName, "the old clusters' entries, and the entries past the new end, are kept");
+}
+
+/** @brief Checks a grow that meets a sector it can't read or write, and an FSInfo sector without its signatures. */
+void TestUnreadableSectors() {
+  MemoryCard no_boot = Formatted(kLargerCard);
+  no_boot.FailReadsOf(kFirst);
+  Check(GrowCardPartition(no_boot).growth == CardGrowth::Failed && PartitionSectors(no_boot) == kImageSectors, kName,
+        "a boot sector that can't be read fails the grow and keeps the partition");
+
+  const std::uint64_t tail_byte = (kImageSectors - kDataStart + 2) * kEntryBytes;  // The first new cluster's entry.
+  MemoryCard no_tail = Formatted(kLargerCard);
+  no_tail.FailReadsOf(kFirst + kReserved + tail_byte / kCardSectorBytes);
+  Check(GrowCardPartition(no_tail).growth == CardGrowth::Failed && PartitionSectors(no_tail) == kImageSectors &&
+            FileSystemSectors(no_tail) == kImageSectors,
+        kName, "a FAT tail that can't be read fails the grow before it writes the MBR");
+
+  MemoryCard stale = Formatted(kLargerCard);
+  std::array<std::uint8_t, kCardSectorBytes> stale_sector{};
+  stale_sector.fill(kStale);
+  static_cast<void>(stale.Write(kFirst + kReserved + tail_byte / kCardSectorBytes + 1, stale_sector));
+  stale.StopAfter(0);
+  Check(GrowCardPartition(stale).growth == CardGrowth::Failed && PartitionSectors(stale) == kImageSectors, kName,
+        "a FAT tail that can't be written fails the grow before it writes the MBR");
+
+  MemoryCard no_info = Formatted(kLargerCard);
+  no_info.FailReadsOf(kFirst + prvsly::test::kInfoSector);
+  Check(GrowCardPartition(no_info).growth == CardGrowth::Failed && FileSystemSectors(no_info) == kImageSectors, kName,
+        "an FSInfo sector that can't be read fails the grow before it lengthens the file system");
+
+  MemoryCard unsigned_info = Formatted(kLargerCard);
+  static_cast<void>(unsigned_info.Write(kFirst + prvsly::test::kInfoSector, std::array<std::uint8_t, kCardSectorBytes>{}));
+  Check(GrowCardPartition(unsigned_info).growth == CardGrowth::Grown &&
+            FileSystemSectors(unsigned_info) == kLargerCard - kFirst && FreeClusters(unsigned_info) == 0,
+        kName, "an FSInfo sector without its signatures is left as it is, and the file system grows");
+
+  // A partition that starts on the last sector an MBR reaches, which leaves it no room to grow into.
+  MemoryCardLayout last_layout = ImageLayout();
+  last_layout.partition_first = static_cast<std::uint32_t>(kMbrReach - 1);
+  MemoryCard last = Formatted(kMbrReach + kImageSectors + 1000, last_layout);
+  const unsigned writes = last.Writes();
+  Check(GrowCardPartition(last).growth == CardGrowth::Whole && last.Writes() == writes, kName,
+        "a partition at the end of what an MBR reaches is left as it is");
 }
 
 /**
@@ -269,6 +314,7 @@ int main() {
   TestBounds();
   TestNotGrowable();
   TestFatTail();
+  TestUnreadableSectors();
   TestInterrupted();
   return prvsly::test::Finish();
 }

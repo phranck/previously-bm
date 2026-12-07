@@ -30,6 +30,11 @@ inline constexpr std::size_t kWifiPasswordBytesMin = 8;
 /// The most bytes a Wi-Fi password has: `63`, WPA's longest passphrase,
 /// which Circle's WPA holds to as well.
 inline constexpr std::size_t kWifiPasswordBytesMax = 63;
+/// The hexadecimal digits of WPA's key itself, which stands in place of a
+/// password: `64`. Circle's WPA reads such a `psk` without quotes as the key
+/// (`wpa_config_parse_psk` in `config.c`), and Raspberry Pi Imager 1 writes
+/// the key so (`core/network/imager_network.hpp`).
+inline constexpr std::size_t kWifiPskHexDigits = 64;
 /// The ASCII capital letters of a country code: `2`. Circle's WPA refuses a
 /// shorter one and the file with it (`wpa_config_process_country` in
 /// `config.c`), and reads no more.
@@ -51,7 +56,8 @@ struct WifiConfig {
   std::string_view name{};
   /// Its password, empty for an open network or `kWifiPasswordBytesMin` to
   /// `kWifiPasswordBytesMax` bytes without the control bytes Circle's WPA
-  /// rejects. Empty by default.
+  /// rejects, or WPA's key as `kWifiPskHexDigits` hexadecimal digits. Empty
+  /// by default.
   std::string_view password{};
   /// The country whose rules the channels follow, `kWifiCountryBytes` ASCII
   /// capital letters such as `"AT"`; `kWifiCountryDefault` by default.
@@ -81,17 +87,28 @@ struct WifiConfig {
  * @param config The name, password and country.
  * @return Empty where it can be written; otherwise what is wrong, as a clause
  *         for the log: no name, one longer than `kSsidBytesMax` bytes, or one
- *         with NUL or a line break; a password neither empty nor of
- *         `kWifiPasswordBytesMin` to `kWifiPasswordBytesMax` bytes, or one with
- *         a control byte Circle's WPA rejects; or a country other than
+ *         with NUL or a line break; a password neither empty, nor of
+ *         `kWifiPasswordBytesMin` to `kWifiPasswordBytesMax` bytes, nor a key
+ *         (`IsWifiKey()`), or one with a control byte Circle's WPA rejects; or
+ *         a country other than
  *         `kWifiCountryBytes` ASCII capital letters.
  */
 [[nodiscard]] std::string_view WifiConfigFault(const WifiConfig &config);
 
 /**
+ * @brief Whether a password is WPA's key itself rather than a passphrase.
+ * @param password Any text.
+ * @return `true` for exactly `kWifiPskHexDigits` hexadecimal digits, in
+ *         either case; `false` otherwise.
+ */
+[[nodiscard]] bool IsWifiKey(std::string_view password);
+
+/**
  * @brief Writes the Wi-Fi file's text, in the form of the card's template:
  *        the country, then one network with its name and, with a password,
  *        the password and `key_mgmt=WPA-PSK`, or without one `key_mgmt=NONE`.
+ *        A key (`IsWifiKey()`) is written without quotes, which is how
+ *        Circle's WPA tells it from a passphrase.
  * @param config The name, password and country, as they are; the caller
  *        checks them first (`WifiConfigFault()`).
  * @param out Where the text goes, without a NUL; `kWifiConfigBytesMax` bytes

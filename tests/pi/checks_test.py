@@ -166,6 +166,10 @@ STREAM_UNANSWERED = "GET %s: [Errno 54] Connection reset by peer" % events.EVENT
 # interface/admin-frame/reasons.hpp.
 STREAM_REFUSED_STATUS = 404
 STREAM_REFUSED_BODY = '{"ok":false,"reason":"request.not-found"}'
+# How the admin refuses a stream while it has none left: `503` and the reason kReasonTooManyStreams in
+# interface/admin-frame/reasons.hpp, which checks.REASON_TOO_MANY_STREAMS names.
+STREAM_FULL_STATUS = 503
+STREAM_FULL_BODY = '{"ok":false,"reason":"%s"}' % checks.REASON_TOO_MANY_STREAMS
 # A bound for the kernel's upload below any time it can take, so even the stand-in's instant upload is too slow: `-1`.
 EVERY_UPLOAD_IS_SLOW = -1
 # The size in bytes of a test kernel whose upload takes longer than UPLOAD_SECONDS_MIN on next5: `9908520`.
@@ -3019,6 +3023,21 @@ class StateStreamTest(QuickWaits):
             checks.wait_for_workspace(PI, SESSION)
         self.assertIn(STREAM_REFUSED_BODY, str(raised.exception))
         self.assertEqual(stream.opened, 1)
+
+    def test_a_stream_the_admin_has_no_room_for_at_first_is_opened_again(self):
+        full = testloop.Refused("GET", events.EVENTS_ROUTE, STREAM_FULL_STATUS, STREAM_FULL_BODY)
+        stream = self.stream([full, full, ([WORKSPACE], STREAM_HOLDS)])
+        checks.wait_for_workspace(PI, SESSION)
+        self.assertEqual(stream.opened, 3)
+
+    def test_a_stream_the_admin_never_has_room_for_fails_at_the_deadline_with_its_refusal(self):
+        stream = self.stream([testloop.Refused("GET", events.EVENTS_ROUTE, STREAM_FULL_STATUS, STREAM_FULL_BODY)])
+        started = time.monotonic()
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.wait_for_workspace(PI, SESSION)
+        self.assertLess(time.monotonic() - started, QUICK_SECONDS + LATE_SECONDS)
+        self.assertIn(STREAM_FULL_BODY, str(raised.exception))
+        self.assertGreater(stream.opened, 1)
 
     def test_a_lease_that_is_gone_passes_through(self):
         stream = self.stream([testloop.NoLease(testloop.EXIT_NO_LEASE, "the lease is gone")])

@@ -1806,24 +1806,34 @@ def wait_for_state_event(host, holds, seconds, failure):
     interface/admin-utcp/system_routes.hpp) and a stream given up in between could go to another watcher. It does not
     extend the lease, so a wait longer than a few minutes goes through wait_on_state_stream().
 
-    A stream that cannot be opened (testloop.NoAnswer), as a Pi that just restarted resets some connections, is opened
-    again every testloop.POLL_SECONDS until SECONDS are up. Each opening is given the time that is left in whole
-    seconds, rounded up, so the wait ends within a second of SECONDS. Raises CheckFailed (STREAM_FAILURE_FORMAT) with
-    FAILURE, what did not happen, SECONDS and the stream's own reason where no such state comes within SECONDS, where
-    the stream ends before one does, and where it cannot be opened by then. A CheckFailed that HOLDS raises passes
-    through, and so does testloop.NoLease, which is no testloop.TestLoopError, from the stream."""
+    A stream that cannot be opened yet is opened again every testloop.POLL_SECONDS until SECONDS are up
+    (stream_not_open_yet()): one that gets no answer, as a Pi that just restarted resets some connections, and one the
+    admin refuses for want of room while other watchers hold its streams. Each opening is given the time that is left
+    in whole seconds, rounded up, so the wait ends within a second of SECONDS. Raises CheckFailed
+    (STREAM_FAILURE_FORMAT) with FAILURE, what did not happen, SECONDS and the stream's own reason where no such state
+    comes within SECONDS, where the stream ends before one does, where the admin refuses it for any other reason, and
+    where it cannot be opened by then. A CheckFailed that HOLDS raises passes through, and so does testloop.NoLease,
+    which is no testloop.TestLoopError, from the stream."""
     deadline = time.monotonic() + seconds
     while True:
         try:
             return events.wait_for_state(host, holds, math.ceil(deadline - time.monotonic()))
         except CheckFailed:
             raise
-        except testloop.NoAnswer as unanswered:
-            if time.monotonic() + testloop.POLL_SECONDS >= deadline:
-                raise CheckFailed(STREAM_FAILURE_FORMAT % (failure, seconds, unanswered)) from None
-            time.sleep(testloop.POLL_SECONDS)
         except testloop.TestLoopError as ended:
-            raise CheckFailed(STREAM_FAILURE_FORMAT % (failure, seconds, ended)) from None
+            if not stream_not_open_yet(ended) or time.monotonic() + testloop.POLL_SECONDS >= deadline:
+                raise CheckFailed(STREAM_FAILURE_FORMAT % (failure, seconds, ended)) from None
+            time.sleep(testloop.POLL_SECONDS)
+
+
+def stream_not_open_yet(error):
+    """Whether ERROR, a testloop.TestLoopError from opening the stream of state events, says it may open on a later
+    try: testloop.NoAnswer, and a testloop.Refused for want of room (REASON_TOO_MANY_STREAMS), as the admin keeps few
+    streams (kTestStreamsInAll and kTestStreamsPerSource in interface/admin-utcp/system_routes.hpp) and one opens
+    once another watcher closes its own."""
+    if isinstance(error, testloop.NoAnswer):
+        return True
+    return isinstance(error, testloop.Refused) and error.reason == REASON_TOO_MANY_STREAMS
 
 
 def wait_on_state_stream(host, who, holds, seconds, failure):

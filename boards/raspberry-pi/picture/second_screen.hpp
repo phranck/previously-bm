@@ -13,8 +13,8 @@
  * HVS, scaled as the console's picture is.
  *
  * Only a board whose HVS shows two outputs and keeps the pictures in memory
- * has one (`av::KmsScreen::CanShowSecond()`): the Pi 5 with its pictures in
- * memory. `Pi4Video` holds one, shows it while a display is plugged into the
+ * has one (`av::KmsScreen::CanShowSecond()`): the Pi 4, and the Pi 5 with
+ * its pictures in memory. `Pi4Video` holds one, shows it while a display is plugged into the
  * other output, and paces the frames by the console's output alone: a frame
  * the second screen can't take without waiting is left for the next.
  *

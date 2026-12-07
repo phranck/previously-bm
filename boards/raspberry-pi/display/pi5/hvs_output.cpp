@@ -32,28 +32,8 @@ constexpr unsigned kChannelOfPv1 = 1;
 }  // namespace
 
 Hvs::Hvs()
-    : HvsChannel(FromBus(hvs::Bus)), m_ListAreas(hvs::DlistWords), m_UpmAreas(hvs::UpmUnits),
+    : PairedHvs(FromBus(hvs::Bus)), m_ListAreas(hvs::DlistWords), m_UpmAreas(hvs::UpmUnits),
       m_LbmAreas(hvs::LbmBlocks) {}
-
-Hvs::~Hvs() {
-  if (m_pOther != nullptr) {
-    m_pOther->m_pOther = nullptr;
-  }
-}
-
-void Hvs::Pair(Hvs &other) {
-  if (&other == this) {
-    return;
-  }
-  if (m_pOther != nullptr) {
-    m_pOther->m_pOther = nullptr;
-  }
-  if (other.m_pOther != nullptr) {
-    other.m_pOther->m_pOther = nullptr;
-  }
-  m_pOther = &other;
-  other.m_pOther = this;
-}
 
 Mmio Hvs::ChannelBase(unsigned channel) const { return Base() + (Layout().first + Layout().stride * channel); }
 
@@ -167,17 +147,14 @@ bool Hvs::ClaimMemory(std::optional<std::uint32_t> firmware_list) {
       NoteFirmwareList(channel);
     }
   }
-  // The paired output's region and handle, while it has them.
-  const bool paired = m_pOther != nullptr && m_pOther->Attached();
-  const std::array<Area, 1> other_region = {
-      {{.base = paired ? m_pOther->Region().SmoothKernel() : 0, .size = paired ? ListRegion::kWords : 0}}};
-  const std::optional<unsigned> base = m_ListAreas.FirstClear(ListRegion::kBases, ListRegion::kWords, other_region);
+  // Clear of the paired output's region and handle, while it has them.
+  const std::optional<unsigned> base = ListRegion::FindBase(m_ListAreas, PairedRegion());
   if (!base) {
     return false;
   }
   static_assert(hvs::UpmHandles == kHandleMaskHandles, "one bit of the mask for each prefetch handle");
   const std::optional<unsigned> handle =
-      HighestFreeHandle(m_nUpmHandlesUsed | (paired ? Bit(m_pOther->m_nUpmHandle) : 0U));
+      HighestFreeHandle(m_nUpmHandlesUsed | (Paired() != nullptr ? Bit(Paired()->m_nUpmHandle) : 0U));
   if (!handle) {
     return false;
   }
@@ -194,9 +171,9 @@ bool Hvs::Show(const Plane &plane) {
     return false;
   }
   // The paired output's plane, while it shows one.
-  const bool paired = m_pOther != nullptr && m_pOther->Attached();
-  const std::array<Area, 1> other_upm = {paired ? m_pOther->m_PlaneUpm : Area{}};
-  const std::array<Area, 1> other_lbm = {paired ? m_pOther->m_PlaneLbm : Area{}};
+  const Hvs *other = Paired();
+  const std::array<Area, 1> other_upm = {other != nullptr ? other->m_PlaneUpm : Area{}};
+  const std::array<Area, 1> other_lbm = {other != nullptr ? other->m_PlaneLbm : Area{}};
   const unsigned upm_units = UpmUnitsFor(plane.pitch);
   const std::optional<unsigned> upm = m_UpmAreas.FindFree(upm_units, other_upm);
   if (!upm) {

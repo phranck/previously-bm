@@ -5,8 +5,8 @@
  *
  * The two filter kernels, two spare words, then two list slots of 32 words
  * each, used in turn, so the list being shown is never written to. It
- * starts at one of three bases, whichever is clear of the firmware's lists
- * (`kBases`).
+ * starts at one of three bases, whichever is clear of the lists on every
+ * enabled channel and of the other HDMI output's region (`FindBase()`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -14,11 +14,13 @@
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_DISPLAY_HVS_REGION_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_DISPLAY_HVS_REGION_HPP_
 
-#include "boards/raspberry-pi/display/scaler_kernels.hpp"
 #include "boards/raspberry-pi/display/hvs_fields.hpp"
+#include "boards/raspberry-pi/display/memory_areas.hpp"
+#include "boards/raspberry-pi/display/scaler_kernels.hpp"
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace kms {
@@ -51,6 +53,30 @@ public:
    * @param base Its first word in display list memory, one of `kBases`.
    */
   explicit ListRegion(unsigned base) : m_nBase(base) {}
+
+  /**
+   * @brief Where a region goes: the first of `kBases` clear of the lists
+   *        noted and of the other HDMI output's region.
+   *
+   * Both boards' `Hvs` place their region so, and with a picture on each
+   * output, the two regions never overlap.
+   *
+   * @param lists The display list words the lists on every enabled channel
+   *        use.
+   * @param taken The other output's region while it has one
+   *        (`PairedHvs::PairedRegion()`); of size `0` while there is none.
+   * @return The base; `std::nullopt` if none is clear, and the channel then
+   *         isn't taken over.
+   */
+  [[nodiscard]] static std::optional<unsigned> FindBase(const MemoryAreas &lists, const Area &taken) {
+    return lists.FirstClear(kBases, kWords, std::span(&taken, 1));
+  }
+
+  /**
+   * @brief The display list words the region takes.
+   * @return From its base, `kWords` of them.
+   */
+  [[nodiscard]] Area Words() const { return {.base = m_nBase, .size = kWords}; }
 
   /**
    * @brief Where the smooth kernel is.

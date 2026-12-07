@@ -10,6 +10,8 @@
 #include "boards/raspberry-pi/display/pi4/regs.hpp"
 #include "core/numbers/rounding.hpp"
 
+#include <span>
+
 namespace kms {
 
 namespace {
@@ -24,6 +26,11 @@ constexpr unsigned kSizeMax = FieldMax(hvs::SizeW);
 constexpr unsigned kLbmBytesPerPixel = 16;  ///< Bytes a source pixel: `16`.
 constexpr unsigned kLbmByteGranule = 128;   ///< A line's bytes are a multiple of this: `128`.
 constexpr unsigned kLbmWordAlign = 64;      ///< A plane's words are a multiple of this: `64`.
+/// The kernel's planes' line buffers start here: word `32768`, leaving the
+/// words below to the firmware's and the `28672` up to `hvs::LbmWords` to
+/// the kernel's. It and `hvs::LbmWords` are multiples of `kLbmWordAlign`, so
+/// every plane's line buffer starts at one, as the HVS5 needs.
+constexpr unsigned kKernelLbmBase = 32768;
 
 /**
  * @brief Whether the entry's fields can hold a plane.
@@ -45,6 +52,12 @@ unsigned LbmWords(const Plane &plane) {
   }
   const unsigned bytes = prvsly::RoundUpToMultiple(plane.src_width * kLbmBytesPerPixel, kLbmByteGranule);
   return prvsly::RoundUpToMultiple(bytes / kWordBytes, kLbmWordAlign);
+}
+
+std::optional<unsigned> PlaneLbmBase(unsigned words, const Area &other) {
+  MemoryAreas lbm(hvs::LbmWords);
+  lbm.Add({.base = 0, .size = kKernelLbmBase});
+  return lbm.FindFree(words, std::span(&other, 1));
 }
 
 std::optional<DisplayList> BuildList(const Plane &plane, const PlaneMemory &memory) {

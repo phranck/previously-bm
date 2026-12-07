@@ -11,10 +11,10 @@
  * of the memory they use.
  *
  * With a picture on each HDMI output there are two, one for each channel,
- * paired (`Pair()`): each keeps its list region, prefetch handle, prefetch
- * buffer and line buffer clear of the other's, so the planes never overlap.
- * Host tests in `pi5/pi5_display_test.cpp` cover the split
- * (`MemoryAreas::FindFree()`, `MemoryAreas::FirstClear()`,
+ * paired (`PairedHvs::Pair()`): each keeps its list region, prefetch handle,
+ * prefetch buffer and line buffer clear of the other's, so the planes never
+ * overlap. Host tests in `display_test.cpp` cover the split
+ * (`MemoryAreas::FindFree()`, `ListRegion::FindBase()`,
  * `HighestFreeHandle()`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -24,9 +24,9 @@
 #define PRVSLY_BOARDS_RASPBERRY_PI_DISPLAY_PI5_HVS_OUTPUT_HPP_
 
 #include "boards/raspberry-pi/display/pi5/list_entry.hpp"
-#include "boards/raspberry-pi/display/pi5/memory_areas.hpp"
+#include "boards/raspberry-pi/display/memory_areas.hpp"
 #include "boards/raspberry-pi/display/pi5/regs.hpp"
-#include "boards/raspberry-pi/display/hvs_channel.hpp"
+#include "boards/raspberry-pi/display/paired_hvs.hpp"
 #include "core/hdmi/video_modes.hpp"
 
 #include <cstdint>
@@ -35,7 +35,7 @@
 namespace kms {
 
 /** @brief The BCM2712's HVS, and the channel the picture is shown on. */
-class Hvs final : public HvsChannel {
+class Hvs final : public PairedHvs<Hvs> {
 public:
   /**
    * @brief The HVS at bus `0x7C580000`, nothing taken over yet, with room
@@ -47,22 +47,7 @@ public:
   Hvs &operator=(const Hvs &) = delete;
   Hvs(Hvs &&) = delete;
   Hvs &operator=(Hvs &&) = delete;
-  /** @brief Unpairs it from the other output's, if paired (`Pair()`). */
-  ~Hvs();
-
-  /**
-   * @brief Pairs it with the HVS of the other HDMI output, both ways.
-   *
-   * From then on each takes its list region and prefetch handle clear of the
-   * other's as it is taken over (`Attach()`, `AttachCold()`), and its
-   * prefetch buffer and line buffer clear of the other's plane as it shows
-   * one (`Show()`). Called before either is taken over
-   * (`DisplayCore::PairHvs()`); a later pairing replaces an earlier one.
-   *
-   * @param other The other output's, not this one; it outlives the pairing
-   *        or unpairs as it goes (`~Hvs()`).
-   */
-  void Pair(Hvs &other);
+  ~Hvs() = default;
 
   /**
    * @brief Takes over the running channel feeding a port: the one asked for,
@@ -71,7 +56,7 @@ public:
    *
    * The firmware's lists on every enabled channel are read for the memory
    * they use; the kernel's region goes at the first of `ListRegion::kBases`
-   * clear of them and of the paired output's region (`Pair()`), its plane
+   * clear of them and of the paired output's region (`PairedHvs::Pair()`), its plane
    * takes the highest prefetch handle they and the paired output leave, and
    * the channel's background is filled black.
    *
@@ -218,9 +203,6 @@ private:
   /// The handle of its prefetch buffer, `0` to `31`, the highest free; `0` at
   /// the start.
   unsigned m_nUpmHandle = 0;
-  /// The other HDMI output's HVS, whose memory this one keeps clear of
-  /// (`Pair()`); `nullptr` at the start and while there is none.
-  Hvs *m_pOther = nullptr;
   /// The prefetch units of the plane shown last (`Show()`); none, size `0`,
   /// at the start and after a takeover. The paired output keeps clear of
   /// them.

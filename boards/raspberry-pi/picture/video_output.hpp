@@ -311,7 +311,8 @@ public:
    *
    * Only with the kernel's display driver, and where the console's picture
    * is on it, only where the board can show a second picture
-   * (`av::KmsScreen::CanShowSecond()`): the Pi 5 with its pictures in memory.
+   * (`av::KmsScreen::CanShowSecond()`): the Pi 4, and the Pi 5 with its
+   * pictures in memory.
    * Without a display at the start the buffer is given too, and
    * `TakeDisplays()` asks the board once a display comes. The buffer is
    * then shown on the other HDMI output from the next frame on while a

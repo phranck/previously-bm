@@ -41,9 +41,13 @@ public:
   /**
    * @brief Whether a second display may show a picture beside this one's,
    *        on the other HDMI output.
-   * @return `false`: the Pi 4's HVS shows one output only here.
+   *
+   * Each picture has its own buffers on the heap, which the HVS reads at
+   * their bus addresses, and its own list region and line buffer (`Hvs`).
+   *
+   * @return `true`.
    */
-  [[nodiscard]] static bool CanShowSecond() { return false; }
+  [[nodiscard]] static bool CanShowSecond() { return true; }
 
 private:
   std::optional<Buffers> Allocate(std::size_t words) override;

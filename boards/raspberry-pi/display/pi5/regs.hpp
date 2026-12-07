@@ -93,9 +93,6 @@ constexpr ChannelLayout ChannelsD = {.first = 0x100, .stride = 0x40, .lptrs = 0x
  * @return Their layout.
  */
 constexpr const ChannelLayout &Channels(bool stepping_d) { return stepping_d ? ChannelsD : ChannelsC; }
-/// The HVS's channels: `3`, each of whose running lists is read for the
-/// memory it uses.
-constexpr unsigned ChannelCount = 3;
 constexpr std::uint32_t Ctrl0 = 0x00;               ///< `CTRL0`, from the channel's base: `0x00`.
 constexpr std::uint32_t Ctrl1 = 0x04;               ///< `CTRL1`, from the channel's base: `0x04`.
 

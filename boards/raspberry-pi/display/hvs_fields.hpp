@@ -24,6 +24,10 @@
 /** @brief The HVS's registers, fields and values. */
 namespace kms::hvs {
 
+/// The HVS's channels: `3`, each of whose running lists each board's `Hvs`
+/// reads for the memory it uses.
+constexpr unsigned ChannelCount = 3;
+
 // A channel's control: width and height (less one on the HVS6).
 /// Bit `31`: the channel runs. Each board's `Hvs` finds a running channel by
 /// it, and sets it as it starts the channel again for a new mode.

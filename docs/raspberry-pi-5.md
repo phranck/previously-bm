@@ -16,7 +16,7 @@ A NeXTcube with its NeXTdimension switched on has two displays, the board's and 
 
 Every other NeXT has one display: every NeXTstation, and a NeXTcube without a NeXTdimension. Its picture, with the F12 menu, goes to the port a display is plugged into and stays there. A display on the other port shows a black picture with two centered lines in its middle: "This NeXT has one display." and below it "Please use the other HDMI port." That holds for either port, for a display plugged in at the start and for one plugged in while NeXTSTEP runs, and the log says `video: Second display on HDMI1` (or `HDMI0`) for it as well.
 
-The second display needs Previously's own display driver, so with `video_driver=firmware` the Pi 5 shows the NeXT's picture alone. The Pi 4 shows the NeXT's picture alone as well.
+The second display needs Previously's own display driver, so with `video_driver=firmware` the Pi 5 shows the NeXT's picture alone. The Pi 4 shows both displays the same way ([raspberry-pi-4.md](raspberry-pi-4.md)).
 
 With `video_driver=firmware`, the Pi 5 shows the firmware's framebuffer, which `framebuffer_depth` in `config.txt` makes 32-bit. That framebuffer has only one page, so fast movement can tear.
 

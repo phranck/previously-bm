@@ -44,6 +44,9 @@ inline constexpr std::array<KnownSystem, 6> kKnownSystems{{
 /// The system a machine that has just been set up boots: `nextstep-3.3`, the last release NeXT made for its own hardware.
 inline constexpr std::string_view kDefaultSystem = "nextstep-3.3";
 
+/// The file in the card's root that names the system the first start fetches: `/first-system.txt`. Its first line is the system's identifier. Each card image of a release holds it with one system (`scripts/build/card_image.py`), which Raspberry Pi Imager's entry for that system writes, and the first start removes it once the system is on the card.
+inline constexpr std::string_view kFirstSystemFile = "/first-system.txt";
+
 /// What one of these disks takes once it is unpacked: `2012774400` bytes, measured on `NS33_2GB.dd`. All six are two gigabyte disks.
 inline constexpr std::uint64_t kUnpackedBytes = 2'012'774'400;
 

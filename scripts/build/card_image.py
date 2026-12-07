@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Turns a staged card into the card image Raspberry Pi Imager writes.
 
-    python3 scripts/build/card_image.py [CARD] IMAGE
+    python3 scripts/build/card_image.py [--system SYSTEM] [CARD] IMAGE
 
 CARD is build/card, which "make card" stages, unless given. IMAGE is the
-compressed image to write, such as build/previously-bm.img.xz. The image
+compressed image to write, such as build/previously-bm-nextstep-3.3.img.xz.
+SYSTEM is the identifier of a known system (known_systems.py), which the
+image names in its first-system file, so the Pi fetches that system on its
+first start; without it the image names none. The image
 holds one partition, FAT32, which the Pi's firmware boots from, with every
 file of CARD in it as CARD has it (docs/getting-started.md). An MBR names
 the partition, as on the cards the Imager writes for Raspberry Pi OS. The
@@ -26,9 +29,13 @@ import sys
 import tempfile
 
 import check_card
+import known_systems
 
-# The name a release gives the image (release.py), which the Imager manifest points at (imager_manifest.py).
-IMAGE_NAME = "previously-bm.img.xz"
+# The name a release gives the image of one system, by the system's identifier (release.py), which the Imager
+# manifest points at (imager_manifest.py).
+IMAGE_NAME = "previously-bm-%s.img.xz"
+# The option of main() that names the system.
+SYSTEM_OPTION = "--system"
 # How long the image is once unpacked: `3758096384` bytes (3.5 GiB). It fits on every card sold as 4 GB, and leaves
 # the card's files room for one system the admin fetches, which wants `kRoomBytes` (2512774400 bytes, in
 # interface/admin-disks/known_systems.hpp) free, after both FATs (fat_sectors()) take 512 MiB of it. The Imager writes
@@ -150,13 +157,28 @@ def mtools(arguments, epoch=None):
     return done.stdout
 
 
-def write_raw(card, raw, image_bytes=IMAGE_BYTES, layout=LAYOUT):
+def image_name(system):
+    """The name a release gives the image of the system whose identifier is SYSTEM."""
+    return IMAGE_NAME % system
+
+
+def write_first_system(folder, system, epoch):
+    """Writes the first-system file (known_systems.first_system_file()) naming the system SYSTEM into the folder
+    FOLDER, dated EPOCH, and returns its path. Its one line is the identifier."""
+    path = os.path.join(folder, known_systems.first_system_file())
+    with open(path, "w", encoding="utf-8") as file:
+        file.write(system + "\n")
+    os.utime(path, (epoch, epoch))
+    return path
+
+
+def write_raw(card, raw, image_bytes=IMAGE_BYTES, layout=LAYOUT, system=None):
     """Writes the unpacked image of the card in the folder CARD to the file RAW, IMAGE_BYTES long: the MBR, the FAT32
     file system mformat makes in the partition, laid out as LAYOUT has it, with FAT_COPIES FATs of fat_sectors() and
-    reserved_sectors() before them, and every file and folder of CARD copied into its root by mcopy, with
-    their times. What mtools would date by the time it runs is dated by CARD's newest file (newest_time()), so the
-    same card always makes the same image. RAW starts sparse, so the space no file takes costs nothing on the Mac's
-    disk."""
+    reserved_sectors() before them, and every file and folder of CARD copied into its root by mcopy, with their
+    times. Where SYSTEM is given, the root also holds the first-system file naming it (write_first_system()). What
+    mtools would date by the time it runs is dated by CARD's newest file (newest_time()), so the same card always
+    makes the same image. RAW starts sparse, so the space no file takes costs nothing on the Mac's disk."""
     offset = partition_offset()
     epoch = newest_time(card)
     with open(raw, "wb") as file:
@@ -172,7 +194,10 @@ def write_raw(card, raw, image_bytes=IMAGE_BYTES, layout=LAYOUT):
     entries = [os.path.join(card, name) for name in sorted(os.listdir(card))]
     if not entries:
         raise ImageError("The card in %s is empty" % card)
-    mtools(["mcopy", "-i", target, "-s", "-m", "-Q"] + entries + ["::/"], epoch)
+    with tempfile.TemporaryDirectory() as folder:
+        if system is not None:
+            entries.append(write_first_system(folder, system, epoch))
+        mtools(["mcopy", "-i", target, "-s", "-m", "-Q"] + entries + ["::/"], epoch)
 
 
 def compress(raw, image):
@@ -182,18 +207,21 @@ def compress(raw, image):
         shutil.copyfileobj(source, target, CHUNK_BYTES)
 
 
-def make_image(card, image, image_bytes=IMAGE_BYTES, layout=LAYOUT):
-    """Writes the compressed image of the card in the folder CARD to IMAGE, unpacked IMAGE_BYTES long and laid out
-    as LAYOUT has it (write_raw()). The unpacked
+def make_image(card, image, image_bytes=IMAGE_BYTES, layout=LAYOUT, system=None):
+    """Writes the compressed image of the card in the folder CARD to IMAGE, unpacked IMAGE_BYTES long, laid out as
+    LAYOUT has it and naming the system SYSTEM for the first start where it is given (write_raw()). The unpacked
     image lies in a folder of its own beside IMAGE while it is made, and goes once it is compressed."""
     with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(image))) as folder:
         raw = os.path.join(folder, "card.img")
-        write_raw(card, raw, image_bytes, layout)
+        write_raw(card, raw, image_bytes, layout, system)
         compress(raw, image)
 
 
 def main(arguments):
     """Makes the image ARGUMENTS name (see the module's docstring) and says where it is."""
+    system = None
+    if arguments[:1] == [SYSTEM_OPTION] and len(arguments) > 1:
+        system, arguments = arguments[1], arguments[2:]
     if len(arguments) not in (1, 2):
         print(__doc__.strip(), file=sys.stderr)
         return 2
@@ -202,8 +230,11 @@ def main(arguments):
     if not os.path.isdir(card):
         print("No card at " + card, file=sys.stderr)
         return 2
+    if system is not None and system not in (identifier for identifier, _ in known_systems.systems()):
+        print("No known system is called " + system, file=sys.stderr)
+        return 2
     try:
-        make_image(card, image)
+        make_image(card, image, system=system)
     except ImageError as error:
         print(error, file=sys.stderr)
         return 1

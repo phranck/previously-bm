@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
-"""Writes the list Raspberry Pi Imager reads a release's card image from.
+"""Writes the list Raspberry Pi Imager reads a release's card images from.
 
-    python3 scripts/build/imager_manifest.py IMAGE MANIFEST
+    python3 scripts/build/imager_manifest.py FOLDER MANIFEST
 
-IMAGE is the compressed card image (card_image.py), and MANIFEST the file to
-write, named MANIFEST_NAME in a release. The Imager opens such a file as its
-list of systems when it is double-clicked, or with `--repo <URL>`, as it does
-the Linux version's previously.rpi-imager-manifest. The list has an entry for
-the Pi 5 and one for the Pi 4, both for the same image, with the boards as
-Raspberry Pi's own list (OFFICIAL) describes them. Each entry names the image
-of the release RELEASE (version.py) with the size and the SHA-256 the Imager
-checks what it wrote against. Its INIT_FORMAT tells the Imager to ask nothing
-about a hostname, a user or Wi-Fi, because the kernel reads none of the files
-the Imager would write for them.
+FOLDER holds the compressed card images, one per known system
+(card_image.py), and MANIFEST is the file to write, named MANIFEST_NAME in a
+release. The Imager opens such a file as its list of systems when it is
+double-clicked, or with `--repo <URL>`, as it does the Linux version's
+previously.rpi-imager-manifest. The list has an entry for every system
+(known_systems.py) on the Pi 5 and one on the Pi 4, the default system first,
+with the boards as Raspberry Pi's own list (OFFICIAL) describes them. Each
+entry names the system's image of the release RELEASE (version.py) with the
+size and the SHA-256 the Imager checks what it wrote against. Its INIT_FORMAT
+lets the Imager write its customization as cloud-init files, of which the
+first start reads the Wi-Fi network (core/network/imager_network.hpp).
 """
 
 import datetime
@@ -24,6 +25,7 @@ import sys
 import urllib.request
 
 import card_image
+import known_systems
 import version
 
 # The name a release gives the list, beside the image (release.py). The Imager opens a file of this type as its list.
@@ -33,13 +35,14 @@ RELEASE_ASSET = "https://github.com/phranck/previously-bm/releases/download/v%s/
 # The boards the image starts on, by the tag Raspberry Pi's own list gives each, in the order the Imager lists them:
 # `pi5-64bit` for the Pi 5, 500 and 500+, `pi4-64bit` for the Pi 4 B and 400 (check_card.KERNELS).
 BOARD_TAGS = ["pi5-64bit", "pi4-64bit"]
-# What the Imager shows as the system's name.
-NAME = "Previously"
-# What the Imager shows below the name, with the release's number.
-DESCRIPTION = "Previously %s on bare metal, with no operating system underneath"
-# The Imager's customization format for a system that takes none: `none`, its default since Imager 2. Imager 1
-# assumes `systemd` where the field is missing, so the list names it.
-INIT_FORMAT = "none"
+# What the Imager shows as an entry's name, with the system's name.
+NAME = "Previously with %s"
+# What the Imager shows below the name, with the release's number and the system's name.
+DESCRIPTION = "Previously %s on bare metal. The first start fetches %s from archive.org."
+# The Imager's customization format: `cloudinit`, which every Imager since 1.x writes as files in the card's root,
+# among them network-config with the Wi-Fi network. Imager 2 also knows `rpi-preseed`, which Imager 1 does not, and
+# an Imager drops an entry whose format it does not know.
+INIT_FORMAT = "cloudinit"
 # Raspberry Pi's own list, which the Imager reads when nothing else is named. The boards and their pictures are
 # taken from there, so the Imager shows them as it shows them for Raspberry Pi OS.
 OFFICIAL = "https://downloads.raspberrypi.com/os_list_imagingutility_v4.json"
@@ -68,46 +71,57 @@ def boards(official):
     return [device for device in official["imager"]["devices"] if set(device.get("tags", ())) & set(BOARD_TAGS)]
 
 
-def listing(image, official, date, release=version.RELEASE):
-    """The list for the image IMAGE of the release RELEASE, dated DATE (YYYY-MM-DD): the boards of OFFICIAL and an
-    entry for each of BOARD_TAGS, each with that board's picture from OFFICIAL as its icon."""
+def wanted(folder, system, release):
+    """What the entries of the system whose identifier is SYSTEM have to say about its image in the folder FOLDER, of
+    the release RELEASE: the address, both sizes, the digest and INIT_FORMAT."""
+    image = os.path.join(folder, card_image.image_name(system))
     size, digest = unpacked(image)
+    return {"url": RELEASE_ASSET % (release, card_image.image_name(system)), "extract_size": size,
+            "extract_sha256": digest, "image_download_size": os.path.getsize(image), "init_format": INIT_FORMAT}
+
+
+def listing(folder, official, date, release=version.RELEASE):
+    """The list for the images in the folder FOLDER of the release RELEASE, dated DATE (YYYY-MM-DD): the boards of
+    OFFICIAL and, for every system in known_systems.systems()'s order, an entry for each of BOARD_TAGS, each with
+    that board's picture from OFFICIAL as its icon."""
     devices = boards(official)
     icons = {tag: device.get("icon", "") for device in devices for tag in device.get("tags", ())}
-    return {
-        "imager": {"devices": devices},
-        "os_list": [{
-            "name": NAME,
-            "description": DESCRIPTION % release,
+    entries = []
+    for system, name in known_systems.systems():
+        image = wanted(folder, system, release)
+        entries.extend({
+            "name": NAME % name,
+            "description": DESCRIPTION % (release, name),
             "icon": icons.get(tag, ""),
-            "url": RELEASE_ASSET % (release, card_image.IMAGE_NAME),
-            "extract_size": size,
-            "extract_sha256": digest,
-            "image_download_size": os.path.getsize(image),
+            "url": image["url"],
+            "extract_size": image["extract_size"],
+            "extract_sha256": image["extract_sha256"],
+            "image_download_size": image["image_download_size"],
             "release_date": date,
             "init_format": INIT_FORMAT,
             "devices": [tag],
-        } for tag in BOARD_TAGS],
-    }
+        } for tag in BOARD_TAGS)
+    return {"imager": {"devices": devices}, "os_list": entries}
 
 
-def problems(manifest, image, release=version.RELEASE):
-    """Every way the list in the file MANIFEST fails to name the image IMAGE of the release RELEASE, as lines for
-    people: an entry missing for one of BOARD_TAGS, or one whose address, sizes, digest or INIT_FORMAT are not
-    IMAGE's."""
+def problems(manifest, folder, release=version.RELEASE):
+    """Every way the list in the file MANIFEST fails to name the images in the folder FOLDER of the release RELEASE,
+    as lines for people: an entry missing for a system on one of BOARD_TAGS, or one whose address, sizes, digest or
+    INIT_FORMAT are not its image's."""
     with open(manifest, encoding="utf-8") as file:
         entries = json.load(file).get("os_list", [])
-    size, digest = unpacked(image)
-    wanted = {"url": RELEASE_ASSET % (release, card_image.IMAGE_NAME), "extract_size": size, "extract_sha256": digest,
-              "image_download_size": os.path.getsize(image), "init_format": INIT_FORMAT}
     found = []
-    for tag in BOARD_TAGS:
-        entry = next((entry for entry in entries if entry.get("devices") == [tag]), None)
-        if entry is None:
-            found.append("%s has no entry for %s" % (MANIFEST_NAME, tag))
-            continue
-        found.extend("%s's entry for %s has %s %r, not %r" % (MANIFEST_NAME, tag, key, entry.get(key), value)
-                     for key, value in wanted.items() if entry.get(key) != value)
+    for system, name in known_systems.systems():
+        expected = wanted(folder, system, release)
+        for tag in BOARD_TAGS:
+            entry = next((entry for entry in entries
+                          if entry.get("devices") == [tag] and entry.get("name") == NAME % name), None)
+            if entry is None:
+                found.append("%s has no entry for %s on %s" % (MANIFEST_NAME, system, tag))
+                continue
+            found.extend("%s's entry for %s on %s has %s %r, not %r" % (MANIFEST_NAME, system, tag, key,
+                                                                        entry.get(key), value)
+                         for key, value in expected.items() if entry.get(key) != value)
     return found
 
 
@@ -122,11 +136,12 @@ def official_list():
         return json.load(answer)
 
 
-def write_manifest(image, manifest):
-    """Writes the list for the image IMAGE to MANIFEST, dated today in UTC, with the boards from OFFICIAL."""
+def write_manifest(folder, manifest):
+    """Writes the list for the images in the folder FOLDER to MANIFEST, dated today in UTC, with the boards from
+    OFFICIAL."""
     today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
     with open(manifest, "w", encoding="utf-8") as file:
-        file.write(text(listing(image, official_list(), today)))
+        file.write(text(listing(folder, official_list(), today)))
 
 
 def main(arguments):

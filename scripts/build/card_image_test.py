@@ -14,6 +14,7 @@ import time
 import unittest
 
 import card_image
+import known_systems
 
 # How long the tests' images are: `67108864` bytes (64 MiB), the smallest round size whose partition holds enough
 # clusters of one sector for FAT32.
@@ -44,6 +45,8 @@ FAT32_LINE = 'disk type="FAT32   "'
 LABEL_LINE = 'disk label="%-11s"' % card_image.VOLUME_LABEL
 # The line minfo prints for the partition's start, which the FAT's boot sector records as its hidden sectors.
 HIDDEN_LINE = "hidden sectors: %d" % card_image.PARTITION_START_SECTOR
+# The system the tests' image of one system names.
+SYSTEM = "openstep-4.2"
 
 
 class CardImageTest(unittest.TestCase):
@@ -62,16 +65,19 @@ class CardImageTest(unittest.TestCase):
             os.makedirs(os.path.join(cls.card, name))
         cls.raw = os.path.join(cls.scratch.name, "card.img")
         card_image.write_raw(cls.card, cls.raw, TEST_IMAGE_BYTES, TEST_LAYOUT)
-        cls.image = os.path.join(cls.scratch.name, card_image.IMAGE_NAME)
+        cls.image = os.path.join(cls.scratch.name, "card.img.xz")
         card_image.make_image(cls.card, cls.image, TEST_IMAGE_BYTES, TEST_LAYOUT)
+        cls.system_raw = os.path.join(cls.scratch.name, "system.img")
+        card_image.write_raw(cls.card, cls.system_raw, TEST_IMAGE_BYTES, TEST_LAYOUT, SYSTEM)
 
     @classmethod
     def tearDownClass(cls):
         cls.scratch.cleanup()
 
-    def target(self):
-        """What mtools are given to reach the image's partition."""
-        return card_image.MTOOLS_IMAGE % (self.raw, card_image.partition_offset())
+    def target(self, raw=None):
+        """What mtools are given to reach the partition of the unpacked image RAW, the image without a system unless
+        given."""
+        return card_image.MTOOLS_IMAGE % (raw or self.raw, card_image.partition_offset())
 
     def test_the_mbr_names_one_fat32_partition_to_the_end(self):
         with open(self.raw, "rb") as file:
@@ -151,6 +157,21 @@ class CardImageTest(unittest.TestCase):
         again = os.path.join(self.scratch.name, "again.img")
         card_image.write_raw(self.card, again, TEST_IMAGE_BYTES, TEST_LAYOUT)
         self.assertTrue(filecmp.cmp(self.raw, again, shallow=False))
+
+    def test_an_image_of_a_system_names_it_in_its_root(self):
+        path = "::/" + known_systems.first_system_file()
+        self.assertEqual(card_image.mtools(["mtype", "-i", self.target(self.system_raw), path]), SYSTEM + "\n")
+        listing = card_image.mtools(["mdir", "-i", self.target(), "-b", "::/"])
+        self.assertNotIn(known_systems.first_system_file(), listing.lower())
+
+    def test_an_image_of_a_system_is_the_same_each_time(self):
+        time.sleep(SECOND_LATER)
+        again = os.path.join(self.scratch.name, "system-again.img")
+        card_image.write_raw(self.card, again, TEST_IMAGE_BYTES, TEST_LAYOUT, SYSTEM)
+        self.assertTrue(filecmp.cmp(self.system_raw, again, shallow=False))
+
+    def test_each_system_has_its_image_name(self):
+        self.assertEqual(card_image.image_name("nextstep-3.3"), "previously-bm-nextstep-3.3.img.xz")
 
     def test_an_empty_card_is_refused(self):
         with tempfile.TemporaryDirectory() as empty, self.assertRaises(card_image.ImageError):

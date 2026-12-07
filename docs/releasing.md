@@ -1,0 +1,46 @@
+# Releasing
+
+A release of Previously is a release on [phranck/previously-bm](https://github.com/phranck/previously-bm/releases), tagged `v` and the number `RELEASE` in `scripts/build/version.py`, such as `v0.2.0`. A Pi updates itself from these releases, so each one carries exactly what a Pi needs and nothing else:
+
+| File | What it is |
+|---|---|
+| `previously-pi4.img` | The kernel for the Pi 4 B and Pi 400, a release build |
+| `previously-pi5.img` | The kernel for the Pi 5, Pi 500 and Pi 500+, a release build |
+| `SHA256SUMS` | One line per kernel, its SHA-256 as hex, two spaces and its name, as `sha256sum` writes it |
+| `SHA256SUMS.sig` | The signature of `SHA256SUMS`'s bytes: ECDSA on the curve P-256 over their SHA-256, DER-encoded |
+
+A Pi installs a kernel only where `SHA256SUMS.sig` verifies with the public key compiled into its kernel and the kernel it downloaded has the digest `SHA256SUMS` lists for it.
+
+## The release key
+
+The private key lives only in the login Keychain of the Mac that cuts releases, as a generic password: service `previously-bm-release-signing-key`, account `previously-bm`, label `previously-bm release signing key (ECDSA P-256)`. Its value is the base64 of the key's PKCS #8 DER form. It never goes into the repository, onto a Pi, into a file or into a log. The script reads it from the Keychain with `security` and hands it to `openssl` through a pipe.
+
+The public key is `kReleaseKey` in `interface/admin-kernel/release_key.hpp`, as DER SubjectPublicKeyInfo, which `mbedtls_pk_parse_public_key()` reads. The script checks every signature against those bytes too, so the script and the kernel cannot check with different keys.
+
+The pair was made once with
+
+```bash
+python3 scripts/build/release.py --create-key
+```
+
+which makes the key in memory, puts the private half into the Keychain through `security`'s standard input, reads it back, and prints the public half as the lines of `kReleaseKey`. It refuses where the Keychain already holds the key. A new pair would leave every Pi that has the old public key unable to install a release signed with the new one, so the pair is not replaced.
+
+## Cutting a release
+
+The release is cut on the Mac that holds the key, from a clean checkout of `main` at the commit to release, with `RELEASE` in `scripts/build/version.py` set to the new number. `gh` has to be signed in to an account that may write releases of `phranck/previously-bm`, and `openssl` has to be on the `PATH`.
+
+```bash
+PRVSLY_DISK=/path/to/nextstep-3.3.dd PRVSLY_ROMS=/path/to/your/roms python3 scripts/build/release.py --notes-file NOTES.md
+```
+
+The script makes the card with `make card`, which runs every test and ends with `scripts/build/check_card.py --release`, and then checks the card that way once more itself. So a release never carries a test build, a kernel built from uncommitted files, or the NeXT agent of the test Pis. `PRVSLY_DISK` and `PRVSLY_ROMS` have to be set, so none of the desktop simulator's tests is left out. The script then writes `SHA256SUMS` over the two kernels, signs it with the key from the Keychain, and checks the four files itself. It creates the draft release `v<RELEASE>` at the checked-out commit, titled `Previously <RELEASE>`, with `NOTES.md` as its body and the four files attached. Last, it downloads the four files again into a new folder, compares the kernels with `SHA256SUMS`, and verifies the signature with `kReleaseKey`. It prints the draft's address once all of that passed. A draft already there under the tag is refused, so a second run needs the old draft deleted first.
+
+The draft stays a draft. Its notes can be edited on GitHub. Once they are final,
+
+```bash
+python3 scripts/build/release.py --publish
+```
+
+downloads the draft's files once more, checks them the same way, and publishes the release only where every check passes and the draft's commit is on `main` of `origin`. Publishing creates the tag. Nothing else publishes a release.
+
+`scripts/build/release_test.py` tests on the host what needs neither the Keychain nor GitHub: the tag, the lines of `SHA256SUMS` and the files they leave out or add, the signature with a key of the test's own, a changed `SHA256SUMS` that no longer verifies, and `kReleaseKey` read from the header. `scripts/build/host_tests.mk` runs it.

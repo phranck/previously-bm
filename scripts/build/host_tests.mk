@@ -145,7 +145,7 @@ PYTHON_TESTS := tests/pi/testloop_test.py tests/pi/pilock_test.py tests/pi/dialo
 	scripts/build/screen_parts_test.py scripts/build/kit_edges_test.py scripts/build/kit_pictures_test.py scripts/build/world_map_test.py \
 	scripts/build/boot_photos_test.py scripts/build/svg_pictures_test.py scripts/build/kit_faces_test.py scripts/build/kit_meters_test.py \
 	scripts/build/admin_files_test.py scripts/build/dimension_rom_test.py scripts/build/version_test.py \
-	scripts/build/release_inputs_test.py scripts/build/check_card_test.py scripts/build/sync_interface_test.py \
+	scripts/build/release_inputs_test.py scripts/build/check_card_test.py scripts/build/release_test.py scripts/build/sync_interface_test.py \
 	$(CIRCLE_UNITTESTS)
 
 # One target a test, which runs it, so make runs as many at once as it has

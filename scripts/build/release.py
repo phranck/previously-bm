@@ -1,0 +1,370 @@
+#!/usr/bin/env python3
+"""Cuts a release of Previously on GitHub: both kernels, their digests and the digests' signature.
+
+    python3 scripts/build/release.py --notes-file FILE
+    python3 scripts/build/release.py --publish
+    python3 scripts/build/release.py --create-key
+
+With --notes-file it makes the card with "make card", which runs every test and ends with
+check_card.py --release, and checks the card that way once more itself, so no release carries a test build or
+the NeXT agent of the test Pis (#587). It writes SHA256SUMS over the two kernels, signs it with the release key
+from the Mac's Keychain as SHA256SUMS.sig, and creates the draft release v<RELEASE> (version.py) on
+phranck/previously-bm at the checked-out commit, with those four files and FILE as its body. It then downloads
+the four again, compares the kernels with SHA256SUMS, and checks the signature with the public key in the
+kernel's source (RELEASE_KEY_SOURCE). The release stays a draft. PRVSLY_ROMS and PRVSLY_DISK must be set, so
+make card leaves none of the desktop simulator's tests out.
+
+--publish checks the draft v<RELEASE> the same way, from a fresh download, and publishes it only when every
+check passes and its commit is on main. Nothing else publishes a release.
+
+--create-key makes the release key pair once: an ECDSA key on the curve P-256, whose private half goes into the
+login Keychain as the generic password KEYCHAIN_SERVICE and nowhere else, and whose public half it prints as the
+bytes of kReleaseKey for RELEASE_KEY_SOURCE. It refuses where the Keychain already holds the key.
+
+Needs openssl and gh on the PATH, and gh signed in to an account that may write releases of phranck/previously-bm.
+Only Python's standard library is needed (docs/adr/0008). docs/releasing.md says how a release is cut.
+"""
+
+import base64
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+import check_card
+import version
+from pinned import sha256_of
+
+# The repository whose releases the Pis read (#648).
+REPOSITORY = "phranck/previously-bm"
+# What stands before the release number in a release's tag: `v`, so 0.2.0 is tagged `v0.2.0`.
+TAG_PREFIX = "v"
+# A release's title, with the release number: "Previously 0.2.0", as phranck/previously's releases are titled.
+TITLE = "Previously %s"
+# The file of the kernels' digests, one line a kernel, which the Pi reads (#648).
+SUMS_NAME = "SHA256SUMS"
+# The file of SUMS_NAME's signature: ECDSA over SHA-256 of SUMS_NAME's bytes, DER-encoded as mbed TLS reads it.
+SIGNATURE_NAME = "SHA256SUMS.sig"
+# The kernels a release carries, by their names on the card (check_card.KERNELS).
+KERNEL_NAMES = sorted(check_card.KERNELS)
+# Every file a release carries, which nothing else may join.
+ASSET_NAMES = sorted(KERNEL_NAMES + [SUMS_NAME, SIGNATURE_NAME])
+# A line of SUMS_NAME, as sha256sum writes it in text mode: the digest as hex, two spaces, the file's name.
+SUMS_LINE = "%s  %s\n"
+# A line of SUMS_NAME, read: 64 lowercase hex digits, two spaces, a name without a slash or a space.
+SUMS_LINE_PATTERN = re.compile(r"^([0-9a-f]{64})  ([^/\s]+)$")
+
+# The generic password in the login Keychain that holds the release key's private half, as the base64 of its
+# PKCS #8 DER form: its service, its account and the label Keychain Access shows.
+KEYCHAIN_SERVICE = "previously-bm-release-signing-key"
+KEYCHAIN_ACCOUNT = "previously-bm"
+KEYCHAIN_LABEL = "previously-bm release signing key (ECDSA P-256)"
+# The curve of the release key, by OpenSSL's name, which mbed TLS calls MBEDTLS_ECP_DP_SECP256R1.
+KEY_CURVE = "P-256"
+# The header that holds the release key's public half as kReleaseKey, read by the kernel (#648) and by this script.
+RELEASE_KEY_SOURCE = os.path.join(check_card.ROOT, "interface", "admin-kernel", "release_key.hpp")
+# kReleaseKey's bytes in RELEASE_KEY_SOURCE: everything between the braces after its name.
+RELEASE_KEY_PATTERN = re.compile(r"\bkReleaseKey\s*\{([^}]*)\}")
+# One byte of kReleaseKey, as `0x3a`.
+RELEASE_KEY_BYTE = re.compile(r"0x([0-9a-fA-F]{2})")
+# Bytes of kReleaseKey on one line of RELEASE_KEY_SOURCE, as --create-key prints them.
+RELEASE_KEY_BYTES_PER_LINE = 12
+# The PEM armor of a public and of a private key, around their DER form in base64.
+PUBLIC_PEM = "-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n"
+PRIVATE_PEM = "-----BEGIN PRIVATE KEY-----\n%s\n-----END PRIVATE KEY-----\n"
+# The width of a PEM line of base64.
+PEM_LINE = 64
+# What openssl reads a key from when the key comes through its standard input, so it never lies on disk.
+STANDARD_INPUT = "/dev/stdin"
+
+# The environment variables make card needs for the desktop simulator's tests, which a release runs all of.
+TEST_INPUTS = ["PRVSLY_ROMS", "PRVSLY_DISK"]
+# The option that creates a draft, with the file its body is read from.
+NOTES_OPTION = "--notes-file"
+# The option that publishes the draft.
+PUBLISH_OPTION = "--publish"
+# The option that makes the key pair.
+CREATE_KEY_OPTION = "--create-key"
+# The remote and the branch a published release's commit must be on.
+REMOTE = "origin"
+MAIN_BRANCH = "main"
+
+
+class ReleaseError(Exception):
+    """A step of a release that failed, with a message for people."""
+
+
+def tag(release=version.RELEASE):
+    """The tag of the release RELEASE: TAG_PREFIX before the number, as `v0.2.0`."""
+    return TAG_PREFIX + release
+
+
+def sums_text(folder, names):
+    """The text of SUMS_NAME over the files NAMES in FOLDER, a SUMS_LINE each, in the order of NAMES."""
+    return "".join(SUMS_LINE % (sha256_of(os.path.join(folder, name)), name) for name in names)
+
+
+def read_sums(text):
+    """The digests TEXT, a SUMS_NAME, lists, as a dict from each file's name to its digest. Raises ReleaseError on
+    a line that isn't a SUMS_LINE and on a name listed twice."""
+    digests = {}
+    for line in text.splitlines():
+        match = SUMS_LINE_PATTERN.match(line)
+        if not match:
+            raise ReleaseError("%s has a line that is not a digest and a name: %r" % (SUMS_NAME, line))
+        digest, name = match.groups()
+        if name in digests:
+            raise ReleaseError("%s lists %s twice" % (SUMS_NAME, name))
+        digests[name] = digest
+    return digests
+
+
+def sums_problems(folder, text, names):
+    """Every way the files NAMES in FOLDER differ from the SUMS_NAME TEXT, as lines for people: a file it doesn't
+    list or lists with another digest, and a name it lists that isn't one of NAMES."""
+    try:
+        digests = read_sums(text)
+    except ReleaseError as error:
+        return [str(error)]
+    problems = []
+    for name in names:
+        if name not in digests:
+            problems.append("%s does not list %s" % (SUMS_NAME, name))
+        elif sha256_of(os.path.join(folder, name)) != digests[name]:
+            problems.append("%s is not the file %s lists" % (name, SUMS_NAME))
+    problems.extend("%s lists %s, which a release does not carry" % (SUMS_NAME, name)
+                    for name in sorted(set(digests) - set(names)))
+    return problems
+
+
+def openssl(arguments, given=b""):
+    """What openssl ARGUMENTS writes to its standard output, given GIVEN on its standard input. Raises
+    ReleaseError where it fails, with what it says on its standard error, which never holds a key."""
+    done = subprocess.run(["openssl"] + arguments, input=given, capture_output=True, check=False)
+    if done.returncode != 0:
+        raise ReleaseError("openssl %s failed: %s" % (arguments[0], done.stderr.decode(errors="replace").strip()))
+    return done.stdout
+
+
+def pem(armor, der):
+    """The key DER in the PEM ARMOR (PUBLIC_PEM or PRIVATE_PEM), its base64 in lines of PEM_LINE."""
+    text = base64.b64encode(der).decode()
+    return (armor % "\n".join(text[start:start + PEM_LINE] for start in range(0, len(text), PEM_LINE))).encode()
+
+
+def new_private_key():
+    """A new ECDSA private key on KEY_CURVE, as PKCS #8 DER, made in memory. The curve is named by its OID, as
+    mbed TLS reads it, and not spelled out in parameters, which LibreSSL writes otherwise. LibreSSL also writes
+    the key as SEC 1, so pkcs8 turns it into PKCS #8 in every case."""
+    made = openssl(["genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:" + KEY_CURVE,
+                    "-pkeyopt", "ec_param_enc:named_curve", "-outform", "DER"])
+    return openssl(["pkcs8", "-topk8", "-nocrypt", "-inform", "DER", "-in", STANDARD_INPUT, "-outform", "DER"], made)
+
+
+def public_key_of(private_der):
+    """The public half of the private key PRIVATE_DER (PKCS #8 DER) as DER SubjectPublicKeyInfo."""
+    return openssl(["pkey", "-inform", "DER", "-in", STANDARD_INPUT, "-pubout", "-outform", "DER"], private_der)
+
+
+def sign(path, private_der):
+    """The signature of the file at PATH with the private key PRIVATE_DER (PKCS #8 DER): ECDSA over its SHA-256,
+    DER-encoded. The key reaches openssl through a pipe and never a file."""
+    return openssl(["dgst", "-sha256", "-sign", STANDARD_INPUT, path], pem(PRIVATE_PEM, private_der))
+
+
+def verifies(path, signature_path, public_der):
+    """True if the signature at SIGNATURE_PATH is one of the file at PATH by the public key PUBLIC_DER (DER
+    SubjectPublicKeyInfo), as sign() makes it."""
+    done = subprocess.run(["openssl", "dgst", "-sha256", "-verify", STANDARD_INPUT, "-signature", signature_path, path],
+                          input=pem(PUBLIC_PEM, public_der), capture_output=True, check=False)
+    return done.returncode == 0
+
+
+def release_key(text):
+    """The bytes of kReleaseKey in TEXT, the content of RELEASE_KEY_SOURCE. Raises ReleaseError where TEXT has
+    none."""
+    match = RELEASE_KEY_PATTERN.search(text)
+    if not match:
+        raise ReleaseError("No kReleaseKey in " + RELEASE_KEY_SOURCE)
+    return bytes(int(byte, 16) for byte in RELEASE_KEY_BYTE.findall(match.group(1)))
+
+
+def release_key_lines(der):
+    """The bytes DER as the lines of kReleaseKey's initializer: RELEASE_KEY_BYTES_PER_LINE `0x3a,` a line."""
+    return "\n".join(" ".join("0x%02x," % byte for byte in der[start:start + RELEASE_KEY_BYTES_PER_LINE])
+                     for start in range(0, len(der), RELEASE_KEY_BYTES_PER_LINE))
+
+
+def run(arguments, given=None):
+    """What the command ARGUMENTS writes to its standard output, as text, given GIVEN as text on its standard
+    input. Raises ReleaseError where it fails, with what it says on its standard error."""
+    done = subprocess.run(arguments, input=given, capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        raise ReleaseError("%s failed: %s" % (" ".join(arguments[:3]), done.stderr.strip()))
+    return done.stdout
+
+
+def keychain_holds_key():
+    """True if the login Keychain holds the generic password KEYCHAIN_SERVICE."""
+    done = subprocess.run(["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT],
+                          capture_output=True, check=False)
+    return done.returncode == 0
+
+
+def keychain_key():
+    """The release key's private half from the login Keychain, as PKCS #8 DER. Raises ReleaseError where the
+    Keychain doesn't hold it."""
+    if not keychain_holds_key():
+        raise ReleaseError("The login Keychain holds no %s (python3 scripts/build/release.py %s makes it)"
+                           % (KEYCHAIN_SERVICE, CREATE_KEY_OPTION))
+    stored = run(["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w"])
+    return base64.b64decode(stored.strip(), validate=True)
+
+
+def create_key():
+    """Makes the release key pair, puts its private half into the login Keychain and returns its public half as
+    DER. The private half goes to security's interactive mode through its standard input, so it never stands in
+    a command line, and the item is read back before this returns. Raises ReleaseError where the Keychain holds
+    the key already, since a second key would leave every Pi unable to check a release."""
+    if keychain_holds_key():
+        raise ReleaseError("The login Keychain holds %s already" % KEYCHAIN_SERVICE)
+    private_der = new_private_key()
+    command = 'add-generic-password -s %s -a %s -l "%s" -D "release signing key" -w %s\n' % (
+        KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, KEYCHAIN_LABEL, base64.b64encode(private_der).decode())
+    run(["security", "-i"], command)
+    if keychain_key() != private_der:
+        raise ReleaseError("The Keychain's %s is not the key just made" % KEYCHAIN_SERVICE)
+    return public_key_of(private_der)
+
+
+def gh(arguments):
+    """What gh ARGUMENTS, on REPOSITORY, writes to its standard output."""
+    return run(["gh"] + arguments + ["--repo", REPOSITORY])
+
+
+def release_exists(name):
+    """True if REPOSITORY has a release, draft or not, tagged NAME."""
+    done = subprocess.run(["gh", "release", "view", name, "--repo", REPOSITORY], capture_output=True, check=False)
+    return done.returncode == 0
+
+
+def make_card():
+    """Makes the card with make card, which ends with check_card.py --release, and checks it that way once more.
+    Raises ReleaseError where a test input is unset, make fails, or the card has a problem."""
+    missing = [name for name in TEST_INPUTS if not os.environ.get(name)]
+    if missing:
+        raise ReleaseError("Set %s: a release runs every test of make card" % " and ".join(missing))
+    if subprocess.run(["make", "-C", check_card.ROOT, "card"], check=False).returncode != 0:
+        raise ReleaseError("make card failed")
+    problems = check_card.check(check_card.DEFAULT_FOLDER, release=True)
+    if problems:
+        raise ReleaseError("The card is no release:\n" + "\n".join(problems))
+
+
+def stage(folder, private_der):
+    """Puts the release's files into FOLDER: the card's kernels, SUMS_NAME over them and its signature
+    SIGNATURE_NAME by PRIVATE_DER."""
+    for name in KERNEL_NAMES:
+        with open(os.path.join(check_card.DEFAULT_FOLDER, name), "rb") as kernel, \
+                open(os.path.join(folder, name), "wb") as copy:
+            copy.write(kernel.read())
+    sums = os.path.join(folder, SUMS_NAME)
+    with open(sums, "w", encoding="ascii", newline="") as file:
+        file.write(sums_text(folder, KERNEL_NAMES))
+    with open(os.path.join(folder, SIGNATURE_NAME), "wb") as file:
+        file.write(sign(sums, private_der))
+
+
+def folder_problems(folder, public_der):
+    """Every way the release's files in FOLDER fail: SUMS_NAME not matching the kernels, a signature that
+    PUBLIC_DER doesn't verify, or a file missing or added."""
+    present = sorted(os.listdir(folder))
+    if present != ASSET_NAMES:
+        return ["The release carries %s, not %s" % (", ".join(present), ", ".join(ASSET_NAMES))]
+    sums = os.path.join(folder, SUMS_NAME)
+    with open(sums, encoding="ascii") as file:
+        problems = sums_problems(folder, file.read(), KERNEL_NAMES)
+    if not verifies(sums, os.path.join(folder, SIGNATURE_NAME), public_der):
+        problems.append("%s is no signature of %s by kReleaseKey (%s)"
+                        % (SIGNATURE_NAME, SUMS_NAME, os.path.relpath(RELEASE_KEY_SOURCE, check_card.ROOT)))
+    return problems
+
+
+def kernel_source_key():
+    """kReleaseKey from RELEASE_KEY_SOURCE."""
+    with open(RELEASE_KEY_SOURCE, encoding="utf-8") as source:
+        return release_key(source.read())
+
+
+def check_draft(name):
+    """Downloads the files of the release NAME into a folder of their own and raises ReleaseError with every
+    problem folder_problems() finds there."""
+    with tempfile.TemporaryDirectory() as folder:
+        gh(["release", "download", name, "--dir", folder])
+        problems = folder_problems(folder, kernel_source_key())
+    if problems:
+        raise ReleaseError("The release %s does not read back:\n%s" % (name, "\n".join(problems)))
+
+
+def draft(notes_file):
+    """Makes the card, stages its release, checks it, creates the draft with NOTES_FILE as its body and checks
+    the draft's files read back. Returns the draft's address."""
+    name = tag()
+    if release_exists(name):
+        raise ReleaseError("A release %s exists already" % name)
+    private_der = keychain_key()
+    public_der = kernel_source_key()
+    if public_key_of(private_der) != public_der:
+        raise ReleaseError("The Keychain's key is not the one kReleaseKey holds")
+    make_card()
+    commit = run(["git", "-C", check_card.ROOT, "rev-parse", "HEAD"]).strip()
+    with tempfile.TemporaryDirectory() as folder:
+        stage(folder, private_der)
+        problems = folder_problems(folder, public_der)
+        if problems:
+            raise ReleaseError("The staged release fails its own check:\n" + "\n".join(problems))
+        address = gh(["release", "create", name, "--draft", "--target", commit, "--title", TITLE % version.RELEASE,
+                      "--notes-file", notes_file] + [os.path.join(folder, asset) for asset in ASSET_NAMES]).strip()
+    check_draft(name)
+    return address
+
+
+def publish():
+    """Checks the draft of this release from a fresh download and publishes it once its commit is on MAIN_BRANCH.
+    Returns its address."""
+    name = tag()
+    if gh(["release", "view", name, "--json", "isDraft", "--jq", ".isDraft"]).strip() != "true":
+        raise ReleaseError("%s is no draft" % name)
+    check_draft(name)
+    commit = gh(["release", "view", name, "--json", "targetCommitish", "--jq", ".targetCommitish"]).strip()
+    run(["git", "-C", check_card.ROOT, "fetch", "--quiet", REMOTE, MAIN_BRANCH])
+    on_main = subprocess.run(["git", "-C", check_card.ROOT, "merge-base", "--is-ancestor", commit, "FETCH_HEAD"],
+                             capture_output=True, check=False)
+    if on_main.returncode != 0:
+        raise ReleaseError("%s's commit %s is not on %s/%s" % (name, commit, REMOTE, MAIN_BRANCH))
+    return gh(["release", "edit", name, "--draft=false"]).strip()
+
+
+def main(arguments):
+    """Does what ARGUMENTS ask (see the module's docstring) and says what it did."""
+    try:
+        if arguments == [CREATE_KEY_OPTION]:
+            print("The private key is in the login Keychain as %s. kReleaseKey's bytes for %s:"
+                  % (KEYCHAIN_SERVICE, os.path.relpath(RELEASE_KEY_SOURCE, check_card.ROOT)))
+            print(release_key_lines(create_key()))
+        elif arguments == [PUBLISH_OPTION]:
+            print("Published: " + publish())
+        elif len(arguments) == 2 and arguments[0] == NOTES_OPTION:
+            print("Draft, read back and verified: " + draft(arguments[1]))
+        else:
+            print(__doc__.strip(), file=sys.stderr)
+            return 2
+    except ReleaseError as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

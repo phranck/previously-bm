@@ -16,6 +16,7 @@
 | Document | What it covers |
 |---|---|
 | [building-and-testing.md](building-and-testing.md) | Building the kernels and the SD card |
+| [releasing.md](releasing.md) | Cutting a signed release on GitHub, and the release key |
 | [desktop-simulator.md](desktop-simulator.md) | Testing and debugging Previously on the host, playing it live in a browser, and getting a log from the Pi |
 | [upstream-updates.md](upstream-updates.md) | Moving to a new Previous, zlib or Circle |
 | [acknowledgments.md](acknowledgments.md) | Third-party software and licenses |

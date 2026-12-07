@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests of pilock.py: the order of the queue, the lease that runs out, a lock
-left by an older tool, a ticket that nobody renews, a release by a session
+left by an older tool, a ticket that nobody renews, a wait that runs out or is
+interrupted and leaves the queue without its ticket, a release by a session
 that does not hold the Pi, and the "run" command that holds a Pi only for the
 length of one command, as long as the lease that command may extend lasts.
 
@@ -51,6 +52,8 @@ MISSING_EXECUTABLE = "/nonexistent/pilock-test-command"
 RUNNER = "runner"
 # The name of a session that holds a Pi before "run" asks for it.
 HOLDER = "holder"
+# The name of a session that waits for another Pi, whose ticket a test expects to stay in the queue.
+BYSTANDER = "bystander"
 # A lease that a quick command ends within, in minutes: one second, `1 / 60`.
 SHORT_LEASE_MINUTES = 1.0 / 60.0
 # The grace period between SIGTERM and SIGKILL in these tests, in seconds: `0.2`.
@@ -490,7 +493,7 @@ class PiLockTest(unittest.TestCase):
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(group, pilock.signal.SIGKILL)
 
-        for interrupted in (pilock.signal.SIGTERM, pilock.signal.SIGINT, pilock.signal.SIGHUP):
+        for interrupted in pilock.INTERRUPTING_SIGNALS:
             with self.subTest(signal=interrupted):
                 ready = os.path.join(self.root, "ready-%d" % interrupted)
                 child_source = (
@@ -538,7 +541,8 @@ class PiLockTest(unittest.TestCase):
     def test_a_later_any_caller_leaves_the_host_an_earlier_ticket_needs(self):
         self.acquire("holder", host="next4")
         self.acquire("holder five", host="next5")
-        self.assertIsNone(self.acquire("early", host="next4", wait=SHORT_WAIT_SECONDS))
+        # A single try keeps its ticket, as a session that still waits does.
+        self.assertIsNone(pilock.try_acquire_lease(self.root, "early", "next4", LONG_LEASE_MINUTES))
         self.release("next4", "holder")
         self.release("next5", "holder five")
         lease = pilock.try_acquire_lease(self.root, "late", pilock.ANY_HOST, LONG_LEASE_MINUTES)
@@ -660,9 +664,43 @@ class PiLockTest(unittest.TestCase):
     def test_ticket_paths_do_not_collide_after_name_normalization(self):
         self.assertNotEqual(pilock.ticket_path(self.root, "a b"), pilock.ticket_path(self.root, "a?b"))
 
+    def waiting_sessions(self):
+        """The names of the sessions with a ticket in the queue, oldest first."""
+        return [who for _, who, _ in pilock.queue(self.root)]
+
+    def test_a_wait_that_runs_out_takes_its_own_ticket_out_of_the_queue(self):
+        self.acquire(HOLDER, host="next4")
+        self.acquire("holder five", host="next5")
+        self.assertIsNone(pilock.try_acquire_lease(self.root, BYSTANDER, "next5", LONG_LEASE_MINUTES))
+        self.assertIsNone(self.acquire("gone", host="next4", wait=SHORT_WAIT_SECONDS))
+        self.assertEqual(self.waiting_sessions(), [BYSTANDER])
+        self.release("next4", HOLDER)
+        self.assertIsNotNone(pilock.try_acquire_lease(self.root, "next", "next4", LONG_LEASE_MINUTES))
+
+    def test_an_interrupted_wait_takes_its_own_ticket_out_of_the_queue(self):
+        self.acquire(HOLDER, host="next4")
+        self.acquire("holder five", host="next5")
+        self.assertIsNone(pilock.try_acquire_lease(self.root, BYSTANDER, "next5", LONG_LEASE_MINUTES))
+        environment = os.environ.copy()
+        environment["PYTHONPATH"] = os.path.dirname(pilock.__file__)
+        waiter_source = "import pilock, sys; pilock.LOCK_ROOT = %r; sys.exit(pilock.main(sys.argv[1:]))" % self.root
+        for interrupted in pilock.INTERRUPTING_SIGNALS:
+            with self.subTest(signal=interrupted):
+                waiter = pilock.subprocess.Popen(
+                    [sys.executable, "-c", waiter_source, "acquire", "--who", "gone", "--host", "next4",
+                     "--wait", str(GENEROUS_WAIT_SECONDS)], env=environment, stderr=subprocess.DEVNULL)
+                self.addCleanup(lambda process=waiter: process.kill() if process.poll() is None else None)
+                self.wait_until(lambda: "gone" in self.waiting_sessions() or waiter.poll() is not None)
+                self.assertIsNone(waiter.poll())
+                waiter.send_signal(interrupted)
+                self.assertNotEqual(waiter.wait(timeout=GENEROUS_WAIT_SECONDS), 0)
+                self.assertEqual(self.waiting_sessions(), [BYSTANDER])
+                self.assertEqual(pilock.read_owner(self.root, "next4")["who"], HOLDER)
+
     def test_a_ticket_nobody_renews_stops_blocking_the_queue(self):
         self.acquire("holder", host="next4")
-        self.assertIsNone(self.acquire("gone", host="next4", wait=SHORT_WAIT_SECONDS))
+        # A single try keeps its ticket, as the ticket of a session that was killed while it waited stays.
+        self.assertIsNone(pilock.try_acquire_lease(self.root, "gone", "next4", LONG_LEASE_MINUTES))
         ticket = pilock.ticket_path(self.root, "gone")
         with open(ticket, encoding="utf-8") as handle:
             content = json.load(handle)

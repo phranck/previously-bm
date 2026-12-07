@@ -18,8 +18,10 @@ extended lease's end. A COMMAND still running when the lease is about to run
 out gets SIGTERM, then SIGKILL, and "run" exits 5.
 
 "acquire" prints the host and lease token it got and exits 0, or exits 3 after
---wait seconds without one; the caller does other work and asks again, and
-keeps its place in the queue by asking under the same NAME. A Pi is held for
+--wait seconds without one. A wait that ends without a lease, because its time
+ran out or SIGTERM, SIGINT or SIGHUP interrupted it, takes its own ticket out
+of the queue, so a session that no longer waits keeps nobody from a Pi; when
+it asks again, it queues behind those that waited meanwhile. A Pi is held for
 one run: the lease runs out after --lease minutes (15 by default) and the next
 one in the queue takes it over, so a session that forgot to release never
 blocks the others. Whoever holds a Pi releases it after each run and acquires
@@ -73,7 +75,14 @@ MAX_LEASE_MINUTES = 15.0
 # minutes from when the file was written: `15`.
 LEGACY_LEASE_MINUTES = 15.0
 # How long a ticket outlives the last call of its session, in seconds: `300`.
+# A wait that ends takes its ticket out itself (acquire_lease()), so this
+# clears only the ticket of a session that was killed while it waited.
 TICKET_LIFETIME_SECONDS = 300.0
+# The signals that interrupt a wait for a Pi and a command "run" runs: SIGTERM,
+# SIGINT and SIGHUP. acquire_lease() takes the waiting session's ticket out of
+# the queue before such a signal takes its course, and run() stops its command
+# and releases its lease.
+INTERRUPTING_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 # How often "acquire" looks again while it waits, in seconds: `0.1`. A look reads
 # and writes a few small files on the local disk, so a waiting session takes a
 # Pi within a tenth of a second of its release.
@@ -303,19 +312,71 @@ def try_acquire(root, who, host, lease_minutes):
     return None if lease is None else lease[0]
 
 
+def withdraw_ticket(root, who):
+    """Takes WHO's ticket out of the queue, where it has one, and leaves every
+    other ticket and every lease as it is."""
+    with Mutex(root), contextlib.suppress(FileNotFoundError):
+        os.remove(ticket_path(root, who))
+
+
+@contextlib.contextmanager
+def signals_held():
+    """Holds back INTERRUPTING_SIGNALS while the body runs and yields the list
+    of the signal numbers that arrived meanwhile, oldest first, so the body can
+    see them between two steps and stop where its state is whole. On the way
+    out the handlers in place before come back and the first held signal is
+    sent again, so it ends the process, raises KeyboardInterrupt, or does
+    whatever else its handler does, only once the body has finished. A signal
+    that is ignored stays ignored. Python permits signal handlers only in the
+    main thread, so in any other thread nothing is held and the list stays
+    empty."""
+    held = []
+    previous = {}
+
+    def hold(number, _frame):
+        """Adds the signal NUMBER to HELD."""
+        held.append(number)
+
+    try:
+        for number in INTERRUPTING_SIGNALS:
+            if signal.getsignal(number) != signal.SIG_IGN:
+                previous[number] = signal.signal(number, hold)
+    except ValueError:
+        pass
+    try:
+        yield held
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+        if held:
+            signal.raise_signal(held[0])
+
+
 def acquire_lease(root, who, host, lease_minutes, wait_seconds):
-    """Waits up to WAIT_SECONDS for a Pi; returns (host, lease token) or None."""
+    """Waits up to WAIT_SECONDS for a Pi; returns (host, lease token) or None.
+    A wait that ends without a lease, because its time ran out, a signal of
+    INTERRUPTING_SIGNALS arrived (signals_held()) or anything raised, takes
+    WHO's ticket out of the queue (withdraw_ticket()), so a session that no
+    longer waits keeps nobody else from a Pi. Such a signal also gives back a
+    lease got in the same step, and then takes its course once the ticket is
+    gone."""
     deadline = now() + wait_seconds
-    while True:
-        got = try_acquire_lease(root, who, host, lease_minutes)
-        current = now()
-        if got is not None and current <= deadline:
-            return got
-        if got is not None:
-            release(root, got[0], who, got[1])
-        if current >= deadline:
-            return None
-        time.sleep(min(POLL_SECONDS, deadline - current))
+    with signals_held() as held:
+        lease = None
+        try:
+            while not held:
+                lease = try_acquire_lease(root, who, host, lease_minutes)
+                current = now()
+                if lease is not None and (current > deadline or held):
+                    release(root, lease[0], who, lease[1])
+                    lease = None
+                if lease is not None or current >= deadline:
+                    break
+                time.sleep(min(POLL_SECONDS, deadline - current))
+        finally:
+            if lease is None:
+                withdraw_ticket(root, who)
+        return lease
 
 
 def acquire(root, who, host, lease_minutes, wait_seconds):
@@ -467,7 +528,7 @@ def run(root, who, host, lease_minutes, wait_seconds, command):
         # The handlers are in place before the command starts, so no signal reaches "run" while its command runs
         # unhandled, which would end "run" and leave the command running with the lease still on file.
         try:
-            for interrupted in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            for interrupted in INTERRUPTING_SIGNALS:
                 previous_handlers[interrupted] = signal.signal(interrupted, handle_signal)
         except ValueError:
             # Python permits signal handlers only in the main thread.

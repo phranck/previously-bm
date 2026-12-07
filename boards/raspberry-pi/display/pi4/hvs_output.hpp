@@ -60,7 +60,8 @@ public:
    * @return `false` if the HVS doesn't run, the port asked for or, without
    *         one, either port is not being fed, the firmware's list lies
    *         outside display list memory, or there is no room clear of the
-   *         lists and the paired output's region; `true` once taken over.
+   *         lists and the paired output's region, with the check that refused
+   *         each in `LastRefusals()`; `true` once taken over.
    */
   bool Attach(std::optional<unsigned> only = std::nullopt);
 
@@ -94,8 +95,9 @@ private:
    *        its running pixel valve.
    * @param port `0` for HDMI0, `1` for HDMI1.
    * @return `false` if there is none: its pixel valve doesn't run, no
-   *         channel feeds its output, the channel isn't enabled and running,
-   *         or its size is `0`; `true` once noted.
+   *         channel feeds its output, or `ChannelRefusal()` refuses the
+   *         channel as stopped or without a size, with the check that refused
+   *         noted (`RefusePort()`); `true` once noted.
    */
   bool FindChannel(unsigned port);
 

@@ -8,6 +8,7 @@
 #include "boards/raspberry-pi/display/pi4/hvs_output.hpp"
 
 #include "boards/raspberry-pi/display/hdmi.hpp"
+#include "boards/raspberry-pi/display/pi4/channel_check.hpp"
 #include "boards/raspberry-pi/display/mmio.hpp"
 #include "boards/raspberry-pi/display/pixel_valve.hpp"
 #include "boards/raspberry-pi/display/port_choice.hpp"
@@ -17,27 +18,27 @@
 
 namespace kms {
 
+static_assert(Ports.size() == kHdmiPorts, "a refusal noted for each of the board's ports");
+
 bool Hvs::FindChannel(unsigned port) {
   // The port's pixel valve must be running too: a mux field the firmware
   // never set says nothing.
   const kms::Port &wiring = Ports.at(port);
   if (!PixelValveRunning(wiring.wiring.pv)) {
-    return false;
+    return RefusePort(port, Refusal::kPixelValveStopped);
   }
   const std::uint32_t mux = Get(hvs::OutputMux, Read(Register(wiring.hvs_mux)));
   if (mux == hvs::MuxNone) {
-    return false;
+    return RefusePort(port, Refusal::kNoChannel);
   }
   const std::uint32_t ctrl = Read(Register(hvs::Of(hvs::DispCtrlX, mux)));
-  const std::uint32_t mode = Get(hvs::StatMode, Read(Register(hvs::Of(hvs::DispStatX, mux))));
-  if ((ctrl & hvs::CtrlEnable) == 0 || mode != hvs::ModeRun) {
-    return false;
+  const Refusal refusal = ChannelRefusal(ctrl, Read(Register(hvs::Of(hvs::DispStatX, mux))));
+  if (refusal != Refusal::kNone) {
+    return RefusePort(port, refusal);
   }
-  const Size size = {.width = Get(hvs::CtrlWidth, ctrl), .height = Get(hvs::CtrlHeight, ctrl)};
-  if (size.width == 0 || size.height == 0) {
-    return false;
-  }
-  TakeOver({.port = port, .channel = mux, .size = size});
+  TakeOver({.port = port,
+            .channel = mux,
+            .size = {.width = Get(hvs::CtrlWidth, ctrl), .height = Get(hvs::CtrlHeight, ctrl)}});
   return true;
 }
 
@@ -71,19 +72,20 @@ unsigned Hvs::FirmwareListEnd(unsigned start) const {
 }
 
 bool Hvs::Attach(std::optional<unsigned> only) {
+  ClearRefusals();
   if ((Read(Register(hvs::DispCtrl)) & hvs::DispCtrlEnable) == 0) {
-    return false;
+    return Refuse(Refusal::kHvsStopped);
   }
   if (!TakePort(only, PluggedPorts(Ports), [this](unsigned port) { return FindChannel(port); })) {
     return false;
   }
   const std::uint32_t firmware_list = Read(Register(hvs::Of(hvs::DispList, Channel())));
   if (firmware_list >= hvs::DlistWords) {
-    return false;
+    return Refuse(Refusal::kListOutside);
   }
   const std::optional<unsigned> base = ListRegion::FindBase(ListsInUse(), PairedRegion());
   if (!base) {
-    return false;
+    return Refuse(Refusal::kNoListRoom);
   }
   m_PlaneLbm = {};
   UseRegion(ListRegion(*base), firmware_list);

@@ -104,9 +104,9 @@ constexpr std::uint32_t Ctrl1Interlace = Bit(0);
 
 /// `STATUS` bits `21` to `16`: the frame count, `0` to `63`.
 constexpr BitField StatFrame{21, 16};
-constexpr BitField StatMode{14, 13};                ///< `STATUS` bits `14` and `13`: the channel's state.
-/// `StatMode`'s off: `0`; such a channel isn't taken as running.
-constexpr std::uint32_t ModeDisabled = 0;
+/// `STATUS` bits `14` and `13`: the channel's state; `ModeDisabled` in
+/// `hvs_fields.hpp` when it is stopped.
+constexpr BitField StatMode{14, 13};
 
 /// `LPTRS` and `DL` bits `11` to `0`: a display list's start, in words, `0` to
 /// `4095`.

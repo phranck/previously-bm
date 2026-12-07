@@ -18,6 +18,7 @@
 
 #include "boards/raspberry-pi/display/hvs_region.hpp"
 #include "boards/raspberry-pi/display/mode_setter.hpp"
+#include "boards/raspberry-pi/display/refusal.hpp"
 #include "core/hdmi/video_modes.hpp"
 #include "boards/raspberry-pi/display/register_address.hpp"
 
@@ -91,6 +92,15 @@ public:
   bool WaitForChange(unsigned from, std::chrono::milliseconds timeout) const;
 
   /**
+   * @brief What refused as the board's `Hvs::Attach()` last ran, for the
+   *        warning `DisplayCore::Attach()` logs (`WriteRefusals()`).
+   * @return Each port's refusal and the HVS's; all `Refusal::kNone` before
+   *         the first `Attach()` and after one that took a port and refused
+   *         nothing.
+   */
+  [[nodiscard]] const Refusals &LastRefusals() const { return m_Refusals; }
+
+  /**
    * @brief Hands the channel back to the firmware's list, when the picture
    *        falls back to the framebuffer (`Pi4Video::SetViewKms`); shows the
    *        background if the firmware ran none on it. Nothing before the
@@ -121,10 +131,35 @@ protected:
   [[nodiscard]] Mmio ListWord(unsigned index) const;
 
   /**
-   * @brief Notes the channel found running.
+   * @brief Notes the channel found running, and that nothing refused its
+   *        port.
    * @param found The channel, the port it feeds and its size.
    */
   void TakeOver(const FoundChannel &found);
+
+  /** @brief Forgets what refused before, as the board's `Hvs::Attach()` starts. */
+  void ClearRefusals() { m_Refusals = {}; }
+
+  /**
+   * @brief Notes what refused the HVS as a whole, for `LastRefusals()`.
+   * @param why The check that refused.
+   * @return `false`, which the board's `Hvs::Attach()` returns.
+   */
+  bool Refuse(Refusal why) {
+    m_Refusals.hvs = why;
+    return false;
+  }
+
+  /**
+   * @brief Notes what refused a port, for `LastRefusals()`.
+   * @param port `0` for HDMI0, `1` for HDMI1.
+   * @param why The check that refused.
+   * @return `false`, which the board's `Hvs::FindChannel()` returns.
+   */
+  bool RefusePort(unsigned port, Refusal why) {
+    m_Refusals.ports.at(port) = why;
+    return false;
+  }
 
   /**
    * @brief Notes the mode's new size, once the channel restarts for it.
@@ -176,6 +211,8 @@ private:
   std::optional<std::uint32_t> m_FirmwareList;
   ListRegion m_Region;                   ///< The display list memory it uses.
   bool m_bAttached = false;              ///< Whether the channel was taken over; `false` at the start.
+  /// What refused as `Hvs::Attach()` last ran; nothing at the start.
+  Refusals m_Refusals;
 };
 
 }  // namespace kms

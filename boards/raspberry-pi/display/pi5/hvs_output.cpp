@@ -31,6 +31,8 @@ constexpr unsigned kChannelOfPv1 = 1;
 
 }  // namespace
 
+static_assert(Ports.size() == kHdmiPorts, "a refusal noted for each of the board's ports");
+
 Hvs::Hvs()
     : PairedHvs(FromBus(hvs::Bus)), m_ListAreas(hvs::DlistWords), m_UpmAreas(hvs::UpmUnits),
       m_LbmAreas(hvs::LbmBlocks) {}
@@ -54,13 +56,13 @@ bool Hvs::ChannelRunning(unsigned channel) const {
 bool Hvs::FindChannel(unsigned port) {
   const kms::Port &wiring = Ports.at(port);
   if (!PixelValveRunning(wiring.wiring.pv)) {
-    return false;
+    return RefusePort(port, Refusal::kPixelValveStopped);
   }
   if (wiring.channel == kChannelOfPv1 && Get(hvs::ControlDsp1, Read(Base() + hvs::Control)) != 0) {
-    return false;
+    return RefusePort(port, Refusal::kChannelElsewhere);
   }
   if (!ChannelRunning(wiring.channel)) {
-    return false;
+    return RefusePort(port, Refusal::kChannelStopped);
   }
   const std::uint32_t ctrl = Read(ChannelBase(wiring.channel) + hvs::Ctrl0);
   TakeOver({.port = port,
@@ -104,13 +106,17 @@ void Hvs::NoteFirmwareList(unsigned channel) {
 bool Hvs::ReadStepping() {
   const std::uint32_t version = Get(hvs::VersionNumber, Read(Base() + hvs::Version));
   if (version != hvs::VersionC && version != hvs::VersionD) {
-    return false;
+    return Refuse(Refusal::kUnknownStepping);
   }
   m_bD = version == hvs::VersionD;
-  return (Read(Base() + hvs::Control) & hvs::ControlEnable) != 0;
+  if ((Read(Base() + hvs::Control) & hvs::ControlEnable) == 0) {
+    return Refuse(Refusal::kHvsStopped);
+  }
+  return true;
 }
 
 bool Hvs::Attach(std::optional<unsigned> only) {
+  ClearRefusals();
   if (!ReadStepping()) {
     return false;
   }
@@ -128,7 +134,7 @@ bool Hvs::AttachCold(unsigned port) {
   }
   const kms::Port &wiring = Ports.at(port);
   if (wiring.channel == kChannelOfPv1 && Get(hvs::ControlDsp1, Read(Base() + hvs::Control)) != 0) {
-    return false;
+    return RefusePort(port, Refusal::kChannelElsewhere);
   }
   TakeOver({.port = port, .channel = wiring.channel, .size = {}});
   return ClaimMemory(std::nullopt);
@@ -150,13 +156,13 @@ bool Hvs::ClaimMemory(std::optional<std::uint32_t> firmware_list) {
   // Clear of the paired output's region and handle, while it has them.
   const std::optional<unsigned> base = ListRegion::FindBase(m_ListAreas, PairedRegion());
   if (!base) {
-    return false;
+    return Refuse(Refusal::kNoListRoom);
   }
   static_assert(hvs::UpmHandles == kHandleMaskHandles, "one bit of the mask for each prefetch handle");
   const std::optional<unsigned> handle =
       HighestFreeHandle(m_nUpmHandlesUsed | (Paired() != nullptr ? Bit(Paired()->m_nUpmHandle) : 0U));
   if (!handle) {
-    return false;
+    return Refuse(Refusal::kNoPrefetchHandle);
   }
   m_nUpmHandle = *handle;
   m_PlaneUpm = {};

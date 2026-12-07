@@ -20,6 +20,7 @@
 #include "boards/raspberry-pi/display/frames.hpp"
 #include "boards/raspberry-pi/display/log_source.hpp"
 #include "boards/raspberry-pi/display/mode_setter.hpp"
+#include "boards/raspberry-pi/display/refusal.hpp"
 #include "core/hdmi/video_modes.hpp"
 #include "core/picture/picture.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
@@ -70,7 +71,10 @@ public:
    * chooses. A port asked for that nothing feeds, the kernel starts itself
    * where the board's HVS can (`StartCold()`). The log hears `"HDMI"` with
    * the port, the channel and the mode's size, or a warning that the port
-   * asked for, or neither port, is fed by the HVS.
+   * asked for, or neither port, is fed by the HVS, which names the check that
+   * refused each port tried and the HVS (`WriteRefusals()`), such as
+   * `"Neither HDMI port is fed by the HVS (HDMI0: its HVS channel is stopped,
+   * HDMI1: its pixel valve is stopped); using the firmware's framebuffer"`.
    *
    * @param only The port to take, `0` for HDMI0 or `1` for HDMI1;
    *        `std::nullopt`, the default, for the board's choice.
@@ -82,11 +86,12 @@ public:
   bool Attach(std::optional<unsigned> only = std::nullopt, const ModeRequest &request = kStartingRequest) {
     const bool taken = m_Hvs.Attach(only) || (only && StartCold(*only, request));
     if (!taken) {
+      prvsly::LogLine warning(kLogSource, LogWarning);
       if (only) {
-        prvsly::LogLine(kLogSource, LogWarning) << "HDMI" << *only << " is not fed by the HVS";
+        WriteRefusals(warning << "HDMI" << *only << " is not fed by the HVS", m_Hvs.LastRefusals());
       } else {
-        prvsly::LogLine(kLogSource, LogWarning)
-            << "Neither HDMI port is fed by the HVS; using the firmware's framebuffer";
+        WriteRefusals(warning << "Neither HDMI port is fed by the HVS", m_Hvs.LastRefusals())
+            << "; using the firmware's framebuffer";
       }
       return false;
     }

@@ -101,9 +101,9 @@ constexpr std::uint32_t BkgndGamma = Bit(29);
 /// channel is taken over and restarted.
 constexpr std::uint32_t BkgndFill = Bit(24);
 
-constexpr BitField StatMode{31, 30};                ///< `DISPSTATx` bits `31` and `30`: the channel's state.
-/// `StatMode`'s running: `2`; only a running channel is taken over.
-constexpr std::uint32_t ModeRun = 2;
+/// `DISPSTATx` bits `31` and `30`: the channel's state; `ModeDisabled` in
+/// `hvs_fields.hpp` when it is stopped.
+constexpr BitField StatMode{31, 30};
 
 /** @brief Where a channel's frame count is. */
 struct FrameCounter {

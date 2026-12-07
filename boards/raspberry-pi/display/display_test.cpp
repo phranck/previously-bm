@@ -4,9 +4,10 @@
 // Tests of the filter kernels both direct display drivers give the HVS
 // (scaler_kernels.hpp), against the words the HVS has always been given and the
 // shape each kernel must have, of the order both try the HDMI ports in
-// (port_choice.hpp), and of how both split the HVS's memories between the
+// (port_choice.hpp), of how both split the HVS's memories between the
 // firmware's lists and the kernel's two outputs (memory_areas.hpp,
-// hvs_region.hpp).
+// hvs_region.hpp), and of how the log names what refused a takeover
+// (refusal.hpp).
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
@@ -14,8 +15,10 @@
 #include "boards/raspberry-pi/display/hvs_region.hpp"
 #include "boards/raspberry-pi/display/memory_areas.hpp"
 #include "boards/raspberry-pi/display/port_choice.hpp"
+#include "boards/raspberry-pi/display/refusal.hpp"
 #include "boards/raspberry-pi/display/scaler_kernels.hpp"
 #include "core/testing/check.hpp"
+#include "core/text/text_line.hpp"
 
 #include <array>
 #include <cmath>
@@ -24,6 +27,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
+#include <string>
 
 namespace {
 
@@ -221,6 +225,38 @@ void TestRegionBase() {
         "a list and a region that only touch it leave it free");
 }
 
+// How the warning before the picture falls back to the firmware's
+// framebuffer names the checks that refused.
+void TestRefusals() {
+  const char *name = "refusals";
+  const auto written = [](const kms::Refusals &refusals) {
+    prvsly::TextLine line;
+    kms::WriteRefusals(line << "fed", refusals);
+    return std::string(line.View());
+  };
+  Check(written({}) == "fed", name, "nothing refused: nothing added");
+  Check(written({.hvs = kms::Refusal::kNone,
+                 .ports = {kms::Refusal::kChannelStopped, kms::Refusal::kPixelValveStopped}}) ==
+            "fed (HDMI0: its HVS channel is stopped, HDMI1: its pixel valve is stopped)",
+        name, "each port refused, HDMI0 first");
+  Check(written({.hvs = kms::Refusal::kNoListRoom, .ports = {kms::Refusal::kNone, kms::Refusal::kNoChannel}}) ==
+            "fed (HDMI1: no HVS channel feeds it, no display list memory is free)",
+        name, "a port and the HVS, the port first");
+  Check(written({.hvs = kms::Refusal::kHvsStopped, .ports = {}}) == "fed (the HVS is stopped)", name,
+        "the HVS alone");
+
+  // Every refusal has words of its own, so the log tells each check apart.
+  constexpr auto kLast = static_cast<unsigned>(kms::Refusal::kNoPrefetchHandle);
+  bool distinct = true;
+  for (unsigned first = 0; first <= kLast; first++) {
+    for (unsigned second = first + 1; second <= kLast; second++) {
+      distinct = distinct && kms::RefusalText(static_cast<kms::Refusal>(first)) !=
+                                 kms::RefusalText(static_cast<kms::Refusal>(second));
+    }
+  }
+  Check(distinct, name, "each refusal's words differ from every other's");
+}
+
 }  // namespace
 
 int main() {
@@ -229,5 +265,6 @@ int main() {
   TestMemoryAreas();
   TestAreasTakenByTheOtherOutput();
   TestRegionBase();
+  TestRefusals();
   return prvsly::test::Finish();
 }

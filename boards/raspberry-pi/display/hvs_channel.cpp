@@ -22,6 +22,8 @@ void HvsChannel::TakeOver(const FoundChannel &found) {
   m_nPort = found.port;
   m_nChannel = found.channel;
   m_Size = found.size;
+  // A port refused earlier in the same `Attach()` and taken now refused nothing.
+  m_Refusals.ports.at(found.port) = Refusal::kNone;
 }
 
 void HvsChannel::UseRegion(const ListRegion &region, std::optional<std::uint32_t> firmware_list) {

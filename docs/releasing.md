@@ -1,6 +1,6 @@
 # Releasing
 
-A release of Previously is a release on [phranck/previously-bm](https://github.com/phranck/previously-bm/releases), tagged `v` and the number `RELEASE` in `scripts/build/version.py`, such as `v0.2.0`. A Pi updates itself from these releases, so each one carries exactly what a Pi needs and nothing else:
+A release of Previously is a release on [phranck/previously-bm](https://github.com/phranck/previously-bm/releases), tagged `v` and the number `RELEASE` in `scripts/build/version.py`, such as `v0.2.0`. A Pi updates itself from these releases, and Raspberry Pi Imager writes a new card from them, so each one carries exactly what those two need and nothing else:
 
 | File | What it is |
 |---|---|
@@ -8,6 +8,8 @@ A release of Previously is a release on [phranck/previously-bm](https://github.c
 | `previously-pi5.img` | The kernel for the Pi 5, Pi 500 and Pi 500+, a release build |
 | `SHA256SUMS` | One line per kernel, its SHA-256 as hex, two spaces and its name, as `sha256sum` writes it |
 | `SHA256SUMS.sig` | The signature of `SHA256SUMS`'s bytes: ECDSA on the curve P-256 over their SHA-256, DER-encoded |
+| `previously-bm.img.xz` | The card image: one FAT32 partition of 3.5 GiB behind an MBR, holding the card `make card` stages, compressed with xz (`scripts/build/card_image.py`) |
+| `previously-bm.rpi-imager-manifest` | The list Raspberry Pi Imager opens, with an entry for the Pi 5 and one for the Pi 4 that both name the image of this release, its sizes and the SHA-256 the Imager checks it against (`scripts/build/imager_manifest.py`) |
 
 A Pi installs a kernel only where `SHA256SUMS.sig` verifies with the public key compiled into its kernel and the kernel it downloaded has the digest `SHA256SUMS` lists for it.
 
@@ -27,13 +29,13 @@ which makes the key in memory, puts the private half into the Keychain through `
 
 ## Cutting a release
 
-The release is cut on the Mac that holds the key, from a clean checkout of `main` at the commit to release, with `RELEASE` in `scripts/build/version.py` set to the new number. `gh` has to be signed in to an account that may write releases of `phranck/previously-bm`, and `openssl` has to be on the `PATH`.
+The release is cut on the Mac that holds the key, from a clean checkout of `main` at the commit to release, with `RELEASE` in `scripts/build/version.py` set to the new number. `gh` has to be signed in to an account that may write releases of `phranck/previously-bm`, and `openssl` and mtools (`brew install mtools`) have to be on the `PATH`.
 
 ```bash
 PRVSLY_DISK=/path/to/nextstep-3.3.dd PRVSLY_ROMS=/path/to/your/roms python3 scripts/build/release.py --notes-file NOTES.md
 ```
 
-The script makes the card with `make card`, which runs every test and ends with `scripts/build/check_card.py --release`, and then checks the card that way once more itself. So a release never carries a test build, a kernel built from uncommitted files, or the NeXT agent of the test Pis. `PRVSLY_DISK` and `PRVSLY_ROMS` have to be set, so none of the desktop simulator's tests is left out. The script then writes `SHA256SUMS` over the two kernels, signs it with the key from the Keychain, and checks the four files itself. It creates the draft release `v<RELEASE>` at the checked-out commit, titled `Previously <RELEASE>`, with `NOTES.md` as its body and the four files attached. Last, it downloads the four files again into a new folder, compares the kernels with `SHA256SUMS`, and verifies the signature with `kReleaseKey`. It prints the draft's address once all of that passed. A draft already there under the tag is refused, so a second run needs the old draft deleted first.
+The script makes the card with `make card`, which runs every test and ends with `scripts/build/check_card.py --release`, and then checks the card that way once more itself. So a release never carries a test build, a kernel built from uncommitted files, or the NeXT agent of the test Pis. `PRVSLY_DISK` and `PRVSLY_ROMS` have to be set, so none of the desktop simulator's tests is left out. The script then writes `SHA256SUMS` over the two kernels, signs it with the key from the Keychain, makes the card image of `build/card`, and writes the Imager manifest for it with the boards as Raspberry Pi's own list describes them. It checks the six files itself, creates the draft release `v<RELEASE>` at the checked-out commit, titled `Previously <RELEASE>`, with `NOTES.md` as its body and the six files attached. Last, it downloads the six files again into a new folder, compares the kernels with `SHA256SUMS`, verifies the signature with `kReleaseKey`, and checks that the manifest names the image with its sizes and its SHA-256. It prints the draft's address once all of that passed. A draft already there under the tag is refused, so a second run needs the old draft deleted first.
 
 The draft stays a draft. Its notes can be edited on GitHub. Once they are final,
 
@@ -43,4 +45,4 @@ python3 scripts/build/release.py --publish
 
 downloads the draft's files once more, checks them the same way, and publishes the release only where every check passes and the draft's commit is on `main` of `origin`. Publishing creates the tag. Nothing else publishes a release.
 
-`scripts/build/release_test.py` tests on the host what needs neither the Keychain nor GitHub: the tag, the lines of `SHA256SUMS` and the files they leave out or add, the signature with a key of the test's own, a changed `SHA256SUMS` that no longer verifies, and `kReleaseKey` read from the header. `scripts/build/host_tests.mk` runs it.
+`scripts/build/release_test.py` tests on the host what needs neither the Keychain nor GitHub: the tag, the lines of `SHA256SUMS` and the files they leave out or add, the signature with a key of the test's own, a changed `SHA256SUMS` that no longer verifies, a manifest that does not name the image beside it, and `kReleaseKey` read from the header. `scripts/build/card_image_test.py` tests the image's MBR, its FAT32 partition and the files in it, and `scripts/build/imager_manifest_test.py` the manifest's entries. `scripts/build/host_tests.mk` runs all three.

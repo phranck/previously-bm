@@ -7,7 +7,7 @@ Previously turns a Raspberry Pi into a NeXT computer. It runs on a Raspberry Pi 
 Setting up the card
 -------------------
 
-Format the SD card as FAT32 and copy everything in this folder into its root. Connect a display over HDMI, a USB keyboard and a USB mouse, then switch the Pi on.
+Raspberry Pi Imager writes this card from Previously's card image, with the manifest of a release at https://github.com/phranck/previously-bm/releases. Connect a display over HDMI, a USB keyboard and a USB mouse, then switch the Pi on.
 
 NeXT's system ROMs are still under copyright, so Previously cannot include one. Copy an image of your own machine's ROM into the roms folder. roms/README.txt says which ROM fits which NeXT. Without a disk to start from, the NeXT stays in its ROM monitor and shows the "NeXT>" prompt.
 

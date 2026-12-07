@@ -39,7 +39,7 @@ Not supported:
 
 ## Installing
 
-The installation is not ready yet. It will take a single step, as it does for the [Linux version of Previously](https://github.com/phranck/previously).
+Download [previously-bm.rpi-imager-manifest](https://github.com/phranck/previously-bm/releases/latest/download/previously-bm.rpi-imager-manifest) from the newest release and double-click it. [Raspberry Pi Imager](https://www.raspberrypi.com/software/) opens with Previously, and writes it onto a card of 4 GB or more. Then put your ROMs and disk images onto the card. [Installing Previously](docs/getting-started.md) describes each step.
 
 ## ROMs and NeXTSTEP
 

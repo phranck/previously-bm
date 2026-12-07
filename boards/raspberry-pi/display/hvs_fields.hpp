@@ -41,6 +41,13 @@ constexpr BitField CtrlWidth{28, 16};
 /// on the HVS6.
 constexpr BitField CtrlHeight{12, 0};
 
+/// A channel's state, in each board's `StatMode`, when it is stopped: `0`.
+/// Each board's `Hvs` refuses a channel in this state and no other, because a
+/// running channel reads other states for moments: on a Pi 4 at 1920x1080,
+/// `3` twice a frame for about 27,000 of 4,000,000 reads, `1` a few times,
+/// and `2` otherwise (`ChannelRefusal()` in `pi4/channel_check.hpp`).
+constexpr std::uint32_t ModeDisabled = 0;
+
 /// A channel's frame count has 6 bits: `0x3F`, so it wraps after `63`. The
 /// double buffering waits for the count after next with it
 /// (`Frames::Reallocate` in `frames.hpp`).

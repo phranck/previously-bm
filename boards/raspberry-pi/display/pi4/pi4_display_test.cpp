@@ -4,13 +4,15 @@
 // Tests of the Pi 4 direct display driver's parts that are pure
 // calculation: its display list entries and where their line buffers go
 // beside the other HDMI output's (list_entry.hpp), its HDMI PHY's
-// settings and lanes (phy_settings.hpp), and its register addresses worked out at
-// run time (regs.hpp), against the values they must produce. The register
-// writes themselves need a Pi 4.
+// settings and lanes (phy_settings.hpp), its register addresses worked out at
+// run time (regs.hpp), and which channel it takes over from the registers it
+// reads (channel_check.hpp), against the values they must produce. The
+// register writes themselves need a Pi 4.
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
 
+#include "boards/raspberry-pi/display/pi4/channel_check.hpp"
 #include "boards/raspberry-pi/display/pi4/list_entry.hpp"
 #include "boards/raspberry-pi/display/pi4/phy_settings.hpp"
 #include "boards/raspberry-pi/display/pi4/regs.hpp"
@@ -169,6 +171,30 @@ void TestRegisters() {
   Check(kms::pv::FifoLevelFor(fifo_bytes) == 46, name, "a FIFO's level: its bytes less 6 pixels of 3 bytes");
 }
 
+// Which channel the HVS takes over, from the registers a Pi 4 at 1920x1080
+// reads: `DISPCTRLx` `0x87800438`, enabled at 1920 by 1080, and `DISPSTATx`
+// with its state in bits 31 and 30. A running channel reads `2` there, and
+// for moments twice a frame `3`, and now and then `1`.
+void TestChannelRefusal() {
+  const char *name = "pi4 channel check";
+  constexpr std::uint32_t kRunningCtrl = 0x87800438;
+  constexpr std::uint32_t kStatRunning = 0xA0004421;
+  constexpr std::uint32_t kStatThree = 0xE0004421;
+  constexpr std::uint32_t kStatOne = 0x60004421;
+  constexpr std::uint32_t kStatStopped = 0x20004421;
+  Check(kms::ChannelRefusal(kRunningCtrl, kStatRunning) == kms::Refusal::kNone, name, "state 2: taken");
+  Check(kms::ChannelRefusal(kRunningCtrl, kStatThree) == kms::Refusal::kNone, name,
+        "state 3, as a running channel reads twice a frame: taken");
+  Check(kms::ChannelRefusal(kRunningCtrl, kStatOne) == kms::Refusal::kNone, name,
+        "state 1, as a running channel reads now and then: taken");
+  Check(kms::ChannelRefusal(kRunningCtrl, kStatStopped) == kms::Refusal::kChannelStopped, name,
+        "state 0: stopped");
+  Check(kms::ChannelRefusal(kRunningCtrl & ~kms::hvs::CtrlEnable, kStatRunning) == kms::Refusal::kChannelStopped,
+        name, "not enabled: stopped");
+  Check(kms::ChannelRefusal(kms::hvs::CtrlEnable, kStatRunning) == kms::Refusal::kNoSize, name,
+        "enabled at 0 by 0: no size");
+}
+
 }  // namespace
 
 int main() {
@@ -177,5 +203,6 @@ int main() {
   TestPhy();
   TestPhyLanes();
   TestRegisters();
+  TestChannelRefusal();
   return prvsly::test::Finish();
 }

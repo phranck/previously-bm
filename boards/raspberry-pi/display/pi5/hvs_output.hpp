@@ -66,7 +66,8 @@ public:
    * @return `false` for a stepping other than C or D, an HVS that doesn't
    *         run, if the port asked for or, without one, either port is not
    *         being fed, or if there is no room clear of the firmware's lists
-   *         or no prefetch handle free; `true` once taken over.
+   *         or no prefetch handle free, with the check that refused each in
+   *         `LastRefusals()`; `true` once taken over.
    */
   bool Attach(std::optional<unsigned> only = std::nullopt);
 
@@ -84,8 +85,9 @@ public:
    * @param port `0` for HDMI0, `1` for HDMI1.
    * @return `false` for a stepping other than C or D, an HVS that doesn't
    *         run, HDMI1 while its channel goes elsewhere, or if there is no
-   *         room clear of the firmware's lists or no prefetch handle free;
-   *         `true` once taken over.
+   *         room clear of the firmware's lists or no prefetch handle free,
+   *         with the check that refused added to `LastRefusals()`; `true` once
+   *         taken over.
    */
   bool AttachCold(unsigned port);
 
@@ -144,7 +146,8 @@ private:
   /**
    * @brief Notes the HVS's stepping, and whether it runs.
    * @return `false` for a stepping other than C or D, or if `CONTROL`'s
-   *         enable is clear; `true` otherwise.
+   *         enable is clear, with the refusal noted (`Refuse()`); `true`
+   *         otherwise.
    */
   bool ReadStepping();
 
@@ -155,8 +158,8 @@ private:
    *        handle they leave; and fills the channel's background black.
    * @param firmware_list The firmware's list on the channel taken over, its
    *        first word, for `Restore()`; `std::nullopt` if it runs none.
-   * @return `false` if there is no room or no prefetch handle free; `true`
-   *         once taken.
+   * @return `false` if there is no room or no prefetch handle free, with the
+   *         refusal noted (`Refuse()`); `true` once taken.
    */
   bool ClaimMemory(std::optional<std::uint32_t> firmware_list);
 
@@ -165,7 +168,8 @@ private:
    *        running pixel valve.
    * @param port `0` for HDMI0, `1` for HDMI1.
    * @return `false` if there is none: its pixel valve doesn't run, channel 1
-   *         goes elsewhere, or the channel doesn't run; `true` once noted.
+   *         goes elsewhere, or the channel doesn't run, with the check that
+   *         refused noted (`RefusePort()`); `true` once noted.
    */
   bool FindChannel(unsigned port);
 

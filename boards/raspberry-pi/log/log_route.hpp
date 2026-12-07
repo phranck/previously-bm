@@ -15,7 +15,7 @@
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_LOG_LOG_ROUTE_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_LOG_LOG_ROUTE_HPP_
 
-#include "host/log.h"
+#include "boards/raspberry-pi/log/log_destination.hpp"
 
 namespace prvsly {
 
@@ -29,13 +29,21 @@ struct LogRoute {
 
 /**
  * @brief The way out for a destination.
- * @param destination `PRVSLY_LOG_UART` sends text to the serial port only,
- *        `PRVSLY_LOG_FILE` to the log file only; `PRVSLY_LOG_OFF` and any
- *        other value send it nowhere.
+ * @param destination `LogDestination::Uart` sends text to the serial port
+ *        only, `LogDestination::File` to the log file only, and
+ *        `LogDestination::Off` nowhere.
  * @return The route; both `false` for nowhere.
  */
-[[nodiscard]] constexpr LogRoute RouteFor(int destination) {
-  return LogRoute{.serial = destination == PRVSLY_LOG_UART, .file = destination == PRVSLY_LOG_FILE};
+[[nodiscard]] constexpr LogRoute RouteFor(LogDestination destination) {
+  switch (destination) {
+  case LogDestination::Uart:
+    return LogRoute{.serial = true, .file = false};
+  case LogDestination::File:
+    return LogRoute{.serial = false, .file = true};
+  case LogDestination::Off:
+    break;
+  }
+  return LogRoute{};
 }
 
 }  // namespace prvsly

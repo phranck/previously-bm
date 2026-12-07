@@ -63,8 +63,9 @@
 /** @name Logging: where the log goes.
  *
  * The Pi reads it once, as it starts (`Kernel::StartConsole` in
- * `boards/raspberry-pi/kernel/pi_kernel.cpp`); until then the log goes to
- * the serial port. */
+ * `boards/raspberry-pi/kernel/pi_kernel.cpp`), and `LogDestinationFor()` in
+ * `boards/raspberry-pi/log/log_destination.hpp` turns the value into a
+ * destination; until then the log goes to the serial port. */
 /** @{ */
 #define PRVSLY_SETTING_LOGGING "enable_logging"  /**< The key: `"enable_logging"`. */
 /** Nowhere: `"off"`, and so any value but `"uart"` and `"file"`. The log

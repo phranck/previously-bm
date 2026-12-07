@@ -22,7 +22,9 @@ extern "C" {
 
 /** @name Where the log goes.
  *
- * On the Pi the log device sends every line by it (`LogDevice::Write` in
+ * These are the values of the Pi's `prvsly::LogDestination`
+ * (`boards/raspberry-pi/log/log_destination.hpp`), whose alternatives take
+ * them, and the log device sends every line by it (`LogDevice::Write` in
  * `boards/raspberry-pi/log/log_device.cpp`). The desktop simulator has no
  * destination: it writes the emulator's lines to its standard error. */
 /** @{ */

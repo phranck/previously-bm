@@ -245,15 +245,15 @@ public:
   /**
    * @brief Changes where the log goes, as `StartConsole()` reads it from
    *        `enable_logging`.
-   * @param destination `PRVSLY_LOG_OFF`, `0`, nowhere; `PRVSLY_LOG_UART`, `1`,
-   *        the serial port; `PRVSLY_LOG_FILE`, `2`, `/previously.log`
-   *        only. Any other value changes nothing. Switching to
-   *        the file copies what Circle's logger held since the Pi started
-   *        into it, once, `512` bytes at a time (`kLogCopyBytes`).
-   * @return `true` once the log goes there; `false` for any other value, or
-   *         if the log file can't be opened, and the log is then off.
+   * @param destination `LogDestination::Off` nowhere,
+   *        `LogDestination::Uart` the serial port, and
+   *        `LogDestination::File` `/previously.log` only. Switching to the
+   *        file copies what Circle's logger held since the Pi started into
+   *        it, once, `512` bytes at a time (`kLogCopyBytes`).
+   * @return `true` once the log goes there; `false` if the log file can't be
+   *         opened, and the log is then off.
    */
-  bool SetLogDestination(int destination);
+  bool SetLogDestination(LogDestination destination);
 
   /**
    * @brief The picture and sound.

@@ -8,6 +8,7 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/testing/allocation_failure.hpp"
 #include "core/testing/check.hpp"
 #include "interface/admin-crypto/sha1.hpp"
 #include "interface/admin-disks/known_systems.hpp"
@@ -95,11 +96,22 @@ void TestAShortDiskFails() {
   Check(DigestSystemDisk(store, kSystem, nullptr).outcome == DigestOutcome::kFailed, kName, "a disk that ends before its size has no digest");
 }
 
+void TestNoMemoryFails() {
+  MemoryDiskStore store;
+  store.Put(kFetchedDisk, "disk");
+  prvsly::test::SetAllocationFailure(true);
+  const DigestOutcome outcome = DigestSystemDisk(store, kSystem, nullptr).outcome;
+  prvsly::test::SetAllocationFailure(false);
+  Check(outcome == DigestOutcome::kFailed, kName, "a disk with no memory to read it into has no digest");
+  Check(store.OpenTarget("/disks/other.dd") && store.CloseCopy(), kName, "and the copy is free afterwards");
+}
+
 }  // namespace
 
 int main() {
   TestTheDiskIsHashed();
   TestNoDiskIsAbsent();
   TestAShortDiskFails();
+  TestNoMemoryFails();
   return prvsly::test::Finish();
 }

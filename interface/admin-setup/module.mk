@@ -1,11 +1,14 @@
-# interface/admin-setup: A system's disk taken from its 7z archive: the archive fetched from archive.org, where the disk lies, read from the archive's headers, and the disk unpacked piece by piece with the LZMA SDK's decoder and checked against its CRC.
+# interface/admin-setup: A system's disk taken from its 7z archive: the archive fetched from the own mirror, WinWorld or archive.org, the first that has it, where the disk lies, read from the archive's headers, and the disk unpacked piece by piece with the LZMA SDK's decoder and checked against its CRC.
 
 MODULES += interface/admin-setup
 interface/admin-setup.interface := interface/admin-setup/archive_files_test.hpp interface/admin-setup/disk_unpacker.hpp interface/admin-setup/lzma_allocator.hpp interface/admin-setup/seven_zip.hpp interface/admin-setup/system_fetch.hpp
 interface/admin-setup.sources := interface/admin-setup/disk_unpacker.cpp interface/admin-setup/lzma_allocator.cpp interface/admin-setup/seven_zip.cpp interface/admin-setup/system_fetch.cpp
 interface/admin-setup.depends := core/memory core/next core/text interface/admin-crypto interface/admin-disks interface/admin-fetch interface/admin-frame
 interface/admin-setup.test_depends := core/testing
-interface/admin-setup.tests := interface/admin-setup/seven_zip_test interface/admin-setup/disk_unpacker_test interface/admin-setup/system_fetch_test
+interface/admin-setup.tests := interface/admin-setup/seven_zip_test interface/admin-setup/disk_unpacker_test interface/admin-setup/system_fetch_test interface/admin-setup/mirror_archives_test
+interface/admin-setup/mirror_archives_test.sources := interface/admin-setup/mirror_archives_test.cpp interface/admin-setup/disk_unpacker.cpp interface/admin-setup/lzma_allocator.cpp interface/admin-setup/seven_zip.cpp interface/admin-crypto/sha1.cpp core/text/hex_text.cpp
+interface/admin-setup/mirror_archives_test.c_sources := third_party/lzma-sdk/LzmaDec.c
+interface/admin-setup/mirror_archives_test.flags := $(LZMA_SDK_INCLUDE) -lz
 interface/admin-setup/seven_zip_test.sources := interface/admin-setup/seven_zip_test.cpp interface/admin-setup/seven_zip.cpp interface/admin-setup/lzma_allocator.cpp
 interface/admin-setup/seven_zip_test.c_sources := third_party/lzma-sdk/LzmaDec.c
 interface/admin-setup/seven_zip_test.flags := $(LZMA_SDK_INCLUDE) -lz

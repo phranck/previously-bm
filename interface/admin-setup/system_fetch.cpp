@@ -11,7 +11,6 @@
 #include "interface/admin-crypto/sha1.hpp"
 #include "interface/admin-disks/card_layout.hpp"
 #include "interface/admin-disks/disk_reasons.hpp"
-#include "interface/admin-fetch/archive_hosts.hpp"
 #include "interface/admin-fetch/web_address.hpp"
 
 #include <algorithm>
@@ -166,6 +165,26 @@ bool HasDigest(crypto::Sha1 &digest, std::string_view expected) {
 
 }  // namespace
 
+SourcedArchive ArchiveAt(const SystemSource &source, const KnownSystem &system) {
+  SourcedArchive sourced{.address = std::string{fetch::kWebScheme} + "://" + std::string{source.host.name} + "/" + std::string{source.folder},
+                         .bytes = system.archive_bytes,
+                         .digest = system.digest};
+  switch (source.path) {
+    case SystemPath::kMirror:
+      sourced.address += fetch::PathSegment(system.identifier) + std::string{kArchiveSuffix};
+      sourced.bytes = system.mirror_bytes;
+      sourced.digest = system.mirror_digest;
+      break;
+    case SystemPath::kItemAndArchive:
+      sourced.address += fetch::PathSegment(system.item) + "/" + fetch::PathSegment(system.archive);
+      break;
+    case SystemPath::kArchive:
+      sourced.address += fetch::PathSegment(system.archive);
+      break;
+  }
+  return sourced;
+}
+
 void SystemFetch::Log(std::string_view line) const {
   if (m_Fetching.log != nullptr) {
     m_Fetching.log->Write(line);
@@ -212,9 +231,8 @@ void SystemFetch::Start(const KnownSystem *system, std::int64_t started_at, doub
     Fail(JobFailure::OfSystem(kReasonCannotFetch), now);
     return;
   }
-  m_Address = std::string{kSystemArchiveAddress} + fetch::PathSegment(system->item) + "/" + fetch::PathSegment(system->archive);
   m_Record.doing = kFetchDoingFetching;
-  m_Record.part_of = system->archive_bytes;
+  m_Record.part_of = ArchiveAt(kSystemSources.front(), *system).bytes;
   m_Phase = Phase::kFetching;
   if (m_Fetching.runner == nullptr || !m_Fetching.runner->Begin(*this)) {
     Work();
@@ -228,6 +246,24 @@ void SystemFetch::Work() {
   const KnownSystem &system = *m_Record.system;
   fetch::Transport &transport = m_Fetching.transport != nullptr ? *m_Fetching.transport : m_NoTransport;
   JobFailure failure = JobFailure::OfSystem(kReasonCannotFetch);
+  for (const SystemSource &source : kSystemSources) {
+    const SourceEnd ended = FetchFrom(source, system, transport);
+    const std::string_view reason = ReasonOf(ended);
+    failure = reason.empty() ? JobFailure{} : JobFailure::OfSystem(reason);
+    if (ended == SourceEnd::kTaken || ended == SourceEnd::kCardFailed) {
+      break;
+    }
+  }
+  m_Fetched = failure;
+  m_Phase = Phase::kFetched;
+}
+
+SystemFetch::SourceEnd SystemFetch::FetchFrom(const SystemSource &source, const KnownSystem &system, fetch::Transport &transport) {
+  const SourcedArchive sourced = ArchiveAt(source, system);
+  m_nArchiveBytes = sourced.bytes;
+  m_Record.part_done = 0;
+  m_Record.part_of = sourced.bytes;
+  SourceEnd end = SourceEnd::kCardFailed;
   fetch::FetchResult result{};
   std::string_view ended = kLogNoFile;
   bool stored = false;
@@ -235,10 +271,10 @@ void SystemFetch::Work() {
     m_Record.changed = true;
     crypto::Sha1 digest;
     ArchiveSink sink(*m_pStore, digest, m_Record, m_Piece);
-    const fetch::FetchRequest request{.address = m_Address,
-                                      .hosts = fetch::kArchiveHosts,
+    const fetch::FetchRequest request{.address = sourced.address,
+                                      .hosts = std::span<const fetch::AllowedHost>{&source.host, 1},
                                       .accept = {},
-                                      .most_bytes = system.archive_bytes,
+                                      .most_bytes = sourced.bytes,
                                       .silence_seconds = kSystemFetchSilenceSeconds};
     result = fetch::Fetch(transport, request, sink);
     const bool flushed = sink.Flush();
@@ -246,23 +282,37 @@ void SystemFetch::Work() {
     const bool whole = result.outcome == fetch::FetchOutcome::kDone;
     ended = fetch::OutcomeName(result.outcome);
     stored = flushed && closed;
-    if (result.outcome == fetch::FetchOutcome::kTooLong || (whole && (result.bytes != system.archive_bytes || !HasDigest(digest, system.digest)))) {
-      failure = JobFailure::OfSystem(kReasonNotWhatWasExpected);
-    } else if (whole && stored) {
-      failure = JobFailure{};
+    if (!stored) {
+      end = SourceEnd::kCardFailed;
+    } else if (result.outcome == fetch::FetchOutcome::kTooLong || (whole && (result.bytes != sourced.bytes || !HasDigest(digest, sourced.digest)))) {
+      end = SourceEnd::kNotExpected;
+    } else {
+      end = whole ? SourceEnd::kTaken : SourceEnd::kNotWhole;
     }
   }
+  const std::string_view reason = ReasonOf(end);
   TextLine line;
-  line << "System fetch of " << system.identifier << " from archive.org: status " << result.status << ", " << ended << " after " << result.bytes << " of " << system.archive_bytes
-       << " bytes, " << (stored ? kLogStored : kLogNotStored) << ", " << (failure.reason.empty() ? kLogFetched : failure.reason);
+  line << "System fetch of " << system.identifier << " from " << source.host.name << ": status " << result.status << ", " << ended << " after " << result.bytes << " of " << sourced.bytes
+       << " bytes, " << (stored ? kLogStored : kLogNotStored) << ", " << (reason.empty() ? kLogFetched : reason);
   Log(line.View());
-  m_Fetched = failure;
-  m_Phase = Phase::kFetched;
+  return end;
+}
+
+std::string_view SystemFetch::ReasonOf(SourceEnd end) {
+  switch (end) {
+    case SourceEnd::kTaken:
+      return {};
+    case SourceEnd::kNotExpected:
+      return kReasonNotWhatWasExpected;
+    case SourceEnd::kNotWhole:
+    case SourceEnd::kCardFailed:
+      return kReasonCannotFetch;
+  }
+  return kReasonCannotFetch;
 }
 
 JobFailure SystemFetch::BeginUnpacking() {
-  const KnownSystem &system = *m_Record.system;
-  StoredArchive archive(*m_pStore, m_Archive.View(), system.archive_bytes);
+  StoredArchive archive(*m_pStore, m_Archive.View(), m_nArchiveBytes);
   const ArchiveDisk found = FindDisk(archive, m_Fetching.smallest_disk_bytes);
   if (found.reason == ArchiveReason::kNoDisk || found.reason == ArchiveReason::kSeveralDisks) {
     return JobFailure::OfSystem(kReasonNoDiskInTheArchive);

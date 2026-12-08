@@ -2,9 +2,9 @@
  * @file seven_zip_test.cpp
  * @brief Host tests of finding a system's disk in its 7z archive (`seven_zip.hpp`).
  *
- * The six systems' archives are read through the parts of them that
- * `testdata/` keeps, so each test also shows that the disk is found from the
- * headers alone. The expected places are what p7zip's `7z l -slt` lists for
+ * The six systems' archives, as they were published and as the own mirror
+ * holds them, are read through the parts of them that `testdata/` keeps, so
+ * each test also shows that the disk is found from the headers alone. The expected places are what p7zip's `7z l -slt` lists for
  * the real archives; `testdata/README.md` says how they were taken.
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -74,6 +74,36 @@ constexpr std::array<ExpectedDisk, kKnownSystems.size()> kExpected{{
 /// Where the props' last byte lies, the dictionary size's highest: `4`.
 constexpr std::size_t kDictionaryByteAt = 4;
 
+/// The suffix of the files that keep the own mirror's archive of a system in part.
+constexpr std::string_view kMirrorTailSuffix = "-mirror.7z-tail";
+
+/// The disks of the own mirror's archives: the same disks, each first in its block, so nothing is skipped ahead of it, all packed with a dictionary of 64 MiB.
+constexpr std::array<ExpectedDisk, kKnownSystems.size()> kExpectedMirror{{
+    {.identifier = "nextstep-2.2", .crc = 0xABA4AA57, .skip = 0, .packed = 21030389, .dictionary = 4},
+    {.identifier = "nextstep-3.0", .crc = 0x3EC5DB59, .skip = 0, .packed = 23092917, .dictionary = 4},
+    {.identifier = "nextstep-3.2", .crc = 0x97A6AF19, .skip = 0, .packed = 36687921, .dictionary = 4},
+    {.identifier = "nextstep-3.3", .crc = 0x9DA17D22, .skip = 0, .packed = 58433451, .dictionary = 4},
+    {.identifier = "openstep-4.0", .crc = 0x1C576E3F, .skip = 0, .packed = 62495693, .dictionary = 4},
+    {.identifier = "openstep-4.2", .crc = 0x8AD8A7F2, .skip = 0, .packed = 62454069, .dictionary = 4},
+}};
+
+/**
+ * @brief Checks that a system's disk is found in an archive where p7zip lists it.
+ * @param found What `FindDisk()` found.
+ * @param expected Where p7zip lists it.
+ * @param name What the checks report under.
+ */
+void CheckDisk(const ArchiveDisk &found, const ExpectedDisk &expected, const char *name) {
+  const auto &disk = found.disk;
+  Check(found.reason == ArchiveReason::kFound, name, "the disk is found");
+  Check(disk.disk_bytes == kUnpackedBytes, name, "the disk has the unpacked size");
+  Check(disk.disk_crc == expected.crc, name, "the disk's CRC is p7zip's");
+  Check(disk.skip_bytes == expected.skip, name, "the files ahead of the disk are skipped");
+  Check(disk.pack_offset == kFirstPackOffset, name, "the packed stream starts after the signature header");
+  Check(disk.pack_bytes == expected.packed, name, "the packed stream has p7zip's size");
+  Check(disk.props.front() == kLzmaBitsByte && disk.props.at(kDictionaryByteAt) == expected.dictionary, name, "the block's LZMA properties are read");
+}
+
 /**
  * @brief Each system's disk is found where p7zip lists it.
  */
@@ -83,17 +113,22 @@ void TestSystems() {
     const ExpectedDisk &expected = kExpected.at(index);
     const std::string name{system.identifier};
     TailArchive archive{ReadTestFile(name + std::string{kTailSuffix}), system.archive_bytes};
-    const ArchiveDisk found = FindDisk(archive, kSmallestDiskBytes);
-    const auto &disk = found.disk;
     Check(system.identifier == expected.identifier, name.c_str(), "the table lists the systems in their order");
-    Check(found.reason == ArchiveReason::kFound, name.c_str(), "the disk is found");
-    Check(disk.disk_bytes == kUnpackedBytes, name.c_str(), "the disk has the unpacked size");
-    Check(disk.disk_crc == expected.crc, name.c_str(), "the disk's CRC is p7zip's");
-    Check(disk.skip_bytes == expected.skip, name.c_str(), "the files ahead of the disk are skipped");
-    Check(disk.pack_offset == kFirstPackOffset, name.c_str(), "the packed stream starts after the signature header");
-    Check(disk.pack_bytes == expected.packed, name.c_str(), "the packed stream has p7zip's size");
-    Check(disk.props.front() == kLzmaBitsByte && disk.props.at(kDictionaryByteAt) == expected.dictionary, name.c_str(),
-          "the block's LZMA properties are read");
+    CheckDisk(FindDisk(archive, kSmallestDiskBytes), expected, name.c_str());
+  }
+}
+
+/**
+ * @brief Each system's disk is found in the own mirror's archive where p7zip lists it.
+ */
+void TestMirrorSystems() {
+  for (std::size_t index = 0; index < kKnownSystems.size(); ++index) {
+    const auto &system = kKnownSystems.at(index);
+    const ExpectedDisk &expected = kExpectedMirror.at(index);
+    const std::string name = std::string{system.identifier} + " mirror";
+    TailArchive archive{ReadTestFile(std::string{system.identifier} + std::string{kMirrorTailSuffix}), system.mirror_bytes};
+    Check(system.identifier == expected.identifier, name.c_str(), "the table lists the systems in their order");
+    CheckDisk(FindDisk(archive, kSmallestDiskBytes), expected, name.c_str());
   }
 }
 
@@ -617,6 +652,7 @@ void TestEncodedHeaderRefusals() {
 
 int main() {
   TestSystems();
+  TestMirrorSystems();
   TestTooSmall();
   TestTwoDisks();
   TestBrokenNextHeader();

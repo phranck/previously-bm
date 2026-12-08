@@ -1,19 +1,21 @@
 /**
  * @file system_fetch.hpp
- * @brief The fetch of a system: its archive fetched from archive.org onto the card, its disk unpacked beside it, and the record of how far it is.
+ * @brief The fetch of a system: its archive fetched from the first source that has it onto the card, its disk unpacked beside it, and the record of how far it is.
  *
  * As the Python admin's `setup._system()`. A system whose disk is on the card
  * already (`DiskOf()`) is left as it is. Otherwise what fetches cut short
  * left behind is removed, the card's room is asked, and a card with less
  * than `kRoomBytes` free is refused before anything is asked of the web.
  *
- * The archive is fetched from `https://archive.org/download/<item>/<archive>`
- * through `fetch::Fetch()`, which reaches archive.org and its nodes alone
- * (`fetch::kArchiveHosts`), every one of them public. It is read no further
- * than the size the table of systems names, written as
+ * The archive is asked of each of `kSystemSources` in turn through
+ * `fetch::Fetch()`, which reaches that source's host alone, and a public
+ * address of it. Each source is read no further than the size the table of
+ * systems names for the archive it serves, written as
  * `/disks/<identifier>.7z.new`, and taken only where its size and its SHA-1
- * are the table's. The fetch waits on the network, so on the Pi it runs in a
- * task of its own (`JobRunner`) while the admin goes on answering.
+ * are the table's. A source that does not answer, or sends anything else, is
+ * followed by the next; a card that does not take the archive ends the
+ * fetch. The fetch waits on the network, so on the Pi it runs in a task of
+ * its own (`JobRunner`) while the admin goes on answering.
  *
  * The disk is then found in the archive's headers (`FindDisk()`) and
  * unpacked in the admin's own task, a step of the server at a time
@@ -56,10 +58,44 @@
 
 namespace prvsly::admin {
 
-/// Where a system's archive is fetched from, before its item and its name: `https://archive.org/download/`, as the Python admin's `systems.ARCHIVE`.
-inline constexpr std::string_view kSystemArchiveAddress = "https://archive.org/download/";
+/** @brief How a source names a system's archive in its address, which also says which of the table's archives it serves. */
+enum class SystemPath : std::uint8_t {
+  kMirror,          ///< `<identifier>.7z`, the own mirror's archive, of `KnownSystem::mirror_bytes` and `KnownSystem::mirror_digest`.
+  kArchive,         ///< `KnownSystem::archive` as a path segment, the published archive, of `KnownSystem::archive_bytes` and `KnownSystem::digest`; the default.
+  kItemAndArchive,  ///< `KnownSystem::item`, `/`, then `KnownSystem::archive`, each a path segment: the published archive, as archive.org files it.
+};
 
-/// How long archive.org may stay silent before a fetch gives up: `60` seconds, the Python admin's `TIMEOUT_SECONDS`, as a download of software waits.
+/** @brief One place a system's archive is fetched from. */
+struct SystemSource {
+  fetch::AllowedHost host{};                ///< The host the address names and the only one it and its redirects may reach, with the hosts below it where `below` is set; none by default.
+  std::string_view folder{};                ///< What the address holds between the host and the archive's path, ending in `/` where it holds anything; empty by default.
+  SystemPath path = SystemPath::kArchive;  ///< How the address names the archive; `SystemPath::kArchive` by default.
+};
+
+/// Where a system's archive is fetched from, in the order they are asked: the own mirror, WinWorld's two hosts, which serve the published archives byte for byte and name a limit of 25 downloads a day, and archive.org, as the Python admin's `systems.ARCHIVE`.
+inline constexpr std::array<SystemSource, 4> kSystemSources{{
+    {.host = {.name = "nextfiles.previous.li", .below = false}, .folder = "", .path = SystemPath::kMirror},
+    {.host = {.name = "dl.winworldpc.com", .below = false}, .folder = "", .path = SystemPath::kArchive},
+    {.host = {.name = "dl-alt1.winworldpc.com", .below = false}, .folder = "", .path = SystemPath::kArchive},
+    {.host = {.name = "archive.org", .below = true}, .folder = "download/", .path = SystemPath::kItemAndArchive},
+}};
+
+/** @brief The archive a source serves for a system: its address, and the size and SHA-1 it is taken with. */
+struct SourcedArchive {
+  std::string address{};      ///< `https://<host>/<folder><path>`; empty by default.
+  std::uint64_t bytes = 0;    ///< Its size in bytes; `0` by default.
+  std::string_view digest{};  ///< Its SHA-1 as 40 lowercase hex digits; empty by default.
+};
+
+/**
+ * @brief The archive a source serves for a system.
+ * @param source The source.
+ * @param system The system.
+ * @return Its address, size and SHA-1, as the source's `SystemPath` names them.
+ */
+[[nodiscard]] SourcedArchive ArchiveAt(const SystemSource &source, const KnownSystem &system);
+
+/// How long a source may stay silent before its fetch gives up: `60` seconds, the Python admin's `TIMEOUT_SECONDS`, as a download of software waits.
 inline constexpr unsigned kSystemFetchSilenceSeconds = 60;
 
 /** @brief How a fetch reaches the web, where it runs, and where it is logged. */
@@ -107,11 +143,12 @@ public:
   void Tick(double now) override;
 
   /**
-   * @brief Fetches the archive `Start()` asked for and checks it; the runner calls it once.
+   * @brief Fetches the archive `Start()` asked for from the first of `kSystemSources` that serves it whole and as the table names it; the runner calls it once.
    *
-   * What it found is taken up by the next `Tick()`. It logs the host, the
-   * last status and the reason, and marks how the fetch went last of all, so
-   * a fetch asked for while the line is written finds this one still running.
+   * What it found is taken up by the next `Tick()`. It logs a line for each
+   * source asked, with the host, the last status and the reason, and marks
+   * how the fetch went last of all, so a fetch asked for while a line is
+   * written finds this one still running.
    */
   void Work() override;
 
@@ -124,6 +161,30 @@ private:
     kSeeking,    ///< The archive is read up to the disk's packed stream.
     kUnpacking,  ///< The disk is being unpacked.
   };
+
+  /** @brief How the fetch from one source ended. */
+  enum class SourceEnd : std::uint8_t {
+    kTaken,        ///< The archive is whole on the card, as the table names it; the default.
+    kNotWhole,     ///< The source could not be reached, or did not send the whole archive; the next source is asked.
+    kNotExpected,  ///< The source sent an archive of another size or SHA-1 than the table's; the next source is asked.
+    kCardFailed,   ///< The card did not take the archive; no source is asked after it.
+  };
+
+  /**
+   * @brief Fetches the system's archive from one source onto the card, and logs how it went.
+   * @param source The source.
+   * @param system The system.
+   * @param transport The DNS and TLS.
+   * @return How it ended. The record counts the source's bytes, and `m_nArchiveBytes` is its archive's size.
+   */
+  SourceEnd FetchFrom(const SystemSource &source, const KnownSystem &system, fetch::Transport &transport);
+
+  /**
+   * @brief Why a fetch from one source did not take the archive, as a record names it.
+   * @param end How it ended.
+   * @return `kReasonNotWhatWasExpected` for `SourceEnd::kNotExpected`, `kReasonCannotFetch` for `kNotWhole` and `kCardFailed`; empty for `kTaken`.
+   */
+  [[nodiscard]] static std::string_view ReasonOf(SourceEnd end);
 
   /**
    * @brief Removes what fetches cut short left on the card: every system's unfinished archive and disk.
@@ -172,7 +233,7 @@ private:
   fetch::NoTransport m_NoTransport;                     ///< The transport where `m_Fetching` has none.
   JobRecord m_Record{};                                 ///< The record of the fetch under way or of the last one; no job at the start.
   Phase m_Phase = Phase::kIdle;                         ///< Where the fetch is; `kIdle` at the start.
-  std::string m_Address;                                ///< The archive's address; empty at the start.
+  std::uint64_t m_nArchiveBytes = 0;                    ///< The size of the archive on the card, as the source it came from has it in the table; `0` at the start.
   TextLine m_Archive;                                   ///< The path the archive is written to, `/disks/<identifier>.7z.new`; empty at the start.
   TextLine m_Writing;                                   ///< The path the disk is written to, `/disks/<identifier>.dd.new`; empty at the start.
   TextLine m_Disk;                                      ///< The path the disk takes once whole, `/disks/<identifier>.dd`; empty at the start.

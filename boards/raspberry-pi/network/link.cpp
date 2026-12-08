@@ -73,14 +73,16 @@ constexpr unsigned kScanMs = 4000;
 /// looks a scan, each followed by a wait that lets Circle's tasks run.
 constexpr unsigned kScanStepMs = 100;
 /// The receive window every TCP connection of the stack offers, in segments
-/// of 1460 bytes: `44`, which is 64,240 bytes. It is the largest window a
+/// of 1460 bytes: `180`, which is 262,800 bytes. It is the largest window a
 /// connection offers: the window shrinks by the data its reader has not taken
 /// yet (`CTCPConnection::Receive()` in Circle's `lib/net/tcpconnection.cpp`),
 /// so a reader slower than its peer holds the peer to one window of data that
-/// waits. A window can't be larger
-/// without window scaling, which Circle's TCP doesn't offer, and
-/// `CTCPConnection::SetReceiveWindow()` takes from `1` up to this many;
-/// Circle's own default is `10`, 14,600 bytes. Circle's tasks run on core 0
+/// waits. A download moves at most one window per round trip, so 64 KB over
+/// a round trip of 30 ms is about 2 MB/s, and this window allows four times
+/// that. A window above 65,535 bytes is offered with window scaling, and a
+/// peer that does not answer it gets 65,535 bytes
+/// (`CTCPConnection::SetReceiveWindow()`); Circle's own default is `10`,
+/// 14,600 bytes. Circle's tasks run on core 0
 /// once after each of its interrupts (`Kernel::Run()` in
 /// `boards/raspberry-pi/kernel/pi_kernel.cpp`), and a peer sends at most one
 /// window before the stack acknowledges it in the next run, so this window
@@ -89,7 +91,7 @@ constexpr unsigned kScanStepMs = 100;
 /// (Circle's `lib/bcm54213.cpp`) and 64 on the Pi 5 (`lib/macb.cpp`), and
 /// the Wi-Fi chip's driver queues what it receives without a limit
 /// (`addon/wlan/bcm4343.cpp`).
-constexpr unsigned kTcpReceiveWindowSegments = 44;
+constexpr unsigned kTcpReceiveWindowSegments = 180;
 /// The chip's command to start scanning: `"escan 3"`, which has Circle's
 /// driver start a scan every `3` seconds until it is stopped
 /// (`addon/wlan/ether4330.c`).

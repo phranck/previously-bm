@@ -107,11 +107,12 @@ public:
   [[nodiscard]] admin::DiskFileRemoval RemoveSystem(const admin::KnownSystem &system) override;
 
   /**
-   * @brief Reads the disk a fetch of a system wrote back and hashes it, through the disk store the constructor was given, letting Circle's other tasks run after each read.
+   * @brief Reads the disk a fetch of a system wrote back a part further and hashes it, through the disk store the constructor was given, letting Circle's other tasks run after each read.
    * @param system The system, as the route looked it up.
-   * @return What `admin::DigestSystemDisk()` gives.
+   * @param from Where the reading goes on from, as the route read it.
+   * @return What `admin::DiskDigester::Ask()` gives.
    */
-  [[nodiscard]] admin::SystemDigest DigestSystem(const admin::KnownSystem &system) override;
+  [[nodiscard]] admin::SystemDigest DigestSystem(const admin::KnownSystem &system, std::uint64_t from) override;
 
   /**
    * @brief Deletes a copy from the folder of copies, through the disk store the constructor was given.
@@ -218,6 +219,7 @@ private:
   admin::DiskStore *m_pDisks;   ///< The card and drives of the disk routes, from the constructor; never null.
   std::string_view m_PasswordPath;  ///< The admin's password file on the card, from the constructor.
   next::CardFolder m_Scratch;   ///< Where `MakeDisk()` lists a system's unpacked folder; empty at the start, and its rows mean nothing between calls.
+  admin::DiskDigester m_Digester;  ///< The reading of a system's disk that `DigestSystem()` goes on with; none at the start.
   std::array<char, admin::kClaimCodeDigits> m_ShownCode{};  ///< The claim code `ClaimCode()` read last, which its answer views; all `0` bytes at the start.
 };
 

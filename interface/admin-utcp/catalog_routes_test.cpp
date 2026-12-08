@@ -240,9 +240,10 @@ public:
     return prvsly::admin::DiskFileRemoval::kAbsent;
   }
 
-  /** @brief Hashes no system's disk. @param system The system, which it does not read. @return `DigestOutcome::kAbsent`. */
-  [[nodiscard]] prvsly::admin::SystemDigest DigestSystem(const prvsly::admin::KnownSystem &system) override {
+  /** @brief Hashes no system's disk. @param system The system, which it does not read. @param from Where to go on from, which it does not read. @return `DigestOutcome::kAbsent`. */
+  [[nodiscard]] prvsly::admin::SystemDigest DigestSystem(const prvsly::admin::KnownSystem &system, std::uint64_t from) override {
     static_cast<void>(system);
+    static_cast<void>(from);
     return {.outcome = prvsly::admin::DigestOutcome::kAbsent};
   }
 

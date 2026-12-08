@@ -54,7 +54,7 @@ constexpr unsigned kLoggedSecondsDecimals = 3;
 /// The bytes of a word of a record: `4`.
 constexpr std::uint64_t kWordBytes = sizeof(std::uint32_t);
 
-/// What the reading of a system's disk calls after each read: lets Circle's other tasks run between the reads of two gigabytes.
+/// What the reading of a system's disk calls after each read: lets Circle's other tasks run between two reads of an ask.
 void YieldToTasks() { CScheduler::Get()->Yield(); }
 
 static_assert(kPiCores <= profiler::kCoresMax, "a recording names every core of the Pi");
@@ -110,7 +110,7 @@ admin::DiscRemoval PiTestMachine::RemoveDisc(std::string_view name) { return m_p
 
 admin::DiskFileRemoval PiTestMachine::RemoveSystem(const admin::KnownSystem &system) { return admin::RemoveSystemDisk(*m_pDisks, system); }
 
-admin::SystemDigest PiTestMachine::DigestSystem(const admin::KnownSystem &system) { return admin::DigestSystemDisk(*m_pDisks, system, YieldToTasks); }
+admin::SystemDigest PiTestMachine::DigestSystem(const admin::KnownSystem &system, std::uint64_t from) { return m_Digester.Ask(*m_pDisks, system, from, YieldToTasks); }
 
 admin::DiskFileRemoval PiTestMachine::RemoveBackup(std::string_view name) { return admin::RemoveBackupCopy(*m_pDisks, name); }
 

@@ -1330,13 +1330,14 @@ REASON_NO_SYSTEM = "test.no-system"
 # The reason the same route gives where the card refuses to remove the disk, as a file that is open is never removed
 # (kReasonSystemNotRemoved in interface/admin-test/test_routes.cpp).
 REASON_SYSTEM_NOT_REMOVED = "test.system-not-removed"
-# The test build's route that reads the disk a fetch of a system wrote back from the card and answers its SHA-1 under
-# SYSTEM_DIGEST_MEMBER, the system's identifier in its query under REMOVE_SYSTEM_NAME_KEY
-# (interface/admin-test/test_routes.hpp). The admin reads two gigabytes for it, so its answer may take
-# SYSTEM_DIGEST_ANSWER_SECONDS.
+# The test build's route that reads the disk a fetch of a system wrote back from the card a part an ask, the system's
+# identifier in its query under REMOVE_SYSTEM_NAME_KEY and where it goes on from under SYSTEM_DIGEST_FROM_KEY, and
+# answers the bytes read under SYSTEM_DIGEST_READ_MEMBER and, once the whole disk is read, its SHA-1 under
+# SYSTEM_DIGEST_MEMBER (interface/admin-test/test_routes.hpp).
 SYSTEM_DIGEST_ROUTE = "/api/test/system-digest"
+SYSTEM_DIGEST_FROM_KEY = "from"
+SYSTEM_DIGEST_READ_MEMBER = "read"
 SYSTEM_DIGEST_MEMBER = "sha1"
-SYSTEM_DIGEST_ANSWER_SECONDS = 600
 # The variable that names the folder of the systems' disks on this Mac, each `<identifier>.dd`, which a fetched disk
 # is compared with; unset, none is compared.
 SYSTEM_DISKS_VARIABLE = "PRVSLY_SYSTEM_DISKS"
@@ -6395,10 +6396,13 @@ def fetched_disk_compared(host, identifier):
     local = os.path.join(folder, identifier + ".dd") if folder else None
     if local is None or not os.path.isfile(local):
         return "its disk was compared with none, as %s names no folder with %s.dd" % (SYSTEM_DISKS_VARIABLE, identifier)
-    query = urllib.parse.urlencode({REMOVE_SYSTEM_NAME_KEY: identifier})
     started = time.monotonic()
-    answer = json.loads(testloop.request(host, "%s?%s" % (SYSTEM_DIGEST_ROUTE, query), repeatable=True,
-                                         answer_seconds=SYSTEM_DIGEST_ANSWER_SECONDS))
+    answer = {SYSTEM_DIGEST_READ_MEMBER: 0}
+    while SYSTEM_DIGEST_MEMBER not in answer:
+        query = urllib.parse.urlencode({REMOVE_SYSTEM_NAME_KEY: identifier,
+                                        SYSTEM_DIGEST_FROM_KEY: answer[SYSTEM_DIGEST_READ_MEMBER]})
+        # An ask goes on from where the one before left the reading, so a lost answer is not asked again.
+        answer = json.loads(testloop.request(host, "%s?%s" % (SYSTEM_DIGEST_ROUTE, query), repeatable=False))
     read_seconds = time.monotonic() - started
     local_hash = hashlib.sha1()
     with open(local, "rb") as disk:

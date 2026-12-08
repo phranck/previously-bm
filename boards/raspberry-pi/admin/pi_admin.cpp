@@ -118,7 +118,8 @@ void PiAdmin::StepFirstStart(double now) {
   }
   PublishFirstStartCable(EthernetCablePlugged());
   const admin::FirstStartPhase before = m_FirstStart.State().phase;
-  m_FirstStart.Step(m_pNetwork->IsRunning(), m_Disks, now);
+  // A fetch needs the clock set and the trusted certificates loaded as well as an address, so the first start waits for all three.
+  m_FirstStart.Step(m_SystemTransport.Ready(), m_Disks, now);
   const admin::FirstStartState &state = m_FirstStart.State();
   if (state.phase != before) {
     LogLine(kAdminLogSource, state.phase == admin::FirstStartPhase::kFailed ? LogWarning : LogNotice)

@@ -77,8 +77,8 @@ public:
   explicit FirstStart(const KnownSystem *system) : m_pSystem(system), m_State{.phase = system != nullptr ? FirstStartPhase::kNetwork : FirstStartPhase::kNone} {}
 
   /**
-   * @brief Moves the first start on by one step of the admin: starts the fetch once the network has an address, and follows its record.
-   * @param network_ready Whether the network has an address.
+   * @brief Moves the first start on by one step of the admin: starts the fetch once a fetch can reach the network, and follows its record.
+   * @param network_ready Whether a fetch can reach the network: an address, the clock set and the trusted certificates loaded (`fetch::Transport::Ready()`).
    * @param starter What starts the fetch and keeps its record.
    * @param now The time in seconds on the server's clock.
    */

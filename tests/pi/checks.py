@@ -6506,14 +6506,23 @@ def first_started(host, who, system, commit, folder):
 
 def first_start_restored(host, who, system, config, commit):
     """Puts HOST back for WHO after a first start of SYSTEM, as fetched_system_restored() does after the system-fetch
-    check, with the first start's name of its system removed first, so no later start is one. Says how that went, as a
-    list of clauses, and whether everything is as it was."""
+    check, with the first start's name of its system removed first, so no later start is one, and the Pi restarted to
+    its Workspace where Previous still waits in the first start's dialog (first_start_shown()), as after a fetch that
+    failed. Says how that went, as a list of clauses, and whether everything is as it was."""
+    clauses = []
     try:
         first_system_named(host, None)
+        # A first start that did not put its disk on the card keeps the NeXT from starting until the Pi starts again.
+        if first_start_shown(testloop.system_state(host)):
+            extend_lease(host, who)
+            testloop.restart(host, commit)
+            wait_for_workspace(host, who)
+            clauses.append("the first start was left and the Pi restarted to its Workspace")
     except testloop.TestLoopError as failure:
         restored, _ = fetched_system_restored(host, who, system, config, commit)
-        return ["the first start's system could not be unnamed: %s" % failure] + restored, False
-    return fetched_system_restored(host, who, system, config, commit)
+        return clauses + ["the first start could not be left: %s" % failure] + restored, False
+    restored, same = fetched_system_restored(host, who, system, config, commit)
+    return clauses + restored, same
 
 
 def check_first_start(host, who):

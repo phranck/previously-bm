@@ -38,7 +38,7 @@ BOARD_TAGS = ["pi5-64bit", "pi4-64bit"]
 # What the Imager shows as an entry's name, with the system's name.
 NAME = "Previously with %s"
 # What the Imager shows below the name, with the release's number and the system's name.
-DESCRIPTION = "Previously %s on bare metal. The first start fetches %s from archive.org."
+DESCRIPTION = "Previously %s on bare metal. The first start fetches %s."
 # The Imager's customization format: `cloudinit`, which every Imager since 1.x writes as files in the card's root,
 # among them network-config with the Wi-Fi network. Imager 2 also knows `rpi-preseed`, which Imager 1 does not, and
 # an Imager drops an entry whose format it does not know.

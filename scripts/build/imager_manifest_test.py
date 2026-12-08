@@ -77,8 +77,9 @@ class ManifestTest(unittest.TestCase):
                 self.assertEqual(entry["extract_sha256"], hashlib.sha256(unpacked(system)).hexdigest())
                 self.assertEqual(entry["image_download_size"], os.path.getsize(image))
                 self.assertEqual(entry["release_date"], DATE)
-                self.assertIn(RELEASE, entry["description"])
-                self.assertIn(name, entry["description"])
+                # The description names the system the first start fetches, and no source it fetches it from.
+                self.assertEqual(entry["description"],
+                                 "Previously %s on bare metal. The first start fetches %s." % (RELEASE, name))
 
     def test_the_imager_writes_its_customization_as_cloud_init(self):
         self.assertEqual({entry["init_format"] for entry in self.listing["os_list"]}, {"cloudinit"})

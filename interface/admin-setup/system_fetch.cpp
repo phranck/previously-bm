@@ -356,7 +356,9 @@ void SystemFetch::CopyRoms(ArchiveSource &archive) {
   if (roms.reason == ArchiveReason::kFound && UnpackRoms(archive, roms, block) == ArchiveReason::kFound && m_pStore->MakeFolder(kRomsPath)) {
     for (const RomInArchive &rom : std::span{roms.roms}.first(roms.count)) {
       const std::span<const std::uint8_t> bytes = block.Span().subspan(static_cast<std::size_t>(rom.skip_bytes), static_cast<std::size_t>(rom.bytes));
-      copied += WriteRom(rom.name, bytes) ? 1 : 0;
+      if (WriteRom(rom.name, bytes)) {
+        ++copied;
+      }
     }
   }
   TextLine line;

@@ -21,7 +21,7 @@ The card holds one FAT32 partition. The Imager writes it 3.5 GB long, with about
 
 ## First start
 
-Put the card into the Pi, connect the display, the keyboard and the mouse, plug in the Ethernet cable if you use one, and switch the Pi on. The first start fetches the system you chose and unpacks its disk onto the card, into `disks`. The screen shows how far it is, with a progress bar while it fetches and unpacks. Where the card's `roms` folder holds no ROM yet, the ROMs that come with the system are copied there as well. Then the NeXT is set up as a NeXTstation with ROM 2.5 that starts from the new disk in SCSI Disk 0, and it starts.
+Put the card into the Pi, connect the display, the keyboard and the mouse, plug in the Ethernet cable if you use one, and switch the Pi on. The first start fetches the system you chose and unpacks its disk onto the card, into `disks`. The screen shows how far it is, with a progress bar while it fetches and unpacks. Where the card's `roms` folder holds no ROM yet, the ROMs that come with the system are copied there as well. Then the NeXT is set up as a NeXTstation with ROM 2.5 that starts from the new disk in SCSI Disk 0, and it starts. NeXTSTEP 3.3 and OPENSTEP 4.2 then show their Welcome panel, which asks for a language and a keyboard before anything else.
 
 Without an Ethernet cable and without Wi-Fi settings, or when the Pi has not joined its Wi-Fi network within a minute, the screen says so. Plug in a cable then, or let *Previously Menu...* open the Network panel, choose a Wi-Fi network there, and restart Previously with *Restart Previously* in the menu. When the fetch fails, the screen gives the reason, and *Try Again* fetches the system again. Until the system is on the card, every start is a first start.
 

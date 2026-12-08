@@ -1755,17 +1755,14 @@ class FirstStartCheckTest(unittest.TestCase):
             checks.first_system_named(PI, None)
         self.assertEqual(asked, [("/api/test/first-system?name=openstep-4.2", "POST"), ("/api/test/first-system", "POST")])
 
-    def test_openstep_4_2_ends_at_its_setup_and_nextstep_3_3_at_its_workspace(self):
+    def test_the_welcome_panel_is_waited_for_on_screenshots_for_as_long_as_a_start(self):
         waited = []
-        with unittest.mock.patch.object(checks, "wait_for_workspace", lambda host, who: waited.append("workspace")), \
-                unittest.mock.patch.object(checks, "lease_kept", lambda host, who: contextlib.nullcontext()), \
+        with unittest.mock.patch.object(checks, "lease_kept", lambda host, who: contextlib.nullcontext()), \
                 unittest.mock.patch.object(testloop, "wait_for_screen",
-                                           lambda host, name, seconds: waited.append(name)):
-            setup = checks.first_start_end_shown(PI, SESSION, "openstep-4.2")
-            workspace = checks.first_start_end_shown(PI, SESSION, "nextstep-3.3")
-        self.assertEqual(waited, ["openstep_setup", "workspace"])
-        self.assertEqual((setup, workspace), ("its setup's panel for a language and a keyboard", "its Workspace"))
-        self.assertIn(checks.FIRST_START_SETUP_SCREENS["openstep-4.2"], screens.load_screens())
+                                           lambda host, name, seconds: waited.append((host, name, seconds))):
+            checks.wait_for_welcome_panel(PI, SESSION)
+        self.assertEqual(waited, [(PI, "welcome_panel", checks.START_WAIT_SECONDS)])
+        self.assertIn(checks.WELCOME_PANEL_SCREEN, screens.load_screens())
 
 
 class SystemFetchCheckTest(unittest.TestCase):

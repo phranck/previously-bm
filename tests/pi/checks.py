@@ -27,7 +27,7 @@ Ethernet in previous.cfg and starts the Pi twice, software-download fetches
 a CD image from archive.org, several hundred MB, and deletes it again,
 system-fetch fetches and unpacks a disk system from the first of its sources, starts the NeXT
 from it, and deletes it again, first-start has the Pi fetch OPENSTEP 4.2 and NeXTSTEP 3.3 as a new card's first
-start does, starts the NeXT from each to OPENSTEP's panel for a language and NeXTSTEP's Workspace, and deletes them
+start does, starts the NeXT from each to its Welcome panel, which asks for a language and a keyboard, and deletes them
 again, held-restore writes a test disk, backs it up and
 asks to remove it during the backup, restores it twice and puts its disk into a drive, admin-client removes the admin's password, starts
 the NeXT again and locks this Mac out of the admin for five minutes, kiosk-stop
@@ -1334,9 +1334,9 @@ FIRST_SYSTEM_NAME_KEY = "name"
 # The systems the first-start check has the Pi fetch on its first start, one after another: OPENSTEP 4.2 and
 # NeXTSTEP 3.3, the default system (kDefaultSystem in interface/admin-disks/known_systems.hpp).
 FIRST_START_SYSTEMS = ("openstep-4.2", "nextstep-3.3")
-# The systems whose disk starts to the system's own setup rather than to the Workspace, with the screens.json entry
-# that shows it: OPENSTEP 4.2 asks for a language and a keyboard first.
-FIRST_START_SETUP_SCREENS = {"openstep-4.2": "openstep_setup"}
+# The screens.json entry of the panel in which each of FIRST_START_SYSTEMS asks for a language and a keyboard, which
+# its fetched disk starts to in place of the Workspace.
+WELCOME_PANEL_SCREEN = "welcome_panel"
 # The dialog Previous waits in while a first start fetches its system (DialogName() in core/next/next_dialog.cpp):
 # `first_start`.
 FIRST_START_DIALOG = "first_start"
@@ -6478,18 +6478,12 @@ def screen_kept(host, path):
         note("no screen kept in %s: %s" % (path, failure))
 
 
-def first_start_end_shown(host, who, identifier):
-    """Waits until the NeXT on HOST shows what the disk of the system IDENTIFIER starts to on its first start, keeping
-    WHO's lease, and returns its name for the check's line: the Workspace (wait_for_workspace()), or for a system of
-    FIRST_START_SETUP_SCREENS its own setup, found on screenshots (testloop.wait_for_screen()) for up to
-    START_WAIT_SECONDS. Raises testloop.TestLoopError where it does not show by then."""
-    setup = FIRST_START_SETUP_SCREENS.get(identifier)
-    if setup is None:
-        wait_for_workspace(host, who)
-        return "its Workspace"
+def wait_for_welcome_panel(host, who):
+    """Waits until the NeXT on HOST shows the panel in which a freshly fetched system asks for a language and a keyboard
+    (WELCOME_PANEL_SCREEN), found on screenshots (testloop.wait_for_screen()) for up to START_WAIT_SECONDS while WHO's
+    lease is kept. Raises testloop.TestLoopError where it does not show by then."""
     with lease_kept(host, who):
-        testloop.wait_for_screen(host, setup, START_WAIT_SECONDS)
-    return "its setup's panel for a language and a keyboard"
+        testloop.wait_for_screen(host, WELCOME_PANEL_SCREEN, START_WAIT_SECONDS)
 
 
 def first_started(host, who, system, commit, folder):
@@ -6499,7 +6493,7 @@ def first_started(host, who, system, commit, folder):
     The system is named (first_system_named()), NeXTSTEP shut down from its Power panel (power_off()) and the Pi restarted
     into COMMIT (testloop.restart()). Previous then has to wait in the first start's dialog (first_start_shown()), whose
     screen is kept in FOLDER where the Pi gives one (FIRST_START_SCREEN_FORMAT); the fetch has to end ok (wait_for_fetch()), the NeXT has to
-    show what the disk starts to (first_start_end_shown()), and where it does not, its screen is kept as well
+    show the Welcome panel the fetched disk starts to (wait_for_welcome_panel()), and where it does not, its screen is kept as well
     (FIRST_START_NEXT_SCREEN_FORMAT); the setup has to say it boots the system's disk, and the log since the start has to hold the line
     of the disk put on the card (FIRST_START_DONE_LINE) and of the machine set for it (FIRST_START_MACHINE_LINE). Raises
     CheckFailed where one of these does not hold."""
@@ -6519,21 +6513,21 @@ def first_started(host, who, system, commit, folder):
                           % (identifier, fetch_seconds, record.get(FAILED_MEMBER)))
     started = time.monotonic()
     try:
-        shown = first_start_end_shown(host, who, identifier)
+        wait_for_welcome_panel(host, who)
     except testloop.TestLoopError:
         # What the NeXT shows in its place is kept before the restore restarts the Pi.
         screen_kept(host, os.path.join(folder, FIRST_START_NEXT_SCREEN_FORMAT % identifier))
         raise
     shown_seconds = time.monotonic() - started
     if not system_in(setup_state(host), identifier)[BOOTING_MEMBER]:
-        raise CheckFailed("the NeXT showed %s after the first start, but the setup says it does not boot %s"
-                          % (shown, identifier))
+        raise CheckFailed("the NeXT showed the Welcome panel after the first start, but the setup says it does not boot %s"
+                          % identifier)
     log = testloop.log_since_start(host)
     missing = [line for line in (FIRST_START_DONE_LINE % identifier, FIRST_START_MACHINE_LINE) if line not in log]
     if missing:
         raise CheckFailed("the log since the first start of %s lacks %s" % (identifier, " and ".join(missing)))
-    return "%s fetched and unpacked on the first start in %d s, %.0f MB, and %s %d s later" % (
-        identifier, fetch_seconds, system[SIZE_MEMBER] / BYTES_PER_MB, shown, shown_seconds)
+    return "%s fetched and unpacked on the first start in %d s, %.0f MB, and its Welcome panel %d s later" % (
+        identifier, fetch_seconds, system[SIZE_MEMBER] / BYTES_PER_MB, shown_seconds)
 
 
 def first_start_restored(host, who, system, config, commit):

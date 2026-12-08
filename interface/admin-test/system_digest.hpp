@@ -25,10 +25,10 @@
 
 namespace prvsly::admin {
 
-/// The bytes read from the card at a time: `1048576`, 1 MiB; the reader yields after each.
-inline constexpr std::size_t kDigestReadBytes = std::size_t{1024} * 1024;
+/// The bytes read from the card at a time: `262144`, 256 KiB, as the unpacking reads (`kUnpackReadBytes`); the reader yields after each.
+inline constexpr std::size_t kDigestReadBytes = std::size_t{256} * 1024;
 
-/// The most bytes one ask reads: `4194304`, 4 MiB, so the admin is held for four reads of the card at a time and two gigabytes take some four hundred and eighty asks.
+/// The most bytes one ask reads: `1048576`, 1 MiB, four reads. A Pi 500 reads its card at some 12 MB/s, so an ask holds the admin for under 0.1 s, and two gigabytes take some nineteen hundred asks.
 inline constexpr std::size_t kDigestBytesPerAsk = kDigestReadBytes * 4;
 
 /** @brief Where the reading of a system's disk stands after an ask. */

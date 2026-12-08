@@ -16,6 +16,17 @@
 
 namespace prvsly::next {
 
+namespace {
+
+/// A ROM file's extension: `".bin"`, in any case.
+constexpr std::string_view kRomExtension = ".bin";
+/// Another: `".rom"`, in any case.
+constexpr std::string_view kRomExtensionToo = ".rom";
+
+}  // namespace
+
+bool IsRomName(std::string_view name) { return EndsAnyCase(name, kRomExtension) || EndsAnyCase(name, kRomExtensionToo); }
+
 void CardFolder::Clear() {
   m_nTextUsed = 0;
   m_nRows = 0;

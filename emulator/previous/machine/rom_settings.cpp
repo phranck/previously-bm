@@ -119,7 +119,7 @@ void SearchRoms(const char *folder) {
   prvsly::machine::CardRow row;
   while (rows.Next(row)) {
     const std::optional<prvsly::RomKind> kind =
-        row.file && prvsly::IsRomName(row.name) ? prvsly::KindOfRom(row.name, row.bytes) : std::nullopt;
+        row.file && prvsly::next::IsRomName(row.name) ? prvsly::KindOfRom(row.name, row.bytes) : std::nullopt;
     if (!kind) {
       continue;
     }

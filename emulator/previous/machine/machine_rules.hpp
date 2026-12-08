@@ -95,14 +95,6 @@ enum class RomKind : std::uint8_t {
 [[nodiscard]] std::optional<RomKind> KindOfRom(std::string_view name, std::uint64_t bytes);
 
 /**
- * @brief Whether a file's name is a ROM's: `.bin` or `.rom`, in any case.
- *        The ROM search looks at no other file.
- * @param name The name.
- * @return `true` if it is, `false` if not.
- */
-[[nodiscard]] bool IsRomName(std::string_view name);
-
-/**
  * @brief Whether a ROM's path comes after another's, in any case: of two of
  *        a kind, the later name is the newer ROM (`Rev_1.2` after
  *        `Rev_1.0`), which the ROM search keeps.

@@ -107,6 +107,13 @@ public:
   [[nodiscard]] admin::DiskFileRemoval RemoveSystem(const admin::KnownSystem &system) override;
 
   /**
+   * @brief Reads the disk a fetch of a system wrote back and hashes it, through the disk store the constructor was given, letting Circle's other tasks run after each read.
+   * @param system The system, as the route looked it up.
+   * @return What `admin::DigestSystemDisk()` gives.
+   */
+  [[nodiscard]] admin::SystemDigest DigestSystem(const admin::KnownSystem &system) override;
+
+  /**
    * @brief Deletes a copy from the folder of copies, through the disk store the constructor was given.
    * @param name The copy's file name, as the route checked it.
    * @return What `admin::RemoveBackupCopy()` gives.

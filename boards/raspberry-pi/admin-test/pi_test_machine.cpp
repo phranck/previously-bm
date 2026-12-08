@@ -26,6 +26,8 @@
 #include "interface/admin-kernel/prefix_switch.hpp"
 #include "interface/test-api/testapi.hpp"
 
+#include <circle/sched/scheduler.h>
+
 #include <span>
 
 namespace prvsly {
@@ -51,6 +53,9 @@ constexpr const char *kTestLogSource = "test";
 constexpr unsigned kLoggedSecondsDecimals = 3;
 /// The bytes of a word of a record: `4`.
 constexpr std::uint64_t kWordBytes = sizeof(std::uint32_t);
+
+/// What the reading of a system's disk calls after each read: lets Circle's other tasks run between the reads of two gigabytes.
+void YieldToTasks() { CScheduler::Get()->Yield(); }
 
 static_assert(kPiCores <= profiler::kCoresMax, "a recording names every core of the Pi");
 static_assert(profiler::kMarkNames.size() <= profiler::kMarksMax, "a recording names every mark");
@@ -104,6 +109,8 @@ TestApiReply PiTestMachine::RemovePassword() {
 admin::DiscRemoval PiTestMachine::RemoveDisc(std::string_view name) { return m_pDiscs->Remove(name); }
 
 admin::DiskFileRemoval PiTestMachine::RemoveSystem(const admin::KnownSystem &system) { return admin::RemoveSystemDisk(*m_pDisks, system); }
+
+admin::SystemDigest PiTestMachine::DigestSystem(const admin::KnownSystem &system) { return admin::DigestSystemDisk(*m_pDisks, system, YieldToTasks); }
 
 admin::DiskFileRemoval PiTestMachine::RemoveBackup(std::string_view name) { return admin::RemoveBackupCopy(*m_pDisks, name); }
 

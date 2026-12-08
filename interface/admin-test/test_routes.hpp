@@ -1,6 +1,6 @@
 /**
  * @file test_routes.hpp
- * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, of the admin password, of a downloaded CD image, of a fetched system's disk and of a copy of a disk, a test disk written under a system's name, the system a card's first start fetches, the firmware settings read and replaced, a profile started, stopped and handed over, a hold of the card by the emulator's core, a hold of the log file's writer, and a restart that keeps the admin's start counter.
+ * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, of the admin password, of a downloaded CD image, of a fetched system's disk and of a copy of a disk, the SHA-1 of a fetched system's disk, a test disk written under a system's name, the system a card's first start fetches, the firmware settings read and replaced, a profile started, stopped and handed over, a hold of the card by the emulator's core, a hold of the log file's writer, and a restart that keeps the admin's start counter.
  *
  * They let anyone signed in operate NeXTSTEP, so a release never has them
  * (`docs/adr/0007`). Every route needs a session; the
@@ -20,6 +20,7 @@
  * | `POST /api/test/remove-password`      | Removes the admin password (`TestMachine::RemovePassword()`). |
  * | `POST /api/test/remove-disc?name`     | Deletes a downloaded CD image (`TestMachine::RemoveDisc()`). |
  * | `POST /api/test/remove-system?name`   | Deletes the disk a fetch of a system wrote (`TestMachine::RemoveSystem()`). |
+ * | `GET /api/test/system-digest?name`    | `{"sha1":"..."}`, the SHA-1 of the disk a fetch of a system wrote, read back from the card (`TestMachine::DigestSystem()`). |
  * | `POST /api/test/remove-backup?name`   | Deletes a copy from the folder of copies (`TestMachine::RemoveBackup()`). |
  * | `POST /api/test/make-disk?name`       | Writes a test disk under a system's own name (`TestMachine::MakeDisk()`). |
  * | `POST /api/test/first-system[?name]`  | Names the system the next start fetches, or with no query removes that name (`TestMachine::NameFirstSystem()`). |
@@ -94,6 +95,21 @@
  * | `404`  | `test.no-system`            | A system whose fetched disk the card does not hold.          |
  * | `409`  | `test.system-in-a-drive`    | A disk in one of the NeXT's drives, which stays.             |
  * | `503`  | `test.system-not-removed`   | A disk the card would not delete.                            |
+ *
+ * A digest of a system reads the disk a fetch of it wrote,
+ * `/disks/<identifier>.dd`, back from the card whole and answers its SHA-1 in
+ * forty lowercase hexadecimal digits, so a check compares the unpacked disk
+ * with the one its archive was made from. The admin answers nothing else
+ * while it reads the disk, and it reads through the disk routes' copy, so a check asks for it only
+ * once its fetch is done and while no copy runs. `name` is the system's
+ * identifier, decoded as for a disc. The refusals:
+ *
+ * | Status | Reason                      | When                                                         |
+ * |--------|-----------------------------|--------------------------------------------------------------|
+ * | `400`  | `test.system-digest-query`  | A body, or a query of another parameter than one `name`.     |
+ * | `400`  | `test.system-digest-name`   | A name that is no known system's identifier (`FindSystem()`). |
+ * | `404`  | `test.no-system`            | A system whose fetched disk the card does not hold.          |
+ * | `503`  | `test.system-unreadable`    | A disk the card failed to read whole.                        |
  *
  * A removal of a copy deletes one file of the folder of copies,
  * `/disks/backups` (`kBackupsPath`), so a check that backed a disk up leaves
@@ -238,7 +254,7 @@ public:
   /**
    * @brief Answers a route of the set.
    * @param request The request.
-   * @param answer Where the answer goes: `{"ok":true}`, the screen, the log or a recording as a body, a stopped recording's figures, the count of starts before a restart, or a refusal with its reason.
+   * @param answer Where the answer goes: `{"ok":true}`, the screen, the log or a recording as a body, a disk's SHA-1, a stopped recording's figures, the count of starts before a restart, or a refusal with its reason.
    */
   void Handle(const Request &request, Answer &answer) override;
 
@@ -270,6 +286,13 @@ private:
    * @param answer Where the answer goes: `{"ok":true}` once the disk is gone, or a refusal of the file's table.
    */
   void RemoveSystem(const Request &request, Answer &answer);
+
+  /**
+   * @brief Answers `GET /api/test/system-digest?name`.
+   * @param request The request, whose query is one `name` and which has no body.
+   * @param answer Where the answer goes: `{"sha1":"..."}` once the disk is read whole, or a refusal of the file's table.
+   */
+  void DigestSystem(const Request &request, Answer &answer);
 
   /**
    * @brief Answers `POST /api/test/remove-backup?name`.

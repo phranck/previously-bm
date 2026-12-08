@@ -1,6 +1,6 @@
 /**
  * @file test_machine.hpp
- * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, the admin password, a downloaded CD image, a fetched system's disk and a copy of a disk, write a test disk under a system's name, name the system a card's first start fetches, read and replace the firmware settings, record a profile, have the emulator's core hold the card, have the log file's writer wait, and keep the admin's start counter through a restart.
+ * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, the admin password, a downloaded CD image, a fetched system's disk and a copy of a disk, hash a fetched system's disk, write a test disk under a system's name, name the system a card's first start fetches, read and replace the firmware settings, record a profile, have the emulator's core hold the card, have the log file's writer wait, and keep the admin's start counter through a restart.
  *
  * The routes of a test build (`test_routes.hpp`) ask the machine through this
  * and know nothing of the emulator, so `test_routes_test.cpp` tests them on
@@ -15,6 +15,7 @@
 #include "core/profiler/recording_bytes.hpp"
 #include "interface/admin-frame/body_leases.hpp"
 #include "interface/admin-software/disc_store.hpp"
+#include "interface/admin-test/system_digest.hpp"
 #include "interface/admin-test/system_removal.hpp"
 #include "interface/admin-test/test_disk.hpp"
 #include "interface/test-api/test_reply.hpp"
@@ -143,6 +144,13 @@ public:
    * @return What came of it.
    */
   [[nodiscard]] virtual DiskFileRemoval RemoveSystem(const KnownSystem &system) = 0;
+
+  /**
+   * @brief Reads the disk a fetch of a system wrote back from the card and hashes it (`DigestSystemDisk()`), so a check compares it with the disk its archive was made from.
+   * @param system The system, which the route has looked up.
+   * @return The disk's SHA-1, or why there is none. The caller has no copy and no fetch running, because the disk is read as the source of the store's copy.
+   */
+  [[nodiscard]] virtual SystemDigest DigestSystem(const KnownSystem &system) = 0;
 
   /**
    * @brief Deletes a copy from the folder of copies (`RemoveBackupCopy()`), so a check that backed a disk up leaves the card as it found it.

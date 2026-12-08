@@ -84,7 +84,7 @@ void TestLargeAlignedWrites() {
   Check(buffer.Held() == kDiskBytes - kDiskWriteBytes * 2, kName, "the rest waits");
   Check(buffer.Flush(writer) && writer.writes.back() == kDiskBytes - kDiskWriteBytes * 2 && buffer.Held() == 0, kName, "a flush writes the rest");
   Check(writer.disk == disk, kName, "the card holds the disk byte for byte");
-  Check(kDiskWriteBytes % kCardClusterBytes == 0 && kDiskWriteBytes >= std::size_t{1024} * 1024, kName, "a full write ends on a cluster and is at least 1 MiB");
+  Check(kDiskWriteBytes % kCardClusterBytes == 0 && kDiskWriteBytes > kCardClusterBytes, kName, "a full write ends on a cluster and spans several");
   Check(buffer.Flush(writer) && writer.writes.size() == 3, kName, "a flush with nothing held writes nothing");
   buffer.End();
 }

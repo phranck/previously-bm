@@ -105,8 +105,10 @@ struct SourcedArchive {
  */
 [[nodiscard]] SourcedArchive ArchiveAt(const SystemSource &source, const KnownSystem &system);
 
-/// The archive's bytes read from the card at a time while its disk is unpacked: `1048576`, 1 MiB, so the card is read in large pieces.
-inline constexpr std::size_t kUnpackReadBytes = std::size_t{1024} * 1024;
+/// The archive's bytes read from the card at a time while its disk is unpacked: `262144`, 256 KiB, as large as a write (`kDiskWriteBytes`), so a read holds the card no longer than a write does.
+inline constexpr std::size_t kUnpackReadBytes = std::size_t{256} * 1024;
+
+static_assert(kUnpackBytesPerStep <= kDiskWriteBytes, "a step of the unpacking writes the card at most once before it lets the admin's card calls in");
 
 /// How long a source may stay silent before its fetch gives up: `60` seconds, the Python admin's `TIMEOUT_SECONDS`, as a download of software waits.
 inline constexpr unsigned kSystemFetchSilenceSeconds = 60;

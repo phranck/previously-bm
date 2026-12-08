@@ -6,7 +6,8 @@
  * the first piece starts wherever the disk starts in its block. The buffer
  * gathers them and hands its writer `kDiskWriteBytes` at a time, so every
  * write but the last starts and ends on one of the card's clusters (a file
- * on the card starts on one) and the card takes few, large writes. `Flush()`
+ * on the card starts on one) and the card takes writes of a size that costs
+ * it little of its speed and holds it only briefly. `Flush()`
  * hands over what is left once the disk is whole.
  *
  * Pure apart from the writer, so `disk_write_buffer_test.cpp` tests it on the
@@ -30,8 +31,8 @@ namespace prvsly::admin {
 /// The bytes of one of the card's clusters: `32768`, 32 KiB, as the release's card image is formatted (`CLUSTER_SECTORS` in `scripts/build/card_image.py`, 64 sectors a cluster).
 inline constexpr std::size_t kCardClusterBytes = std::size_t{32} * 1024;
 
-/// The bytes the buffer hands the card in one write: `4194304`, 4 MiB, 128 of the card's clusters. A write of it takes about 0.4 s at 10 MB/s, and a slow card's 2 s at 2 MB/s, while the admin goes on answering, since the unpacking writes in a task of its own (`SystemFetch`).
-inline constexpr std::size_t kDiskWriteBytes = kCardClusterBytes * 128;
+/// The bytes the buffer hands the card in one write: `262144`, 256 KiB, 8 of the card's clusters. Each card call of core 0 holds the card until it returns, and every other card call, the admin's among them, waits for it. A Pi 500's card takes such a write in about 36 ms at 7.3 MB/s, nine tenths of the 8 MB/s it reaches with 4 MiB, while a write of 32 KiB reaches 4.5 MB/s.
+inline constexpr std::size_t kDiskWriteBytes = kCardClusterBytes * 8;
 
 static_assert(kDiskWriteBytes % kCardClusterBytes == 0, "every write but the last ends on a cluster");
 

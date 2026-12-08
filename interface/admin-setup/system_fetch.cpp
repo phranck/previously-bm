@@ -140,19 +140,38 @@ private:
   std::uint64_t m_nBytes;   ///< The file's size; set by the constructor.
 };
 
-/** @brief Where the disk's bytes go as they are unpacked: the store's open target. */
+/**
+ * @brief The time on a clock.
+ * @param clock The clock; `nullptr` for none.
+ * @return Its time in seconds; `0.0` without one.
+ */
+double SecondsOn(double (*clock)()) { return clock != nullptr ? clock() : 0.0; }
+
+/** @brief Where the disk's bytes go as they are unpacked: the store's open target, each write timed. */
 class StoredDisk final : public DiskWriter {
 public:
   /**
    * @brief A writer into the store's open target.
    * @param store The store, its target open.
+   * @param clock The clock the writes are timed on; `nullptr` for none.
+   * @param times Where the writes' count and time add up.
    */
-  explicit StoredDisk(DiskStore &store) : m_pStore(&store) {}
+  StoredDisk(DiskStore &store, double (*clock)(), UnpackTimes &times) : m_pStore(&store), m_pClock(clock), m_pTimes(&times) {}
 
-  [[nodiscard]] bool Write(std::span<const std::uint8_t> bytes) override { return m_pStore->WriteTarget(AsChars(bytes)); }
+  [[nodiscard]] bool Write(std::span<const std::uint8_t> bytes) override {
+    const double started = SecondsOn(m_pClock);
+    const bool written = m_pStore->WriteTarget(AsChars(bytes));
+    const double seconds = SecondsOn(m_pClock) - started;
+    m_pTimes->writing += seconds;
+    m_pTimes->longest_write = std::max(m_pTimes->longest_write, seconds);
+    ++m_pTimes->writes;
+    return written;
+  }
 
 private:
-  DiskStore *m_pStore;  ///< The store; never null.
+  DiskStore *m_pStore;      ///< The store; never null.
+  double (*m_pClock)();     ///< The clock; `nullptr` for none.
+  UnpackTimes *m_pTimes;    ///< Where the writes add up; never null.
 };
 
 /**
@@ -192,6 +211,18 @@ void SystemFetch::Log(std::string_view line) const {
   if (m_Fetching.log != nullptr) {
     m_Fetching.log->Write(line);
   }
+}
+
+double SystemFetch::ClockSeconds() const { return SecondsOn(m_Fetching.clock); }
+
+void SystemFetch::LogTimes() const {
+  constexpr unsigned kDecimals = 3;  // Milliseconds, as a card's write takes a few of them.
+  TextLine line;
+  line << "System fetch of " << m_Record.system->identifier << ": " << m_Unpacker.WrittenBytes() << " bytes unpacked in " << Fixed{m_Times.ended - m_Times.started, kDecimals}
+       << " s; read " << Fixed{m_Times.reading, kDecimals} << " s, decode " << Fixed{m_Times.decoding, kDecimals} << " s, write " << Fixed{m_Times.writing, kDecimals} << " s in "
+       << m_Times.writes << " writes (longest " << Fixed{m_Times.longest_write, kDecimals} << " s); " << m_Times.steps << " steps (longest " << Fixed{m_Times.longest_step, kDecimals}
+       << " s)";
+  Log(line.View());
 }
 
 void SystemFetch::RemoveLeftovers() {
@@ -384,6 +415,7 @@ JobFailure SystemFetch::BeginUnpacking() {
   m_nRead = 0;
   m_nPieceStart = 0;
   m_nPieceEnd = 0;
+  m_Times = UnpackTimes{};
   m_Record.doing = kFetchDoingUnpacking;
   m_Record.part_done = 0;
   m_Record.part_of = m_Found.disk_bytes;
@@ -433,10 +465,19 @@ void SystemFetch::Seek(double now) {
 }
 
 void SystemFetch::UnpackPiece(double now) {
+  const double step_started = ClockSeconds();
+  if (m_Times.steps == 0) {
+    m_Times.started = step_started;
+  }
+  ++m_Times.steps;
+  const double written_before = m_Times.writing;
+  double read_seconds = 0.0;
   const std::uint64_t stream_end = m_Found.pack_offset + m_Found.pack_bytes;
   if (m_nPieceStart == m_nPieceEnd && m_nRead < stream_end) {
     const std::size_t want = static_cast<std::size_t>(std::min<std::uint64_t>(m_Piece.size(), stream_end - m_nRead));
     const std::optional<std::size_t> read = m_pStore->ReadSource(AsChars(std::span{m_Piece}.first(want)));
+    read_seconds = ClockSeconds() - step_started;
+    m_Times.reading += read_seconds;
     if (!read || *read > want) {
       Fail(JobFailure::OfSystem(kReasonCannotUnpack), now);
       return;
@@ -446,11 +487,16 @@ void SystemFetch::UnpackPiece(double now) {
     // An archive that ends before its stream does hands the decoder nothing more, which it answers as broken.
     m_nRead = *read == 0 ? stream_end : m_nRead + *read;
   }
-  StoredDisk writer(*m_pStore);
+  StoredDisk writer(*m_pStore, m_Fetching.clock, m_Times);
   const UnpackProgress progress = m_Unpacker.Unpack(std::span<const std::uint8_t>{m_Piece}.subspan(m_nPieceStart, m_nPieceEnd - m_nPieceStart), writer);
   m_nPieceStart += progress.taken;
   m_Record.part_done = m_Unpacker.WrittenBytes();
+  m_Times.ended = ClockSeconds();
+  const double step_seconds = m_Times.ended - step_started;
+  m_Times.decoding += step_seconds - read_seconds - (m_Times.writing - written_before);
+  m_Times.longest_step = std::max(m_Times.longest_step, step_seconds);
   if (progress.step == UnpackStep::kDone) {
+    LogTimes();
     Complete(now);
   } else if (progress.step != UnpackStep::kMore) {
     Fail(JobFailure::OfSystem(kReasonCannotUnpack), now);

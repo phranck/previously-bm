@@ -109,6 +109,20 @@ struct SystemFetching {
   JobRunner *runner = nullptr;            ///< Where a fetch waits on the network; `nullptr` by default, inside the request that starts it.
   LogSink *log = nullptr;                 ///< Where the line about each fetch goes; `nullptr` by default, nowhere.
   std::uint64_t smallest_disk_bytes = kSmallestDiskBytes;  ///< The least a file in the archive has to be to be its disk (`FindDisk()`); `kSmallestDiskBytes` by default, and smaller in the tests, whose archive holds a small disk.
+  double (*clock)() = nullptr;  ///< A steady clock in seconds, which times the unpacking for its log line; `nullptr` by default, and then every time the line names is `0`.
+};
+
+/** @brief Where an unpacking spent its time, as the line logged at its end names it. */
+struct UnpackTimes {
+  double started = 0.0;        ///< When the first step began, on `SystemFetching::clock`; `0.0` by default.
+  double ended = 0.0;          ///< When the last step ended; `0.0` by default.
+  double reading = 0.0;        ///< Seconds spent reading the archive from the card; `0.0` by default.
+  double decoding = 0.0;       ///< Seconds spent decoding, the steps' time without their reads and writes; `0.0` by default.
+  double writing = 0.0;        ///< Seconds spent writing the disk to the card; `0.0` by default.
+  double longest_write = 0.0;  ///< The longest single write in seconds; `0.0` by default.
+  double longest_step = 0.0;   ///< The longest step of the server in seconds, reads, decoding and writes together; `0.0` by default.
+  std::uint64_t writes = 0;    ///< How many writes went to the card; `0` by default.
+  std::uint64_t steps = 0;     ///< How many steps of the server unpacked; `0` by default.
 };
 
 /** @brief The one fetch of a system at a time. */
@@ -253,6 +267,15 @@ private:
    */
   void Log(std::string_view line) const;
 
+  /**
+   * @brief The time on `SystemFetching::clock`.
+   * @return It in seconds; `0.0` without a clock.
+   */
+  [[nodiscard]] double ClockSeconds() const;
+
+  /** @brief Logs where the unpacking of the disk spent its time (`m_Times`). */
+  void LogTimes() const;
+
   DiskStore *m_pStore;                                  ///< The machine; never null.
   SystemFetching m_Fetching;                            ///< The transport, runner and log; set by the constructor.
   fetch::NoTransport m_NoTransport;                     ///< The transport where `m_Fetching` has none.
@@ -270,6 +293,7 @@ private:
   std::size_t m_nPieceEnd = 0;                          ///< The end of the bytes `m_Piece` holds; `0` at the start.
   std::uint64_t m_nRead = 0;                            ///< The archive's bytes read so far while it is unpacked, from its first; `0` at the start.
   next::CardFolder m_Roms;                              ///< `kRomsPath` as `RomsOnCard()` lists it; empty at the start.
+  UnpackTimes m_Times{};                                ///< Where the unpacking under way spent its time; all `0` at the start.
 };
 
 }  // namespace prvsly::admin

@@ -212,8 +212,10 @@ void TestASystemIsFetchedAndUnpacked() {
   Check(!bench.store.files.contains("/disks/nextstep-3.3.7z.new") && !bench.store.files.contains("/disks/nextstep-3.3.dd.new"), kName, "what earlier fetches left behind is removed");
   Check(record.part_done == prvsly::admin::test::kSmallDiskBytes && record.part_of == prvsly::admin::test::kSmallDiskBytes, kName, "the record counts the disk's bytes");
   const std::string bytes = std::to_string(archive.size());
-  Check(bench.log.lines == std::vector<std::string>{"System fetch of test-system from previous.li: status 200, done after " + bytes + " of " + bytes + " bytes, on the card, fetched"},
+  Check(bench.log.lines.size() == 2 && bench.log.lines.front() == "System fetch of test-system from previous.li: status 200, done after " + bytes + " of " + bytes + " bytes, on the card, fetched",
         kName, "the fetch logs the host, the status, how it ended, the bytes and that it was taken");
+  Check(bench.log.lines.back().starts_with("System fetch of test-system: " + std::to_string(prvsly::admin::test::kSmallDiskBytes) + " bytes unpacked in 0.000 s; read 0.000 s,"), kName,
+        "the unpacking logs the disk's bytes and, without a clock, no time");
 }
 
 /** @brief Checks that a fetch writes the archive's ROMs into a card's empty `/roms`, and none beside a ROM there. */
@@ -233,11 +235,11 @@ void TestTheRomsAreCopied() {
   Check(copied && bench.store.files.at("/roms/Rev_1.0_v41.BIN").size() == std::size_t{64} * 1024 &&
             static_cast<std::uint8_t>(bench.store.files.at("/roms/Rev_2.5_v66.BIN").front()) == 29,
         kName, "each ROM is written under its name, whole, beside the folder's text");
-  Check(bench.log.lines.back() == "System fetch of test-system: 3 of 3 ROMs copied to /roms", kName, "the log says how many ROMs were copied");
+  Check(bench.log.lines.at(1) == "System fetch of test-system: 3 of 3 ROMs copied to /roms", kName, "the log says how many ROMs were copied");
   Bench owned;
   owned.transport.answers[std::string{kMirrorAddress}] = prvsly::fetch::OkResponse(archive);
   owned.store.Put("/roms/Own_2.5.bin", "a ROM of the card's owner");
-  Check(owned.Run(&system.row).ok && !owned.store.files.contains("/roms/Rev_2.5_v66.BIN") && owned.log.lines.size() == 1, kName,
+  Check(owned.Run(&system.row).ok && !owned.store.files.contains("/roms/Rev_2.5_v66.BIN") && owned.log.lines.size() == 2, kName,
         "a card whose /roms holds a ROM gets none of the archive's");
 }
 
@@ -253,7 +255,7 @@ void TestTheSourcesAreAskedInTurn() {
   Check(record.ok && bench.store.files.contains(kDiskPath) && IsSmallDisk(bench.store.files.at(std::string{kDiskPath})), kName, "the archive of the last source is taken and unpacked");
   Check(bench.transport.asked == std::vector<std::string>{std::string{kMirrorAddress}, std::string{kWinWorldAddress}, std::string{kWinWorldOtherAddress}, std::string{kAddress}}, kName,
         "the mirror, WinWorld's two hosts and archive.org are asked in that order");
-  Check(bench.log.lines.size() == prvsly::admin::kSystemSources.size(), kName, "each source asked has its line");
+  Check(bench.log.lines.size() == prvsly::admin::kSystemSources.size() + 1, kName, "each source asked has its line, and the unpacking one");
   Check(bench.log.lines.at(0).ends_with(", unreachable after 0 of " + std::to_string(archive.size()) + " bytes, on the card, setup.cannot-fetch") &&
             bench.log.lines.at(1).starts_with("System fetch of test-system from dl.winworldpc.com: status 503, ") &&
             bench.log.lines.at(2).ends_with(", setup.not-what-was-expected") && bench.log.lines.at(3).ends_with(", fetched"),

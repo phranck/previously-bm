@@ -1,6 +1,6 @@
 /**
  * @file test_machine.hpp
- * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, the admin password, a downloaded CD image, a fetched system's disk and a copy of a disk, write a test disk under a system's name, read and replace the firmware settings, record a profile, have the emulator's core hold the card, have the log file's writer wait, and keep the admin's start counter through a restart.
+ * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, the admin password, a downloaded CD image, a fetched system's disk and a copy of a disk, write a test disk under a system's name, name the system a card's first start fetches, read and replace the firmware settings, record a profile, have the emulator's core hold the card, have the log file's writer wait, and keep the admin's start counter through a restart.
  *
  * The routes of a test build (`test_routes.hpp`) ask the machine through this
  * and know nothing of the emulator, so `test_routes_test.cpp` tests them on
@@ -158,6 +158,13 @@ public:
    * @return What came of it. The caller has no copy of the disk routes running, because the disk is written as the target of the store's copy.
    */
   [[nodiscard]] virtual TestDiskMaking MakeDisk(const KnownSystem &system) = 0;
+
+  /**
+   * @brief Writes or removes the card's first-system file (`kFirstSystemFile`), so a check can have the next start fetch a system as a card Raspberry Pi Imager wrote would.
+   * @param system The system the file is to name, which the route has looked up; `nullptr` removes the file.
+   * @return A `200` reply once the file names @p system, or once it is gone, also when it was already absent; otherwise the refusal.
+   */
+  [[nodiscard]] virtual TestApiReply NameFirstSystem(const KnownSystem *system) = 0;
 
   /**
    * @brief The log as it is now, in a body of its own that no other answer is given while its connection reads it.

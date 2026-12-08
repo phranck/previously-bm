@@ -39,10 +39,15 @@ NEXTSTEP_2_2_WORKSPACE = "next4-2026-11-26-nextstep-2.2-workspace.ppm.gz"
 NEXTSTEP_2_2_POWER_PANEL = "next4-2026-11-26-nextstep-2.2-power-panel.ppm.gz"
 # The No Start Disk panel on next4.fritz.box, recorded on November 6, 2026.
 NO_START_DISK_RECORDING = "next4-2026-11-06-no-start-disk.ppm.gz"
-# The screens.json entries of the Power panel, the Workspace and No Start Disk.
+# The panels in which OPENSTEP 4.2 and NeXTSTEP 3.3 ask for a language and a keyboard when a disk a card's first start
+# fetched starts, on next500 as a monochrome NeXTstation. Recorded on December 8, 2026.
+WELCOME_PANEL_RECORDINGS = ("next500-2026-12-08-openstep-4.2-welcome.ppm.gz",
+                            "next500-2026-12-08-nextstep-3.3-welcome.ppm.gz")
+# The screens.json entries of the Power panel, the Workspace, No Start Disk and the Welcome panel.
 POWER_PANEL = "power_panel"
 WORKSPACE = "workspace"
 NO_START_DISK = "no_start_disk"
+WELCOME_PANEL = "welcome_panel"
 # The F12 menu's picture on next4's display of 1024 by 600, and how far it
 # moves an attention panel from the mockup's place: half the 224 columns more,
 # and no rows, as it is no taller (AttentionOffset() in
@@ -107,6 +112,21 @@ class NoStartDiskTest(unittest.TestCase):
         self.assertEqual((right, down), WIDE_OFFSET)
         self.assertTrue(screens.shows(moved_into(recorded, WIDE_WIDTH, WIDE_HEIGHT, right, down), NO_START_DISK))
         self.assertFalse(screens.shows(moved_into(recorded, WIDE_WIDTH, WIDE_HEIGHT, 0, 0), NO_START_DISK))
+
+
+class WelcomePanelTest(unittest.TestCase):
+    """The Welcome panel of NeXTSTEP 3.3 and OPENSTEP 4.2 is found and told apart from the Workspace."""
+
+    def test_the_panel_is_found_in_both_systems(self):
+        for name in WELCOME_PANEL_RECORDINGS:
+            with self.subTest(recording=name):
+                self.assertTrue(screens.shows(recording(name), WELCOME_PANEL))
+                self.assertFalse(screens.shows(recording(name), WORKSPACE))
+
+    def test_the_workspace_is_no_welcome_panel(self):
+        for name in (MONOCHROME_WORKSPACE, TURBOCOLOR_WORKSPACE, NEXTSTEP_2_2_WORKSPACE):
+            with self.subTest(recording=name):
+                self.assertFalse(screens.shows(recording(name), WELCOME_PANEL))
 
 
 class MenuTitleTest(unittest.TestCase):

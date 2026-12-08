@@ -78,6 +78,7 @@ public:
   DiskFileRemoval system_outcome = DiskFileRemoval::kRemoved;       ///< What `RemoveSystem()` gives; `kRemoved` by default.
   DiskFileRemoval backup_outcome = DiskFileRemoval::kRemoved;       ///< What `RemoveBackup()` gives; `kRemoved` by default.
   TestDiskMaking disk_outcome = TestDiskMaking::kMade;              ///< What `MakeDisk()` gives; `kMade` by default.
+  TestApiReply first_system_reply{};                            ///< What `NameFirstSystem()` gives; `200` by default.
   bool log_readable = true;                                     ///< Whether `OpenLog()` gives the log; `true` by default.
   bool config_readable = true;                                  ///< Whether `OpenFirmwareConfig()` gives the file; `true` by default.
   TestApiReply config_reply{};                                  ///< What `ReplaceFirmwareConfig()` gives; `200` by default.
@@ -175,6 +176,12 @@ public:
   TestDiskMaking MakeDisk(const prvsly::admin::KnownSystem &system) override {
     asked = "make-disk:" + std::string(system.identifier);
     return disk_outcome;
+  }
+
+  /** @brief Names the first start's system, or removes that name. @param system The system; `nullptr` removes it. @return `first_system_reply`. */
+  TestApiReply NameFirstSystem(const prvsly::admin::KnownSystem *system) override {
+    asked = system == nullptr ? std::string("first-system") : "first-system:" + std::string(system->identifier);
+    return first_system_reply;
   }
 
   /**
@@ -678,6 +685,34 @@ void TestMakingATestDisk() {
   Check(RefusedByMachine(rig, Method::kPost, path + "?name=nextstep-2.2", 503, "test.disk-not-made"), kName, "a disk the card would not take says so");
 }
 
+void TestNamingTheFirstSystem() {
+  Rig rig;
+  const std::string path = "/api/test/first-system";
+  Check(rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kNone, kName,
+        "naming the first start's system is for a session, with POST only");
+  Served named;
+  Serve(rig.routes, Method::kPost, path + "?name=openstep-4.2", {}, named);
+  Check(named.answer.Status() == 200 && named.Has("{\"ok\":true}") && rig.machine.asked == "first-system:openstep-4.2", kName,
+        "a known system goes to the machine, and its naming is answered ok");
+  Served removed;
+  Serve(rig.routes, Method::kPost, path, {}, removed);
+  Check(removed.answer.Status() == 200 && rig.machine.asked == "first-system", kName, "a request without a query has the machine remove the name");
+  const std::array<std::string_view, 3> unknown{"name=", "name=nextstep-9.9", "name=..%2Fnextstep-3.3"};
+  for (const std::string_view query : unknown) {
+    Check(RefusedUnasked(rig, Method::kPost, path + "?" + std::string(query), {}, 400, "test.first-system-name"), kName,
+          "a name that is no known system's identifier is refused, and the machine never hears of it");
+  }
+  const std::array<std::string_view, 2> other_queries{"system=nextstep-3.3", "name=nextstep-3.3&name=openstep-4.2"};
+  for (const std::string_view query : other_queries) {
+    Check(RefusedUnasked(rig, Method::kPost, path + "?" + std::string(query), {}, 400, "test.first-system-query"), kName, "another key and a second parameter are refused");
+  }
+  Check(RefusedUnasked(rig, Method::kPost, path + "?name=nextstep-3.3", "{}", 400, "test.first-system-query") &&
+            RefusedUnasked(rig, Method::kPost, path, "{}", 400, "test.first-system-query"),
+        kName, "a request with a body is refused, with a name and without");
+  rig.machine.first_system_reply = {.status = 503, .text = "test.first-system-not-written\n"};
+  Check(RefusedByMachine(rig, Method::kPost, path + "?name=nextstep-3.3", 503, "test.first-system-not-written"), kName, "a file the card would not write says so");
+}
+
 void TestReadingTheFirmwareSettings() {
   Rig rig;
   const std::string path = "/api/test/firmware-config";
@@ -987,6 +1022,7 @@ int main() {
   TestRemovingASystem();
   TestRemovingABackup();
   TestMakingATestDisk();
+  TestNamingTheFirstSystem();
   TestReadingTheFirmwareSettings();
   TestReplacingTheFirmwareSettings();
   TestHoldingTheCard();

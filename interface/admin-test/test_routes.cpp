@@ -40,6 +40,7 @@ constexpr std::string_view kPathRemoveDisc = "/api/test/remove-disc";  ///< `POS
 constexpr std::string_view kPathRemoveSystem = "/api/test/remove-system";  ///< `POST`: deletes the disk a fetch of a system wrote.
 constexpr std::string_view kPathRemoveBackup = "/api/test/remove-backup";  ///< `POST`: deletes a copy from the folder of copies.
 constexpr std::string_view kPathMakeDisk = "/api/test/make-disk";  ///< `POST`: writes a test disk under a system's own name.
+constexpr std::string_view kPathFirstSystem = "/api/test/first-system";  ///< `POST`: names the system the next start fetches, or removes that name.
 constexpr std::string_view kPathLog = "/api/test/log";        ///< `GET`: the log.
 constexpr std::string_view kPathClaimCode = "/api/test/claim-code";  ///< `GET`: the claim code the screen shows.
 constexpr std::string_view kPathProfileStart = "/api/test/profile-start";  ///< `POST`: starts a profile.
@@ -123,6 +124,10 @@ constexpr std::string_view kReasonMakeDiskName = "test.make-disk-name";
 constexpr std::string_view kReasonDiskPresent = "test.disk-present";
 /// The reason of a test disk the card would not take: answered `503`.
 constexpr std::string_view kReasonDiskNotMade = "test.disk-not-made";
+/// The reason of a naming of the first start's system with a body, or with a query of another parameter than one `name`: answered `400`.
+constexpr std::string_view kReasonFirstSystemQuery = "test.first-system-query";
+/// The reason of a first start's system that is no known system's identifier (`FindSystem()`): answered `400`.
+constexpr std::string_view kReasonFirstSystemName = "test.first-system-name";
 /// The reason of a request of the profile's routes with a body, which none of them takes: answered `400`.
 constexpr std::string_view kReasonProfileBody = "test.profile-body";
 /// The reason of a query the route does not take, any at all for a stop and a download: answered `400`.
@@ -350,7 +355,7 @@ RouteAccess TestRoutes::AccessOf(http::Method method, std::string_view path) con
     return RouteAccess::kPublic;
   }
   const bool is_get = method == http::Method::kGet && (path == kPathScreen || path == kPathLog || path == kPathProfile || path == kPathFirmwareConfig);
-  const bool is_post = method == http::Method::kPost && (path == kPathKey || path == kPathMouse || path == kPathCard || path == kPathRemoveWifi || path == kPathRemovePassword || path == kPathRemoveDisc || path == kPathRemoveSystem || path == kPathRemoveBackup || path == kPathMakeDisk ||
+  const bool is_post = method == http::Method::kPost && (path == kPathKey || path == kPathMouse || path == kPathCard || path == kPathRemoveWifi || path == kPathRemovePassword || path == kPathRemoveDisc || path == kPathRemoveSystem || path == kPathRemoveBackup || path == kPathMakeDisk || path == kPathFirstSystem ||
                                                          path == kPathProfileStart || path == kPathProfileStop || path == kPathFirmwareConfig || path == kPathCardHold || path == kPathLogHold ||
                                                          path == kPathRestartKeepingStarts);
   return is_get || is_post ? RouteAccess::kSession : RouteAccess::kNone;
@@ -635,6 +640,24 @@ void TestRoutes::MakeDisk(const Request &request, Answer &answer) {
   }
 }
 
+void TestRoutes::NameFirstSystem(const Request &request, Answer &answer) {
+  if (request.body.empty() && request.head->query.empty()) {
+    Respond(m_pMachine->NameFirstSystem(nullptr), answer);
+    return;
+  }
+  const std::optional<std::string> name = NameAsked(request);
+  if (!name) {
+    answer.Refuse(http::kStatusBadRequest, kReasonFirstSystemQuery);
+    return;
+  }
+  const KnownSystem *system = FindSystem(*name);
+  if (system == nullptr) {
+    answer.Refuse(http::kStatusBadRequest, kReasonFirstSystemName);
+    return;
+  }
+  Respond(m_pMachine->NameFirstSystem(system), answer);
+}
+
 void TestRoutes::HoldCard(const Request &request, Answer &answer) {
   const std::optional<std::uint32_t> ms = HoldMsAsked(request, answer, kCardHoldRule);
   if (!ms) {
@@ -698,6 +721,8 @@ void TestRoutes::Handle(const Request &request, Answer &answer) {
     RemoveBackup(request, answer);
   } else if (path == kPathMakeDisk) {
     MakeDisk(request, answer);
+  } else if (path == kPathFirstSystem) {
+    NameFirstSystem(request, answer);
   } else if (path == kPathProfileStart) {
     StartProfile(request, answer);
   } else if (path == kPathProfileStop) {

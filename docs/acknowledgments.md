@@ -44,7 +44,7 @@ See [`third_party/circle-stdlib/`](https://github.com/smuehlst/circle-stdlib/tre
 
 ## Mbed TLS
 
-The admin's connections to archive.org use [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 2.28.10, the version circle-stdlib v21 pins in its `libs/mbedtls` submodule, with circle-stdlib's `circle-mbedtls` modules that tie it to Circle. It is under the Apache License 2.0 or the GNU General Public License version 2 or later, as its `LICENSE` offers, and that file is in [`card/licenses/mbedtls.txt`](../card/licenses/mbedtls.txt).
+The admin's connections to the hosts it fetches disk systems and software from use [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 2.28.10, the version circle-stdlib v21 pins in its `libs/mbedtls` submodule, with circle-stdlib's `circle-mbedtls` modules that tie it to Circle. It is under the Apache License 2.0 or the GNU General Public License version 2 or later, as its `LICENSE` offers, and that file is in [`card/licenses/mbedtls.txt`](../card/licenses/mbedtls.txt).
 
 ## Mozilla's Root Certificates
 

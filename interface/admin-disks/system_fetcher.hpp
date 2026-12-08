@@ -25,6 +25,12 @@ namespace prvsly::admin {
 /// The job of a system fetched and unpacked onto the card, as the Python admin names it: `fetch`.
 inline constexpr std::string_view kJobFetch = "fetch";
 
+/// What a fetch's record says it does while the archive arrives (`JobRecord::doing`): `fetching`, which the page says as `installer.doing.fetching`.
+inline constexpr std::string_view kFetchDoingFetching = "fetching";
+
+/// What it says while the disk is unpacked: `unpacking`, which the page says as `installer.doing.unpacking`.
+inline constexpr std::string_view kFetchDoingUnpacking = "unpacking";
+
 /** @brief The one fetch of a system at a time and its record. */
 class SystemFetcher {
 public:

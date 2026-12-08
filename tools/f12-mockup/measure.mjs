@@ -9,8 +9,9 @@
 // says. The Playwright it runs in is the one package.json pins, the version
 // the kit's parts were measured with. The menu, every panel, the five
 // questions, Insert Disk...'s, New Blank Disk...'s and Choose ROM...'s panels,
-// the three messages why the NeXT stopped and the three before it starts from
-// a disk no drive holds are measured, the attention panels with their words.
+// the three messages why the NeXT stopped, the three before it starts from a
+// disk no drive holds and the six of a card's first start are measured, the
+// attention panels with their words and a first start's progress bar.
 // So are the notifications of notify.html, at the NeXT's own 1120 by 832,
 // which the kernel draws into the NeXT's picture, with their words and the
 // sample in each that the kernel fills in, the admin's unclaimed and claimed.
@@ -133,6 +134,11 @@ const parts = (selector) => page.evaluate((selector) => {
       add({ kind: 'subtitle', box: box(element), text: text(element) });
     } else if (element.matches('.lines > p')) {
       add({ kind: 'line', box: box(element), text: text(element) });
+    } else if (element.matches('.lines > .sunken')) {
+      // A progress bar: its sunken well as its box, which the kernel fills
+      // for the share done in the color of the mockup's fill.
+      const fill = getComputedStyle(element.firstElementChild).backgroundColor.match(/\d+/g).slice(0, 3).map(Number);
+      add({ kind: 'bar', box: box(element), fill });
     } else if (element.matches('nx-ask .panel > .pane')) {
       add({ kind: 'pane', box: box(element) });
     } else if (element.matches('nx-portrait')) {
@@ -248,11 +254,12 @@ await page.waitForTimeout(150);
 await page.evaluate(() => document.getElementById('choose-rom').click());
 await page.waitForTimeout(300);
 layout.choosers['choose-rom'] = await parts('nx-ask .panel');
-// The messages why the NeXT stopped, and the ones before it starts from a
-// disk no drive holds, each on a page of its own, as a message hides the
-// menu for good.
+// The messages why the NeXT stopped, the ones before it starts from a disk no
+// drive holds, and those of a card's first start, each on a page of its own,
+// as a message hides the menu for good.
 layout.messages = {};
-for (const message of ['switched-off', 'halted', 'stopped', 'no-start-disk', 'no-start-optical-disk', 'no-start-floppy-disk']) {
+for (const message of ['switched-off', 'halted', 'stopped', 'no-start-disk', 'no-start-optical-disk', 'no-start-floppy-disk',
+                       'fs-waiting', 'fs-fetching', 'fs-unpacking', 'fs-no-network', 'fs-no-wifi', 'fs-failed']) {
   await reload();
   await page.evaluate((message) => window.postMessage({ message }, '*'), message);
   await page.waitForTimeout(250);

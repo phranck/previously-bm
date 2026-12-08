@@ -679,6 +679,24 @@ void DrawPanePart(Canvas &canvas, const Part &part) {
 }
 
 /**
+ * @brief Draws a progress bar: a white sunken well, filled from the left with
+ *        the bar's color for the share done, as `bar()` in the mockup draws
+ *        it. The fill covers the well inside its outer line, the edge's inner
+ *        line too, as the mockup's fills its padding box.
+ * @param canvas Where.
+ * @param part The bar, its color in `Part::fill`.
+ * @param share The share done, from `0` to `1`; a value outside is held to it.
+ */
+void DrawBarPart(Canvas &canvas, const Part &part, double share) {
+  const Rect well = Snapped(part.box);
+  canvas.Fill(well, Color565(kit::kWhite));
+  nextstep::DrawEdge(canvas, well, nextstep::Edge::Sunken);
+  const Rect inside{.left = well.left + 1, .top = well.top + 1, .width = well.width - nextstep::kSides, .height = well.height - nextstep::kSides};
+  const int filled = static_cast<int>(std::lround(static_cast<double>(inside.width) * std::clamp(share, 0.0, 1.0)));
+  canvas.Fill({.left = inside.left, .top = inside.top, .width = filled, .height = inside.height}, Color565(part.fill));
+}
+
+/**
  * @brief Draws one part of an attention panel: its icon, its name, the line
  *        under it, a paragraph cut with an ellipsis where it doesn't fit, or
  *        the groove along its pane.
@@ -788,6 +806,7 @@ void DrawPart(Canvas &canvas, const Scene &scene, const Part &part) {
     case PartKind::Pane:
     case PartKind::Subtitle:
     case PartKind::Browser:
+    case PartKind::Bar:
       DrawAttentionPart(canvas, part);
       break;
   }
@@ -803,14 +822,21 @@ void DrawPart(Canvas &canvas, const Scene &scene, const Part &part) {
  * @param question What it asks or says.
  * @param acting_focused Whether the acting button has the focus rather than
  *        the safe one.
+ * @param share How far its progress bar is filled, from `0` to `1`; none,
+ *        an empty well, for a panel without one.
  */
-void DrawQuestion(Canvas &canvas, const PanelLayout &layout, const Question &question, bool acting_focused) {
+void DrawQuestion(Canvas &canvas, const PanelLayout &layout, const Question &question, bool acting_focused,
+                  std::optional<double> share) {
   nextstep::DrawAttentionPanel(canvas, Snapped(layout.frame));
   std::size_t line = 0;
   for (const Part &part : layout.parts) {
     // The buttons stand where their words put them, below; the name and the
     // lines say what this question says rather than the mockup's.
     if (part.kind == PartKind::Button) {
+      continue;
+    }
+    if (part.kind == PartKind::Bar) {
+      DrawBarPart(canvas, part, share.value_or(0.0));
       continue;
     }
     Part shown = part;
@@ -1080,7 +1106,7 @@ void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const Men
   nextstep::Canvas attention = AttentionCanvas(canvas);
   if (const std::optional<Action> asking = input.Asking()) {
     if (const std::optional<Question> question = QuestionFor(*asking)) {
-      DrawQuestion(attention, QuestionLayout(*asking), *question, input.ActingFocused());
+      DrawQuestion(attention, QuestionLayout(*asking), *question, input.ActingFocused(), std::nullopt);
     }
   }
   // New Blank Disk... has closed as it writes, and its panel stays up
@@ -1091,10 +1117,11 @@ void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const Men
   }
 }
 
-void DrawMessagePicture(nextstep::Canvas &canvas, const PanelLayout &layout, const Question &message, bool acting_focused) {
+void DrawMessagePicture(nextstep::Canvas &canvas, const PanelLayout &layout, const Question &message, bool acting_focused,
+                        std::optional<double> share) {
   canvas.Fill({.left = 0, .top = 0, .width = canvas.Width(), .height = canvas.Height()}, Color565(kit::kDesktop));
   nextstep::Canvas attention = AttentionCanvas(canvas);
-  DrawQuestion(attention, layout, message, acting_focused);
+  DrawQuestion(attention, layout, message, acting_focused, share);
 }
 
 }  // namespace prvsly::f12

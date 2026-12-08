@@ -27,10 +27,6 @@ constexpr std::uint64_t k68030RomBytes = std::uint64_t{64} * 1024U;
 /// The others': 128 KiB, `131072` bytes; its name tells a Turbo's from a
 /// 68040's.
 constexpr std::uint64_t k68040RomBytes = std::uint64_t{128} * 1024U;
-/// A ROM file's extension: `".bin"`, in any case.
-constexpr std::string_view kRomExtension = ".bin";
-/// Another: `".rom"`, in any case.
-constexpr std::string_view kRomExtensionToo = ".rom";
 /// The Turbos' ROM's revision, as Previous names it: `"v74"`, in any case,
 /// which makes a 128K ROM without a major revision in its name a Turbo's.
 constexpr std::string_view kTurboRevision = "v74";
@@ -90,10 +86,6 @@ std::optional<RomKind> KindOfRom(std::string_view name, std::uint64_t bytes) {
     return *revision == kTurboMajor ? RomKind::kTurbo : RomKind::k68040;
   }
   return ContainsAnyCase(name, kTurboRevision) ? RomKind::kTurbo : RomKind::k68040;
-}
-
-bool IsRomName(std::string_view name) {
-  return EndsAnyCase(name, kRomExtension) || EndsAnyCase(name, kRomExtensionToo);
 }
 
 bool LaterRomName(std::string_view path, std::string_view other) {

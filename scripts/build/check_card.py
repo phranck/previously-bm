@@ -8,7 +8,8 @@ there must be this tree's version and no test build; the files a board
 boots with must be there for each board whose kernel is; and the settings,
 notices, Wi-Fi firmware and user folders must be there and not empty, and
 the folder config.txt's prefix line names, on or off, must hold the root's
-device trees. No file may hold the NeXT agent of the test Pis (#587).
+device trees. No file may hold the NeXT agent of the test Pis (#587), and no
+kernel the test build's first-start route (#778).
 Every file firmware.json lists must have its digest there, apart from the
 licence texts taken out of a file. --release also wants both kernels,
 built from committed files, and a tree that holds every file a release is
@@ -81,6 +82,12 @@ RELEASE_OPTION = "--release"
 AGENT_MARKER = b"nextagent"
 # The line for a file of the card that holds AGENT_MARKER. The value is the file's path on the card.
 AGENT_ON_CARD = "%s holds the NeXT agent of the test Pis (tests/pi/nextagent), which no release carries"
+# The test build's route that starts a card's first start without a card written anew (kPathFirstSystem in
+# interface/admin-test/test_routes.cpp, which check_card_test.py holds to this one). Only a test build has it, as the
+# NeXT agent, so no kernel on a card may hold its path.
+FIRST_SYSTEM_ROUTE = b"/api/test/first-system"
+# The line for a kernel of the card that holds FIRST_SYSTEM_ROUTE. The value is the kernel's name.
+FIRST_SYSTEM_ROUTE_IN_KERNEL = "%s holds the test build's first-start route (/api/test/first-system), which no release carries"
 # How much of a file the search for AGENT_MARKER reads at once: `1048576` bytes (1 MiB), so a disk image of
 # gigabytes is searched without being held whole.
 SEARCH_CHUNK_BYTES = 1048576
@@ -179,6 +186,8 @@ def check(folder, release):
             problems.append(DIRTY_KERNEL % kernel)
         if kernel_build.is_test_build(content):
             problems.append("%s is a test build (PRVSLY_TEST_API=1): build it again without" % kernel)
+        if FIRST_SYSTEM_ROUTE in content:
+            problems.append(FIRST_SYSTEM_ROUTE_IN_KERNEL % kernel)
         for name in boot_files(firmware, board):
             if not has_content(os.path.join(folder, name)):
                 problems.append("Missing or empty (the %s boots with it): %s" % (kernel, name))

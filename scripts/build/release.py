@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Cuts a release of Previously on GitHub: both kernels, their digests, the digests' signature, the card image and
-the Imager manifest that lists it.
+"""Cuts a release of Previously on GitHub: both kernels, their digests, the digests' signature, a card image per
+known system and the Imager manifest that lists them.
 
     python3 scripts/build/release.py --notes-file FILE
     python3 scripts/build/release.py --publish
@@ -9,11 +9,12 @@ the Imager manifest that lists it.
 With --notes-file it makes the card with "make card", which runs every test and ends with
 check_card.py --release, and checks the card that way once more itself, so no release carries a test build or
 the NeXT agent of the test Pis (#587). It writes SHA256SUMS over the two kernels, signs it with the release key
-from the Mac's Keychain as SHA256SUMS.sig, makes the card's image for Raspberry Pi Imager (card_image.py) and the
-manifest that lists it (imager_manifest.py), and creates the draft release v<RELEASE> (version.py) on
-phranck/previously-bm at the checked-out commit, with those six files and FILE as its body. It then downloads
-the six again, compares the kernels with SHA256SUMS, checks the signature with the public key in the kernel's
-source (RELEASE_KEY_SOURCE), and checks that the manifest names the image with its sizes and digest. The release
+from the Mac's Keychain as SHA256SUMS.sig, makes the card's image for Raspberry Pi Imager once for each known system
+(card_image.py, known_systems.py) and the manifest that lists them (imager_manifest.py), and creates the draft
+release v<RELEASE> (version.py) on phranck/previously-bm at the checked-out commit, with those files (ASSET_NAMES)
+and FILE as its body. It then downloads them again, compares the kernels with SHA256SUMS, checks the signature with
+the public key in the kernel's source (RELEASE_KEY_SOURCE), and checks that the manifest names each image with its
+sizes and digest. The release
 stays a draft. PRVSLY_ROMS and PRVSLY_DISK must be set, so make card leaves none of the desktop simulator's tests
 out.
 
@@ -39,6 +40,7 @@ import tempfile
 import card_image
 import check_card
 import imager_manifest
+import known_systems
 import version
 from pinned import sha256_of
 
@@ -55,9 +57,10 @@ SIGNATURE_NAME = "SHA256SUMS.sig"
 # The kernels a release carries, by their names on the card (check_card.KERNELS).
 KERNEL_NAMES = sorted(check_card.KERNELS)
 # Every file a release carries, which nothing else may join: the kernels, SUMS_NAME and SIGNATURE_NAME, which a Pi
-# updates itself from (#648), and the card image with the manifest that lists it, which Raspberry Pi Imager writes a
-# new card from (#558).
-ASSET_NAMES = sorted(KERNEL_NAMES + [SUMS_NAME, SIGNATURE_NAME, card_image.IMAGE_NAME, imager_manifest.MANIFEST_NAME])
+# updates itself from (#648), and a card image per known system with the manifest that lists them, which Raspberry Pi
+# Imager writes a new card from (#558, #778).
+IMAGE_NAMES = [card_image.image_name(system) for system, _ in known_systems.systems()]
+ASSET_NAMES = sorted(KERNEL_NAMES + IMAGE_NAMES + [SUMS_NAME, SIGNATURE_NAME, imager_manifest.MANIFEST_NAME])
 # A line of SUMS_NAME, as sha256sum writes it in text mode: the digest as hex, two spaces, the file's name.
 SUMS_LINE = "%s  %s\n"
 # A line of SUMS_NAME, read: 64 lowercase hex digits, two spaces, a name without a slash or a space.
@@ -272,7 +275,7 @@ def make_card():
 
 def stage(folder, private_der):
     """Puts the release's files into FOLDER: the card's kernels, SUMS_NAME over them, its signature SIGNATURE_NAME
-    by PRIVATE_DER, the card's image and the Imager manifest that lists it."""
+    by PRIVATE_DER, the card's image for each known system and the Imager manifest that lists them."""
     for name in KERNEL_NAMES:
         with open(os.path.join(check_card.DEFAULT_FOLDER, name), "rb") as kernel, \
                 open(os.path.join(folder, name), "wb") as copy:
@@ -282,14 +285,15 @@ def stage(folder, private_der):
         file.write(sums_text(folder, KERNEL_NAMES))
     with open(os.path.join(folder, SIGNATURE_NAME), "wb") as file:
         file.write(sign(sums, private_der))
-    image = os.path.join(folder, card_image.IMAGE_NAME)
-    card_image.make_image(check_card.DEFAULT_FOLDER, image)
-    imager_manifest.write_manifest(image, os.path.join(folder, imager_manifest.MANIFEST_NAME))
+    for system, _ in known_systems.systems():
+        card_image.make_image(check_card.DEFAULT_FOLDER, os.path.join(folder, card_image.image_name(system)),
+                              system=system)
+    imager_manifest.write_manifest(folder, os.path.join(folder, imager_manifest.MANIFEST_NAME))
 
 
 def folder_problems(folder, public_der):
     """Every way the release's files in FOLDER fail: SUMS_NAME not matching the kernels, a signature that
-    PUBLIC_DER doesn't verify, a manifest that doesn't name the image as it is, or a file missing or added."""
+    PUBLIC_DER doesn't verify, a manifest that doesn't name the images as they are, or a file missing or added."""
     present = sorted(os.listdir(folder))
     if present != ASSET_NAMES:
         return ["The release carries %s, not %s" % (", ".join(present), ", ".join(ASSET_NAMES))]
@@ -299,8 +303,7 @@ def folder_problems(folder, public_der):
     if not verifies(sums, os.path.join(folder, SIGNATURE_NAME), public_der):
         problems.append("%s is no signature of %s by kReleaseKey (%s)"
                         % (SIGNATURE_NAME, SUMS_NAME, os.path.relpath(RELEASE_KEY_SOURCE, check_card.ROOT)))
-    problems.extend(imager_manifest.problems(os.path.join(folder, imager_manifest.MANIFEST_NAME),
-                                             os.path.join(folder, card_image.IMAGE_NAME)))
+    problems.extend(imager_manifest.problems(os.path.join(folder, imager_manifest.MANIFEST_NAME), folder))
     return problems
 
 

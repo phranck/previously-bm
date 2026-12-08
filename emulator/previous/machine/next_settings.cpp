@@ -535,6 +535,18 @@ void CloseWithSettings(const NextSettings &chosen, const NextSettings &shown, Af
   }
 }
 
+void SetFirstStartMachine(std::string_view disk) {
+  NextSettings settings = SettingsOf(ConfigureParams);
+  settings.machine = next::MachineOf(next::Model::Station, false, false).value_or(settings.machine);
+  settings.memory.reset();
+  settings.cpu_clock.reset();
+  settings.start_from = next::StartDeviceOf(next::BootDevice::ScsiDisk);
+  DriveSettings &target = At(std::span{settings.drives}, next::kStartTarget);
+  target = {.device = next::ScsiDevice::HardDisk};
+  target.inserted = target.image.Set(disk);
+  ComposeNextSettings(settings, DriveWrite::SettingsOnly);
+}
+
 std::string_view RomName() { return next::FileNameOf(RomOf(RomKindOf(At(std::span{next::kMachines}, MachineIn(ConfigureParams))))); }
 
 std::string_view RomNameFor(std::size_t machine) {

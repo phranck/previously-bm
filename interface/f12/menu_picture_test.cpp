@@ -20,10 +20,11 @@
 // panel drawn where it was left, two panels open at once, the key window
 // whole in front with the key window's bar and the other behind it with an
 // ordinary window's and no ring, the panel in front with the main window's
-// bar while the keyboard is in the menu, and each panel's own ROM reading.
+// bar while the keyboard is in the menu, each panel's own ROM reading, and
+// a first start's progress bar pixel for pixel as WebKit draws the mockup's.
 // Each check but the portrait's compares two pictures that differ in one
 // value, so it holds whatever the kit's parts look like; the portrait's
-// compares it with the drawing.
+// compares it with the drawing, and the bar's with WebKit's pixels.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -873,7 +874,7 @@ void TestMessage() {
   const auto message = [&](bool acting_focused) {
     Picture pixels(static_cast<std::size_t>(f12::kPictureWidth) * f12::kPictureHeight);
     prvsly::nextstep::Canvas canvas(pixels, {.width = f12::kPictureWidth, .height = f12::kPictureHeight, .pitch = f12::kPictureWidth});
-    f12::DrawMessagePicture(canvas, layout, panel, acting_focused);
+    f12::DrawMessagePicture(canvas, layout, panel, acting_focused, std::nullopt);
     return pixels;
   };
   const Picture safe = message(false);
@@ -886,6 +887,46 @@ void TestMessage() {
   const Picture acting = message(true);
   Check(DifferIn(safe, acting, Around(RectBox(buttons.safe))) && DifferIn(safe, acting, Around(RectBox(buttons.acting))), kName,
         "and its ring moves from the safe button to the acting one");
+}
+
+/**
+ * @brief A first start's bar, 23 % done, has the pixels WebKit draws the
+ *        mockup's `bar(23)` with: the outer line dark at the top and the left
+ *        and white at the bottom and the right, the fill over the 398 by 12
+ *        pixels inside it from the left for 92 columns, and beyond the fill
+ *        the inner line black along the top over white.
+ */
+void TestProgressBar() {
+  const f12::PanelLayout &layout = f12::FirstStartLayout(f12::FirstStartMessage::Fetching);
+  const auto bar = std::ranges::find_if(layout.parts, [](const f12::Part &part) { return part.kind == f12::PartKind::Bar; });
+  Check(bar != layout.parts.end(), kName, "the fetch's message has a bar");
+  if (bar == layout.parts.end()) {
+    return;
+  }
+  constexpr double kShare = 0.23;
+  Picture pixels(static_cast<std::size_t>(f12::kPictureWidth) * f12::kPictureHeight);
+  prvsly::nextstep::Canvas canvas(pixels, {.width = f12::kPictureWidth, .height = f12::kPictureHeight, .pitch = f12::kPictureWidth});
+  f12::DrawMessagePicture(canvas, layout, f12::WordsOf(layout), false, kShare);
+  const prvsly::nextstep::Rect box = f12::Snapped(bar->box);
+  const int left = box.left;
+  const int top = box.top;
+  const int right = box.left + box.width - 1;
+  const int bottom = box.top + box.height - 1;
+  // WebKit's fill ends in column 292 for a box from column 200: 92 columns.
+  constexpr int kFilledColumns = 92;
+  const int middle = top + (box.height / 2);
+  const std::uint16_t dark = prvsly::nextstep::Color565(kit::kDark);
+  const std::uint16_t white = prvsly::nextstep::Color565(kit::kWhite);
+  const std::uint16_t fill = prvsly::nextstep::Color565(bar->fill);
+  Check(PixelAt(pixels, left, middle) == dark && PixelAt(pixels, middle, top) == dark && PixelAt(pixels, right, middle) == white &&
+            PixelAt(pixels, left + kFilledColumns + 4, bottom) == white,
+        kName, "the bar's outer line is dark at the top and the left and white at the bottom and the right");
+  Check(PixelAt(pixels, left + 1, top + 1) == fill && PixelAt(pixels, left + kFilledColumns, middle) == fill &&
+            PixelAt(pixels, left + kFilledColumns, bottom - 1) == fill && PixelAt(pixels, left + kFilledColumns + 1, middle) == white,
+        kName, "its fill covers the inside from the left for the share done, the inner line under it too");
+  Check(PixelAt(pixels, left + kFilledColumns + 1, top + 1) == prvsly::nextstep::Color565(kit::kBlack) &&
+            PixelAt(pixels, right - 1, bottom - 1) == white,
+        kName, "beyond the fill the inner line is black along the top, over white");
 }
 
 /**
@@ -1142,6 +1183,7 @@ int main() {
   TestBoard();
   TestLamps();
   TestMessage();
+  TestProgressBar();
   TestAreas();
   TestMovedPanel();
   TestWindows();

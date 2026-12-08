@@ -1,11 +1,12 @@
 /**
  * @file seven_zip_test.cpp
- * @brief Host tests of finding a system's disk in its 7z archive (`seven_zip.hpp`).
+ * @brief Host tests of finding a system's disk and the NeXT's ROMs in its 7z archive, and of unpacking the ROMs (`seven_zip.hpp`).
  *
- * The six systems' archives are read through the parts of them that
- * `testdata/` keeps, so each test also shows that the disk is found from the
- * headers alone. The expected places are what p7zip's `7z l -slt` lists for
- * the real archives; `testdata/README.md` says how they were taken.
+ * The six systems' archives, as they were published and as the own mirror
+ * holds them, are read through the parts of them that `testdata/` keeps, so
+ * each test also shows that the disk and the ROMs are found from the headers alone. The expected places are what p7zip's `7z l -slt` lists for
+ * the real archives; `testdata/README.md` says how they were taken. `small-roms.7z` holds stand-ins of the ROMs, which are
+ * unpacked whole.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -16,6 +17,7 @@
 #include "interface/admin-disks/known_systems.hpp"
 #include "interface/admin-setup/archive_files_test.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -29,7 +31,12 @@ namespace {
 
 using prvsly::admin::ArchiveDisk;
 using prvsly::admin::ArchiveReason;
+using prvsly::admin::ArchiveRoms;
 using prvsly::admin::FindDisk;
+using prvsly::admin::FindRoms;
+using prvsly::admin::kArchiveRomNames;
+using prvsly::admin::kArchiveRoms;
+using prvsly::admin::UnpackRoms;
 using prvsly::admin::kKnownSystems;
 using prvsly::admin::kSmallestDiskBytes;
 using prvsly::admin::kUnpackedBytes;
@@ -59,6 +66,7 @@ struct ExpectedDisk {
   std::uint64_t skip = 0;        ///< The block's bytes ahead of the disk; `0` by default.
   std::uint64_t packed = 0;      ///< The block's packed stream's bytes; `0` by default.
   std::uint8_t dictionary = 0;   ///< The last byte of the properties, the dictionary's size in units of 16 MiB: `1` or `4`; `0` by default.
+  std::uint64_t offset = kFirstPackOffset;  ///< Where the disk's block's packed stream starts; `kFirstPackOffset` by default, for a disk in block 0.
 };
 
 /// The six systems' disks.
@@ -74,6 +82,39 @@ constexpr std::array<ExpectedDisk, kKnownSystems.size()> kExpected{{
 /// Where the props' last byte lies, the dictionary size's highest: `4`.
 constexpr std::size_t kDictionaryByteAt = 4;
 
+/// The suffix of the files that keep the own mirror's archive of a system in part.
+constexpr std::string_view kMirrorTailSuffix = "-mirror.7z-tail";
+
+/// Where the disk's block starts in every archive of the own mirror: byte `74220`, after the signature header and block 0, which holds the three ROMs in `74188` packed bytes.
+constexpr std::uint64_t kMirrorDiskPackOffset = kFirstPackOffset + 74188;
+
+/// The disks of the own mirror's archives: the same disks, each alone in block 1, so nothing is skipped ahead of it, all packed with a dictionary of 64 MiB.
+constexpr std::array<ExpectedDisk, kKnownSystems.size()> kExpectedMirror{{
+    {.identifier = "nextstep-2.2", .crc = 0xABA4AA57, .skip = 0, .packed = 20955622, .dictionary = 4, .offset = kMirrorDiskPackOffset},
+    {.identifier = "nextstep-3.0", .crc = 0x3EC5DB59, .skip = 0, .packed = 23019233, .dictionary = 4, .offset = kMirrorDiskPackOffset},
+    {.identifier = "nextstep-3.2", .crc = 0x97A6AF19, .skip = 0, .packed = 36613912, .dictionary = 4, .offset = kMirrorDiskPackOffset},
+    {.identifier = "nextstep-3.3", .crc = 0x9DA17D22, .skip = 0, .packed = 58359703, .dictionary = 4, .offset = kMirrorDiskPackOffset},
+    {.identifier = "openstep-4.0", .crc = 0x1C576E3F, .skip = 0, .packed = 62422034, .dictionary = 4, .offset = kMirrorDiskPackOffset},
+    {.identifier = "openstep-4.2", .crc = 0x8AD8A7F2, .skip = 0, .packed = 62380313, .dictionary = 4, .offset = kMirrorDiskPackOffset},
+}};
+
+/**
+ * @brief Checks that a system's disk is found in an archive where p7zip lists it.
+ * @param found What `FindDisk()` found.
+ * @param expected Where p7zip lists it.
+ * @param name What the checks report under.
+ */
+void CheckDisk(const ArchiveDisk &found, const ExpectedDisk &expected, const char *name) {
+  const auto &disk = found.disk;
+  Check(found.reason == ArchiveReason::kFound, name, "the disk is found");
+  Check(disk.disk_bytes == kUnpackedBytes, name, "the disk has the unpacked size");
+  Check(disk.disk_crc == expected.crc, name, "the disk's CRC is p7zip's");
+  Check(disk.skip_bytes == expected.skip, name, "the files ahead of the disk are skipped");
+  Check(disk.pack_offset == expected.offset, name, "the packed stream starts where p7zip's sizes put it");
+  Check(disk.pack_bytes == expected.packed, name, "the packed stream has p7zip's size");
+  Check(disk.props.front() == kLzmaBitsByte && disk.props.at(kDictionaryByteAt) == expected.dictionary, name, "the block's LZMA properties are read");
+}
+
 /**
  * @brief Each system's disk is found where p7zip lists it.
  */
@@ -83,17 +124,22 @@ void TestSystems() {
     const ExpectedDisk &expected = kExpected.at(index);
     const std::string name{system.identifier};
     TailArchive archive{ReadTestFile(name + std::string{kTailSuffix}), system.archive_bytes};
-    const ArchiveDisk found = FindDisk(archive, kSmallestDiskBytes);
-    const auto &disk = found.disk;
     Check(system.identifier == expected.identifier, name.c_str(), "the table lists the systems in their order");
-    Check(found.reason == ArchiveReason::kFound, name.c_str(), "the disk is found");
-    Check(disk.disk_bytes == kUnpackedBytes, name.c_str(), "the disk has the unpacked size");
-    Check(disk.disk_crc == expected.crc, name.c_str(), "the disk's CRC is p7zip's");
-    Check(disk.skip_bytes == expected.skip, name.c_str(), "the files ahead of the disk are skipped");
-    Check(disk.pack_offset == kFirstPackOffset, name.c_str(), "the packed stream starts after the signature header");
-    Check(disk.pack_bytes == expected.packed, name.c_str(), "the packed stream has p7zip's size");
-    Check(disk.props.front() == kLzmaBitsByte && disk.props.at(kDictionaryByteAt) == expected.dictionary, name.c_str(),
-          "the block's LZMA properties are read");
+    CheckDisk(FindDisk(archive, kSmallestDiskBytes), expected, name.c_str());
+  }
+}
+
+/**
+ * @brief Each system's disk is found in the own mirror's archive where p7zip lists it.
+ */
+void TestMirrorSystems() {
+  for (std::size_t index = 0; index < kKnownSystems.size(); ++index) {
+    const auto &system = kKnownSystems.at(index);
+    const ExpectedDisk &expected = kExpectedMirror.at(index);
+    const std::string name = std::string{system.identifier} + " mirror";
+    TailArchive archive{ReadTestFile(std::string{system.identifier} + std::string{kMirrorTailSuffix}), system.mirror_bytes};
+    Check(system.identifier == expected.identifier, name.c_str(), "the table lists the systems in their order");
+    CheckDisk(FindDisk(archive, kSmallestDiskBytes), expected, name.c_str());
   }
 }
 
@@ -613,10 +659,89 @@ void TestEncodedHeaderRefusals() {
   Check(FindDisk(changed, kLeastDiskBytes).reason == ArchiveReason::kBroken, "encoded header", "a packed header that does not unpack to its CRC is broken");
 }
 
+/// The CRCs of Previous's ROMs as every system's archive names them, by `kArchiveRomNames`.
+constexpr std::array<std::uint32_t, kArchiveRoms> kRomCrcs{0x54DF32B9, 0xF47E0BFE, 0xFBC3A2CD};
+
+/// Where the three ROMs end in the block they lie in: `327680` bytes, 64 KiB and twice 128 KiB.
+constexpr std::uint64_t kRomsEnd = std::uint64_t{320} * 1024;
+
+/// The packed bytes of the mirror's block 0, which holds the three ROMs alone: `74188`.
+constexpr std::uint64_t kMirrorRomsPacked = 74188;
+
+/**
+ * @brief Checks that the three ROMs are found, each once with its CRC.
+ * @param found What `FindRoms()` found.
+ * @param name What the checks report under.
+ */
+void CheckRoms(const ArchiveRoms &found, const char *name) {
+  Check(found.reason == ArchiveReason::kFound && found.count == kArchiveRoms, name, "the three ROMs are found");
+  bool named = true;
+  for (std::size_t index = 0; index < found.count; ++index) {
+    const auto &rom = found.roms.at(index);
+    const auto place = static_cast<std::size_t>(std::find(kArchiveRomNames.begin(), kArchiveRomNames.end(), rom.name) - kArchiveRomNames.begin());
+    named = named && place < kArchiveRoms && rom.crc == kRomCrcs.at(place);
+  }
+  Check(named, name, "each ROM is found by its name with p7zip's CRC");
+  Check(found.props.front() == kLzmaBitsByte, name, "their block's LZMA properties are read");
+}
+
+/**
+ * @brief Each system's archive names the three ROMs: the published ones in the disk's block ahead of the disk, the mirror's in block 0 alone.
+ */
+void TestRomsInSystems() {
+  for (std::size_t index = 0; index < kKnownSystems.size(); ++index) {
+    const auto &system = kKnownSystems.at(index);
+    const std::string name = std::string{system.identifier} + " ROMs";
+    TailArchive published{ReadTestFile(std::string{system.identifier} + std::string{kTailSuffix}), system.archive_bytes};
+    const ArchiveRoms roms = FindRoms(published);
+    CheckRoms(roms, name.c_str());
+    Check(roms.pack_offset == kFirstPackOffset && roms.pack_bytes == kExpected.at(index).packed && roms.unpack_bytes <= kExpected.at(index).skip,
+          name.c_str(), "the published ROMs lie in the disk's block, ahead of the disk");
+    const std::string mirror_name = name + " mirror";
+    TailArchive mirror{ReadTestFile(std::string{system.identifier} + std::string{kMirrorTailSuffix}), system.mirror_bytes};
+    const ArchiveRoms mirrored = FindRoms(mirror);
+    CheckRoms(mirrored, mirror_name.c_str());
+    Check(mirrored.pack_offset == kFirstPackOffset && mirrored.pack_bytes == kMirrorRomsPacked && mirrored.unpack_bytes == kRomsEnd,
+          mirror_name.c_str(), "the mirror's ROMs fill block 0");
+  }
+}
+
+/// The small archive whose stand-ins of the ROMs lie in a folder of their own, ahead of a text file and a disk.
+constexpr const char *kSmallRoms = "small-roms.7z";
+
+/// The CRCs of its stand-ins, by `kArchiveRomNames`, as p7zip lists them.
+constexpr std::array<std::uint32_t, kArchiveRoms> kSmallRomCrcs{0xDF6FD768, 0xBB9C5040, 0xAD3F2C6C};
+
+/**
+ * @brief The stand-ins of the ROMs in a folder of the small archive are found by their names and unpacked whole.
+ */
+void TestSmallRoms() {
+  WholeArchive archive{ReadTestFile(kSmallRoms)};
+  const ArchiveRoms roms = FindRoms(archive);
+  Check(roms.reason == ArchiveReason::kFound && roms.count == kArchiveRoms && roms.unpack_bytes == kRomsEnd, "small ROMs",
+        "the ROMs are found in their folder by their names alone");
+  Check(roms.roms.at(0).crc == kSmallRomCrcs.at(0) && roms.roms.at(1).crc == kSmallRomCrcs.at(1) && roms.roms.at(2).crc == kSmallRomCrcs.at(2),
+        "small ROMs", "each with p7zip's CRC");
+  prvsly::HeapArray<std::uint8_t> block;
+  Check(UnpackRoms(archive, roms, block) == ArchiveReason::kFound && block.Span().size() == kRomsEnd, "small ROMs",
+        "their block is unpacked to the last ROM's end, each ROM with its CRC");
+  const auto &second = roms.roms.at(1);
+  Check(block.Span()[static_cast<std::size_t>(second.skip_bytes)] == 29 && second.bytes == std::uint64_t{128} * 1024, "small ROMs",
+        "a ROM is its bytes from where it starts in the block");
+  ArchiveRoms wrong = roms;
+  wrong.roms.at(2).crc ^= 1U;
+  Check(UnpackRoms(archive, wrong, block) == ArchiveReason::kBroken, "small ROMs", "a ROM that is not its CRC is broken");
+  WholeArchive none{ReadTestFile(kSmallSystem)};
+  const ArchiveRoms nothing = FindRoms(none);
+  Check(nothing.reason == ArchiveReason::kFound && nothing.count == 0 && UnpackRoms(none, nothing, block) == ArchiveReason::kUnsupported,
+        "small ROMs", "an archive without ROMs has none, and none are unpacked");
+}
+
 }  // namespace
 
 int main() {
   TestSystems();
+  TestMirrorSystems();
   TestTooSmall();
   TestTwoDisks();
   TestBrokenNextHeader();
@@ -632,5 +757,7 @@ int main() {
   TestFileRefusals();
   TestNextHeaderRefusals();
   TestEncodedHeaderRefusals();
+  TestRomsInSystems();
+  TestSmallRoms();
   return prvsly::test::Finish();
 }

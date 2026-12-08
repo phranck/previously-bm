@@ -7,7 +7,10 @@
 // Previous stopped, which shows again after the menu, the drives each No
 // Start Disk names, what each button answers, Return on the
 // acting button, Tab, the arrows and Space on the ring, F12 for the menu,
-// Escape for nothing, and a click on either button or beside them.
+// Escape for nothing, and a click on either button or beside them. For a
+// card's first start: which message shows as it stands, the system, how far
+// it is, the Wi-Fi network and why it failed in place of the mockup's
+// samples, the bar of the fetch and the unpacking, and what its buttons answer.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -22,6 +25,7 @@
 #include "core/input/usages.h"
 #include "core/testing/check.hpp"
 
+#include <algorithm>
 #include <string_view>
 
 namespace {
@@ -114,6 +118,103 @@ void TestClicks() {
         kName, "in a wider picture a button answers where the message stands, centered, and not where the mockup put it");
 }
 
+/// A system other than the mockup's, so a sample left in place shows.
+constexpr const char *kSystem = "OPENSTEP 4.2";
+
+/**
+ * @brief A first start under way.
+ * @param phase How far it is.
+ * @return It, for `kSystem` over Ethernet without a cable.
+ */
+prvsly_first_start StartAt(prvsly_first_start_phase phase) {
+  return {.phase = phase, .system = kSystem, .disk = "/disks/openstep-4.2.dd", .wifi_name = ""};
+}
+
+/**
+ * @brief Whether a layout has a progress bar.
+ * @param message The message.
+ * @return `true` where one of its parts is a bar.
+ */
+bool HasBar(f12::FirstStartMessage message) {
+  const auto parts = f12::FirstStartLayout(message).parts;
+  return std::ranges::any_of(parts, [](const f12::Part &part) { return part.kind == f12::PartKind::Bar; });
+}
+
+void TestFirstStartChoice() {
+  prvsly_first_start start = StartAt(PRVSLY_FIRST_START_NETWORK);
+  Check(f12::ChooseFirstStartMessage(start, 0.0) == f12::FirstStartMessage::NoNetwork, kName,
+        "without a cable and without Wi-Fi settings the first start says at once that the Pi has no network");
+  start.cable = 1;
+  Check(f12::ChooseFirstStartMessage(start, 600.0) == f12::FirstStartMessage::Waiting, kName,
+        "with a cable it waits for the network however long it takes");
+  start = StartAt(PRVSLY_FIRST_START_NETWORK);
+  start.wifi = 1;
+  Check(f12::ChooseFirstStartMessage(start, f12::kFirstStartWifiSeconds - 1.0) == f12::FirstStartMessage::Waiting &&
+            f12::ChooseFirstStartMessage(start, f12::kFirstStartWifiSeconds) == f12::FirstStartMessage::NoWifi,
+        kName, "with Wi-Fi it waits a minute, then says the Pi has not joined the network");
+  Check(f12::ChooseFirstStartMessage(StartAt(PRVSLY_FIRST_START_FETCHING), 0.0) == f12::FirstStartMessage::Fetching &&
+            f12::ChooseFirstStartMessage(StartAt(PRVSLY_FIRST_START_UNPACKING), 0.0) == f12::FirstStartMessage::Unpacking &&
+            f12::ChooseFirstStartMessage(StartAt(PRVSLY_FIRST_START_FAILED), 0.0) == f12::FirstStartMessage::Failed,
+        kName, "the fetch, the unpacking and a failure each have their message");
+}
+
+void TestFirstStartWords() {
+  prvsly::TextLine line;
+  const f12::Message waiting = f12::FirstStartMessageOf(StartAt(PRVSLY_FIRST_START_NETWORK), f12::FirstStartMessage::Waiting, line);
+  Check(waiting.panel.name == "First Start" && waiting.panel.text == "Previously fetches OPENSTEP 4.2 and starts it." &&
+            waiting.panel.warning == "Waiting for the network.",
+        kName, "Waiting names the system the card names in place of the mockup's");
+  prvsly_first_start start = StartAt(PRVSLY_FIRST_START_FETCHING);
+  start.done = 14'000'000;
+  start.of = 61'000'000;
+  const f12::Message fetching = f12::FirstStartMessageOf(start, f12::FirstStartMessage::Fetching, line);
+  Check(fetching.panel.text == "Fetching OPENSTEP 4.2: 22 %, 14 of 61 MB." && fetching.share.has_value() &&
+            *fetching.share > 0.229 && *fetching.share < 0.230,
+        kName, "Fetching says how far in whole percent and megabytes, and fills its bar as far");
+  start = StartAt(PRVSLY_FIRST_START_UNPACKING);
+  start.done = 825'400'000;
+  start.of = 2'013'000'000;
+  const f12::Message unpacking = f12::FirstStartMessageOf(start, f12::FirstStartMessage::Unpacking, line);
+  Check(unpacking.panel.text == "Unpacking the disk of OPENSTEP 4.2: 41 %, 825 of 2013 MB." && unpacking.share.has_value(), kName,
+        "Unpacking says how far too");
+  Check(HasBar(f12::FirstStartMessage::Fetching) && HasBar(f12::FirstStartMessage::Unpacking) &&
+            !HasBar(f12::FirstStartMessage::Waiting) && !HasBar(f12::FirstStartMessage::Failed) && !waiting.share,
+        kName, "only the fetch and the unpacking have a bar");
+  start = StartAt(PRVSLY_FIRST_START_NETWORK);
+  start.wifi = 1;
+  start.wifi_name = "Home";
+  Check(f12::FirstStartMessageOf(start, f12::FirstStartMessage::NoWifi, line).panel.text ==
+            "The Pi has not joined the Wi-Fi network \"Home\" within a minute.",
+        kName, "No Network names the Wi-Fi network the card names");
+  Check(f12::FirstStartMessageOf(StartAt(PRVSLY_FIRST_START_NETWORK), f12::FirstStartMessage::NoNetwork, line)
+                .panel.text.starts_with("Previously fetches OPENSTEP 4.2 on its first start, and the Pi has no network"),
+        kName, "No Network without a cable names the system");
+  start = StartAt(PRVSLY_FIRST_START_FAILED);
+  constexpr std::string_view kNoRoom = "setup.no-room";
+  start.reason = kNoRoom.data();
+  start.reason_bytes = static_cast<unsigned>(kNoRoom.size());
+  Check(f12::FirstStartMessageOf(start, f12::FirstStartMessage::Failed, line).panel.text ==
+            "OPENSTEP 4.2 could not be fetched: the card has too little room for its disk.",
+        kName, "First Start Failed says why in words");
+  Check(f12::FirstStartMessageOf(StartAt(PRVSLY_FIRST_START_FAILED), f12::FirstStartMessage::Failed, line).panel.text ==
+            "OPENSTEP 4.2 could not be fetched: the log says why.",
+        kName, "and points to the log for a reason it has no words for");
+}
+
+void TestFirstStartButtons() {
+  prvsly::TextLine line;
+  const f12::Message waiting = f12::FirstStartMessageOf(StartAt(PRVSLY_FIRST_START_NETWORK), f12::FirstStartMessage::Waiting, line);
+  const f12::Message no_network = f12::FirstStartMessageOf(StartAt(PRVSLY_FIRST_START_NETWORK), f12::FirstStartMessage::NoNetwork, line);
+  const f12::Message failed = f12::FirstStartMessageOf(StartAt(PRVSLY_FIRST_START_FAILED), f12::FirstStartMessage::Failed, line);
+  Check(waiting.panel.safe == "Power Off Previously" && waiting.panel.confirm == "Previously Menu..." && waiting.panel.returns &&
+            waiting.safe == Reply::PowerOff && waiting.acting == Reply::Menu && waiting.again_after_menu,
+        kName, "Return opens the menu, after which the first start shows again");
+  Check(no_network.acting == Reply::NetworkPanel && no_network.safe == Reply::PowerOff, kName,
+        "without a network Previously Menu... opens the Network panel");
+  Check(failed.panel.confirm == "Try Again" && failed.acting == Reply::TryAgain && failed.safe == Reply::PowerOff, kName,
+        "after a failure Return tries again");
+}
+
 }  // namespace
 
 int main() {
@@ -121,5 +222,8 @@ int main() {
   TestNoStartDisk();
   TestKeys();
   TestClicks();
+  TestFirstStartChoice();
+  TestFirstStartWords();
+  TestFirstStartButtons();
   return prvsly::test::Finish();
 }

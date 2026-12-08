@@ -11,6 +11,7 @@
 #include "core/text/span_writer.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <span>
 #include <string_view>
@@ -151,7 +152,7 @@ std::string_view WifiConfigFault(const WifiConfig &config) {
   if (config.name.find_first_of(kInvalidNameBytes) != std::string_view::npos) {
     return kBadNameBytes;
   }
-  if (!config.password.empty() &&
+  if (!config.password.empty() && !IsWifiKey(config.password) &&
       (config.password.size() < kWifiPasswordBytesMin || config.password.size() > kWifiPasswordBytesMax)) {
     return kBadPassword;
   }
@@ -168,6 +169,11 @@ std::string_view WifiConfigFault(const WifiConfig &config) {
   return {};
 }
 
+bool IsWifiKey(std::string_view password) {
+  return password.size() == kWifiPskHexDigits &&
+         std::ranges::all_of(password, [](char digit) { return std::isxdigit(static_cast<unsigned char>(digit)) != 0; });
+}
+
 std::size_t FormatWifiConfig(const WifiConfig &config, std::span<char> out) {
   SpanWriter writer(out);
   writer.Append(kCountryKey);
@@ -177,7 +183,12 @@ std::size_t FormatWifiConfig(const WifiConfig &config, std::span<char> out) {
   writer.Append(kNetworkOpen);
   writer.Append({&kLineEnd, 1});
   AppendQuoted(writer, {.key = kNameKey, .value = config.name});
-  if (!config.password.empty()) {
+  if (IsWifiKey(config.password)) {
+    writer.Append({&kIndent, 1});
+    writer.Append(kPasswordKey);
+    writer.Append(config.password);
+    writer.Append({&kLineEnd, 1});
+  } else if (!config.password.empty()) {
     AppendQuoted(writer, {.key = kPasswordKey, .value = config.password});
   }
   writer.Append({&kIndent, 1});

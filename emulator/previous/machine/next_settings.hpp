@@ -248,6 +248,19 @@ std::string_view RomNameFor(std::size_t machine);
 std::string_view DimensionRomName();
 
 /**
+ * @brief Sets the machine for the system a card's first start fetched, in
+ *        Previous's settings before the NeXT starts for the first time
+ *        (`RunFirstStart()` in `machine_internal.hpp`): a NeXTstation, which
+ *        every NeXT system starts on, on the card's ROM of its kind as a new
+ *        machine is (`ForgetRoms()`), starting from SCSI Disk, with the disk
+ *        as the hard disk of SCSI target `next::kStartTarget`.
+ * @param disk The disk's path as Previous's settings hold it, at most
+ *        `next::kCardPathBytes` less one characters; a longer one leaves the
+ *        target without a disk.
+ */
+void SetFirstStartMachine(std::string_view disk);
+
+/**
  * @brief `previous.cfg`'s text as it stands on the card now, which another
  *        writer, such as the admin's `POST /api/machine`, may have changed
  *        since Previous read it.

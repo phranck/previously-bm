@@ -1,6 +1,6 @@
 /**
  * @file pi_test_machine.hpp
- * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log, Wi-Fi, admin password and firmware settings files on the card, the downloaded CD images, a fetched system's disk, the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`), a hold of the card by the emulator's core, and a hold of the log file's writer.
+ * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log, Wi-Fi, admin password and firmware settings files on the card, the downloaded CD images, a fetched system's disk, the first start's system, the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`), a hold of the card by the emulator's core, and a hold of the log file's writer.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -120,6 +120,13 @@ public:
    * @return What `admin::MakeTestDisk()` gives.
    */
   [[nodiscard]] admin::TestDiskMaking MakeDisk(const admin::KnownSystem &system) override;
+
+  /**
+   * @brief Writes `admin::kFirstSystemFile` naming a system, through `card::WriteReplaced()`, or removes it.
+   * @param system The system, as the route looked it up; `nullptr` removes the file.
+   * @return A `200` reply once the file names @p system or is gone, also when it was already absent; `503 test.first-system-not-written` if the card refused a step.
+   */
+  [[nodiscard]] TestApiReply NameFirstSystem(const admin::KnownSystem *system) override;
 
   /**
    * @brief The log file as it is now, in a body of its own that no other answer is given while its connection reads it.

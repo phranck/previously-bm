@@ -8,8 +8,8 @@ A release of Previously is a release on [phranck/previously-bm](https://github.c
 | `previously-pi5.img` | The kernel for the Pi 5, Pi 500 and Pi 500+, a release build |
 | `SHA256SUMS` | One line per kernel, its SHA-256 as hex, two spaces and its name, as `sha256sum` writes it |
 | `SHA256SUMS.sig` | The signature of `SHA256SUMS`'s bytes: ECDSA on the curve P-256 over their SHA-256, DER-encoded |
-| `previously-bm.img.xz` | The card image: one FAT32 partition of 3.5 GiB behind an MBR, holding the card `make card` stages, compressed with xz (`scripts/build/card_image.py`). Its FAT has entries for a partition as long as an MBR holds, so the kernel grows the partition to the card on its first start (`core/storage/card_partition.hpp`) |
-| `previously-bm.rpi-imager-manifest` | The list Raspberry Pi Imager opens, with an entry for the Pi 5 and one for the Pi 4 that both name the image of this release, its sizes and the SHA-256 the Imager checks it against (`scripts/build/imager_manifest.py`) |
+| `previously-bm-<system>.img.xz` | One card image for each NeXT system, as `previously-bm-nextstep-3.3.img.xz`: one FAT32 partition of 3.5 GiB behind an MBR, holding the card `make card` stages and `first-system.txt`, which names the system the card's first start fetches, compressed with xz (`scripts/build/card_image.py`). Its FAT has entries for a partition as long as an MBR holds, so the kernel grows the partition to the card on its first start (`core/storage/card_partition.hpp`). No image holds a NeXT system or ROM |
+| `previously-bm.rpi-imager-manifest` | The list Raspberry Pi Imager opens, with an entry for the Pi 5 and one for the Pi 4 for each system, NeXTSTEP 3.3 first. Each names its system's image of this release, its sizes and the SHA-256 the Imager checks it against, and its description reads "Previously <release> on bare metal. The first start fetches <system>." (`scripts/build/imager_manifest.py`) |
 
 A Pi installs a kernel only where `SHA256SUMS.sig` verifies with the public key compiled into its kernel and the kernel it downloaded has the digest `SHA256SUMS` lists for it.
 

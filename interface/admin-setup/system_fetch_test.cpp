@@ -1,6 +1,6 @@
 /**
  * @file system_fetch_test.cpp
- * @brief Tests the fetch of a system (`system_fetch.hpp`) with the small archive of `testdata/`, a card in memory and archive.org answered from memory.
+ * @brief Tests the fetch of a system (`system_fetch.hpp`) with the small archives of `testdata/`, a card in memory and archive.org answered from memory.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -16,6 +16,7 @@
 #include "interface/admin-setup/archive_files_test.hpp"
 #include "interface/admin-setup/system_fetch.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -36,8 +37,17 @@ using prvsly::test::Check;
 /// The name the checks report under.
 constexpr const char *kName = "system fetch";
 
-/// Where the test system's archive is asked for: its item and its name, each a path segment.
+/// Where archive.org, the last source, is asked for the test system's archive: its item and its name, each a path segment.
 constexpr std::string_view kAddress = "https://archive.org/download/test%20item/Test%20System.7z";
+
+/// Where the own mirror, the first source, is asked for it: `nextfiles/systems/`, its identifier and `.7z`.
+constexpr std::string_view kMirrorAddress = "https://previous.li/nextfiles/systems/test-system.7z";
+
+/// Where WinWorld's first host is asked for it: its name as a path segment.
+constexpr std::string_view kWinWorldAddress = "https://dl.winworldpc.com/Test%20System.7z";
+
+/// Where WinWorld's second host is asked for it.
+constexpr std::string_view kWinWorldOtherAddress = "https://dl-alt1.winworldpc.com/Test%20System.7z";
 
 /// Where the test system's disk lies once whole.
 constexpr std::string_view kDiskPath = "/disks/test-system.dd";
@@ -84,12 +94,13 @@ std::string HexDigest(std::span<const std::uint8_t> bytes) {
 class TestSystem {
 public:
   /**
-   * @brief The system of an archive.
-   * @param archive The archive's bytes, whose size and digest the row names.
+   * @brief The system of an archive, which the mirror and the sources of the published archive all serve.
+   * @param archive The archive's bytes, whose size and digest the row names for the published archive and the mirror's alike.
    */
   explicit TestSystem(const std::string &archive)
       : digest(HexDigest({reinterpret_cast<const std::uint8_t *>(archive.data()), archive.size()})),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the archive's bytes as bytes
-        row{.identifier = "test-system", .name = "Test System", .archive = "Test System.7z", .item = "test item", .archive_bytes = archive.size(), .digest = digest} {}
+        row{.identifier = "test-system", .name = "Test System", .archive = "Test System.7z", .item = "test item", .archive_bytes = archive.size(), .digest = digest,
+            .mirror_bytes = archive.size(), .mirror_digest = digest} {}
   TestSystem(const TestSystem &) = delete;
   TestSystem &operator=(const TestSystem &) = delete;
   TestSystem(TestSystem &&) = delete;
@@ -106,6 +117,15 @@ public:
  */
 std::string SmallArchive() {
   const std::vector<std::uint8_t> bytes = prvsly::admin::test::ReadTestFile(prvsly::admin::test::kSmallSystem);
+  return {bytes.begin(), bytes.end()};
+}
+
+/**
+ * @brief The small archive with stand-ins of the NeXT's ROMs ahead of the same disk, as text.
+ * @return Its bytes.
+ */
+std::string SmallRomsArchive() {
+  const std::vector<std::uint8_t> bytes = prvsly::admin::test::ReadTestFile("small-roms.7z");
   return {bytes.begin(), bytes.end()};
 }
 
@@ -176,24 +196,83 @@ bool IsSmallDisk(const std::string &disk) {
   return true;
 }
 
-/** @brief Checks that a fetch asks archive.org for the archive, unpacks its disk under the system's name, and leaves nothing else. */
+/** @brief Checks that a fetch asks the own mirror for the archive, unpacks its disk under the system's name, and leaves nothing else. */
 void TestASystemIsFetchedAndUnpacked() {
   const std::string archive = SmallArchive();
   const TestSystem system(archive);
   Bench bench;
-  bench.transport.answers[std::string{kAddress}] = prvsly::fetch::OkResponse(archive);
+  bench.transport.answers[std::string{kMirrorAddress}] = prvsly::fetch::OkResponse(archive);
   bench.store.Put("/disks/nextstep-3.3.7z.new", "left behind");
   bench.store.Put("/disks/nextstep-3.3.dd.new", "left behind");
   const JobRecord &record = bench.Run(&system.row);
   Check(record.ok && !record.running && record.changed && !record.undone, kName, "the fetch goes through and wrote to the card");
-  Check(bench.transport.asked == std::vector<std::string>{std::string{kAddress}}, kName, "archive.org is asked once, for the item and the archive as path segments");
+  Check(bench.transport.asked == std::vector<std::string>{std::string{kMirrorAddress}}, kName, "the mirror is asked once, for the identifier's archive, and no other source");
   Check(bench.store.files.contains(kDiskPath) && IsSmallDisk(bench.store.files.at(std::string{kDiskPath})), kName, "the disk is the archive's, byte for byte, under the system's name");
   Check(!bench.store.files.contains(kArchivePath) && !bench.store.files.contains(kWritingPath), kName, "the archive and the unfinished disk are gone");
   Check(!bench.store.files.contains("/disks/nextstep-3.3.7z.new") && !bench.store.files.contains("/disks/nextstep-3.3.dd.new"), kName, "what earlier fetches left behind is removed");
   Check(record.part_done == prvsly::admin::test::kSmallDiskBytes && record.part_of == prvsly::admin::test::kSmallDiskBytes, kName, "the record counts the disk's bytes");
   const std::string bytes = std::to_string(archive.size());
-  Check(bench.log.lines == std::vector<std::string>{"System fetch of test-system from archive.org: status 200, done after " + bytes + " of " + bytes + " bytes, on the card, fetched"}, kName,
-        "the fetch logs the host, the status, how it ended, the bytes and that it was taken");
+  Check(bench.log.lines == std::vector<std::string>{"System fetch of test-system from previous.li: status 200, done after " + bytes + " of " + bytes + " bytes, on the card, fetched"},
+        kName, "the fetch logs the host, the status, how it ended, the bytes and that it was taken");
+}
+
+/** @brief Checks that a fetch writes the archive's ROMs into a card's empty `/roms`, and none beside a ROM there. */
+void TestTheRomsAreCopied() {
+  const std::string archive = SmallRomsArchive();
+  const TestSystem system(archive);
+  Bench bench;
+  bench.transport.answers[std::string{kMirrorAddress}] = prvsly::fetch::OkResponse(archive);
+  bench.store.Put("/roms/README.txt", "what the folder is for");
+  const JobRecord &record = bench.Run(&system.row);
+  Check(record.ok && bench.store.files.contains(kDiskPath) && IsSmallDisk(bench.store.files.at(std::string{kDiskPath})), kName,
+        "the disk of an archive with ROMs is unpacked as any");
+  const bool copied = std::ranges::all_of(prvsly::admin::kArchiveRomNames, [&bench](std::string_view name) {
+    const std::string path = "/roms/" + std::string{name};
+    return bench.store.files.contains(path) && !bench.store.files.contains(path + ".new");
+  });
+  Check(copied && bench.store.files.at("/roms/Rev_1.0_v41.BIN").size() == std::size_t{64} * 1024 &&
+            static_cast<std::uint8_t>(bench.store.files.at("/roms/Rev_2.5_v66.BIN").front()) == 29,
+        kName, "each ROM is written under its name, whole, beside the folder's text");
+  Check(bench.log.lines.back() == "System fetch of test-system: 3 of 3 ROMs copied to /roms", kName, "the log says how many ROMs were copied");
+  Bench owned;
+  owned.transport.answers[std::string{kMirrorAddress}] = prvsly::fetch::OkResponse(archive);
+  owned.store.Put("/roms/Own_2.5.bin", "a ROM of the card's owner");
+  Check(owned.Run(&system.row).ok && !owned.store.files.contains("/roms/Rev_2.5_v66.BIN") && owned.log.lines.size() == 1, kName,
+        "a card whose /roms holds a ROM gets none of the archive's");
+}
+
+/** @brief Checks that the sources are asked in their order, each after the one before did not answer or sent something else, and that the first whole archive as the table names it is taken. */
+void TestTheSourcesAreAskedInTurn() {
+  const std::string archive = SmallArchive();
+  const TestSystem system(archive);
+  Bench bench;
+  bench.transport.answers[std::string{kWinWorldAddress}] = prvsly::fetch::StatusResponse(503);
+  bench.transport.answers[std::string{kWinWorldOtherAddress}] = prvsly::fetch::OkResponse(archive + "x");
+  bench.transport.answers[std::string{kAddress}] = prvsly::fetch::OkResponse(archive);
+  const JobRecord &record = bench.Run(&system.row);
+  Check(record.ok && bench.store.files.contains(kDiskPath) && IsSmallDisk(bench.store.files.at(std::string{kDiskPath})), kName, "the archive of the last source is taken and unpacked");
+  Check(bench.transport.asked == std::vector<std::string>{std::string{kMirrorAddress}, std::string{kWinWorldAddress}, std::string{kWinWorldOtherAddress}, std::string{kAddress}}, kName,
+        "the mirror, WinWorld's two hosts and archive.org are asked in that order");
+  Check(bench.log.lines.size() == prvsly::admin::kSystemSources.size(), kName, "each source asked has its line");
+  Check(bench.log.lines.at(0).ends_with(", unreachable after 0 of " + std::to_string(archive.size()) + " bytes, on the card, setup.cannot-fetch") &&
+            bench.log.lines.at(1).starts_with("System fetch of test-system from dl.winworldpc.com: status 503, ") &&
+            bench.log.lines.at(2).ends_with(", setup.not-what-was-expected") && bench.log.lines.at(3).ends_with(", fetched"),
+        kName, "the lines say why each source before the last was left");
+}
+
+/** @brief Checks the addresses of the systems in the table, at each source. */
+void TestTheSourcesAddresses() {
+  const KnownSystem &system = *prvsly::admin::FindSystem("nextstep-3.3");
+  const std::vector<std::string> expected{"https://previous.li/nextfiles/systems/nextstep-3.3.7z", "https://dl.winworldpc.com/Nextstep%203.3%20HD%20Image%20With%20Previous.7z",
+                                          "https://dl-alt1.winworldpc.com/Nextstep%203.3%20HD%20Image%20With%20Previous.7z",
+                                          "https://archive.org/download/nextstep-3.3-hd-image-with-previous.-7z/Nextstep%203.3%20HD%20Image%20With%20Previous.7z"};
+  for (std::size_t index = 0; index < prvsly::admin::kSystemSources.size(); ++index) {
+    Check(prvsly::admin::ArchiveAt(prvsly::admin::kSystemSources.at(index), system).address == expected.at(index), kName, "each source's address names the archive as it files it");
+  }
+  const prvsly::admin::SourcedArchive mirror = prvsly::admin::ArchiveAt(prvsly::admin::kSystemSources.front(), system);
+  const prvsly::admin::SourcedArchive published = prvsly::admin::ArchiveAt(prvsly::admin::kSystemSources.back(), system);
+  Check(mirror.bytes == system.mirror_bytes && mirror.digest == system.mirror_digest && published.bytes == system.archive_bytes && published.digest == system.digest, kName,
+        "the mirror's archive is checked against its own size and digest, the published one against its");
 }
 
 /** @brief Checks the fetches that end before archive.org is asked. */
@@ -249,8 +328,9 @@ void TestWhatFailsAtTheWeb() {
   {
     Bench bench;
     bench.transport.answers[std::string{kAddress}] = prvsly::fetch::StatusResponse(404);
-    CheckFails(bench, system.row, prvsly::admin::kReasonCannotFetch, "an archive archive.org does not have cannot be fetched");
-    Check(bench.log.lines == std::vector<std::string>{"System fetch of test-system from archive.org: status 404, status after 0 of " + std::to_string(archive.size()) + " bytes, on the card, setup.cannot-fetch"},
+    CheckFails(bench, system.row, prvsly::admin::kReasonCannotFetch, "an archive no source has cannot be fetched");
+    Check(!bench.log.lines.empty() &&
+              bench.log.lines.back() == "System fetch of test-system from archive.org: status 404, status after 0 of " + std::to_string(archive.size()) + " bytes, on the card, setup.cannot-fetch",
           kName, "the log names the status, how it ended and the reason");
   }
   {
@@ -291,9 +371,11 @@ void TestWhatFailsAtTheWeb() {
   {
     Bench bench;
     bench.store.write_fails_after = 1;
+    bench.transport.answers[std::string{kMirrorAddress}] = prvsly::fetch::OkResponse(archive);
     bench.transport.answers[std::string{kAddress}] = prvsly::fetch::OkResponse(archive);
     CheckFails(bench, system.row, prvsly::admin::kReasonCannotFetch, "an archive the card does not take cannot be fetched");
     Check(bench.log.lines.size() == 1 && bench.log.lines.front().ends_with(" bytes, not on the card, setup.cannot-fetch"), kName, "the log says the card did not take the archive");
+    Check(bench.transport.asked == std::vector<std::string>{std::string{kMirrorAddress}}, kName, "no source is asked after the card refused the archive");
   }
   {
     // More than a piece, so the card refuses a whole piece while the archive still arrives.
@@ -387,7 +469,7 @@ void TestAFetchRunsInTheRunner() {
   MemoryDiskStore store;
   store.free_bytes = prvsly::admin::kRoomBytes;
   MemoryTransport transport;
-  transport.answers[std::string{kAddress}] = prvsly::fetch::OkResponse(archive);
+  transport.answers[std::string{kMirrorAddress}] = prvsly::fetch::OkResponse(archive);
   LaterRunner runner;
   prvsly::next::CardFolder scratch;
   SystemFetch fetch{store, SystemFetching{.transport = &transport, .runner = &runner, .log = nullptr, .smallest_disk_bytes = 1}};
@@ -411,6 +493,9 @@ void TestAFetchRunsInTheRunner() {
 
 int main() {
   TestASystemIsFetchedAndUnpacked();
+  TestTheRomsAreCopied();
+  TestTheSourcesAreAskedInTurn();
+  TestTheSourcesAddresses();
   TestWhatEndsBeforeTheWebIsAsked();
   TestASystemWithTooLongPathsIsRefused();
   TestWhatFailsAtTheWeb();

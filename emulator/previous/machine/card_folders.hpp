@@ -104,7 +104,7 @@ bool ReadCardFolder(std::string_view folder, next::CardFolder &out);
  * @brief Reads the ROMs in a folder on the card that start a machine, as
  *        Choose ROM... lists them.
  *
- * It lists the regular files whose names are a ROM's (`IsRomName()`), whose
+ * It lists the regular files whose names are a ROM's (`next::IsRomName()`), whose
  * size is one (`KindOfRom()`) and whose kind starts the machine
  * (`RomStarts()`), each with the machines its kind starts beside it
  * (`RomMachines()`), and sorts them (`CardFolder::Sort()`). Rows past what a

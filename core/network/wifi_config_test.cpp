@@ -85,6 +85,20 @@ void TestFormat() {
         "the longest name and password fit the file's buffer");
 }
 
+/** @brief WPA's key as 64 hexadecimal digits is written without quotes, and reads back as it was. */
+void TestKey() {
+  const std::string key = std::string(32, 'a') + std::string(32, '9');
+  Check(prvsly::IsWifiKey(key) && prvsly::IsWifiKey(std::string(64, 'F')) && !prvsly::IsWifiKey(std::string(63, 'a')) &&
+            !prvsly::IsWifiKey(std::string(63, 'a') + "g") && !prvsly::IsWifiKey(""),
+        kName, "a key is exactly 64 hexadecimal digits, in either case");
+  std::array<char, prvsly::kWifiConfigBytesMax> text{};
+  const std::size_t written = prvsly::FormatWifiConfig({.name = "Home", .password = key, .country = "DE"}, text);
+  Check(std::string_view{text.data(), written} == "country=DE\n\nnetwork={\n\tssid=\"Home\"\n\tpsk=" + key + "\n\tkey_mgmt=WPA-PSK\n}\n", kName,
+        "a key is written without quotes, which Circle's WPA reads as the key itself");
+  const prvsly::WifiConfig back = prvsly::ParseWifiConfig({text.data(), written});
+  Check(back.password == key && prvsly::WifiConfigFault(back).empty(), kName, "and reads back as a key that can be written");
+}
+
 /** @brief Valid credential bytes survive formatting and parsing unchanged. */
 void TestByteIdentity() {
   const std::array<prvsly::WifiConfig, 4> configs{{
@@ -146,6 +160,7 @@ void TestFault() {
 int main() {
   TestParse();
   TestFormat();
+  TestKey();
   TestByteIdentity();
   TestFault();
   return prvsly::test::Finish();

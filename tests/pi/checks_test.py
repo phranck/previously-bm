@@ -1739,6 +1739,32 @@ class StandInSetupAdmin:
         return json.dumps(self.setup()).encode()
 
 
+class FirstStartCheckTest(unittest.TestCase):
+    """The first-start check's parts: the dialog it waits for, and the route that names and unnames the system."""
+
+    def test_only_the_first_starts_dialog_counts(self):
+        self.assertTrue(checks.first_start_shown({"previous": {"dialog": "first_start"}}))
+        self.assertFalse(checks.first_start_shown({"previous": {"dialog": "none"}}))
+        self.assertFalse(checks.first_start_shown({}))
+
+    def test_a_system_is_named_with_its_identifier_and_unnamed_without_a_query(self):
+        asked = []
+        with unittest.mock.patch.object(testloop, "request",
+                                        lambda host, path, data=None, method="GET", **rest: asked.append((path, method))):
+            checks.first_system_named(PI, "openstep-4.2")
+            checks.first_system_named(PI, None)
+        self.assertEqual(asked, [("/api/test/first-system?name=openstep-4.2", "POST"), ("/api/test/first-system", "POST")])
+
+    def test_the_welcome_panel_is_waited_for_on_screenshots_for_as_long_as_a_start(self):
+        waited = []
+        with unittest.mock.patch.object(checks, "lease_kept", lambda host, who: contextlib.nullcontext()), \
+                unittest.mock.patch.object(testloop, "wait_for_screen",
+                                           lambda host, name, seconds: waited.append((host, name, seconds))):
+            checks.wait_for_welcome_panel(PI, SESSION)
+        self.assertEqual(waited, [(PI, "welcome_panel", checks.START_WAIT_SECONDS)])
+        self.assertIn(checks.WELCOME_PANEL_SCREEN, screens.load_screens())
+
+
 class SystemFetchCheckTest(unittest.TestCase):
     """The system-fetch check fetches a system, starts the NeXT from it, and puts previous.cfg and the card back, also
     where a step fails. The admin is played by StandInSetupAdmin, and the Workspace, the NeXT's power, the Pi's restart,

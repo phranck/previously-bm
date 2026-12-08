@@ -7,7 +7,7 @@ after each start of a series where one is asked for.
 Without a CHECK it runs cores, menu, info-lamps, drag, load, window and scheduler, in that
 order. network, usb, tone, admin-password, menu-keys, boink, card-hold, log-hold, listed-files,
 machine-roms, restart, restart-sign-in, address, panel-place, utcp, wifi, arm-boost, cpu-clock, terminal,
-software-download, system-fetch, held-restore, admin-client, kiosk-stop, poweroff and start-guard
+software-download, system-fetch, first-start, held-restore, admin-client, kiosk-stop, poweroff and start-guard
 run only where they are named:
 network and usb are for a start (--starts), tone plays two tones through the Pi's sound,
 admin-password changes the admin's password for a while, menu-keys changes and
@@ -25,8 +25,10 @@ arm-boost changes config.txt and starts the Pi twice, cpu-clock starts the NeXT
 two or three times at other clocks, terminal turns the NeXT's
 Ethernet in previous.cfg and starts the Pi twice, software-download fetches
 a CD image from archive.org, several hundred MB, and deletes it again,
-system-fetch fetches and unpacks a disk system from archive.org, starts the NeXT
-from it, and deletes it again, held-restore writes a test disk, backs it up and
+system-fetch fetches and unpacks a disk system from the first of its sources, starts the NeXT
+from it, and deletes it again, first-start has the Pi fetch OPENSTEP 4.2 and NeXTSTEP 3.3 as a new card's first
+start does, starts the NeXT from each to its Welcome panel, which asks for a language and a keyboard, and deletes them
+again, held-restore writes a test disk, backs it up and
 asks to remove it during the backup, restores it twice and puts its disk into a drive, admin-client removes the admin's password, starts
 the NeXT again and locks this Mac out of the admin for five minutes, kiosk-stop
 shuts NeXTSTEP down and starts the NeXT twice, poweroff switches the Pi off,
@@ -222,6 +224,17 @@ the Pi up to four times and leaves its admin off for five minutes.
                deleted through the test build's route, also where a step
                failed; it changes nothing where a job runs or the card has
                too little room
+    first-start
+               a card's first start, for OPENSTEP 4.2 and NeXTSTEP 3.3 each
+               where its disk is not on the card: the system named through the
+               test build's route, NeXTSTEP shut down and the Pi restarted,
+               which has to wait in the first start's dialog, whose screen is
+               kept, fetch the system, which has to end ok, and show the
+               Workspace of the system's disk, with the log's lines of the
+               disk put on the card and the machine set for it; the name is
+               then removed, previous.cfg written back, the Pi restarted to its
+               Workspace and the disk deleted, also where a step failed; a
+               system whose disk is on the card is left out
     held-restore
                a test disk written under the name of the smallest system not
                on the card, backed up and restored, which have to end ok; while
@@ -389,11 +402,11 @@ import client_test  # noqa: E402 - importable only once the line above has put t
 ALL_CHECKS = ("network", "usb", "cores", "menu", "info-lamps", "tone", "admin-password", "menu-keys", "drag", "load", "boink", "window", "card-hold",
               "log-hold", "listed-files", "machine-roms", "restart", "restart-sign-in", "address", "panel-place", "utcp",
               "wifi", "arm-boost", "cpu-clock", "terminal",
-              "software-download", "system-fetch", "held-restore", "admin-client", "kiosk-stop", "poweroff", "start-guard",
+              "software-download", "system-fetch", "first-start", "held-restore", "admin-client", "kiosk-stop", "poweroff", "start-guard",
               "scheduler")
 # The checks that run where none is named: all but network, usb, tone, admin-password, menu-keys, boink, card-hold, log-hold, listed-files,
 # machine-roms, restart, restart-sign-in, address, panel-place, utcp, wifi, arm-boost, cpu-clock, terminal, software-download,
-# system-fetch, held-restore,
+# system-fetch, first-start, held-restore,
 # admin-client, kiosk-stop, poweroff and start-guard. tone plays sound on the Pi, admin-password changes the admin's password for a while,
 # menu-keys changes and saves a value of each panel of the F12 menu for a while, boink runs a demo for two minutes,
 # card-hold has the emulator's core hold
@@ -404,6 +417,7 @@ ALL_CHECKS = ("network", "usb", "cores", "menu", "info-lamps", "tone", "admin-pa
 # the Pi three times, panel-place moves the F12 menu's Startup panel and starts the Pi twice, utcp turns the UTCP routes off for a while, wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice, arm-boost changes config.txt and starts the Pi twice,
 # cpu-clock starts the NeXT two or three times at other clocks, terminal turns the NeXT's Ethernet in previous.cfg and starts the Pi twice, software-download fetches a CD image of
 # several hundred MB from archive.org, system-fetch fetches a disk system from there and starts the NeXT from it,
+# first-start has the Pi fetch two systems as a new card's first start and starts the NeXT from each,
 # held-restore writes a test disk, copies it and puts it into a drive, admin-client removes the admin's password, starts the NeXT again and locks this Mac out of the admin for five
 # minutes, kiosk-stop starts the NeXT twice, poweroff switches the Pi off until its power is restored by hand, and
 # start-guard starts the Pi up to four times and leaves its admin off for five minutes, so each runs only where
@@ -1181,6 +1195,9 @@ NETWORK_STEP = "network"
 # The name of the system-fetch check, as the folder that keeps the Pi's log of a failed start from the fetched disk
 # names it (saved_evidence()): `system-fetch`.
 SYSTEM_FETCH_STEP = "system-fetch"
+# The name of the first-start check, as the folder that keeps the Pi's log of a failed first start and the screen it
+# showed names it (saved_evidence(), FOLDER_PREFIX_FORMAT): `first-start`.
+FIRST_START_STEP = "first-start"
 # The name of the tone check, as the folder that keeps its pictures names it (FOLDER_PREFIX_FORMAT): `tone`.
 TONE_STEP = "tone"
 
@@ -1309,6 +1326,32 @@ REASON_NO_SYSTEM = "test.no-system"
 # The reason the same route gives where the card refuses to remove the disk, as a file that is open is never removed
 # (kReasonSystemNotRemoved in interface/admin-test/test_routes.cpp).
 REASON_SYSTEM_NOT_REMOVED = "test.system-not-removed"
+# The test build's route that names the system the next start fetches, as a card Raspberry Pi Imager wrote names it,
+# with the system's identifier in its query under FIRST_SYSTEM_NAME_KEY, and removes that name without a query
+# (interface/admin-test/test_routes.hpp).
+FIRST_SYSTEM_ROUTE = "/api/test/first-system"
+FIRST_SYSTEM_NAME_KEY = "name"
+# The systems the first-start check has the Pi fetch on its first start, one after another: OPENSTEP 4.2 and
+# NeXTSTEP 3.3, the default system (kDefaultSystem in interface/admin-disks/known_systems.hpp).
+FIRST_START_SYSTEMS = ("openstep-4.2", "nextstep-3.3")
+# The screens.json entry of the panel in which each of FIRST_START_SYSTEMS asks for a language and a keyboard, which
+# its fetched disk starts to in place of the Workspace.
+WELCOME_PANEL_SCREEN = "welcome_panel"
+# The dialog Previous waits in while a first start fetches its system (DialogName() in core/next/next_dialog.cpp):
+# `first_start`.
+FIRST_START_DIALOG = "first_start"
+# The seconds a restarted Pi is given to show the first start: `120`, the time a start takes to its network and more.
+FIRST_START_SHOWN_SECONDS = 120
+# The lines the Pi logs of a first start that put its disk on the card (PiAdmin::StepFirstStart() in
+# boards/raspberry-pi/admin/pi_admin.cpp, with the system's identifier in place of %s and the phase kDone, `4`), and of
+# the machine it then sets (RunFirstStart() in emulator/previous/machine/first_start.cpp).
+FIRST_START_DONE_LINE = "First start of %s: phase 4"
+FIRST_START_MACHINE_LINE = "the first start set the NeXT to start from "
+# The file a screen of the first start is kept in, in the check's folder, with the system's identifier in place of %s.
+FIRST_START_SCREEN_FORMAT = "first-start-%s.ppm"
+# The file the NeXT's screen is kept in where it did not show its Workspace after the first start, in the check's
+# folder, with the system's identifier in place of %s.
+FIRST_START_NEXT_SCREEN_FORMAT = "first-start-%s-next.ppm"
 # The start and the end of the line the Pi logs where it leaves a file it was asked to remove, because the file is open
 # (card::Remove() in boards/raspberry-pi/storage/card.cpp), the file's path between them.
 OPEN_FILE_KEPT_START = "Not removing "
@@ -1336,9 +1379,10 @@ FETCH_JOB = "fetch"
 SETUP_ASKED = "setup.asked"
 DISK_BOOTING = "disk.booting"
 DISK_WAS_ALREADY_SET = "disk.was-already-set"
-# The least speed an unpacked disk is given time for as it is written to the card, in bytes a second: `524288`,
-# 512 KiB/s. next5's card takes about 0.87 MiB a second, and the deadline only has to end a fetch that hangs.
-UNPACK_BYTES_PER_SECOND_LEAST = 524288
+# The least speed an unpacked disk is given time for as it is written to the card, in bytes a second: `262144`,
+# 256 KiB/s. next5 unpacks nextstep-2.2 at about 484000 bytes a second (1956160142 bytes in 4045 s on
+# 2026-12-08), and the deadline only has to end a fetch that hangs.
+UNPACK_BYTES_PER_SECOND_LEAST = 262144
 
 # The copy routes (disk_routes.hpp): a backup of a system's disk into the folder of copies, and a copy put back over
 # that disk, with the copy's file name under BACKUP_MEMBER; and the jobs their records name (kJobBackUp and kJobRestore
@@ -6364,7 +6408,8 @@ def fetched_and_started(host, who, system):
 
 
 def check_system_fetch(host, who):
-    """The admin fetches a disk system from archive.org and the NeXT starts from it, and the Pi is as it was afterwards.
+    """The admin fetches a disk system from the first of its sources (kSystemSources in system_fetch.hpp) and the NeXT
+    starts from it, and the Pi is as it was afterwards.
 
     The check waits for the Workspace (wait_for_workspace()), and changes nothing where the admin's setup takes no
     FETCH_JOB (SETUP_CAPABILITY, the list of jobs it takes), where a job runs, where every system's disk is on the card, or where the card has less room than
@@ -6408,6 +6453,148 @@ def check_system_fetch(host, who):
     if not same:
         raise CheckFailed("not everything is as it was: %s" % text)
     return text
+
+
+def first_start_shown(state):
+    """Whether STATE, the structured state or a state event's, says Previous waits in the first start's dialog
+    (FIRST_START_DIALOG)."""
+    return (state.get(testloop.PREVIOUS_MEMBER) or {}).get(testloop.DIALOG_MEMBER) == FIRST_START_DIALOG
+
+
+def first_system_named(host, identifier):
+    """Has HOST's next start fetch the system IDENTIFIER, as a card Raspberry Pi Imager wrote would (FIRST_SYSTEM_ROUTE),
+    or removes that name where IDENTIFIER is None."""
+    query = "" if identifier is None else "?" + urllib.parse.urlencode({FIRST_SYSTEM_NAME_KEY: identifier})
+    testloop.request(host, FIRST_SYSTEM_ROUTE + query, b"", "POST", repeatable=True)
+
+
+def screen_kept(host, path):
+    """Writes HOST's screen (testloop.screenshot()) to PATH for whoever reads the check's line, and notes where the Pi
+    gives none, as the check goes on without it."""
+    try:
+        with open(path, "wb") as file:
+            file.write(testloop.screenshot(host))
+    except testloop.TestLoopError as failure:
+        note("no screen kept in %s: %s" % (path, failure))
+
+
+def wait_for_welcome_panel(host, who):
+    """Waits until the NeXT on HOST shows the panel in which a freshly fetched system asks for a language and a keyboard
+    (WELCOME_PANEL_SCREEN), found on screenshots (testloop.wait_for_screen()) for up to START_WAIT_SECONDS while WHO's
+    lease is kept. Raises testloop.TestLoopError where it does not show by then."""
+    with lease_kept(host, who):
+        testloop.wait_for_screen(host, WELCOME_PANEL_SCREEN, START_WAIT_SECONDS)
+
+
+def first_started(host, who, system, commit, folder):
+    """Starts HOST for WHO as a card's first start that fetches SYSTEM, an entry of an answer of SETUP_ROUTE, and returns
+    a clause that names how it went.
+
+    The system is named (first_system_named()), NeXTSTEP shut down from its Power panel (power_off()) and the Pi restarted
+    into COMMIT (testloop.restart()). Previous then has to wait in the first start's dialog (first_start_shown()), whose
+    screen is kept in FOLDER where the Pi gives one (FIRST_START_SCREEN_FORMAT); the fetch has to end ok (wait_for_fetch()), the NeXT has to
+    show the Welcome panel the fetched disk starts to (wait_for_welcome_panel()), and where it does not, its screen is kept as well
+    (FIRST_START_NEXT_SCREEN_FORMAT); the setup has to say it boots the system's disk, and the log since the start has to hold the line
+    of the disk put on the card (FIRST_START_DONE_LINE) and of the machine set for it (FIRST_START_MACHINE_LINE). Raises
+    CheckFailed where one of these does not hold."""
+    identifier = system[IDENTIFIER_MEMBER]
+    note("%s, %d bytes to fetch and %d to unpack, on %s's first start" % (identifier, system[SIZE_MEMBER],
+                                                                        system[UNPACKED_MEMBER], host))
+    first_system_named(host, identifier)
+    power_off(host, who)
+    extend_lease(host, who)
+    testloop.restart(host, commit)
+    wait_on_state_stream(host, who, first_start_shown, FIRST_START_SHOWN_SECONDS,
+                         "Previous did not wait in the first start's dialog")
+    screen_kept(host, os.path.join(folder, FIRST_START_SCREEN_FORMAT % identifier))
+    record, fetch_seconds = wait_for_fetch(host, who, system)
+    if record.get(OK_MEMBER) is not True:
+        raise CheckFailed("the first start's fetch of %s ended after %d s with %s"
+                          % (identifier, fetch_seconds, record.get(FAILED_MEMBER)))
+    started = time.monotonic()
+    try:
+        wait_for_welcome_panel(host, who)
+    except testloop.TestLoopError:
+        # What the NeXT shows in its place is kept before the restore restarts the Pi.
+        screen_kept(host, os.path.join(folder, FIRST_START_NEXT_SCREEN_FORMAT % identifier))
+        raise
+    shown_seconds = time.monotonic() - started
+    if not system_in(setup_state(host), identifier)[BOOTING_MEMBER]:
+        raise CheckFailed("the NeXT showed the Welcome panel after the first start, but the setup says it does not boot %s"
+                          % identifier)
+    log = testloop.log_since_start(host)
+    missing = [line for line in (FIRST_START_DONE_LINE % identifier, FIRST_START_MACHINE_LINE) if line not in log]
+    if missing:
+        raise CheckFailed("the log since the first start of %s lacks %s" % (identifier, " and ".join(missing)))
+    return "%s fetched and unpacked on the first start in %d s, %.0f MB, and its Welcome panel %d s later" % (
+        identifier, fetch_seconds, system[SIZE_MEMBER] / BYTES_PER_MB, shown_seconds)
+
+
+def first_start_restored(host, who, system, config, commit):
+    """Puts HOST back for WHO after a first start of SYSTEM, as fetched_system_restored() does after the system-fetch
+    check, with the first start's name of its system removed first, so no later start is one, and the Pi restarted to
+    its Workspace where Previous still waits in the first start's dialog (first_start_shown()), as after a fetch that
+    failed. Says how that went, as a list of clauses, and whether everything is as it was."""
+    clauses = []
+    try:
+        first_system_named(host, None)
+        # A first start that did not put its disk on the card keeps the NeXT from starting until the Pi starts again.
+        if first_start_shown(testloop.system_state(host)):
+            extend_lease(host, who)
+            testloop.restart(host, commit)
+            wait_for_workspace(host, who)
+            clauses.append("the first start was left and the Pi restarted to its Workspace")
+    except testloop.TestLoopError as failure:
+        restored, _ = fetched_system_restored(host, who, system, config, commit)
+        return clauses + ["the first start could not be left: %s" % failure] + restored, False
+    restored, same = fetched_system_restored(host, who, system, config, commit)
+    return clauses + restored, same
+
+
+def check_first_start(host, who):
+    """A card's first start fetches its system, puts its disk on the card and starts the NeXT from it, for each of
+    FIRST_START_SYSTEMS whose disk is not on the card, and the Pi is as it was afterwards.
+
+    For each, the check waits for the Workspace and changes nothing where a job runs or the card has less room than the
+    setup needs (NEEDS_MEMBER). It keeps previous.cfg (EMULATOR_CONFIG_ROUTE), starts the Pi as a first start of the
+    system (first_started()), then unnames the system, puts previous.cfg back, restarts the Pi and deletes the disk
+    (first_start_restored()), and the NeXT has to show its Workspace. A system whose disk is on the card already is
+    named as left out, as its first start would fetch nothing. The screens of the first starts are kept in a folder of
+    the check's own, which the line names. Where a step fails, the Pi's state and log are kept as the failure left them
+    (saved_evidence()), the Pi is put back the same way, and the failure is raised as EvidenceKept."""
+    folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % FIRST_START_STEP)
+    commit = testloop.status(host).get("commit")
+    clauses = []
+    for identifier in FIRST_START_SYSTEMS:
+        wait_for_workspace(host, who)
+        setup = setup_state(host)
+        system = system_in(setup, identifier)
+        if system is None or system[HERE_MEMBER]:
+            clauses.append("%s left out, as its disk is on the card already" % identifier)
+            continue
+        if job_running(setup.get(PROGRESS_MEMBER)):
+            raise CheckFailed("a job runs already: %s; nothing changed" % setup[PROGRESS_MEMBER])
+        room = setup.get(ROOM_MEMBER)
+        if not isinstance(room, int) or room < setup[NEEDS_MEMBER]:
+            raise CheckFailed("the card has %s bytes free, and the setup needs %d; nothing changed"
+                              % (room, setup[NEEDS_MEMBER]))
+        config = testloop.request(host, EMULATOR_CONFIG_ROUTE)
+        try:
+            started = first_started(host, who, system, commit, folder)
+        except testloop.TestLoopError as failure:
+            evidence = saved_evidence(host, FIRST_START_STEP)
+            restored = first_start_restored(host, who, system, config, commit)[0]
+            raise EvidenceKept("%s; %s; %s" % (failure, evidence, "; ".join(restored))) from failure
+        except Exception:
+            first_start_restored(host, who, system, config, commit)
+            raise
+        restored, same = first_start_restored(host, who, system, config, commit)
+        text = "%s; %s" % (started, "; ".join(restored))
+        if not same:
+            raise CheckFailed("not everything is as it was: %s" % text)
+        clauses.append(text)
+    wait_for_workspace(host, who)
+    return "%s; the screens are in %s; the NeXT shows its Workspace" % ("; ".join(clauses), folder)
 
 
 def disks_shown(tree):
@@ -7004,7 +7191,7 @@ CHECKS = {"network": check_network, "usb": check_usb, "cores": check_cores, "men
 SESSION_CHECKS = {"restart": check_restart, "restart-sign-in": check_restart_sign_in, "address": check_address,
                   "panel-place": check_panel_place, "utcp": check_utcp, "wifi": check_wifi,
                   "arm-boost": check_arm_boost, "cpu-clock": check_cpu_clock, "terminal": check_terminal, "software-download": check_software_download,
-                  "system-fetch": check_system_fetch, "held-restore": check_held_restore,
+                  "system-fetch": check_system_fetch, "first-start": check_first_start, "held-restore": check_held_restore,
                   "admin-client": check_admin_client,
                   "kiosk-stop": check_kiosk_stop, "poweroff": check_poweroff, "start-guard": check_start_guard}
 

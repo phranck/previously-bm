@@ -1,8 +1,9 @@
 /**
  * @file menu_message.hpp
  * @brief The F12 menu's messages as attention panels: why the NeXT stopped,
- *        and that no drive holds the disk it is to start from; what each says
- *        and offers, and what keys and clicks answer.
+ *        that no drive holds the disk it is to start from, and how a card's
+ *        first start fetches its system; what each says and offers, and what
+ *        keys and clicks answer.
  *
  * The NeXT switched itself off, its CPU halted, or Previous can't go on
  * (`prvsly_stop` in `emulator/previous/machine/front_calls.h`); or, before it
@@ -30,7 +31,11 @@
 #include "interface/f12/menu_structure.hpp"
 #include "interface/nextstep/canvas.hpp"
 
+#include "core/text/text_line.hpp"
+#include "host/first_start.h"
+
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace prvsly::f12 {
@@ -54,6 +59,11 @@ enum class Reply : std::uint8_t {
   /// F12: the menu opens; once it closes the message ends, or after Previous
   /// stopped shows again (`Message::again_after_menu`).
   Menu,
+  /// Previously Menu... while the first start has no network: the menu opens
+  /// on the Network panel, and once it closes the first start shows again.
+  NetworkPanel,
+  /// Try Again after the first start failed: the system is fetched again.
+  TryAgain,
 };
 
 /** @brief A message: its attention panel, and what each button answers. */
@@ -68,6 +78,10 @@ struct Message {
   /// Previous stopped, where there is no NeXT to start; `false` by default,
   /// and the message then ends with the menu.
   bool again_after_menu = false;
+  /// How far a progress bar under the first paragraph is filled, from `0` to
+  /// `1`, while the first start fetches or unpacks; none by default, which
+  /// draws an empty well where the layout has a bar.
+  std::optional<double> share{};
 };
 
 /**
@@ -93,6 +107,38 @@ Message MessageFor(prvsly_stop stop, std::string_view why);
  *         which opens the Disks panel and takes Return, at the right.
  */
 Message NoStartDiskMessage(prvsly_start_disk disk);
+
+/// How long the first start waits for a Wi-Fi network before it says the Pi
+/// has not joined it: `60` seconds, the minute its message names.
+constexpr double kFirstStartWifiSeconds = 60.0;
+
+/**
+ * @brief Which message the first start shows as it stands.
+ * @param start The first start, as `prvsly_first_start_read()` gives it.
+ * @param network_seconds How long it has waited for the network, in seconds.
+ * @return While it waits for the network: No Network where it has neither
+ *         Wi-Fi settings nor an Ethernet cable, No Network for Wi-Fi once
+ *         `kFirstStartWifiSeconds` passed, and Waiting otherwise. Fetching,
+ *         Unpacking and Failed for those phases, and Waiting for any other.
+ */
+FirstStartMessage ChooseFirstStartMessage(const prvsly_first_start &start, double network_seconds);
+
+/**
+ * @brief The first start's message, its words the mockup's as measured
+ *        (`FirstStartLayout()`), the samples in its first paragraph replaced
+ *        by what the first start gives: the system's name, how far it is, the
+ *        Wi-Fi network's name and why it failed.
+ * @param start The first start.
+ * @param chosen The message, from `ChooseFirstStartMessage()`.
+ * @param first_line Where its first paragraph is written; it has to outlive
+ *        the message, which views it.
+ * @return The message: Power Off Previously at the left; at the right
+ *         Previously Menu..., which opens the Network panel for the two
+ *         messages about the network and the menu otherwise, or Try Again
+ *         after a failure; it shows again once a menu it opened closes.
+ *         Fetching and Unpacking fill their bar.
+ */
+Message FirstStartMessageOf(const prvsly_first_start &start, FirstStartMessage chosen, TextLine &first_line);
 
 /** @brief The keyboard's ring in a message, and what keys and clicks answer. */
 class MessageInput {

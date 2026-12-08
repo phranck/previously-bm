@@ -38,6 +38,8 @@ constexpr int kHttpUnavailable = 503;
 constexpr std::string_view kWifiNotRemoved = "test.wifi-not-removed\n";
 /// The refusal's reason when the card cannot remove one of the admin password file's names.
 constexpr std::string_view kPasswordNotRemoved = "test.password-not-removed\n";
+/// The refusal's reason when the card cannot write or remove the first-system file.
+constexpr std::string_view kFirstSystemNotWritten = "test.first-system-not-written\n";
 /// The refusal's reason when the card cannot write new firmware settings, and the old file stays.
 constexpr std::string_view kFirmwareConfigNotWritten = "test.firmware-config-not-written\n";
 
@@ -106,6 +108,23 @@ admin::DiskFileRemoval PiTestMachine::RemoveSystem(const admin::KnownSystem &sys
 admin::DiskFileRemoval PiTestMachine::RemoveBackup(std::string_view name) { return admin::RemoveBackupCopy(*m_pDisks, name); }
 
 admin::TestDiskMaking PiTestMachine::MakeDisk(const admin::KnownSystem &system) { return admin::MakeTestDisk(*m_pDisks, system, m_Scratch); }
+
+TestApiReply PiTestMachine::NameFirstSystem(const admin::KnownSystem *system) {
+  bool done = false;
+  if (system == nullptr) {
+    const card::Result removed = card::Remove(admin::kFirstSystemFile);
+    done = removed == card::Result::Ok || removed == card::Result::NotFound;
+  } else {
+    // The Imager writes the identifier on a line of its own, which the first start reads up to its end.
+    TextLine line;
+    line << system->identifier << '\n';
+    done = card::WriteReplaced(admin::kFirstSystemFile, line.View());
+  }
+  if (done) {
+    return {};
+  }
+  return {.status = kHttpUnavailable, .text = kFirstSystemNotWritten};
+}
 
 std::optional<std::string_view> PiTestMachine::ClaimCode() {
   const std::size_t length = m_ClaimCode(m_ShownCode);

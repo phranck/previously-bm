@@ -11,8 +11,10 @@
 #include "interface/admin-crypto/sha1.hpp"
 #include "interface/admin-disks/card_layout.hpp"
 #include "interface/admin-disks/disk_reasons.hpp"
-#include "interface/admin-fetch/archive_hosts.hpp"
 #include "interface/admin-fetch/web_address.hpp"
+
+#include "core/memory/heap_array.hpp"
+#include "core/memory/span_at.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -23,8 +25,6 @@ namespace prvsly::admin {
 namespace {
 
 constexpr std::string_view kStepSystem = "system";          ///< The one step of `kJobFetch`, as the Python helper names it.
-constexpr std::string_view kDoingFetching = "fetching";     ///< What the step does while the archive arrives, which the page says as `installer.doing.fetching`.
-constexpr std::string_view kDoingUnpacking = "unpacking";   ///< What it does while the disk is unpacked, `installer.doing.unpacking`.
 constexpr std::string_view kLogFetched = "fetched";         ///< What the log line says of an archive that was taken.
 constexpr std::string_view kLogNoFile = "no file";          ///< What the log line says ended the fetch where the archive's file did not open, so nothing was asked.
 constexpr std::string_view kLogStored = "on the card";      ///< What the log line says where every byte that arrived was written and the file closed.
@@ -168,6 +168,26 @@ bool HasDigest(crypto::Sha1 &digest, std::string_view expected) {
 
 }  // namespace
 
+SourcedArchive ArchiveAt(const SystemSource &source, const KnownSystem &system) {
+  SourcedArchive sourced{.address = std::string{fetch::kWebScheme} + "://" + std::string{source.host.name} + "/" + std::string{source.folder},
+                         .bytes = system.archive_bytes,
+                         .digest = system.digest};
+  switch (source.path) {
+    case SystemPath::kMirror:
+      sourced.address += fetch::PathSegment(system.identifier) + std::string{kArchiveSuffix};
+      sourced.bytes = system.mirror_bytes;
+      sourced.digest = system.mirror_digest;
+      break;
+    case SystemPath::kItemAndArchive:
+      sourced.address += fetch::PathSegment(system.item) + "/" + fetch::PathSegment(system.archive);
+      break;
+    case SystemPath::kArchive:
+      sourced.address += fetch::PathSegment(system.archive);
+      break;
+  }
+  return sourced;
+}
+
 void SystemFetch::Log(std::string_view line) const {
   if (m_Fetching.log != nullptr) {
     m_Fetching.log->Write(line);
@@ -214,9 +234,8 @@ void SystemFetch::Start(const KnownSystem *system, std::int64_t started_at, doub
     Fail(JobFailure::OfSystem(kReasonCannotFetch), now);
     return;
   }
-  m_Address = std::string{kSystemArchiveAddress} + fetch::PathSegment(system->item) + "/" + fetch::PathSegment(system->archive);
-  m_Record.doing = kDoingFetching;
-  m_Record.part_of = system->archive_bytes;
+  m_Record.doing = kFetchDoingFetching;
+  m_Record.part_of = ArchiveAt(kSystemSources.front(), *system).bytes;
   m_Phase = Phase::kFetching;
   if (m_Fetching.runner == nullptr || !m_Fetching.runner->Begin(*this)) {
     Work();
@@ -230,6 +249,24 @@ void SystemFetch::Work() {
   const KnownSystem &system = *m_Record.system;
   fetch::Transport &transport = m_Fetching.transport != nullptr ? *m_Fetching.transport : m_NoTransport;
   JobFailure failure = JobFailure::OfSystem(kReasonCannotFetch);
+  for (const SystemSource &source : kSystemSources) {
+    const SourceEnd ended = FetchFrom(source, system, transport);
+    const std::string_view reason = ReasonOf(ended);
+    failure = reason.empty() ? JobFailure{} : JobFailure::OfSystem(reason);
+    if (ended == SourceEnd::kTaken || ended == SourceEnd::kCardFailed) {
+      break;
+    }
+  }
+  m_Fetched = failure;
+  m_Phase = Phase::kFetched;
+}
+
+SystemFetch::SourceEnd SystemFetch::FetchFrom(const SystemSource &source, const KnownSystem &system, fetch::Transport &transport) {
+  const SourcedArchive sourced = ArchiveAt(source, system);
+  m_nArchiveBytes = sourced.bytes;
+  m_Record.part_done = 0;
+  m_Record.part_of = sourced.bytes;
+  SourceEnd end = SourceEnd::kCardFailed;
   fetch::FetchResult result{};
   std::string_view ended = kLogNoFile;
   bool stored = false;
@@ -237,10 +274,10 @@ void SystemFetch::Work() {
     m_Record.changed = true;
     crypto::Sha1 digest;
     ArchiveSink sink(*m_pStore, digest, m_Record, m_Piece);
-    const fetch::FetchRequest request{.address = m_Address,
-                                      .hosts = fetch::kArchiveHosts,
+    const fetch::FetchRequest request{.address = sourced.address,
+                                      .hosts = std::span<const fetch::AllowedHost>{&source.host, 1},
                                       .accept = {},
-                                      .most_bytes = system.archive_bytes,
+                                      .most_bytes = sourced.bytes,
                                       .silence_seconds = kSystemFetchSilenceSeconds};
     result = fetch::Fetch(transport, request, sink);
     const bool flushed = sink.Flush();
@@ -248,35 +285,106 @@ void SystemFetch::Work() {
     const bool whole = result.outcome == fetch::FetchOutcome::kDone;
     ended = fetch::OutcomeName(result.outcome);
     stored = flushed && closed;
-    if (result.outcome == fetch::FetchOutcome::kTooLong || (whole && (result.bytes != system.archive_bytes || !HasDigest(digest, system.digest)))) {
-      failure = JobFailure::OfSystem(kReasonNotWhatWasExpected);
-    } else if (whole && stored) {
-      failure = JobFailure{};
+    if (!stored) {
+      end = SourceEnd::kCardFailed;
+    } else if (result.outcome == fetch::FetchOutcome::kTooLong || (whole && (result.bytes != sourced.bytes || !HasDigest(digest, sourced.digest)))) {
+      end = SourceEnd::kNotExpected;
+    } else {
+      end = whole ? SourceEnd::kTaken : SourceEnd::kNotWhole;
+    }
+  }
+  const std::string_view reason = ReasonOf(end);
+  TextLine line;
+  line << "System fetch of " << system.identifier << " from " << source.host.name << ": status " << result.status << ", " << ended << " after " << result.bytes << " of " << sourced.bytes
+       << " bytes, " << (stored ? kLogStored : kLogNotStored) << ", " << (reason.empty() ? kLogFetched : reason);
+  Log(line.View());
+  return end;
+}
+
+std::string_view SystemFetch::ReasonOf(SourceEnd end) {
+  switch (end) {
+    case SourceEnd::kTaken:
+      return {};
+    case SourceEnd::kNotExpected:
+      return kReasonNotWhatWasExpected;
+    case SourceEnd::kNotWhole:
+    case SourceEnd::kCardFailed:
+      return kReasonCannotFetch;
+  }
+  return kReasonCannotFetch;
+}
+
+bool SystemFetch::RomsOnCard() {
+  if (!m_pStore->List(kRomsPath, m_Roms)) {
+    return false;
+  }
+  const std::span<const std::string_view> names = m_Roms.Names();
+  const std::span<const bool> folders = m_Roms.Folders();
+  for (std::size_t row = 0; row < names.size(); ++row) {
+    if (!At(folders, row) && next::IsRomName(At(names, row))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool SystemFetch::WriteRom(std::string_view name, std::span<const std::uint8_t> bytes) {
+  const std::optional<TextLine> path = PathIn(kRomsPath, name);
+  const std::optional<TextLine> writing = path ? UnfinishedPath(path->View()) : std::nullopt;
+  if (!writing) {
+    return false;
+  }
+  const bool written = m_pStore->OpenTarget(writing->View()) && m_pStore->WriteTarget(AsChars(bytes));
+  const bool closed = m_pStore->CloseCopy();
+  if (written && closed && m_pStore->Replace(writing->View(), path->View())) {
+    return true;
+  }
+  m_pStore->Remove(writing->View());
+  return false;
+}
+
+void SystemFetch::CopyRoms(ArchiveSource &archive) {
+  if (RomsOnCard()) {
+    return;
+  }
+  const ArchiveRoms roms = FindRoms(archive);
+  if (roms.reason == ArchiveReason::kFound && roms.count == 0) {
+    return;
+  }
+  HeapArray<std::uint8_t> block;
+  std::size_t copied = 0;
+  if (roms.reason == ArchiveReason::kFound && UnpackRoms(archive, roms, block) == ArchiveReason::kFound && m_pStore->MakeFolder(kRomsPath)) {
+    for (const RomInArchive &rom : std::span{roms.roms}.first(roms.count)) {
+      const std::span<const std::uint8_t> bytes = block.Span().subspan(static_cast<std::size_t>(rom.skip_bytes), static_cast<std::size_t>(rom.bytes));
+      if (WriteRom(rom.name, bytes)) {
+        ++copied;
+      }
     }
   }
   TextLine line;
-  line << "System fetch of " << system.identifier << " from archive.org: status " << result.status << ", " << ended << " after " << result.bytes << " of " << system.archive_bytes
-       << " bytes, " << (stored ? kLogStored : kLogNotStored) << ", " << (failure.reason.empty() ? kLogFetched : failure.reason);
+  line << "System fetch of " << m_Record.system->identifier << ": " << copied << " of " << roms.count << " ROMs copied to " << kRomsPath;
   Log(line.View());
-  m_Fetched = failure;
-  m_Phase = Phase::kFetched;
 }
 
 JobFailure SystemFetch::BeginUnpacking() {
-  const KnownSystem &system = *m_Record.system;
-  StoredArchive archive(*m_pStore, m_Archive.View(), system.archive_bytes);
+  StoredArchive archive(*m_pStore, m_Archive.View(), m_nArchiveBytes);
   const ArchiveDisk found = FindDisk(archive, m_Fetching.smallest_disk_bytes);
   if (found.reason == ArchiveReason::kNoDisk || found.reason == ArchiveReason::kSeveralDisks) {
     return JobFailure::OfSystem(kReasonNoDiskInTheArchive);
   }
-  if (found.reason != ArchiveReason::kFound || !m_Unpacker.Begin(found.disk) || !m_pStore->OpenSource(m_Archive.View()) || !m_pStore->OpenTarget(m_Writing.View())) {
+  if (found.reason != ArchiveReason::kFound) {
+    return JobFailure::OfSystem(kReasonCannotUnpack);
+  }
+  // The ROMs are written before the disk's files are opened, as the store copies between one source and one target.
+  CopyRoms(archive);
+  if (!m_Unpacker.Begin(found.disk) || !m_pStore->OpenSource(m_Archive.View()) || !m_pStore->OpenTarget(m_Writing.View())) {
     return JobFailure::OfSystem(kReasonCannotUnpack);
   }
   m_Found = found.disk;
   m_nRead = 0;
   m_nPieceStart = 0;
   m_nPieceEnd = 0;
-  m_Record.doing = kDoingUnpacking;
+  m_Record.doing = kFetchDoingUnpacking;
   m_Record.part_done = 0;
   m_Record.part_of = m_Found.disk_bytes;
   return JobFailure{};

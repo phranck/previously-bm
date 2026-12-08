@@ -901,6 +901,18 @@ byId("set-admin-password").addEventListener("click", () => ask.ask({
   name: "Set Admin Password", text: ["The new password replaces the current admin password.", "Every browser has to sign in again."],
   confirm: "Set Password", cancel: "Cancel", dangerous: true, icon: "Workspace" }));
 
+/* A progress bar in the look of NeXTSTEP's: a sunken well, white, filled
+   dark gray from the left for the share done (#778). */
+function bar(share) {
+  const well = document.createElement("div");
+  well.className = "sunken";
+  well.style.cssText = "height: 14px; margin: 4px 0 2px; background: #fff; position: relative;";
+  const fill = document.createElement("div");
+  fill.style.cssText = `position: absolute; inset: 0 auto 0 0; width: ${share}%; background: #555;`;
+  well.append(fill);
+  return well;
+}
+
 /* What the front end says when the NeXT stops, in the panel the menu asks its
    questions in: the button Return presses at the right, the other beside it. */
 const MESSAGES = {
@@ -912,6 +924,15 @@ const MESSAGES = {
   "no-start-disk": { name: "No Start Disk", text: ["The NeXT starts from SCSI Disk, and no SCSI drive holds a disk.", "Insert a disk or choose another start device."], confirm: "Previously Menu...", cancel: "Start NeXT", icon: "Workspace" },
   "no-start-optical-disk": { name: "No Start Disk", text: ["The NeXT starts from Optical Disk, and no optical drive holds a disk.", "Insert a disk or choose another start device."], confirm: "Previously Menu...", cancel: "Start NeXT", icon: "Workspace" },
   "no-start-floppy-disk": { name: "No Start Disk", text: ["The NeXT starts from Floppy Disk, and no floppy drive holds a disk.", "Insert a disk or choose another start device."], confirm: "Previously Menu...", cancel: "Start NeXT", icon: "Workspace" },
+  /* The first start of a card Raspberry Pi Imager wrote, which fetches its
+     system before the NeXT starts (#778): the network, the fetch and the
+     unpacking with their bar, no network, and a fetch that failed. */
+  "fs-waiting": { name: "First Start", text: ["Previously fetches NeXTSTEP 3.3 and starts it.", "Waiting for the network."], confirm: "Previously Menu...", cancel: "Power Off Previously", icon: "Workspace" },
+  "fs-fetching": { name: "First Start", text: ["Fetching NeXTSTEP 3.3: 23 %, 14 of 61 MB.", bar(23), "The NeXT starts from it once its disk is on the card."], confirm: "Previously Menu...", cancel: "Power Off Previously", icon: "Workspace" },
+  "fs-unpacking": { name: "First Start", text: ["Unpacking the disk of NeXTSTEP 3.3: 41 %, 825 of 2013 MB.", bar(41), "The NeXT starts from it once its disk is on the card."], confirm: "Previously Menu...", cancel: "Power Off Previously", icon: "Workspace" },
+  "fs-no-network": { name: "No Network", text: ["Previously fetches NeXTSTEP 3.3 on its first start, and the Pi has no network: no Ethernet cable is plugged in, and the card holds no Wi-Fi settings.", "Plug in a cable, or choose a Wi-Fi network in the Network panel."], confirm: "Previously Menu...", cancel: "Power Off Previously", icon: "Workspace" },
+  "fs-no-wifi": { name: "No Network", text: ["The Pi has not joined the Wi-Fi network \"MyNet\" within a minute.", "Check its name and password in the Network panel, or plug in a cable."], confirm: "Previously Menu...", cancel: "Power Off Previously", icon: "Workspace" },
+  "fs-failed": { name: "First Start Failed", text: ["NeXTSTEP 3.3 could not be fetched: no source answered.", "Try again, or power off and try another time."], confirm: "Try Again", cancel: "Power Off Previously", icon: "Workspace" },
 };
 
 /* Gives the keyboard to a panel's first control, and takes it from the panel

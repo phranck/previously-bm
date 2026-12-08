@@ -55,6 +55,15 @@ inline constexpr std::size_t kFolderNameBytes = 4096;
 }
 
 /**
+ * @brief Whether a file's name is a ROM's: `.bin` or `.rom`, in any case.
+ *        The emulator's ROM search looks at no other file, and the first
+ *        start copies ROMs only into a `kRomsFolder` without one.
+ * @param name The name.
+ * @return `true` if it is, `false` if not.
+ */
+[[nodiscard]] bool IsRomName(std::string_view name);
+
+/**
  * @brief A folder's rows: the folders and disk images it holds, or the ROMs,
  *        each with what stands beside it in a list.
  *

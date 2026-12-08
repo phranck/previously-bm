@@ -50,6 +50,7 @@
 #include "interface/admin-disks/card_layout.hpp"
 #include "interface/admin-disks/copy_job.hpp"
 #include "interface/admin-disks/disk_store.hpp"
+#include "interface/admin-disks/first_start.hpp"
 #include "interface/admin-disks/job_record.hpp"
 #include "interface/admin-disks/known_systems.hpp"
 #include "interface/admin-disks/system_fetcher.hpp"
@@ -69,7 +70,7 @@
 namespace prvsly::admin {
 
 /** @brief The set of routes about the disks, the folders of the tree of files about the card, and whether a system's disk is on it. */
-class DiskRoutes final : public Routes, public FolderPart, public InstalledSystems {
+class DiskRoutes final : public Routes, public FolderPart, public InstalledSystems, public FetchStarter {
 public:
   /**
    * @brief The routes over a machine.
@@ -126,6 +127,20 @@ public:
    * @return Its identifier, from `kKnownSystems`; none if no drive holds a disk, or the disk is no known system's by either.
    */
   [[nodiscard]] std::optional<std::string_view> BootedSystem() override;
+
+  /**
+   * @brief Starts the fetch of the system a card's first start names (`FirstStart`), as `POST /api/setup` does.
+   * @param system The system.
+   * @param now The time in seconds on the server's clock.
+   * @return `true` once the fetch started, or ended at once; `false` without a `SystemFetcher` and while a job runs.
+   */
+  [[nodiscard]] bool StartFetch(const KnownSystem &system, double now) override;
+
+  /**
+   * @brief The record of the fetch under way, or of the last one.
+   * @return It; `nullptr` without a `SystemFetcher` and before the first fetch.
+   */
+  [[nodiscard]] const JobRecord *FetchRecord() const override { return m_pFetcher != nullptr ? m_pFetcher->Record() : nullptr; }
 
 private:
   /** @brief What an outcome says: its reason and the values it names. */

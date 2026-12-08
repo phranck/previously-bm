@@ -363,6 +363,24 @@ void WaitToRestart(enum prvsly_stop stop);
 void AskForStartDisk();
 
 /**
+ * @brief Waits for the first start of a card Raspberry Pi Imager wrote to
+ *        put its system's disk on the card, and sets the machine for it.
+ *
+ * The run calls it once its settings are loaded and before Previous checks
+ * the ROM, which such a card holds only once the fetch has put it there. On a
+ * card without a first start (`prvsly_first_start_read()` in
+ * `host/first_start.h`) it does nothing. Otherwise the front end's own panel
+ * shows how far the fetch is (`prvsly_front_first_start()` in
+ * `front_calls.h`), or, without the memory for its picture, the wait goes on
+ * unseen. A request to switch off or restart the Pi is taken up meanwhile.
+ * Once the disk is on the card the machine becomes the NeXTstation that
+ * starts from it (`SetFirstStartMachine()` in `next_settings.hpp`), which the
+ * run then saves, and the log hears `"the first start set the NeXT to start
+ * from "` and the disk.
+ */
+void RunFirstStart();
+
+/**
  * @brief Whether the NeXT's screen shows NeXTSTEP's Power panel: the title
  *        `tests/pi/screens.json`'s `power_panel` names, anywhere on it
  *        (`prvsly_screen_parts.hpp`, made by `scripts/build/screen_parts.py`).

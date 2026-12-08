@@ -13,12 +13,13 @@ import unittest
 
 import card_image
 import imager_manifest
+import known_systems
 import release
 import version
 
 # A kernel's content in the tests, by its name.
 KERNELS = {"previously-pi4.img": b"kernel for the Pi 4\n", "previously-pi5.img": b"kernel for the Pi 5\n"}
-# The unpacked card image in the tests.
+# The unpacked card image of every system in the tests.
 UNPACKED_IMAGE = b"card image\n"
 # Raspberry Pi's list of boards in the tests: the two the image starts on.
 OFFICIAL = {"imager": {"devices": [{"name": "Raspberry Pi 5", "tags": ["pi5-64bit"]},
@@ -48,12 +49,13 @@ class ReleaseFolder(unittest.TestCase):
         self.scratch.cleanup()
 
     def write_image(self):
-        """Writes the card image of UNPACKED_IMAGE and the manifest that lists it to the folder."""
-        image = os.path.join(self.folder, card_image.IMAGE_NAME)
-        with lzma.open(image, "wb", format=lzma.FORMAT_XZ) as file:
-            file.write(UNPACKED_IMAGE)
+        """Writes a card image of UNPACKED_IMAGE for every system and the manifest that lists them to the folder."""
+        for system, _ in known_systems.systems():
+            with lzma.open(os.path.join(self.folder, card_image.image_name(system)), "wb",
+                           format=lzma.FORMAT_XZ) as file:
+                file.write(UNPACKED_IMAGE)
         self.write(imager_manifest.MANIFEST_NAME,
-                   imager_manifest.text(imager_manifest.listing(image, OFFICIAL, DATE)).encode())
+                   imager_manifest.text(imager_manifest.listing(self.folder, OFFICIAL, DATE)).encode())
 
     def write(self, name, content):
         """Writes the bytes CONTENT to NAME in the folder and gives its path."""
@@ -68,9 +70,12 @@ class TagTest(unittest.TestCase):
         self.assertEqual(release.tag(), "v" + version.RELEASE)
         self.assertRegex(release.tag(), r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 
-    def test_a_release_carries_both_kernels_their_sums_and_the_card_image(self):
+    def test_a_release_carries_both_kernels_their_sums_and_a_card_image_per_system(self):
         self.assertEqual(release.ASSET_NAMES,
-                         ["SHA256SUMS", "SHA256SUMS.sig", "previously-bm.img.xz", "previously-bm.rpi-imager-manifest",
+                         ["SHA256SUMS", "SHA256SUMS.sig", "previously-bm-nextstep-2.2.img.xz",
+                          "previously-bm-nextstep-3.0.img.xz", "previously-bm-nextstep-3.2.img.xz",
+                          "previously-bm-nextstep-3.3.img.xz", "previously-bm-openstep-4.0.img.xz",
+                          "previously-bm-openstep-4.2.img.xz", "previously-bm.rpi-imager-manifest",
                           "previously-pi4.img", "previously-pi5.img"])
 
 
@@ -153,7 +158,8 @@ class SignatureTest(ReleaseFolder):
         self.assertFalse(release.verifies(self.sums, self.signature, other))
 
     def test_a_manifest_that_does_not_name_the_image_is_found(self):
-        with lzma.open(os.path.join(self.folder, card_image.IMAGE_NAME), "wb", format=lzma.FORMAT_XZ) as file:
+        with lzma.open(os.path.join(self.folder, card_image.image_name("nextstep-3.3")), "wb",
+                       format=lzma.FORMAT_XZ) as file:
             file.write(b"another card image\n")
         problems = release.folder_problems(self.folder, self.public_der)
         self.assertTrue(problems)

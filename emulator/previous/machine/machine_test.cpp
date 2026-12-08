@@ -79,9 +79,6 @@ void TestRoms() {
             prvsly::RomMachines(RomKind::kDimension) == "NeXTdimension" && !starts(RomKind::kDimension, "NeXTcube"),
         name, "the NeXTdimension's 128K ROM is its own kind, in any letter case, and starts no CPU board");
   Check(!KindOfRom("Rev_3.3_v74.BIN", kLargeRom + 1).has_value(), name, "another size is no ROM");
-  Check(prvsly::IsRomName("Rev_3.3_v74.BIN") && prvsly::IsRomName("x.Rom") && !prvsly::IsRomName("bin") &&
-            !prvsly::IsRomName("rom.txt"),
-        name, ".bin or .rom, in any case");
   Check(prvsly::LaterRomName("/roms/Rev_1.2_v.bin", "/roms/rev_1.0_v.BIN") &&
             !prvsly::LaterRomName("/roms/Rev_1.0.bin", "/roms/rev_1.2.bin"),
         name, "the later name, in any case, is the newer ROM");

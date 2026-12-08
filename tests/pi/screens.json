@@ -35,6 +35,11 @@
     "region": [502, 82, 771, 98],
     "sha1": "40ce8e5892807ec2e29133a133f6965a075fa930"
   },
+  "welcome_panel": {
+    "about": "The line Welcome Bienvenue Willkommen Bienvenido Benvenuto Välkommen at the top of the panel in which NeXTSTEP 3.3 and OPENSTEP 4.2 ask for a language and a keyboard, which they show in place of the Workspace when the disk a card's first start fetched starts (the first-start check in checks.py). Measured on December 8, 2026 on a Raspberry Pi 500 (next500), on a monochrome NeXTstation, as the first start sets one up.",
+    "region": [292, 226, 825, 247],
+    "sha1": "4c7868ff84be9484a98dac641324a4e03177df75"
+  },
   "admin_password_changed": {
     "about": "The same note once the admin has set the new password: Password changed. Measured on November 20, 2026 on a Raspberry Pi 4 (next4).",
     "region": [502, 82, 771, 98],

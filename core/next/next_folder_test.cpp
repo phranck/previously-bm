@@ -5,7 +5,8 @@
 // (core/next/next_folder.hpp): its rows added and found, the folders first
 // and each group in the alphabet's order in any case, what stands beside a
 // row kept with it, that a row past the most rows or the names' room is left
-// out and the folder then says it is not complete, and a path's file name.
+// out and the folder then says it is not complete, a path's file name, and
+// which names are a ROM's.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -84,6 +85,12 @@ void TestFileName() {
         kName, "a path's file name is what follows its last separator, the whole of one without");
 }
 
+void TestRomName() {
+  Check(next::IsRomName("Rev_3.3_v74.BIN") && next::IsRomName("x.Rom") && !next::IsRomName("bin") && !next::IsRomName("rom.txt") &&
+            !next::IsRomName("README.txt"),
+        kName, "a ROM's name ends in .bin or .rom, in any case");
+}
+
 }  // namespace
 
 int main() {
@@ -92,5 +99,6 @@ int main() {
   TestSameInAnyCase();
   TestFull();
   TestFileName();
+  TestRomName();
   return prvsly::test::Finish();
 }

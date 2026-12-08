@@ -8673,6 +8673,526 @@
      "text": "Previously Menu..."
     }
    ]
+  },
+  "fs-waiting": {
+   "frame": [
+    185,
+    60,
+    430,
+    214
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      72.594,
+      15.984
+     ],
+     "text": "First Start"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      113
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "Previously fetches NeXTSTEP 3.3 and starts it."
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      199,
+      400,
+      16
+     ],
+     "text": "Waiting for the network."
+    },
+    {
+     "kind": "button",
+     "box": [
+      300.781,
+      234,
+      140.875,
+      25
+     ],
+     "key": "",
+     "text": "Power Off Previously"
+    },
+    {
+     "kind": "button",
+     "box": [
+      449.656,
+      234,
+      150.344,
+      25
+     ],
+     "key": "",
+     "text": "Previously Menu..."
+    }
+   ]
+  },
+  "fs-fetching": {
+   "frame": [
+    185,
+    60,
+    430,
+    230
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      72.594,
+      15.984
+     ],
+     "text": "First Start"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      129
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "Fetching NeXTSTEP 3.3: 23 %, 14 of 61 MB."
+    },
+    {
+     "kind": "bar",
+     "box": [
+      200,
+      199,
+      400,
+      14
+     ],
+     "fill": [
+      85,
+      85,
+      85
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      215,
+      400,
+      16
+     ],
+     "text": "The NeXT starts from it once its disk is on the card."
+    },
+    {
+     "kind": "button",
+     "box": [
+      300.781,
+      250,
+      140.875,
+      25
+     ],
+     "key": "",
+     "text": "Power Off Previously"
+    },
+    {
+     "kind": "button",
+     "box": [
+      449.656,
+      250,
+      150.344,
+      25
+     ],
+     "key": "",
+     "text": "Previously Menu..."
+    }
+   ]
+  },
+  "fs-unpacking": {
+   "frame": [
+    185,
+    60,
+    430,
+    230
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      72.594,
+      15.984
+     ],
+     "text": "First Start"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      129
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "Unpacking the disk of NeXTSTEP 3.3: 41 %, 825 of 2013 MB."
+    },
+    {
+     "kind": "bar",
+     "box": [
+      200,
+      199,
+      400,
+      14
+     ],
+     "fill": [
+      85,
+      85,
+      85
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      215,
+      400,
+      16
+     ],
+     "text": "The NeXT starts from it once its disk is on the card."
+    },
+    {
+     "kind": "button",
+     "box": [
+      300.781,
+      250,
+      140.875,
+      25
+     ],
+     "key": "",
+     "text": "Power Off Previously"
+    },
+    {
+     "kind": "button",
+     "box": [
+      449.656,
+      250,
+      150.344,
+      25
+     ],
+     "key": "",
+     "text": "Previously Menu..."
+    }
+   ]
+  },
+  "fs-no-network": {
+   "frame": [
+    185,
+    60,
+    430,
+    246
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      85.094,
+      15.984
+     ],
+     "text": "No Network"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      145
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      48
+     ],
+     "text": "Previously fetches NeXTSTEP 3.3 on its first start, and the Pi has no network: no Ethernet cable is plugged in, and the card holds no Wi-Fi settings."
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      231,
+      400,
+      16
+     ],
+     "text": "Plug in a cable, or choose a Wi-Fi network in the Network panel."
+    },
+    {
+     "kind": "button",
+     "box": [
+      300.781,
+      266,
+      140.875,
+      25
+     ],
+     "key": "",
+     "text": "Power Off Previously"
+    },
+    {
+     "kind": "button",
+     "box": [
+      449.656,
+      266,
+      150.344,
+      25
+     ],
+     "key": "",
+     "text": "Previously Menu..."
+    }
+   ]
+  },
+  "fs-no-wifi": {
+   "frame": [
+    185,
+    60,
+    430,
+    214
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      85.094,
+      15.984
+     ],
+     "text": "No Network"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      113
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "The Pi has not joined the Wi-Fi network \"MyNet\" within a minute."
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      199,
+      400,
+      16
+     ],
+     "text": "Check its name and password in the Network panel, or plug in a cable."
+    },
+    {
+     "kind": "button",
+     "box": [
+      300.781,
+      234,
+      140.875,
+      25
+     ],
+     "key": "",
+     "text": "Power Off Previously"
+    },
+    {
+     "kind": "button",
+     "box": [
+      449.656,
+      234,
+      150.344,
+      25
+     ],
+     "key": "",
+     "text": "Previously Menu..."
+    }
+   ]
+  },
+  "fs-failed": {
+   "frame": [
+    185,
+    60,
+    430,
+    214
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      120.75,
+      15.984
+     ],
+     "text": "First Start Failed"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      113
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "NeXTSTEP 3.3 could not be fetched: no source answered."
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      199,
+      400,
+      16
+     ],
+     "text": "Try again, or power off and try another time."
+    },
+    {
+     "kind": "button",
+     "box": [
+      348.734,
+      234,
+      140.875,
+      25
+     ],
+     "key": "",
+     "text": "Power Off Previously"
+    },
+    {
+     "kind": "button",
+     "box": [
+      497.609,
+      234,
+      102.391,
+      25
+     ],
+     "key": "",
+     "text": "Try Again"
+    }
+   ]
   }
  },
  "notifications": {

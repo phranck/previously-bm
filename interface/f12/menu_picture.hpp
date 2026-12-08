@@ -212,8 +212,11 @@ void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const Men
  *        `menu_message.hpp`).
  * @param acting_focused Whether the keyboard is at the acting button rather
  *        than the safe one.
+ * @param share How far a progress bar the layout has is filled, from `0` to
+ *        `1` (`Message::share`); none draws its well empty.
  */
-void DrawMessagePicture(nextstep::Canvas &canvas, const PanelLayout &layout, const Question &message, bool acting_focused);
+void DrawMessagePicture(nextstep::Canvas &canvas, const PanelLayout &layout, const Question &message, bool acting_focused,
+                        std::optional<double> share);
 
 }  // namespace prvsly::f12
 

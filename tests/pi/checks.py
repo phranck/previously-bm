@@ -1345,6 +1345,9 @@ FIRST_START_DONE_LINE = "First start of %s: phase 4"
 FIRST_START_MACHINE_LINE = "the first start set the NeXT to start from "
 # The file a screen of the first start is kept in, in the check's folder, with the system's identifier in place of %s.
 FIRST_START_SCREEN_FORMAT = "first-start-%s.ppm"
+# The file the NeXT's screen is kept in where it did not show its Workspace after the first start, in the check's
+# folder, with the system's identifier in place of %s.
+FIRST_START_NEXT_SCREEN_FORMAT = "first-start-%s-next.ppm"
 # The start and the end of the line the Pi logs where it leaves a file it was asked to remove, because the file is open
 # (card::Remove() in boards/raspberry-pi/storage/card.cpp), the file's path between them.
 OPEN_FILE_KEPT_START = "Not removing "
@@ -6461,6 +6464,16 @@ def first_system_named(host, identifier):
     testloop.request(host, FIRST_SYSTEM_ROUTE + query, b"", "POST", repeatable=True)
 
 
+def screen_kept(host, path):
+    """Writes HOST's screen (testloop.screenshot()) to PATH for whoever reads the check's line, and notes where the Pi
+    gives none, as the check goes on without it."""
+    try:
+        with open(path, "wb") as file:
+            file.write(testloop.screenshot(host))
+    except testloop.TestLoopError as failure:
+        note("no screen kept in %s: %s" % (path, failure))
+
+
 def first_started(host, who, system, commit, folder):
     """Starts HOST for WHO as a card's first start that fetches SYSTEM, an entry of an answer of SETUP_ROUTE, and returns
     a clause that names how it went.
@@ -6468,7 +6481,7 @@ def first_started(host, who, system, commit, folder):
     The system is named (first_system_named()), NeXTSTEP shut down from its Power panel (power_off()) and the Pi restarted
     into COMMIT (testloop.restart()). Previous then has to wait in the first start's dialog (first_start_shown()), whose
     screen is kept in FOLDER where the Pi gives one (FIRST_START_SCREEN_FORMAT); the fetch has to end ok (wait_for_fetch()), the NeXT has to
-    show its Workspace, the setup has to say it boots the system's disk, and the log since the start has to hold the line
+    show its Workspace, and where it does not, its screen is kept as well (FIRST_START_NEXT_SCREEN_FORMAT); the setup has to say it boots the system's disk, and the log since the start has to hold the line
     of the disk put on the card (FIRST_START_DONE_LINE) and of the machine set for it (FIRST_START_MACHINE_LINE). Raises
     CheckFailed where one of these does not hold."""
     identifier = system[IDENTIFIER_MEMBER]
@@ -6480,18 +6493,18 @@ def first_started(host, who, system, commit, folder):
     testloop.restart(host, commit)
     wait_on_state_stream(host, who, first_start_shown, FIRST_START_SHOWN_SECONDS,
                          "Previous did not wait in the first start's dialog")
-    try:
-        with open(os.path.join(folder, FIRST_START_SCREEN_FORMAT % identifier), "wb") as file:
-            file.write(testloop.screenshot(host))
-    except testloop.TestLoopError as failure:
-        # The screen is kept for whoever reads the line; the first start goes on without it.
-        note("no screen of the first start of %s: %s" % (identifier, failure))
+    screen_kept(host, os.path.join(folder, FIRST_START_SCREEN_FORMAT % identifier))
     record, fetch_seconds = wait_for_fetch(host, who, system)
     if record.get(OK_MEMBER) is not True:
         raise CheckFailed("the first start's fetch of %s ended after %d s with %s"
                           % (identifier, fetch_seconds, record.get(FAILED_MEMBER)))
     started = time.monotonic()
-    wait_for_workspace(host, who)
+    try:
+        wait_for_workspace(host, who)
+    except CheckFailed:
+        # What the NeXT shows in place of its Workspace is kept before the restore restarts the Pi.
+        screen_kept(host, os.path.join(folder, FIRST_START_NEXT_SCREEN_FORMAT % identifier))
+        raise
     workspace_seconds = time.monotonic() - started
     if not system_in(setup_state(host), identifier)[BOOTING_MEMBER]:
         raise CheckFailed("the NeXT showed a Workspace after the first start, but the setup says it does not boot %s"

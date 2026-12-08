@@ -34,8 +34,8 @@ namespace prvsly::fetch {
 /// The most redirects one fetch follows: `5`. One more ends it as `FetchOutcome::kRedirectLoop`.
 inline constexpr int kRedirectsMax = 5;
 
-/// The bytes `Fetch()` receives at once: `4096`.
-inline constexpr std::size_t kReceiveBytes = 4096;
+/// The bytes `Fetch()` receives at once: `16384`, the most plaintext one TLS record carries (RFC 8446 section 5.1), so a record arrives in one `Transport::Receive()`, as mbed TLS hands over at most one record per read.
+inline constexpr std::size_t kReceiveBytes = 16384;
 
 /** @brief What carries a fetch's bytes: the board's DNS and TLS. */
 class Transport {

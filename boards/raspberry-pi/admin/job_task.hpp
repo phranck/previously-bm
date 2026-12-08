@@ -31,7 +31,7 @@ namespace prvsly {
 /// How long the task sleeps between two looks for a job while it has none: `10` ms, so a job begins within that of its request. The admin's task steps every `kAdminStepMilliseconds`, `5`, and the scheduler gives each task a turn about every 16 ms anyway, so a shorter look would only spend task switches.
 inline constexpr unsigned kJobTaskPollMilliseconds = 10;
 
-/// The task's stack: `kAdminTaskStackBytes`, 64 KiB, as the admin's own task has. A job keeps its pictures of the screen on the heap (`admin::Kiosk`), and mbed TLS its session, so the stack holds the calls and a fetch's `fetch::kReceiveBytes`, 4 KiB, of received bytes.
+/// The task's stack: `kAdminTaskStackBytes`, 64 KiB, as the admin's own task has. A job keeps its pictures of the screen on the heap (`admin::Kiosk`), and mbed TLS its session, so the stack holds the calls and a fetch's `fetch::kReceiveBytes`, 16 KiB, of received bytes, which it takes only once the TLS handshake has returned.
 inline constexpr unsigned kJobTaskStackBytes = kAdminTaskStackBytes;
 
 /// The name of the task the stops, restarts and switchings off run in, in Circle's list of tasks: `"admin-jobs"`.

@@ -21,6 +21,7 @@
 #include "boards/raspberry-pi/network/link.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
 #include "boards/raspberry-pi/storage/card_devices.hpp"
+#include "boards/raspberry-pi/storage/card_growth.hpp"
 #include "core/cooling/fan_policy.hpp"
 #include "core/cooling/fan_settings.hpp"
 #include "core/settings/settings.h"
@@ -119,6 +120,8 @@ constexpr std::string_view kUsbDriveStep = "the USB drive";
 /// What it names after a start from USB when a storage opens without a
 /// file system FatFs mounts: `"the USB drive's file system"`.
 constexpr std::string_view kUsbDriveFileSystemStep = "the USB drive's file system";
+/// The sectors of one MiB, in which the log gives the card's partition: `2048`.
+constexpr std::uint64_t kSectorsPerMib = 1048576 / kCardSectorBytes;
 /// The logger's text is copied to a new log file in pieces of this size:
 /// `512` bytes, a buffer on the stack, until the logger has none left.
 constexpr std::size_t kLogCopyBytes = 512;
@@ -377,6 +380,7 @@ Kernel::CardOpening Kernel::OpenCard(std::span<const card::Device> devices) {
     if (!OpenStorage(device)) {
       continue;
     }
+    GrowPartition(device);
     if (card::Mount(m_FileSystem, device) == card::Result::Ok) {
       LogLine(kKernelLogSource, LogNotice) << "Card on the " << StorageName(device);
       return CardOpening::Mounted;
@@ -385,6 +389,27 @@ Kernel::CardOpening Kernel::OpenCard(std::span<const card::Device> devices) {
     opening = CardOpening::NoFileSystem;
   }
   return opening;
+}
+
+void Kernel::GrowPartition(card::Device device) {
+  if (!card::GrowsPartition(device) || !m_Emmc.has_value()) {
+    return;
+  }
+  const CardGrowthReport report = card::GrowPartition(m_Emmc.value());
+  switch (report.growth) {
+  case CardGrowth::Grown:
+    LogLine(kKernelLogSource, LogNotice) << "Card partition on the " << StorageName(device) << " grown from "
+                                         << report.sectors_before / kSectorsPerMib << " MiB to "
+                                         << report.sectors_after / kSectorsPerMib << " MiB";
+    break;
+  case CardGrowth::Failed:
+    LogLine(kKernelLogSource, LogWarning) << "Card partition on the " << StorageName(device)
+                                          << " not grown: a sector could not be read or written";
+    break;
+  case CardGrowth::Whole:
+  case CardGrowth::NotGrowable:
+    break;
+  }
 }
 
 bool Kernel::StartCard() {

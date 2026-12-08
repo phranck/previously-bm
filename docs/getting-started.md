@@ -18,7 +18,7 @@ Previously comes as a card image that [Raspberry Pi Imager](https://www.raspberr
 4. Put your ROM images into `roms`.
 5. Put your disk images on the card. They can go into any folder, and `disks` is the one meant for them.
 
-The card holds one FAT32 partition of 3.5 GB, whatever the size of the card, so a card of 4 GB is enough. Previously itself takes a few MB of it, and the rest is room for disk images.
+The card holds one FAT32 partition. The Imager writes it 3.5 GB long, with about 3.1 GB of it free, so a card of 4 GB is enough. On its first start, Previously grows the partition to the end of the card, so on a larger card the rest of the card is room for disk images too. Previously itself takes a few MB. Disk images that need more room than the card has free before the first start go onto it after the first start.
 
 ## First start
 

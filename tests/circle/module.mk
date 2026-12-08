@@ -4,8 +4,9 @@ MODULES += tests/circle
 tests/circle.interface :=
 tests/circle.sources :=
 tests/circle.depends :=
-# The checks of core/testing, which the tests report through.
-tests/circle.test_depends := core/testing
+# The checks of core/testing, which the tests report through, and core/storage's card partition and card in memory,
+# which the card partition test mounts.
+tests/circle.test_depends := core/storage core/testing
 tests/circle.tests :=
 
 # The tests build Circle's include/, lib/, addon/fatfs/ and addon/wlan/ from the pinned
@@ -48,7 +49,7 @@ CIRCLE_FATFS_OBJECTS := $(OUT)/tests/circle/ff.o $(OUT)/tests/circle/ffunicode.o
 CIRCLE_EXTRA_WARNINGS :=
 # The warnings Circle's own files build with: Circle's -Wall, each one an error.
 CIRCLE_WARNINGS := -Wall -Werror $(CIRCLE_EXTRA_WARNINGS)
-CUSTOM_TESTS += tests/circle/timer_counter_wrap_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/fatfs_open_lock_test tests/circle/socket_send_yield_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_receive_window_test tests/circle/tcp_half_close_test tests/circle/cputhrottle_fan_pin_test
+CUSTOM_TESTS += tests/circle/timer_counter_wrap_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/fatfs_open_lock_test tests/circle/fatfs_card_partition_test tests/circle/socket_send_yield_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_receive_window_test tests/circle/tcp_half_close_test tests/circle/cputhrottle_fan_pin_test
 
 # The host tests the integration carries in Circle's own unittest/, each a
 # run.py that builds Circle's real sources with stand-ins of its own and runs
@@ -175,6 +176,19 @@ $(CIRCLE_FATFS_TESTS): $(OUT)/tests/circle/%: tests/circle/%.cpp $(CIRCLE_FATFS_
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_FATFS_OBJECTS) \
 		$(CIRCLE_FAT16_VOLUME_OBJECT)
+
+# The card partition test grows a card in memory with core/storage's
+# card_partition.cpp and mounts it with Circle's real FatFs, through the disk
+# layer the test defines itself, so it links neither the FAT16 volume nor
+# Circle's diskio.cpp.
+CIRCLE_CARD_PARTITION_SOURCES := core/storage/card_partition.cpp core/storage/memory_card.cpp
+
+$(OUT)/tests/circle/fatfs_card_partition_test: tests/circle/fatfs_card_partition_test.cpp $(CIRCLE_CARD_PARTITION_SOURCES) \
+                                               $(CIRCLE_FATFS_OBJECTS) core/storage/card_partition.hpp \
+                                               core/storage/memory_card.hpp core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_CARD_PARTITION_SOURCES) \
+		$(CIRCLE_FATFS_OBJECTS)
 
 # The CPU throttle test runs Circle's real lib/cputhrottle.cpp, built for the
 # Raspberry Pi 5, against the stand-ins of tests/circle/throttle_stubs/, which

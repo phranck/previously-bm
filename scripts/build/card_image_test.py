@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Tests of card_image.py: the image's MBR, its FAT32 partition and the files in it, on a small card of the tests'
-own. mtools reads the image back, as it made it.
+"""Tests of card_image.py: the image's MBR, its FAT32 partition, the FAT that reaches past it, and the files in it,
+on a small card of the tests' own, and the release's layout. mtools reads the image back, as it made it.
 
     python3 scripts/build/card_image_test.py
 """
@@ -18,6 +18,13 @@ import card_image
 # How long the tests' images are: `67108864` bytes (64 MiB), the smallest round size whose partition holds enough
 # clusters of one sector for FAT32.
 TEST_IMAGE_BYTES = 67108864
+# The tests' layout: clusters of one sector, and a FAT that reaches to sector `262144` (128 MiB), past the image's end.
+TEST_LAYOUT = card_image.Layout(1, 262144)
+# The room a system the admin fetches wants free on the card: `2512774400` bytes, `kRoomBytes` in
+# interface/admin-disks/known_systems.hpp.
+SYSTEM_ROOM_BYTES = 2512774400
+# The most reserved sectors a FAT boot sector holds: its field is 16 bits.
+MOST_RESERVED_SECTORS = 0xFFFF
 # The tests' card: each file's path on the card and its content, a folder and a file in a folder among them.
 CARD = {
     "config.txt": b"[pi4]\narm_boost=1\n",
@@ -54,9 +61,9 @@ class CardImageTest(unittest.TestCase):
         for name in EMPTY_FOLDERS:
             os.makedirs(os.path.join(cls.card, name))
         cls.raw = os.path.join(cls.scratch.name, "card.img")
-        card_image.write_raw(cls.card, cls.raw, TEST_IMAGE_BYTES)
+        card_image.write_raw(cls.card, cls.raw, TEST_IMAGE_BYTES, TEST_LAYOUT)
         cls.image = os.path.join(cls.scratch.name, card_image.IMAGE_NAME)
-        card_image.make_image(cls.card, cls.image, TEST_IMAGE_BYTES)
+        card_image.make_image(cls.card, cls.image, TEST_IMAGE_BYTES, TEST_LAYOUT)
 
     @classmethod
     def tearDownClass(cls):
@@ -82,6 +89,43 @@ class CardImageTest(unittest.TestCase):
         for line in (FAT32_LINE, LABEL_LINE, HIDDEN_LINE):
             self.assertIn(line, info)
 
+    def test_the_fat_reaches_past_the_partition(self):
+        info = card_image.mtools(["minfo", "-i", self.target(), "::"])
+        self.assertIn("cluster size: %d sectors" % TEST_LAYOUT.cluster_sectors, info)
+        self.assertIn("Big fatlen=%d" % card_image.fat_sectors(TEST_LAYOUT), info)
+        self.assertIn("reserved (boot) sectors: %d" % card_image.reserved_sectors(TEST_LAYOUT), info)
+
+    def test_the_fat_past_the_partition_is_free(self):
+        reserved = card_image.reserved_sectors(TEST_LAYOUT)
+        fat = card_image.fat_sectors(TEST_LAYOUT)
+        partition = TEST_IMAGE_BYTES // card_image.SECTOR_BYTES - card_image.PARTITION_START_SECTOR
+        clusters = (partition - reserved - card_image.FAT_COPIES * fat) // TEST_LAYOUT.cluster_sectors
+        start = card_image.partition_offset() + reserved * card_image.SECTOR_BYTES
+        tail = (clusters + card_image.FAT_RESERVED_ENTRIES) * card_image.FAT_ENTRY_BYTES
+        with open(self.raw, "rb") as file:
+            for copy in range(card_image.FAT_COPIES):
+                file.seek(start + copy * fat * card_image.SECTOR_BYTES + tail)
+                rest = file.read(fat * card_image.SECTOR_BYTES - tail)
+                self.assertEqual(rest, bytes(len(rest)))
+
+    def test_the_clusters_start_on_the_alignment(self):
+        for layout in (TEST_LAYOUT, card_image.LAYOUT):
+            data_start = card_image.reserved_sectors(layout) + card_image.FAT_COPIES * card_image.fat_sectors(layout)
+            self.assertEqual(data_start % card_image.DATA_ALIGNMENT_SECTORS, 0)
+            self.assertLessEqual(card_image.reserved_sectors(layout), MOST_RESERVED_SECTORS)
+
+    def test_the_release_fat_reaches_as_far_as_an_mbr(self):
+        layout = card_image.LAYOUT
+        data_start = card_image.reserved_sectors() + card_image.FAT_COPIES * card_image.fat_sectors()
+        longest = card_image.MBR_REACH_SECTORS - 1 - card_image.PARTITION_START_SECTOR
+        clusters = (longest - data_start) // layout.cluster_sectors + card_image.FAT_RESERVED_ENTRIES
+        self.assertLessEqual(clusters * card_image.FAT_ENTRY_BYTES, card_image.fat_sectors() * card_image.SECTOR_BYTES)
+
+    def test_the_release_image_leaves_room_for_a_system(self):
+        data_start = card_image.reserved_sectors() + card_image.FAT_COPIES * card_image.fat_sectors()
+        partition = card_image.IMAGE_BYTES // card_image.SECTOR_BYTES - card_image.PARTITION_START_SECTOR
+        self.assertGreaterEqual((partition - data_start) * card_image.SECTOR_BYTES, SYSTEM_ROOM_BYTES)
+
     def test_the_partition_holds_the_card_as_it_is(self):
         copy = os.path.join(self.scratch.name, "copy")
         os.makedirs(copy)
@@ -105,12 +149,12 @@ class CardImageTest(unittest.TestCase):
     def test_the_same_card_makes_the_same_image(self):
         time.sleep(SECOND_LATER)
         again = os.path.join(self.scratch.name, "again.img")
-        card_image.write_raw(self.card, again, TEST_IMAGE_BYTES)
+        card_image.write_raw(self.card, again, TEST_IMAGE_BYTES, TEST_LAYOUT)
         self.assertTrue(filecmp.cmp(self.raw, again, shallow=False))
 
     def test_an_empty_card_is_refused(self):
         with tempfile.TemporaryDirectory() as empty, self.assertRaises(card_image.ImageError):
-            card_image.write_raw(empty, os.path.join(self.scratch.name, "empty.img"), TEST_IMAGE_BYTES)
+            card_image.write_raw(empty, os.path.join(self.scratch.name, "empty.img"), TEST_IMAGE_BYTES, TEST_LAYOUT)
 
 
 if __name__ == "__main__":

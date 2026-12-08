@@ -59,6 +59,7 @@ struct ExpectedDisk {
   std::uint64_t skip = 0;        ///< The block's bytes ahead of the disk; `0` by default.
   std::uint64_t packed = 0;      ///< The block's packed stream's bytes; `0` by default.
   std::uint8_t dictionary = 0;   ///< The last byte of the properties, the dictionary's size in units of 16 MiB: `1` or `4`; `0` by default.
+  std::uint64_t offset = kFirstPackOffset;  ///< Where the disk's block's packed stream starts; `kFirstPackOffset` by default, for a disk in block 0.
 };
 
 /// The six systems' disks.
@@ -77,14 +78,17 @@ constexpr std::size_t kDictionaryByteAt = 4;
 /// The suffix of the files that keep the own mirror's archive of a system in part.
 constexpr std::string_view kMirrorTailSuffix = "-mirror.7z-tail";
 
-/// The disks of the own mirror's archives: the same disks, each first in its block, so nothing is skipped ahead of it, all packed with a dictionary of 64 MiB.
+/// Where the disk's block starts in every archive of the own mirror: byte `74220`, after the signature header and block 0, which holds the three ROMs in `74188` packed bytes.
+constexpr std::uint64_t kMirrorDiskPackOffset = kFirstPackOffset + 74188;
+
+/// The disks of the own mirror's archives: the same disks, each alone in block 1, so nothing is skipped ahead of it, all packed with a dictionary of 64 MiB.
 constexpr std::array<ExpectedDisk, kKnownSystems.size()> kExpectedMirror{{
-    {.identifier = "nextstep-2.2", .crc = 0xABA4AA57, .skip = 0, .packed = 21030389, .dictionary = 4},
-    {.identifier = "nextstep-3.0", .crc = 0x3EC5DB59, .skip = 0, .packed = 23092917, .dictionary = 4},
-    {.identifier = "nextstep-3.2", .crc = 0x97A6AF19, .skip = 0, .packed = 36687921, .dictionary = 4},
-    {.identifier = "nextstep-3.3", .crc = 0x9DA17D22, .skip = 0, .packed = 58433451, .dictionary = 4},
-    {.identifier = "openstep-4.0", .crc = 0x1C576E3F, .skip = 0, .packed = 62495693, .dictionary = 4},
-    {.identifier = "openstep-4.2", .crc = 0x8AD8A7F2, .skip = 0, .packed = 62454069, .dictionary = 4},
+    {.identifier = "nextstep-2.2", .crc = 0xABA4AA57, .skip = 0, .packed = 20955622, .dictionary = 4, .offset = kMirrorDiskPackOffset},
+    {.identifier = "nextstep-3.0", .crc = 0x3EC5DB59, .skip = 0, .packed = 23019233, .dictionary = 4, .offset = kMirrorDiskPackOffset},
+    {.identifier = "nextstep-3.2", .crc = 0x97A6AF19, .skip = 0, .packed = 36613912, .dictionary = 4, .offset = kMirrorDiskPackOffset},
+    {.identifier = "nextstep-3.3", .crc = 0x9DA17D22, .skip = 0, .packed = 58359703, .dictionary = 4, .offset = kMirrorDiskPackOffset},
+    {.identifier = "openstep-4.0", .crc = 0x1C576E3F, .skip = 0, .packed = 62422034, .dictionary = 4, .offset = kMirrorDiskPackOffset},
+    {.identifier = "openstep-4.2", .crc = 0x8AD8A7F2, .skip = 0, .packed = 62380313, .dictionary = 4, .offset = kMirrorDiskPackOffset},
 }};
 
 /**
@@ -99,7 +103,7 @@ void CheckDisk(const ArchiveDisk &found, const ExpectedDisk &expected, const cha
   Check(disk.disk_bytes == kUnpackedBytes, name, "the disk has the unpacked size");
   Check(disk.disk_crc == expected.crc, name, "the disk's CRC is p7zip's");
   Check(disk.skip_bytes == expected.skip, name, "the files ahead of the disk are skipped");
-  Check(disk.pack_offset == kFirstPackOffset, name, "the packed stream starts after the signature header");
+  Check(disk.pack_offset == expected.offset, name, "the packed stream starts where p7zip's sizes put it");
   Check(disk.pack_bytes == expected.packed, name, "the packed stream has p7zip's size");
   Check(disk.props.front() == kLzmaBitsByte && disk.props.at(kDictionaryByteAt) == expected.dictionary, name, "the block's LZMA properties are read");
 }

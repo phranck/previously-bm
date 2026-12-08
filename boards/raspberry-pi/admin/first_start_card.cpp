@@ -9,9 +9,11 @@
 #include "boards/raspberry-pi/admin/first_start_card.hpp"
 
 #include "boards/raspberry-pi/admin/log_source.hpp"
+#include "boards/raspberry-pi/admin/shown_first_start.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
 #include "core/network/first_start_network.hpp"
+#include "core/network/wifi_config.hpp"
 #include "core/settings/settings.h"
 #include "core/text/trim.hpp"
 
@@ -116,6 +118,13 @@ void PrepareFirstStartNetwork(CardSettings &settings) {
   if (!settings.Set(PRVSLY_SETTING_NETWORK, medium) || !settings.Save()) {
     LogLine(kAdminLogSource, LogError) << "First start: cannot keep the network in the settings file";
   }
+}
+
+void ShowFirstStartSetting(const admin::KnownSystem &system, CardSettings &settings) {
+  const bool wifi = std::string_view{settings.Text(PRVSLY_SETTING_NETWORK, PRVSLY_SETTING_NETWORK_DEFAULT)} == PRVSLY_NETWORK_WIFI;
+  std::array<char, kWifiConfigBytesMax> text{};
+  const std::string_view file = wifi ? ReadSmallFile(PRVSLY_WIFI_CONFIG_PATH, text) : std::string_view{};
+  PublishFirstStartSetting(system, wifi, ParseWifiConfig(file).name);
 }
 
 }  // namespace prvsly

@@ -12,6 +12,7 @@
 
 #include "host/admin.h"
 #include "host/clock.h"
+#include "host/first_start.h"
 #include "host/input.h"
 #include "host/log.h"
 #include "host/networking.h"
@@ -302,6 +303,11 @@ int prvsly_admin_keep_sessions(void) { return 0; }
 int prvsly_admin_password_set(const char * /*text*/, unsigned /*length*/) { return 0; }
 
 enum prvsly_admin_password_status prvsly_admin_password_poll(void) { return PRVSLY_ADMIN_PASSWORD_UNAVAILABLE; }
+
+// The desktop simulator runs no admin, so it has no first start.
+int prvsly_first_start_read(struct prvsly_first_start * /*out*/) { return 0; }
+
+void prvsly_first_start_retry(void) {}
 
 const char *prvsly_board_name(void) { return kBoardName; }
 

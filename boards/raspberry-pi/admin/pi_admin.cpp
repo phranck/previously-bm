@@ -16,6 +16,7 @@
 #include "interface/admin-access/password_change.hpp"
 #include "interface/admin-files/built_files.hpp"
 
+#include <circle/netdevice.h>
 #include <circle/sched/scheduler.h>
 
 #include <new>
@@ -26,6 +27,15 @@ namespace {
 
 /// What the hash and the writing of a picture of the screen call now and then: lets Circle's other tasks and the emulator run, since each takes a good part of a second.
 void YieldToTasks() { CScheduler::Get()->Yield(); }
+
+/**
+ * @brief Whether an Ethernet cable is plugged in.
+ * @return `true` while the Pi's Ethernet device says its link is up; `false` without one, as while the Pi uses Wi-Fi.
+ */
+bool EthernetCablePlugged() {
+  CNetDevice *device = CNetDevice::GetNetDevice(NetDeviceTypeEthernet);
+  return device != nullptr && device->IsLinkUp();
+}
 
 }  // namespace
 
@@ -106,6 +116,7 @@ void PiAdmin::StepFirstStart(double now) {
   if (TakeFirstStartRetry()) {
     m_FirstStart.Retry();
   }
+  PublishFirstStartCable(EthernetCablePlugged());
   const admin::FirstStartPhase before = m_FirstStart.State().phase;
   m_FirstStart.Step(m_pNetwork->IsRunning(), m_Disks, now);
   const admin::FirstStartState &state = m_FirstStart.State();

@@ -8,7 +8,7 @@
  * on the card, each start is a first start: before the network starts, the
  * Wi-Fi network the Imager wrote becomes the Wi-Fi file, or else Ethernet is
  * chosen (`core/network/first_start_network.hpp`), and the settings file keeps
- * the choice. Core 0 calls both at start, before any other core runs: the
+ * the choice, which the screen is told (`shown_first_start.hpp`). Core 0 calls these at start, before any other core runs: the
  * kernel before the network starts, and the admin as it is made, which then
  * fetches the system (`admin::FirstStart`).
  *
@@ -44,6 +44,16 @@ namespace prvsly {
  * @param settings The Pi's settings, loaded.
  */
 void PrepareFirstStartNetwork(CardSettings &settings);
+
+/**
+ * @brief Puts the first start's system and network for the screen
+ *        (`PublishFirstStartSetting()` in `shown_first_start.hpp`), after
+ *        `PrepareFirstStartNetwork()`: Wi-Fi with the name the Wi-Fi file
+ *        holds where the network setting is `wifi`, Ethernet otherwise.
+ * @param system The system the card names.
+ * @param settings The Pi's settings, as `PrepareFirstStartNetwork()` left them.
+ */
+void ShowFirstStartSetting(const admin::KnownSystem &system, CardSettings &settings);
 
 }  // namespace prvsly
 

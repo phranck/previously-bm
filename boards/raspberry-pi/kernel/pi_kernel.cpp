@@ -313,6 +313,7 @@ bool Kernel::Start() {
   // The screen shows the first start from the emulator's first look on, before the admin's first step.
   if (const admin::KnownSystem *first = FirstStartSystem()) {
     PrepareFirstStartNetwork(m_Settings);
+    ShowFirstStartSetting(*first, m_Settings);
     PublishFirstStart(first, {.phase = admin::FirstStartPhase::kNetwork});
   }
   StartNetwork(m_Settings);

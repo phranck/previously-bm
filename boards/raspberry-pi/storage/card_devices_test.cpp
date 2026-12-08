@@ -19,6 +19,7 @@ namespace {
 
 using prvsly::card::Device;
 using prvsly::card::DevicesToTry;
+using prvsly::card::GrowsPartition;
 using prvsly::card::kBootModeSdCard;
 using prvsly::card::kBootModeUsbMsd;
 using prvsly::card::kSdVolume;
@@ -124,11 +125,37 @@ void TestVolumes() {
   }
 }
 
+/** @brief A storage and whether the test expects the kernel to grow its partition. */
+struct ExpectedGrowth {
+  /// The storage `GrowsPartition()` is asked about; `Device::SdCard` until set.
+  Device device{Device::SdCard};
+  /// Whether it must answer that the partition grows; `false` until set.
+  bool grows{false};
+  /// What the check reports when the answer differs; `nullptr` until set.
+  const char *what{nullptr};
+};
+
+/// Every storage with whether its partition grows, walked at run time for the
+/// coverage gate as `kExpectedVolumes` is.
+constexpr ExpectedGrowth kExpectedGrowths[] = {
+    {Device::SdCard, true, "the SD card's partition grows"},
+    {Device::EmbeddedMmc, true, "the eMMC's partition grows"},
+    {Device::UsbDrive, false, "a USB drive is never grown, its partition table untouched"},
+};
+
+/** @brief The kernel grows the partition on the SD card and the eMMC, and never on a USB drive. */
+void TestGrowth() {
+  for (const ExpectedGrowth &expected : kExpectedGrowths) {
+    Check(GrowsPartition(expected.device) == expected.grows, kName, expected.what);
+  }
+}
+
 }  // namespace
 
 int main() {
   TestComputeModules();
   TestOtherBoards();
   TestVolumes();
+  TestGrowth();
   return prvsly::test::Finish();
 }

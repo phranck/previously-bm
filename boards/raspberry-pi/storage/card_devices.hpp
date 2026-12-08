@@ -108,6 +108,21 @@ constexpr std::span<const Device> DevicesToTry(prvsly_board board, std::optional
  */
 constexpr const char *VolumeOf(Device device) { return device == Device::UsbDrive ? kUsbVolume : kSdVolume; }
 
+/**
+ * @brief Whether the kernel grows the partition on a storage before it mounts
+ *        it (`Kernel::GrowPartition()` in
+ *        `boards/raspberry-pi/kernel/pi_kernel.cpp`).
+ *
+ * Raspberry Pi Imager writes the release's card image onto the board's own
+ * storage, the SD card or a Compute Module's eMMC. A USB drive belongs to the
+ * person using it, so the kernel reads and writes none of its sectors, its
+ * partition table included.
+ *
+ * @param device The storage.
+ * @return `true` for the SD card and the eMMC; `false` for the USB drive.
+ */
+constexpr bool GrowsPartition(Device device) { return device != Device::UsbDrive; }
+
 }  // namespace prvsly::card
 
 #endif  // PRVSLY_BOARDS_RASPBERRY_PI_STORAGE_CARD_DEVICES_HPP_

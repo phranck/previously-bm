@@ -392,16 +392,10 @@ Kernel::CardOpening Kernel::OpenCard(std::span<const card::Device> devices) {
 }
 
 void Kernel::GrowPartition(card::Device device) {
-  CDevice *storage = nullptr;
-  if (device == card::Device::UsbDrive) {
-    storage = m_DeviceNames.GetDevice(kUsbDriveDevice, TRUE);
-  } else if (m_Emmc.has_value()) {
-    storage = &m_Emmc.value();
-  }
-  if (storage == nullptr) {
+  if (!card::GrowsPartition(device) || !m_Emmc.has_value()) {
     return;
   }
-  const CardGrowthReport report = card::GrowPartition(*storage);
+  const CardGrowthReport report = card::GrowPartition(m_Emmc.value());
   switch (report.growth) {
   case CardGrowth::Grown:
     LogLine(kKernelLogSource, LogNotice) << "Card partition on the " << StorageName(device) << " grown from "

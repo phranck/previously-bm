@@ -395,8 +395,9 @@ private:
 
   /**
    * @brief Mounts the first of the card's storage that opens and has a file
-   *        system FatFs mounts, after growing its partition to the storage's
-   *        end where it holds the release's layout (`GrowPartition()`).
+   *        system FatFs mounts, after growing the partition of the SD card or
+   *        the eMMC to the storage's end where it holds the release's layout
+   *        (`GrowPartition()`).
    *
    * The log hears `"Card on the eMMC"`, `"Card on the SD card"` or `"Card on
    * the USB drive"` for the one mounted, and a warning `"No file system on
@@ -426,13 +427,15 @@ private:
   bool OpenStorage(card::Device device);
 
   /**
-   * @brief Grows the partition on a storage that opened to the storage's
-   *        end, before FatFs mounts it (`card::GrowPartition()`).
+   * @brief Grows the partition on the SD card or the eMMC, once it opened, to
+   *        the storage's end, before FatFs mounts it (`card::GrowPartition()`).
    *
-   * A grown partition is logged as `"Card partition on the SD card grown
-   * from 3584 MiB to 30436 MiB"`, with the storage's name and the file
-   * system's lengths, and one that could not be grown as a warning. A
-   * storage already grown, or holding another layout, is not logged.
+   * A USB drive is left alone, not one of its sectors read or written
+   * (`card::GrowsPartition()`). A grown partition is logged as `"Card
+   * partition on the SD card grown from 3580 MiB to 30524 MiB"`, with the
+   * storage's name and the file system's lengths, and one that could not be
+   * grown as a warning. A storage already grown, or holding another layout,
+   * is not logged.
    *
    * @param device The storage, which `OpenStorage()` opened.
    */

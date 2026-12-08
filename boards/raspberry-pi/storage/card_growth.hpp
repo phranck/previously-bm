@@ -2,9 +2,10 @@
  * @file card_growth.hpp
  * @brief Grows the card's partition to the card on the Pi, through Circle's block device of the card.
  *
- * `Kernel::OpenCard()` in `boards/raspberry-pi/kernel/pi_kernel.cpp` calls it for each storage that opens, before
- * FatFs mounts it, on core 0 while the Pi starts, when nothing else reads or writes the card. The growing itself is
- * `GrowCardPartition()` in `core/storage/card_partition.hpp`.
+ * `Kernel::OpenCard()` in `boards/raspberry-pi/kernel/pi_kernel.cpp` calls it for the SD card or the eMMC once it
+ * opens, and never for a USB drive (`GrowsPartition()` in `card_devices.hpp`), before FatFs mounts it, on core 0 while
+ * the Pi starts, when nothing else reads or writes the card. The growing itself is `GrowCardPartition()` in
+ * `core/storage/card_partition.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -20,7 +21,7 @@ namespace prvsly::card {
 
 /**
  * @brief Grows the partition on a storage of the card to the storage's end, where it is the release's layout.
- * @param device Circle's block device of the whole storage, such as `emmc1` or `umsd1`, not yet mounted by FatFs.
+ * @param device Circle's block device of the whole SD card or eMMC, `emmc1`, not yet mounted by FatFs.
  * @return What `GrowCardPartition()` did.
  */
 CardGrowthReport GrowPartition(CDevice &device);

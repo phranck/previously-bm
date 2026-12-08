@@ -101,7 +101,9 @@ struct CardGrowthReport {
  * It grows a card whose MBR names one partition alone, of type `0x0C` (FAT32 addressed by LBA), holding FAT32 with
  * `kCardSectorBytes` sectors and no more sectors than the partition. The partition grows to the end of the card, at
  * most to the end of the 32-bit sector numbers an MBR holds, and at most as far as the file system's FAT has entries
- * for. A FAT sized for its volume alone, as most computers format one, therefore grows nothing.
+ * for. A computer sizes the FAT for its volume and rounds it up, so such a FAT has spare entries past the volume's
+ * end only in its last sectors. On a card longer than its partition, such a file system grows by the clusters those
+ * spare entries stand for, and no further.
  *
  * The writes come in this order, and the card is a FAT32 card with every file as it was after each of them, so an
  * interrupted grow loses nothing and the next call finishes it:

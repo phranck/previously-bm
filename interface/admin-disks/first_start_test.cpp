@@ -57,7 +57,8 @@ void TestNone() {
   FirstStart none(nullptr);
   TestStarter starter;
   none.Step(true, starter, 1.0);
-  Check(none.State().phase == FirstStartPhase::kNone && starter.starts == 0, kName, "a card that names no system fetches nothing");
+  Check(none.State().phase == FirstStartPhase::kNone && none.System() == nullptr && starter.starts == 0, kName,
+        "a card that names no system fetches nothing");
 }
 
 void TestThrough() {
@@ -65,7 +66,8 @@ void TestThrough() {
   FirstStart first(&system);
   TestStarter starter;
   first.Step(false, starter, 1.0);
-  Check(first.State().phase == FirstStartPhase::kNetwork && starter.starts == 0, kName, "it waits for the network's address");
+  Check(first.State().phase == FirstStartPhase::kNetwork && first.System() == &system && starter.starts == 0, kName,
+        "it waits for the network's address to fetch the system the card names");
   starter.busy = true;
   first.Step(true, starter, 2.0);
   Check(first.State().phase == FirstStartPhase::kNetwork && starter.starts == 0, kName, "and for another job to end");

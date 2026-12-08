@@ -104,6 +104,21 @@ void TestEscapes() {
   Check(!ImagerWifi::Read(long_name, ""), kName, "nor does a name longer than a network's");
 }
 
+void TestControlEscapes() {
+  const std::optional<ImagerWifi> read =
+      ImagerWifi::Read("access-points:\n\n  \"N\\xAB\":\n    password: \"a\\nb\\rc\\bd\\fe\\0f\"\n", "");
+  Check(read && read->Config().name == std::string_view{"N\xAB"} && read->Config().password == std::string_view{"a\nb\rc\bd\fe\0f", 11}, kName,
+        "a byte in upper case hexadecimal, a blank line, and the escapes of a line end, a carriage return, a backspace, a form feed and a NUL are read");
+  const std::optional<ImagerWifi> plain = ImagerWifi::Read("access-points:\n  Home:\n    password: secret word \n", "");
+  Check(plain && plain->Config().name == "Home" && plain->Config().password == "secret word", kName,
+        "a value without quotes is read without the blanks around it");
+  Check(!ImagerWifi::Read("access-points:\n  \"N\\xg1\":\n", "") && !ImagerWifi::Read("access-points:\n  \"N\\x4\":\n", "") &&
+            !ImagerWifi::Read("access-points:\n  \"N\\", ""),
+        kName, "an escape with a digit that is none, too few digits, or nothing after its backslash gives no network");
+  Check(!ImagerWifi::Read("access-points:\n  \"Home\":\n    password: \"bad \\q\"\n", ""), kName,
+        "nor does a password with an escape YAML does not have");
+}
+
 void TestNoNetwork() {
   Check(!ImagerWifi::Read("", "DE") && !ImagerWifi::Read("network:\n  version: 2\n  ethernets:\n    eth0:\n      dhcp4: true\n", "DE"), kName,
         "no file, or one without an access point, gives no network");
@@ -118,6 +133,7 @@ int main() {
   TestImager2();
   TestImager1();
   TestEscapes();
+  TestControlEscapes();
   TestNoNetwork();
   return prvsly::test::Finish();
 }

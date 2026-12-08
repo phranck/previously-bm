@@ -89,6 +89,10 @@ enum class PartKind : std::uint8_t {
   /// in `Part::inner`, the band of `Part::setting`'s zone lit; a click on it
   /// chooses the zone of the city nearest to it.
   Map,
+  /// An attention panel's progress bar, as the mockup's `bar()` draws it: its
+  /// box the sunken well, white, filled in `Part::fill` from the left for the
+  /// share done.
+  Bar,
 };
 
 /** @brief One part of a panel, as the mockup has it. */
@@ -126,6 +130,9 @@ struct Part {
   /// step's mark or empty for a step without one; none by default and for
   /// every other part.
   std::span<const std::string_view> ticks{};
+  /// `Bar`'s fill as `0xRRGGBB`, the mockup's; `0` by default and for every
+  /// other part.
+  std::uint32_t fill = 0;
 };
 
 /** @brief A panel, or an attention panel, as the mockup lays it out. */
@@ -303,6 +310,25 @@ const PanelLayout &MessageLayout(prvsly_stop stop);
  *         and Previously Menu....
  */
 const PanelLayout &NoStartDiskLayout(prvsly_start_disk disk);
+
+/** @brief Which message a card's first start shows (`docs/f12-mockup/desk.html`'s `fs-` messages). */
+enum class FirstStartMessage : std::uint8_t {
+  Waiting,    ///< The network has no address yet; the default.
+  Fetching,   ///< The system's archive arrives, with the bar.
+  Unpacking,  ///< Its disk is unpacked onto the card, with the bar.
+  NoNetwork,  ///< No Ethernet cable is plugged in, and the card holds no Wi-Fi settings.
+  NoWifi,     ///< The Pi has not joined the card's Wi-Fi network within `kFirstStartWifiSeconds`.
+  Failed,     ///< The fetch failed.
+};
+
+/**
+ * @brief How a message of a card's first start is laid out, with the
+ *        mockup's words, its system's name and figures its samples.
+ * @param message The message.
+ * @return Its layout: icon, name, two paragraphs, the bar between them for
+ *         `Fetching` and `Unpacking`, and two buttons.
+ */
+const PanelLayout &FirstStartLayout(FirstStartMessage message);
 
 }  // namespace prvsly::f12
 

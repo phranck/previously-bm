@@ -187,4 +187,22 @@ const PanelLayout &NoStartDiskLayout(prvsly_start_disk disk) {
   }
 }
 
+const PanelLayout &FirstStartLayout(FirstStartMessage message) {
+  switch (message) {
+    case FirstStartMessage::Fetching:
+      return generated::kMessageFirstStartFetching;
+    case FirstStartMessage::Unpacking:
+      return generated::kMessageFirstStartUnpacking;
+    case FirstStartMessage::NoNetwork:
+      return generated::kMessageFirstStartNoNetwork;
+    case FirstStartMessage::NoWifi:
+      return generated::kMessageFirstStartNoWifi;
+    case FirstStartMessage::Failed:
+      return generated::kMessageFirstStartFailed;
+    case FirstStartMessage::Waiting:
+      break;
+  }
+  return generated::kMessageFirstStartWaiting;
+}
+
 }  // namespace prvsly::f12

@@ -26,6 +26,7 @@
 #define PRVSLY_BOARDS_RASPBERRY_PI_HTTPS_PI_TRANSPORT_HPP_
 
 #include "boards/raspberry-pi/circle/headers.hpp"
+#include "boards/raspberry-pi/circle/prompt_rounds.hpp"
 #include "interface/admin-fetch/fetch.hpp"
 
 #include <array>
@@ -125,6 +126,7 @@ private:
   /** @brief Frees the session and the socket, without telling the server. */
   void Drop();
 
+  std::optional<PromptRoundsHold> m_Rounds{};       ///< Core 0's rounds held while a connection is open, so each window the reader opens is announced in the next round rather than at the next interrupt; none while closed, which is the default.
   std::unique_ptr<CSocket> m_pSocket{};             ///< The open TCP connection; none while closed, which is the default.
   std::unique_ptr<mbedtls_ssl_config> m_pConfig{};  ///< The session's configuration; none while closed, which is the default.
   std::unique_ptr<mbedtls_ssl_context> m_pSsl{};    ///< The session; none while closed, which is the default.

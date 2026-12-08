@@ -1,11 +1,12 @@
 /**
  * @file seven_zip_test.cpp
- * @brief Host tests of finding a system's disk in its 7z archive (`seven_zip.hpp`).
+ * @brief Host tests of finding a system's disk and the NeXT's ROMs in its 7z archive, and of unpacking the ROMs (`seven_zip.hpp`).
  *
  * The six systems' archives, as they were published and as the own mirror
  * holds them, are read through the parts of them that `testdata/` keeps, so
- * each test also shows that the disk is found from the headers alone. The expected places are what p7zip's `7z l -slt` lists for
- * the real archives; `testdata/README.md` says how they were taken.
+ * each test also shows that the disk and the ROMs are found from the headers alone. The expected places are what p7zip's `7z l -slt` lists for
+ * the real archives; `testdata/README.md` says how they were taken. `small-roms.7z` holds stand-ins of the ROMs, which are
+ * unpacked whole.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -16,6 +17,7 @@
 #include "interface/admin-disks/known_systems.hpp"
 #include "interface/admin-setup/archive_files_test.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -29,7 +31,12 @@ namespace {
 
 using prvsly::admin::ArchiveDisk;
 using prvsly::admin::ArchiveReason;
+using prvsly::admin::ArchiveRoms;
 using prvsly::admin::FindDisk;
+using prvsly::admin::FindRoms;
+using prvsly::admin::kArchiveRomNames;
+using prvsly::admin::kArchiveRoms;
+using prvsly::admin::UnpackRoms;
 using prvsly::admin::kKnownSystems;
 using prvsly::admin::kSmallestDiskBytes;
 using prvsly::admin::kUnpackedBytes;
@@ -652,6 +659,84 @@ void TestEncodedHeaderRefusals() {
   Check(FindDisk(changed, kLeastDiskBytes).reason == ArchiveReason::kBroken, "encoded header", "a packed header that does not unpack to its CRC is broken");
 }
 
+/// The CRCs of Previous's ROMs as every system's archive names them, by `kArchiveRomNames`.
+constexpr std::array<std::uint32_t, kArchiveRoms> kRomCrcs{0x54DF32B9, 0xF47E0BFE, 0xFBC3A2CD};
+
+/// Where the three ROMs end in the block they lie in: `327680` bytes, 64 KiB and twice 128 KiB.
+constexpr std::uint64_t kRomsEnd = std::uint64_t{320} * 1024;
+
+/// The packed bytes of the mirror's block 0, which holds the three ROMs alone: `74188`.
+constexpr std::uint64_t kMirrorRomsPacked = 74188;
+
+/**
+ * @brief Checks that the three ROMs are found, each once with its CRC.
+ * @param found What `FindRoms()` found.
+ * @param name What the checks report under.
+ */
+void CheckRoms(const ArchiveRoms &found, const char *name) {
+  Check(found.reason == ArchiveReason::kFound && found.count == kArchiveRoms, name, "the three ROMs are found");
+  bool named = true;
+  for (std::size_t index = 0; index < found.count; ++index) {
+    const auto &rom = found.roms.at(index);
+    const auto place = static_cast<std::size_t>(std::find(kArchiveRomNames.begin(), kArchiveRomNames.end(), rom.name) - kArchiveRomNames.begin());
+    named = named && place < kArchiveRoms && rom.crc == kRomCrcs.at(place);
+  }
+  Check(named, name, "each ROM is found by its name with p7zip's CRC");
+  Check(found.props.front() == kLzmaBitsByte, name, "their block's LZMA properties are read");
+}
+
+/**
+ * @brief Each system's archive names the three ROMs: the published ones in the disk's block ahead of the disk, the mirror's in block 0 alone.
+ */
+void TestRomsInSystems() {
+  for (std::size_t index = 0; index < kKnownSystems.size(); ++index) {
+    const auto &system = kKnownSystems.at(index);
+    const std::string name = std::string{system.identifier} + " ROMs";
+    TailArchive published{ReadTestFile(std::string{system.identifier} + std::string{kTailSuffix}), system.archive_bytes};
+    const ArchiveRoms roms = FindRoms(published);
+    CheckRoms(roms, name.c_str());
+    Check(roms.pack_offset == kFirstPackOffset && roms.pack_bytes == kExpected.at(index).packed && roms.unpack_bytes <= kExpected.at(index).skip,
+          name.c_str(), "the published ROMs lie in the disk's block, ahead of the disk");
+    const std::string mirror_name = name + " mirror";
+    TailArchive mirror{ReadTestFile(std::string{system.identifier} + std::string{kMirrorTailSuffix}), system.mirror_bytes};
+    const ArchiveRoms mirrored = FindRoms(mirror);
+    CheckRoms(mirrored, mirror_name.c_str());
+    Check(mirrored.pack_offset == kFirstPackOffset && mirrored.pack_bytes == kMirrorRomsPacked && mirrored.unpack_bytes == kRomsEnd,
+          mirror_name.c_str(), "the mirror's ROMs fill block 0");
+  }
+}
+
+/// The small archive whose stand-ins of the ROMs lie in a folder of their own, ahead of a text file and a disk.
+constexpr const char *kSmallRoms = "small-roms.7z";
+
+/// The CRCs of its stand-ins, by `kArchiveRomNames`, as p7zip lists them.
+constexpr std::array<std::uint32_t, kArchiveRoms> kSmallRomCrcs{0xDF6FD768, 0xBB9C5040, 0xAD3F2C6C};
+
+/**
+ * @brief The stand-ins of the ROMs in a folder of the small archive are found by their names and unpacked whole.
+ */
+void TestSmallRoms() {
+  WholeArchive archive{ReadTestFile(kSmallRoms)};
+  const ArchiveRoms roms = FindRoms(archive);
+  Check(roms.reason == ArchiveReason::kFound && roms.count == kArchiveRoms && roms.unpack_bytes == kRomsEnd, "small ROMs",
+        "the ROMs are found in their folder by their names alone");
+  Check(roms.roms.at(0).crc == kSmallRomCrcs.at(0) && roms.roms.at(1).crc == kSmallRomCrcs.at(1) && roms.roms.at(2).crc == kSmallRomCrcs.at(2),
+        "small ROMs", "each with p7zip's CRC");
+  prvsly::HeapArray<std::uint8_t> block;
+  Check(UnpackRoms(archive, roms, block) == ArchiveReason::kFound && block.Span().size() == kRomsEnd, "small ROMs",
+        "their block is unpacked to the last ROM's end, each ROM with its CRC");
+  const auto &second = roms.roms.at(1);
+  Check(block.Span()[static_cast<std::size_t>(second.skip_bytes)] == 29 && second.bytes == std::uint64_t{128} * 1024, "small ROMs",
+        "a ROM is its bytes from where it starts in the block");
+  ArchiveRoms wrong = roms;
+  wrong.roms.at(2).crc ^= 1U;
+  Check(UnpackRoms(archive, wrong, block) == ArchiveReason::kBroken, "small ROMs", "a ROM that is not its CRC is broken");
+  WholeArchive none{ReadTestFile(kSmallSystem)};
+  const ArchiveRoms nothing = FindRoms(none);
+  Check(nothing.reason == ArchiveReason::kFound && nothing.count == 0 && UnpackRoms(none, nothing, block) == ArchiveReason::kUnsupported,
+        "small ROMs", "an archive without ROMs has none, and none are unpacked");
+}
+
 }  // namespace
 
 int main() {
@@ -672,5 +757,7 @@ int main() {
   TestFileRefusals();
   TestNextHeaderRefusals();
   TestEncodedHeaderRefusals();
+  TestRomsInSystems();
+  TestSmallRoms();
   return prvsly::test::Finish();
 }

@@ -17,7 +17,11 @@
  * fetch. The fetch waits on the network, so on the Pi it runs in a task of
  * its own (`JobRunner`) while the admin goes on answering.
  *
- * The disk is then found in the archive's headers (`FindDisk()`) and
+ * The disk is then found in the archive's headers (`FindDisk()`). Where
+ * the card's `kRomsPath` holds no ROM, the archive's ROMs (`FindRoms()`) are
+ * unpacked and written there first, each as `/roms/<name>.new` until it is
+ * whole, so the NeXT finds a ROM to start from; a ROM that cannot be written
+ * is left out and logged, and the fetch goes on. The disk is
  * unpacked in the admin's own task, a step of the server at a time
  * (`Routes::Tick()`), each step at most `kUnpackBytesPerStep` of the disk, so
  * the admin answers between two of the card's writes.
@@ -53,6 +57,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -192,7 +197,27 @@ private:
   void RemoveLeftovers();
 
   /**
-   * @brief Reads the fetched archive's headers and opens the files the disk is unpacked between.
+   * @brief Copies the archive's ROMs into `kRomsPath`, where it holds no ROM, and logs how many were copied where it holds any.
+   * @param archive The fetched archive.
+   */
+  void CopyRoms(ArchiveSource &archive);
+
+  /**
+   * @brief Whether `kRomsPath` holds a ROM.
+   * @return `true` where it lists a file whose name is a ROM's (`next::IsRomName()`); `false` without the folder.
+   */
+  [[nodiscard]] bool RomsOnCard();
+
+  /**
+   * @brief Writes one ROM into `kRomsPath`, as `<name>.new` until it is whole.
+   * @param name Its name.
+   * @param bytes Its bytes.
+   * @return `true` once it is there under its name; `false`, nothing of it left, if not.
+   */
+  [[nodiscard]] bool WriteRom(std::string_view name, std::span<const std::uint8_t> bytes);
+
+  /**
+   * @brief Reads the fetched archive's headers, copies its ROMs, and opens the files the disk is unpacked between.
    * @return Why it cannot be unpacked; an empty reason once the files are open.
    */
   [[nodiscard]] JobFailure BeginUnpacking();
@@ -244,6 +269,7 @@ private:
   std::size_t m_nPieceStart = 0;                        ///< The first byte of `m_Piece` not yet given on; `0` at the start.
   std::size_t m_nPieceEnd = 0;                          ///< The end of the bytes `m_Piece` holds; `0` at the start.
   std::uint64_t m_nRead = 0;                            ///< The archive's bytes read so far while it is unpacked, from its first; `0` at the start.
+  next::CardFolder m_Roms;                              ///< `kRomsPath` as `RomsOnCard()` lists it; empty at the start.
 };
 
 }  // namespace prvsly::admin

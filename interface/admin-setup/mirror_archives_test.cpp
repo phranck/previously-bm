@@ -1,6 +1,6 @@
 /**
  * @file mirror_archives_test.cpp
- * @brief Checks the own mirror's archives whole on the host: each has the size and SHA-1 the table of systems names, and its disk unpacks to its CRC.
+ * @brief Checks the own mirror's archives whole on the host: each has the size and SHA-1 the table of systems names, its ROMs and its disk unpack to their CRCs.
  *
  * The archives are tens of megabytes each and not in the tree, so the test
  * reads them from the folder `PRVSLY_SYSTEM_ARCHIVES` names, as the mirror
@@ -95,6 +95,10 @@ void CheckArchive(const std::string &folder, const KnownSystem &system) {
   Check(bytes.size() == system.mirror_bytes, name.c_str(), "the archive has the size the table names");
   Check(HexDigest(bytes) == system.mirror_digest, name.c_str(), "the archive has the SHA-1 the table names");
   prvsly::admin::test::WholeArchive archive{bytes};
+  const prvsly::admin::ArchiveRoms roms = prvsly::admin::FindRoms(archive);
+  prvsly::HeapArray<std::uint8_t> block;
+  Check(roms.reason == ArchiveReason::kFound && roms.count == prvsly::admin::kArchiveRoms && prvsly::admin::UnpackRoms(archive, roms, block) == ArchiveReason::kFound,
+        name.c_str(), "the three ROMs unpack, each to the CRC the archive names");
   const prvsly::admin::ArchiveDisk found = prvsly::admin::FindDisk(archive, prvsly::admin::kSmallestDiskBytes);
   Check(found.reason == ArchiveReason::kFound && found.disk.disk_bytes == prvsly::admin::kUnpackedBytes, name.c_str(), "the disk is found, of the unpacked size");
   if (found.reason != ArchiveReason::kFound) {

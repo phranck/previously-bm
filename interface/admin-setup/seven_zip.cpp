@@ -1,6 +1,6 @@
 /**
  * @file seven_zip.cpp
- * @brief Where a system's disk lies in its 7z archive: see `seven_zip.hpp`.
+ * @brief Where a system's disk and the NeXT's ROMs lie in its 7z archive: see `seven_zip.hpp`.
  *
  * The format is the one `DOC/7zFormat.txt` of the LZMA SDK describes. Its
  * numbers are 7z's variable-length encoding (`HeaderReader::Number()`), and
@@ -102,6 +102,16 @@ constexpr std::uint8_t kCoderHasProps = 0x20;
 constexpr std::uint8_t kCoderUnknownBits = 0xC0;
 /// The identifier of the LZMA coder.
 constexpr std::array<std::uint8_t, 3> kLzmaCoder{0x03, 0x01, 0x01};
+/// The characters a file's name separates its folders with: `'/'`, and `'\\'` as Windows writes them.
+constexpr std::array<std::uint16_t, 2> kNameSeparators{'/', '\\'};
+/// The most characters of a file's name without its folders that are kept to compare with `kArchiveRomNames`: `32`.
+constexpr std::size_t kBaseNameUnitsMax = 32;
+/// What marks a file that is none of the ROMs in `Files::rom`: `0`; a ROM's mark is its place in `kArchiveRomNames` plus one.
+constexpr std::size_t kNoRom = 0;
+/// The packed bytes read beyond the ROMs' end, as LZMA packs incompressible bytes a little larger: `4096`, and a sixteenth of the bytes decoded.
+constexpr std::uint64_t kRomPackedMargin = 4096;
+/// The share of the decoded bytes added to the margin: one in `16`.
+constexpr std::uint64_t kRomPackedShare = 16;
 
 /** @brief A CRC a header may name. */
 struct Digest {
@@ -139,6 +149,7 @@ struct Files {
   std::size_t count = 0;                  ///< The files, folders counted, to `kFilesMax`; `0` by default.
   std::array<bool, kFilesMax> empty{};    ///< Which have no stream, folders among them; none by default.
   std::array<bool, kFilesMax> disk_name{}; ///< Which have a name that ends in `kDiskSuffix`; none by default.
+  std::array<std::size_t, kFilesMax> rom{}; ///< Which are a ROM: its place in `kArchiveRomNames` plus one, `kNoRom` for none; none by default.
 };
 
 /** @brief Everything read of an archive's headers, kept on the heap, as it is a few kilobytes. */
@@ -572,7 +583,27 @@ void ReadStreams(HeaderReader &reader, Streams &streams) {
 }
 
 /**
- * @brief Reads the files' names, and notes which end in `kDiskSuffix`.
+ * @brief Whether characters of a name are a text's, letter for letter.
+ * @param units The characters, UTF-16.
+ * @param text The text, ASCII.
+ * @return `true` where both have the same characters.
+ */
+bool SameName(std::span<const std::uint16_t> units, std::string_view text) {
+  return std::ranges::equal(units, text, [](std::uint16_t unit, char letter) { return unit == static_cast<std::uint8_t>(letter); });
+}
+
+/**
+ * @brief Which ROM a file's name without its folders is.
+ * @param base The name's characters after its last separator.
+ * @return Its place in `kArchiveRomNames` plus one; `kNoRom` for none.
+ */
+std::size_t RomMarkOf(std::span<const std::uint16_t> base) {
+  const auto found = std::ranges::find_if(kArchiveRomNames, [base](std::string_view name) { return SameName(base, name); });
+  return found == kArchiveRomNames.end() ? kNoRom : static_cast<std::size_t>(found - kArchiveRomNames.begin()) + 1;
+}
+
+/**
+ * @brief Reads the files' names, and notes which end in `kDiskSuffix` and which are one of `kArchiveRomNames` without their folders.
  * @param reader Where they are read: each in UTF-16 little-endian, ended by a `0`.
  * @param files Where it goes, `count` set.
  */
@@ -581,9 +612,12 @@ void ReadNames(HeaderReader &reader, Files &files) {
     reader.Fail(ArchiveReason::kUnsupported);
     return;
   }
-  for (bool &disk_name : std::span{files.disk_name}.first(files.count)) {
+  for (std::size_t file = 0; file < files.count; ++file) {
     std::array<std::uint16_t, kDiskSuffix.size()> last{};
+    std::array<std::uint16_t, kBaseNameUnitsMax> base{};
     std::size_t length = 0;
+    std::size_t base_length = 0;
+    bool base_long = false;
     while (true) {
       const std::span<const std::uint8_t> bytes = reader.Take(kNameUnitBytes);
       if (bytes.empty()) {
@@ -596,10 +630,17 @@ void ReadNames(HeaderReader &reader, Files &files) {
       std::ranges::copy(std::span{last}.subspan(1), last.begin());
       last.back() = unit;
       ++length;
+      if (std::ranges::find(kNameSeparators, unit) != kNameSeparators.end()) {
+        base_length = 0;
+        base_long = false;
+      } else if (base_length < base.size()) {
+        At(std::span{base}, base_length++) = unit;
+      } else {
+        base_long = true;
+      }
     }
-    disk_name = length >= kDiskSuffix.size() && std::ranges::equal(last, kDiskSuffix, [](std::uint16_t unit, char letter) {
-                  return unit == static_cast<std::uint8_t>(letter);
-                });
+    At(std::span{files.disk_name}, file) = length >= kDiskSuffix.size() && SameName(last, kDiskSuffix);
+    At(std::span{files.rom}, file) = base_long ? kNoRom : RomMarkOf(std::span{base}.first(base_length));
   }
 }
 
@@ -674,6 +715,50 @@ bool PlacePackedStream(const Streams &streams, std::size_t folder, std::uint64_t
   return AddWithin(offset, disk.pack_bytes, archive_bytes);
 }
 
+/** @brief Where each file's bytes lie: its stream, the stream's block, and what the block unpacks to before it. */
+struct StreamMap {
+  std::array<std::size_t, kFilesMax> file_stream{};    ///< Each file's stream, by file; only a file with bytes has one. All `0` by default.
+  std::array<std::size_t, kFilesMax> stream_folder{};  ///< Each stream's block, by stream; all `0` by default.
+  std::array<std::uint64_t, kFilesMax> stream_skip{};  ///< What each stream's block unpacks to before it, by stream; all `0` by default.
+};
+
+/**
+ * @brief Where each file's bytes lie.
+ * @param parsed The headers, read without a failure.
+ * @param map Where it goes.
+ * @return `true` where the files with bytes and the streams are as many; `false`, a broken archive, where not.
+ */
+bool MapStreams(const Parsed &parsed, StreamMap &map) {
+  const Streams &main = parsed.main;
+  std::size_t stream = 0;
+  for (std::size_t folder = 0; folder < main.folder_count; ++folder) {
+    std::uint64_t skip = 0;
+    for (std::size_t index = 0; index < At(std::span{main.folders}, folder).streams; ++index, ++stream) {
+      At(std::span{map.stream_folder}, stream) = folder;
+      At(std::span{map.stream_skip}, stream) = skip;
+      skip += At(std::span{main.stream_bytes}, stream);
+    }
+  }
+  std::size_t next = 0;
+  for (std::size_t file = 0; file < parsed.files.count; ++file) {
+    if (At(std::span{parsed.files.empty}, file)) {
+      continue;
+    }
+    if (next >= main.stream_count) {
+      return false;
+    }
+    At(std::span{map.file_stream}, file) = next++;
+  }
+  return next == main.stream_count;
+}
+
+/**
+ * @brief Whether a block can be unpacked by the LZMA SDK's decoder on its own: plain LZMA from one packed stream.
+ * @param folder The block.
+ * @return `true` where it can.
+ */
+bool PlainLzmaFolder(const Folder &folder) { return folder.plain_lzma && folder.packed_streams == 1; }
+
 /**
  * @brief Finds the disk among the files the headers list.
  * @param parsed The headers, read without a failure.
@@ -683,47 +768,34 @@ bool PlacePackedStream(const Streams &streams, std::size_t folder, std::uint64_t
  */
 ArchiveDisk LocateDisk(const Parsed &parsed, std::uint64_t archive_bytes, std::uint64_t smallest_bytes) {  // NOLINT(bugprone-easily-swappable-parameters): the archive's size, then the least a disk has, of different meaning
   const Streams &main = parsed.main;
-  std::array<std::size_t, kFilesMax> stream_folder{};
-  std::array<std::uint64_t, kFilesMax> stream_skip{};
-  std::size_t stream = 0;
-  for (std::size_t folder = 0; folder < main.folder_count; ++folder) {
-    std::uint64_t skip = 0;
-    for (std::size_t index = 0; index < At(std::span{main.folders}, folder).streams; ++index, ++stream) {
-      At(std::span{stream_folder}, stream) = folder;
-      At(std::span{stream_skip}, stream) = skip;
-      skip += At(std::span{main.stream_bytes}, stream);
-    }
+  const std::unique_ptr<StreamMap> map{new (std::nothrow) StreamMap{}};
+  if (map == nullptr) {
+    return {.reason = ArchiveReason::kUnreadable};
   }
-  std::size_t next = 0;
+  if (!MapStreams(parsed, *map)) {
+    return {.reason = ArchiveReason::kBroken};
+  }
   std::size_t found = 0;
   std::size_t disk_stream = 0;
   for (std::size_t file = 0; file < parsed.files.count; ++file) {
-    if (At(std::span{parsed.files.empty}, file)) {
-      continue;
-    }
-    if (next >= main.stream_count) {
-      return {.reason = ArchiveReason::kBroken};
-    }
-    if (At(std::span{parsed.files.disk_name}, file) && At(std::span{main.stream_bytes}, next) >= smallest_bytes) {
+    const std::size_t stream = At(std::span{map->file_stream}, file);
+    if (!At(std::span{parsed.files.empty}, file) && At(std::span{parsed.files.disk_name}, file) &&
+        At(std::span{main.stream_bytes}, stream) >= smallest_bytes) {
       ++found;
-      disk_stream = next;
+      disk_stream = stream;
     }
-    ++next;
-  }
-  if (next != main.stream_count) {
-    return {.reason = ArchiveReason::kBroken};
   }
   if (found != 1) {
     return {.reason = found == 0 ? ArchiveReason::kNoDisk : ArchiveReason::kSeveralDisks};
   }
-  const std::size_t folder_index = At(std::span{stream_folder}, disk_stream);
+  const std::size_t folder_index = At(std::span{map->stream_folder}, disk_stream);
   const Folder &folder = At(std::span{main.folders}, folder_index);
   const Digest crc = At(std::span{main.stream_crcs}, disk_stream);
-  if (!folder.plain_lzma || folder.packed_streams != 1 || !crc.defined) {
+  if (!PlainLzmaFolder(folder) || !crc.defined) {
     return {.reason = ArchiveReason::kUnsupported};
   }
   ArchiveDisk result{.reason = ArchiveReason::kFound};
-  result.disk.skip_bytes = At(std::span{stream_skip}, disk_stream);
+  result.disk.skip_bytes = At(std::span{map->stream_skip}, disk_stream);
   result.disk.disk_bytes = At(std::span{main.stream_bytes}, disk_stream);
   result.disk.disk_crc = crc.value;
   result.disk.props = folder.props;
@@ -731,6 +803,60 @@ ArchiveDisk LocateDisk(const Parsed &parsed, std::uint64_t archive_bytes, std::u
     return {.reason = ArchiveReason::kBroken};
   }
   return result;
+}
+
+/**
+ * @brief Finds the ROMs among the files the headers list.
+ * @param parsed The headers, read without a failure.
+ * @param archive_bytes The archive's size.
+ * @return The ROMs, none where there are none, or why they cannot be unpacked.
+ */
+ArchiveRoms LocateRoms(const Parsed &parsed, std::uint64_t archive_bytes) {
+  const Streams &main = parsed.main;
+  const std::unique_ptr<StreamMap> map{new (std::nothrow) StreamMap{}};
+  if (map == nullptr) {
+    return {.reason = ArchiveReason::kUnreadable};
+  }
+  if (!MapStreams(parsed, *map)) {
+    return {.reason = ArchiveReason::kBroken};
+  }
+  ArchiveRoms found{.reason = ArchiveReason::kFound};
+  std::optional<std::size_t> folder_index;
+  for (std::size_t file = 0; file < parsed.files.count; ++file) {
+    const std::size_t mark = At(std::span{parsed.files.rom}, file);
+    if (At(std::span{parsed.files.empty}, file) || mark == kNoRom) {
+      continue;
+    }
+    const std::size_t stream = At(std::span{map->file_stream}, file);
+    const std::size_t folder = At(std::span{map->stream_folder}, stream);
+    const Digest crc = At(std::span{main.stream_crcs}, stream);
+    // Each ROM once, all in one block whose output up to them is decoded in one go.
+    if (found.count == kArchiveRoms || (folder_index && *folder_index != folder) || !crc.defined) {
+      return {.reason = ArchiveReason::kUnsupported};
+    }
+    folder_index = folder;
+    const RomInArchive rom{.name = At(std::span{kArchiveRomNames}, mark - 1),
+                           .skip_bytes = At(std::span{map->stream_skip}, stream),
+                           .bytes = At(std::span{main.stream_bytes}, stream),
+                           .crc = crc.value};
+    At(std::span{found.roms}, found.count++) = rom;
+    found.unpack_bytes = std::max(found.unpack_bytes, rom.skip_bytes + rom.bytes);
+  }
+  if (!folder_index) {
+    return found;
+  }
+  const Folder &folder = At(std::span{main.folders}, *folder_index);
+  if (!PlainLzmaFolder(folder) || found.unpack_bytes > kRomBlockBytesMax) {
+    return {.reason = ArchiveReason::kUnsupported};
+  }
+  DiskInArchive place{};
+  if (!PlacePackedStream(main, *folder_index, archive_bytes, place)) {
+    return {.reason = ArchiveReason::kBroken};
+  }
+  found.pack_offset = place.pack_offset;
+  found.pack_bytes = place.pack_bytes;
+  found.props = folder.props;
+  return found;
 }
 
 /**
@@ -824,37 +950,92 @@ std::uint32_t SevenZipCrc(std::uint32_t crc, std::span<const std::uint8_t> bytes
   return static_cast<std::uint32_t>(value);
 }
 
-ArchiveDisk FindDisk(ArchiveSource &archive, std::uint64_t smallest_bytes) {
+namespace {
+
+/**
+ * @brief Reads an archive's headers: the signature header, the next header, and the plain header it is or packs.
+ * @param archive The archive.
+ * @param parsed Where the headers go.
+ * @return `ArchiveReason::kFound` once @p parsed holds them; or why not.
+ */
+ArchiveReason ReadArchive(ArchiveSource &archive, Parsed &parsed) {
   HeapArray<std::uint8_t> next;
   if (const ArchiveReason reason = ReadNextHeader(archive, next); reason != ArchiveReason::kFound) {
-    return {.reason = reason};
-  }
-  const std::unique_ptr<Parsed> parsed{new (std::nothrow) Parsed{}};
-  if (parsed == nullptr) {
-    return {.reason = ArchiveReason::kUnreadable};
+    return reason;
   }
   HeaderReader reader{next.Span()};
   HeapArray<std::uint8_t> plain;
   std::uint64_t id = reader.Number();
   if (id == kIdEncodedHeader) {
-    ReadStreams(reader, parsed->header);
+    ReadStreams(reader, parsed.header);
     if (reader.Failed()) {
-      return {.reason = reader.Failure()};
+      return reader.Failure();
     }
-    if (const ArchiveReason reason = UnpackHeader(archive, parsed->header, plain); reason != ArchiveReason::kFound) {
-      return {.reason = reason};
+    if (const ArchiveReason reason = UnpackHeader(archive, parsed.header, plain); reason != ArchiveReason::kFound) {
+      return reason;
     }
     reader = HeaderReader{plain.Span()};
     id = reader.Number();
   }
   if (id != kIdHeader) {
-    return {.reason = reader.Failed() ? reader.Failure() : ArchiveReason::kUnsupported};
+    return reader.Failed() ? reader.Failure() : ArchiveReason::kUnsupported;
   }
-  ReadHeader(reader, *parsed);
-  if (reader.Failed()) {
-    return {.reason = reader.Failure()};
+  ReadHeader(reader, parsed);
+  return reader.Failed() ? reader.Failure() : ArchiveReason::kFound;
+}
+
+}  // namespace
+
+ArchiveDisk FindDisk(ArchiveSource &archive, std::uint64_t smallest_bytes) {
+  const std::unique_ptr<Parsed> parsed{new (std::nothrow) Parsed{}};
+  if (parsed == nullptr) {
+    return {.reason = ArchiveReason::kUnreadable};
+  }
+  if (const ArchiveReason reason = ReadArchive(archive, *parsed); reason != ArchiveReason::kFound) {
+    return {.reason = reason};
   }
   return LocateDisk(*parsed, archive.Bytes(), smallest_bytes);
+}
+
+ArchiveRoms FindRoms(ArchiveSource &archive) {
+  const std::unique_ptr<Parsed> parsed{new (std::nothrow) Parsed{}};
+  if (parsed == nullptr) {
+    return {.reason = ArchiveReason::kUnreadable};
+  }
+  if (const ArchiveReason reason = ReadArchive(archive, *parsed); reason != ArchiveReason::kFound) {
+    return {.reason = reason};
+  }
+  return LocateRoms(*parsed, archive.Bytes());
+}
+
+ArchiveReason UnpackRoms(ArchiveSource &archive, const ArchiveRoms &roms, HeapArray<std::uint8_t> &block) {
+  if (roms.count == 0 || roms.unpack_bytes == 0 || roms.unpack_bytes > kRomBlockBytesMax) {
+    return ArchiveReason::kUnsupported;
+  }
+  const std::uint64_t wanted = roms.unpack_bytes + (roms.unpack_bytes / kRomPackedShare) + kRomPackedMargin;
+  HeapArray<std::uint8_t> packed;
+  if (!packed.Allocate(static_cast<std::size_t>(std::min(roms.pack_bytes, wanted))) || !block.Allocate(static_cast<std::size_t>(roms.unpack_bytes))) {
+    return ArchiveReason::kUnreadable;
+  }
+  if (!archive.ReadAt(roms.pack_offset, packed.Span())) {
+    return ArchiveReason::kUnreadable;
+  }
+  SizeT block_bytes = block.Span().size();
+  SizeT packed_bytes = packed.Span().size();
+  ELzmaStatus status = LZMA_STATUS_NOT_SPECIFIED;
+  const SRes result = LzmaDecode(block.Span().data(), &block_bytes, packed.Span().data(), &packed_bytes, roms.props.data(), kLzmaPropsBytes,
+                                 LZMA_FINISH_ANY, &status, &kLzmaAllocator);
+  if (result == SZ_ERROR_MEM) {
+    return ArchiveReason::kUnreadable;
+  }
+  if (result != SZ_OK || block_bytes != block.Span().size()) {
+    return ArchiveReason::kBroken;
+  }
+  const std::span<const std::uint8_t> decoded = block.Span();
+  const bool whole = std::ranges::all_of(std::span{roms.roms}.first(roms.count), [decoded](const RomInArchive &rom) {
+    return SevenZipCrc(0, decoded.subspan(static_cast<std::size_t>(rom.skip_bytes), static_cast<std::size_t>(rom.bytes))) == rom.crc;
+  });
+  return whole ? ArchiveReason::kFound : ArchiveReason::kBroken;
 }
 
 }  // namespace prvsly::admin

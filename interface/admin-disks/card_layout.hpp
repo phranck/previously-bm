@@ -37,6 +37,9 @@ namespace prvsly::admin {
 /// The folder of the disks: `/disks`, the card's `next::kDisksFolder`.
 inline constexpr std::string_view kDisksPath = "/disks";
 
+/// The folder of the NeXT's ROMs: `/roms`, the card's `next::kRomsFolder`, which a first start fills from the system's archive.
+inline constexpr std::string_view kRomsPath = "/roms";
+
 /// The folder of the copies of the disks, inside it: `/disks/backups`.
 inline constexpr std::string_view kBackupsPath = "/disks/backups";
 

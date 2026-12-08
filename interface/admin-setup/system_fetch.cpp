@@ -13,6 +13,9 @@
 #include "interface/admin-disks/disk_reasons.hpp"
 #include "interface/admin-fetch/web_address.hpp"
 
+#include "core/memory/heap_array.hpp"
+#include "core/memory/span_at.hpp"
+
 #include <algorithm>
 #include <optional>
 #include <span>
@@ -311,13 +314,68 @@ std::string_view SystemFetch::ReasonOf(SourceEnd end) {
   return kReasonCannotFetch;
 }
 
+bool SystemFetch::RomsOnCard() {
+  if (!m_pStore->List(kRomsPath, m_Roms)) {
+    return false;
+  }
+  const std::span<const std::string_view> names = m_Roms.Names();
+  const std::span<const bool> folders = m_Roms.Folders();
+  for (std::size_t row = 0; row < names.size(); ++row) {
+    if (!At(folders, row) && next::IsRomName(At(names, row))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool SystemFetch::WriteRom(std::string_view name, std::span<const std::uint8_t> bytes) {
+  const std::optional<TextLine> path = PathIn(kRomsPath, name);
+  const std::optional<TextLine> writing = path ? UnfinishedPath(path->View()) : std::nullopt;
+  if (!writing) {
+    return false;
+  }
+  const bool written = m_pStore->OpenTarget(writing->View()) && m_pStore->WriteTarget(AsChars(bytes));
+  const bool closed = m_pStore->CloseCopy();
+  if (written && closed && m_pStore->Replace(writing->View(), path->View())) {
+    return true;
+  }
+  m_pStore->Remove(writing->View());
+  return false;
+}
+
+void SystemFetch::CopyRoms(ArchiveSource &archive) {
+  if (RomsOnCard()) {
+    return;
+  }
+  const ArchiveRoms roms = FindRoms(archive);
+  if (roms.reason == ArchiveReason::kFound && roms.count == 0) {
+    return;
+  }
+  HeapArray<std::uint8_t> block;
+  std::size_t copied = 0;
+  if (roms.reason == ArchiveReason::kFound && UnpackRoms(archive, roms, block) == ArchiveReason::kFound && m_pStore->MakeFolder(kRomsPath)) {
+    for (const RomInArchive &rom : std::span{roms.roms}.first(roms.count)) {
+      const std::span<const std::uint8_t> bytes = block.Span().subspan(static_cast<std::size_t>(rom.skip_bytes), static_cast<std::size_t>(rom.bytes));
+      copied += WriteRom(rom.name, bytes) ? 1 : 0;
+    }
+  }
+  TextLine line;
+  line << "System fetch of " << m_Record.system->identifier << ": " << copied << " of " << roms.count << " ROMs copied to " << kRomsPath;
+  Log(line.View());
+}
+
 JobFailure SystemFetch::BeginUnpacking() {
   StoredArchive archive(*m_pStore, m_Archive.View(), m_nArchiveBytes);
   const ArchiveDisk found = FindDisk(archive, m_Fetching.smallest_disk_bytes);
   if (found.reason == ArchiveReason::kNoDisk || found.reason == ArchiveReason::kSeveralDisks) {
     return JobFailure::OfSystem(kReasonNoDiskInTheArchive);
   }
-  if (found.reason != ArchiveReason::kFound || !m_Unpacker.Begin(found.disk) || !m_pStore->OpenSource(m_Archive.View()) || !m_pStore->OpenTarget(m_Writing.View())) {
+  if (found.reason != ArchiveReason::kFound) {
+    return JobFailure::OfSystem(kReasonCannotUnpack);
+  }
+  // The ROMs are written before the disk's files are opened, as the store copies between one source and one target.
+  CopyRoms(archive);
+  if (!m_Unpacker.Begin(found.disk) || !m_pStore->OpenSource(m_Archive.View()) || !m_pStore->OpenTarget(m_Writing.View())) {
     return JobFailure::OfSystem(kReasonCannotUnpack);
   }
   m_Found = found.disk;

@@ -1,6 +1,6 @@
 # Test data of `interface/admin-setup`
 
-The host tests `seven_zip_test` and `disk_unpacker_test` read these files from the tree's root.
+The host tests `seven_zip_test`, `disk_unpacker_test` and `system_fetch_test` read these files from the tree's root.
 
 ## The systems' archives, in part
 
@@ -31,5 +31,16 @@ Each `<identifier>-mirror.7z-tail` holds the same two parts of that system's arc
 ```
 
 Its one block is solid LZMA with a 4 KiB dictionary, so the disk follows 1100 bytes of text in the block, and its header is packed as the systems' headers are.
+
+`small-roms.7z` was made the same way from five files: stand-ins of Previous's three ROMs in a folder `ROMs`, a text file and the same `system.dd`.
+
+- `ROMs/Rev_1.0_v41.BIN`: 65536 bytes, `ROMs/Rev_2.5_v66.BIN` and `ROMs/Rev_3.3_v74.BIN`: 131072 bytes each, where the byte at offset `i` of the ROM at place `n` (from `0`, in that order) is `(i * 7 + i // 256 + n * 29) & 0xFF`.
+- `read me.txt`: `roms ahead\n` 10 times, 110 bytes.
+
+```bash
+7z a -m0=LZMA:d=64k -ms=on -mhc=on small-roms.7z "read me.txt" ROMs/Rev_1.0_v41.BIN ROMs/Rev_2.5_v66.BIN ROMs/Rev_3.3_v74.BIN system.dd
+```
+
+p7zip orders a solid block by the files' extensions, so the three ROMs come first in its one block and end at byte 327680, as in the systems' archives. Their CRCs are `DF6FD768`, `BB9C5040` and `AD3F2C6C`.
 
 `two-disks.7z` was made the same way from `system.dd` and `other.dd`, a second copy of it, to show that an archive with two disks is refused.

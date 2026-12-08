@@ -16,7 +16,7 @@ tail = data[:32] + data[32 + position:]
 
 The values the tests expect of each disk (its CRC, the bytes of block 0 ahead of it, and the packed size of block 0) are what `7z l -slt` of p7zip 17.05 lists for the whole archive.
 
-Each `<identifier>-mirror.7z-tail` holds the same two parts of that system's archive on the own mirror, `https://nextfiles.previous.li/systems/<identifier>.7z`, taken the same way. Those archives hold the three ROMs in block 0 and the same disk alone in block 1, packed with LZMA and a 64 MiB dictionary.
+Each `<identifier>-mirror.7z-tail` holds the same two parts of that system's archive on the own mirror, `https://previous.li/nextfiles/systems/<identifier>.7z`, taken the same way. Those archives hold the three ROMs in block 0 and the same disk alone in block 1, packed with LZMA and a 64 MiB dictionary.
 
 ## The small archives
 

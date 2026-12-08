@@ -9,7 +9,7 @@
  * as the Pi unpacks it (`DiskUnpacker`), the packed stream handed over a
  * piece at a time, and its bytes are counted and dropped.
  *
- *     PRVSLY_SYSTEM_ARCHIVES=~/Downloads/nextfiles.previous.li make test
+ *     PRVSLY_SYSTEM_ARCHIVES=/path/to/the/archives make test
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

@@ -39,8 +39,8 @@ constexpr const char *kName = "system fetch";
 /// Where archive.org, the last source, is asked for the test system's archive: its item and its name, each a path segment.
 constexpr std::string_view kAddress = "https://archive.org/download/test%20item/Test%20System.7z";
 
-/// Where the own mirror, the first source, is asked for it: `systems/`, its identifier and `.7z`.
-constexpr std::string_view kMirrorAddress = "https://nextfiles.previous.li/systems/test-system.7z";
+/// Where the own mirror, the first source, is asked for it: `nextfiles/systems/`, its identifier and `.7z`.
+constexpr std::string_view kMirrorAddress = "https://previous.li/nextfiles/systems/test-system.7z";
 
 /// Where WinWorld's first host is asked for it: its name as a path segment.
 constexpr std::string_view kWinWorldAddress = "https://dl.winworldpc.com/Test%20System.7z";
@@ -202,7 +202,7 @@ void TestASystemIsFetchedAndUnpacked() {
   Check(!bench.store.files.contains("/disks/nextstep-3.3.7z.new") && !bench.store.files.contains("/disks/nextstep-3.3.dd.new"), kName, "what earlier fetches left behind is removed");
   Check(record.part_done == prvsly::admin::test::kSmallDiskBytes && record.part_of == prvsly::admin::test::kSmallDiskBytes, kName, "the record counts the disk's bytes");
   const std::string bytes = std::to_string(archive.size());
-  Check(bench.log.lines == std::vector<std::string>{"System fetch of test-system from nextfiles.previous.li: status 200, done after " + bytes + " of " + bytes + " bytes, on the card, fetched"},
+  Check(bench.log.lines == std::vector<std::string>{"System fetch of test-system from previous.li: status 200, done after " + bytes + " of " + bytes + " bytes, on the card, fetched"},
         kName, "the fetch logs the host, the status, how it ended, the bytes and that it was taken");
 }
 
@@ -228,7 +228,7 @@ void TestTheSourcesAreAskedInTurn() {
 /** @brief Checks the addresses of the systems in the table, at each source. */
 void TestTheSourcesAddresses() {
   const KnownSystem &system = *prvsly::admin::FindSystem("nextstep-3.3");
-  const std::vector<std::string> expected{"https://nextfiles.previous.li/systems/nextstep-3.3.7z", "https://dl.winworldpc.com/Nextstep%203.3%20HD%20Image%20With%20Previous.7z",
+  const std::vector<std::string> expected{"https://previous.li/nextfiles/systems/nextstep-3.3.7z", "https://dl.winworldpc.com/Nextstep%203.3%20HD%20Image%20With%20Previous.7z",
                                           "https://dl-alt1.winworldpc.com/Nextstep%203.3%20HD%20Image%20With%20Previous.7z",
                                           "https://archive.org/download/nextstep-3.3-hd-image-with-previous.-7z/Nextstep%203.3%20HD%20Image%20With%20Previous.7z"};
   for (std::size_t index = 0; index < prvsly::admin::kSystemSources.size(); ++index) {

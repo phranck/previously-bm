@@ -22,9 +22,12 @@
  * unpacked and written there first, each as `/roms/<name>.new` until it is
  * whole, so the NeXT finds a ROM to start from; a ROM that cannot be written
  * is left out and logged, and the fetch goes on. The disk is
- * unpacked in the admin's own task, a step of the server at a time
- * (`Routes::Tick()`), each step at most `kUnpackBytesPerStep` of the disk, so
- * the admin answers between two of the card's writes.
+ * unpacked in the runner as well, where there is one, as `kUnpackBytesPerStep`
+ * at a time with the admin's other tasks let run between two steps; without
+ * one, a step of the server at a time (`Routes::Tick()`). The archive is read
+ * `kUnpackReadBytes` at a time, and the disk goes to the card through a
+ * `DiskWriteBuffer`, `kDiskWriteBytes` a write. A line in the log says where
+ * the unpacking spent its time.
  * It is written as `/disks/<identifier>.dd.new`, its CRC is checked against
  * the archive's (`DiskUnpacker`), and only then does it take the name
  * `/disks/<identifier>.dd`. The archive is removed once the disk is whole,
@@ -40,6 +43,7 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_SETUP_SYSTEM_FETCH_HPP_
 #define PRVSLY_INTERFACE_ADMIN_SETUP_SYSTEM_FETCH_HPP_
 
+#include "core/memory/heap_array.hpp"
 #include "core/next/next_folder.hpp"
 #include "core/text/text_line.hpp"
 #include "interface/admin-disks/copy_job.hpp"
@@ -52,6 +56,7 @@
 #include "interface/admin-frame/connection.hpp"
 #include "interface/admin-frame/job_runner.hpp"
 #include "interface/admin-setup/disk_unpacker.hpp"
+#include "interface/admin-setup/disk_write_buffer.hpp"
 #include "interface/admin-setup/seven_zip.hpp"
 
 #include <array>
@@ -100,6 +105,9 @@ struct SourcedArchive {
  */
 [[nodiscard]] SourcedArchive ArchiveAt(const SystemSource &source, const KnownSystem &system);
 
+/// The archive's bytes read from the card at a time while its disk is unpacked: `1048576`, 1 MiB, so the card is read in large pieces.
+inline constexpr std::size_t kUnpackReadBytes = std::size_t{1024} * 1024;
+
 /// How long a source may stay silent before its fetch gives up: `60` seconds, the Python admin's `TIMEOUT_SECONDS`, as a download of software waits.
 inline constexpr unsigned kSystemFetchSilenceSeconds = 60;
 
@@ -109,7 +117,8 @@ struct SystemFetching {
   JobRunner *runner = nullptr;            ///< Where a fetch waits on the network; `nullptr` by default, inside the request that starts it.
   LogSink *log = nullptr;                 ///< Where the line about each fetch goes; `nullptr` by default, nowhere.
   std::uint64_t smallest_disk_bytes = kSmallestDiskBytes;  ///< The least a file in the archive has to be to be its disk (`FindDisk()`); `kSmallestDiskBytes` by default, and smaller in the tests, whose archive holds a small disk.
-  double (*clock)() = nullptr;  ///< A steady clock in seconds, which times the unpacking for its log line; `nullptr` by default, and then every time the line names is `0`.
+  double (*clock)() = nullptr;  ///< A steady clock in seconds, the server's, which times the unpacking for its log line and dates its end where it runs in the runner; `nullptr` by default, and then every time the line names is `0` and the end is dated when the server handed the unpacking over.
+  void (*yield)() = nullptr;    ///< What the unpacking calls between two of its steps where it runs in the runner, so the admin's other tasks take their turn; `nullptr` by default, nothing.
 };
 
 /** @brief Where an unpacking spent its time, as the line logged at its end names it. */
@@ -156,13 +165,13 @@ public:
   void Start(const KnownSystem *system, std::int64_t started_at, double now, next::CardFolder &scratch) override;
 
   /**
-   * @brief Finds the disk in a fetched archive, then unpacks it by one call of `DiskUnpacker::Unpack()` or reads up to `kCopyPiecesPerTick` pieces towards it; nothing while the archive is still being fetched or no fetch runs.
+   * @brief Finds the disk in a fetched archive and hands its unpacking to the runner; without one, unpacks it by one call of `DiskUnpacker::Unpack()` or reads up to `kCopyPiecesPerTick` pieces towards it. Nothing while the archive is still being fetched, the runner unpacks, or no fetch runs.
    * @param now The time in seconds on the server's clock.
    */
   void Tick(double now) override;
 
   /**
-   * @brief Fetches the archive `Start()` asked for from the first of `kSystemSources` that serves it whole and as the table names it; the runner calls it once.
+   * @brief Fetches the archive `Start()` asked for from the first of `kSystemSources` that serves it whole and as the table names it, or unpacks its disk where `Tick()` handed that over; the runner calls it once for each.
    *
    * What it found is taken up by the next `Tick()`. It logs a line for each
    * source asked, with the host, the last status and the reason, and marks
@@ -243,6 +252,24 @@ private:
   void UnpackPiece(double now);
 
   /**
+   * @brief Whether the disk is being sought or unpacked.
+   * @return `true` in `Phase::kSeeking` and `Phase::kUnpacking`.
+   */
+  [[nodiscard]] bool Unpacking() const;
+
+  /**
+   * @brief Moves the unpacking on by one step: `Seek()` or `UnpackPiece()`, as the phase asks.
+   * @param now The time in seconds.
+   */
+  void StepUnpacking(double now);
+
+  /** @brief Unpacks the disk to its end in the runner, step by step, calling `SystemFetching::yield` between two steps. */
+  void UnpackInRunner();
+
+  /** @brief Frees the decoder, the archive's piece and the disk's buffer. */
+  void EndUnpacker();
+
+  /**
    * @brief Reads up to `kCopyPiecesPerTick` pieces of the archive towards the disk's packed stream, and moves on to `Phase::kUnpacking` once it is reached.
    * @param now The time in seconds.
    */
@@ -288,12 +315,16 @@ private:
   JobFailure m_Fetched{};                               ///< Why `Work()` refused the archive; an empty reason, an archive taken, at the start.
   DiskInArchive m_Found{};                              ///< Where the disk lies in the archive; all `0` at the start.
   DiskUnpacker m_Unpacker;                              ///< The decoder of the disk's packed stream; nothing begun at the start.
-  std::array<std::uint8_t, kCopyPieceBytes> m_Piece{};  ///< The archive's bytes on their way to the card while it is fetched, and from it to the decoder while it is unpacked; all `0` at the start.
-  std::size_t m_nPieceStart = 0;                        ///< The first byte of `m_Piece` not yet given on; `0` at the start.
-  std::size_t m_nPieceEnd = 0;                          ///< The end of the bytes `m_Piece` holds; `0` at the start.
+  std::array<std::uint8_t, kCopyPieceBytes> m_Piece{};  ///< The archive's bytes on their way to the card while it is fetched, and those ahead of the disk's packed stream while it is sought; all `0` at the start.
+  std::size_t m_nPieceStart = 0;                        ///< The first byte of `m_Packed` not yet given to the decoder; `0` at the start.
+  std::size_t m_nPieceEnd = 0;                          ///< The end of the bytes `m_Packed` holds; `0` at the start.
   std::uint64_t m_nRead = 0;                            ///< The archive's bytes read so far while it is unpacked, from its first; `0` at the start.
   next::CardFolder m_Roms;                              ///< `kRomsPath` as `RomsOnCard()` lists it; empty at the start.
   UnpackTimes m_Times{};                                ///< Where the unpacking under way spent its time; all `0` at the start.
+  HeapArray<std::uint8_t> m_Packed;                     ///< The archive's bytes on their way from the card to the decoder, `kUnpackReadBytes` of room while it unpacks; empty at the start.
+  DiskWriteBuffer m_Written;                            ///< The disk's bytes on their way to the card; not begun at the start.
+  bool m_bUnpackInRunner = false;                       ///< Whether the runner unpacks the disk, so `Tick()` leaves it alone; `false` at the start.
+  double m_dHandedAt = 0.0;                             ///< When `Tick()` began the unpacking, the time its end is dated without a clock; `0.0` at the start.
 };
 
 }  // namespace prvsly::admin

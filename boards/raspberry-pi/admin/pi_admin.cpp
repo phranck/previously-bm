@@ -26,7 +26,7 @@ namespace prvsly {
 
 namespace {
 
-/// What the hash and the writing of a picture of the screen call now and then: lets Circle's other tasks and the emulator run, since each takes a good part of a second.
+/// What the hash, the writing of a picture of the screen and the unpacking of a fetched system call now and then: lets Circle's other tasks and the emulator run, since each takes a good part of a second or more.
 void YieldToTasks() { CScheduler::Get()->Yield(); }
 
 /**
@@ -65,7 +65,7 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
       m_Pi(m_Platform, m_Board),
       m_Activity(m_Platform, m_Board),
       m_pSystemFetches(new (std::nothrow) JobTask(kSystemFetchTaskName)),  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
-      m_SystemFetch(m_DiskStore, {.transport = &m_SystemTransport, .runner = m_pSystemFetches, .log = &m_Log, .smallest_disk_bytes = admin::kSmallestDiskBytes, .clock = SteadySeconds}),
+      m_SystemFetch(m_DiskStore, {.transport = &m_SystemTransport, .runner = m_pSystemFetches, .log = &m_Log, .smallest_disk_bytes = admin::kSmallestDiskBytes, .clock = SteadySeconds, .yield = YieldToTasks}),
       m_Disks(m_DiskStore, m_Platform, m_Machine, m_Capabilities, &m_SystemFetch),
       m_FirstStart(PublishedFirstStartSystem()),
       m_Listed(m_ListedStore),

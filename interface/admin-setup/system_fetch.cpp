@@ -174,6 +174,23 @@ private:
   UnpackTimes *m_pTimes;    ///< Where the writes add up; never null.
 };
 
+/** @brief Where the decoder's bytes go: into the buffer, which hands the card `kDiskWriteBytes` at a time. */
+class BufferedDisk final : public DiskWriter {
+public:
+  /**
+   * @brief A writer into a buffer before a card.
+   * @param buffer The buffer, begun.
+   * @param card Where full buffers go.
+   */
+  BufferedDisk(DiskWriteBuffer &buffer, DiskWriter &card) : m_pBuffer(&buffer), m_pCard(&card) {}
+
+  [[nodiscard]] bool Write(std::span<const std::uint8_t> bytes) override { return m_pBuffer->Add(bytes, *m_pCard); }
+
+private:
+  DiskWriteBuffer *m_pBuffer;  ///< The buffer; never null.
+  DiskWriter *m_pCard;         ///< Where full buffers go; never null.
+};
+
 /**
  * @brief Whether bytes hashed have the digest the table names.
  * @param digest The SHA-1 of the bytes, which it finishes.
@@ -239,6 +256,7 @@ void SystemFetch::RemoveLeftovers() {
 void SystemFetch::Start(const KnownSystem *system, std::int64_t started_at, double now, next::CardFolder &scratch) {  // NOLINT(bugprone-easily-swappable-parameters): the record's start in whole seconds, then the clock's time
   m_Record = JobRecord::Begun(kJobFetch, system, kStepSystem, started_at);
   m_Phase = Phase::kIdle;
+  m_bUnpackInRunner = false;
   m_Fetched = JobFailure{};
   if (system == nullptr) {
     Fail(JobFailure::Of(kReasonNoSystemNamed), now);
@@ -274,6 +292,10 @@ void SystemFetch::Start(const KnownSystem *system, std::int64_t started_at, doub
 }
 
 void SystemFetch::Work() {
+  if (m_bUnpackInRunner) {
+    UnpackInRunner();
+    return;
+  }
   if (m_Phase != Phase::kFetching || m_Record.system == nullptr) {
     return;
   }
@@ -408,7 +430,8 @@ JobFailure SystemFetch::BeginUnpacking() {
   }
   // The ROMs are written before the disk's files are opened, as the store copies between one source and one target.
   CopyRoms(archive);
-  if (!m_Unpacker.Begin(found.disk) || !m_pStore->OpenSource(m_Archive.View()) || !m_pStore->OpenTarget(m_Writing.View())) {
+  if (!m_Unpacker.Begin(found.disk) || !m_Packed.Allocate(kUnpackReadBytes) || !m_Written.Begin() || !m_pStore->OpenSource(m_Archive.View()) ||
+      !m_pStore->OpenTarget(m_Writing.View())) {
     return JobFailure::OfSystem(kReasonCannotUnpack);
   }
   m_Found = found.disk;
@@ -435,18 +458,40 @@ void SystemFetch::Tick(double now) {
         return;
       }
       m_Phase = Phase::kSeeking;
+      m_dHandedAt = now;
+      m_bUnpackInRunner = m_Fetching.runner != nullptr && m_Fetching.runner->Begin(*this);
       return;
     }
     case Phase::kSeeking:
-      Seek(now);
-      return;
     case Phase::kUnpacking:
-      UnpackPiece(now);
+      if (!m_bUnpackInRunner) {
+        StepUnpacking(now);
+      }
       return;
     case Phase::kIdle:
     case Phase::kFetching:
       return;
   }
+}
+
+bool SystemFetch::Unpacking() const { return m_Phase == Phase::kSeeking || m_Phase == Phase::kUnpacking; }
+
+void SystemFetch::StepUnpacking(double now) {
+  if (m_Phase == Phase::kSeeking) {
+    Seek(now);
+  } else if (m_Phase == Phase::kUnpacking) {
+    UnpackPiece(now);
+  }
+}
+
+void SystemFetch::UnpackInRunner() {
+  while (Unpacking()) {
+    StepUnpacking(m_Fetching.clock != nullptr ? ClockSeconds() : m_dHandedAt);
+    if (m_Fetching.yield != nullptr) {
+      m_Fetching.yield();
+    }
+  }
+  m_bUnpackInRunner = false;
 }
 
 void SystemFetch::Seek(double now) {
@@ -474,8 +519,9 @@ void SystemFetch::UnpackPiece(double now) {
   double read_seconds = 0.0;
   const std::uint64_t stream_end = m_Found.pack_offset + m_Found.pack_bytes;
   if (m_nPieceStart == m_nPieceEnd && m_nRead < stream_end) {
-    const std::size_t want = static_cast<std::size_t>(std::min<std::uint64_t>(m_Piece.size(), stream_end - m_nRead));
-    const std::optional<std::size_t> read = m_pStore->ReadSource(AsChars(std::span{m_Piece}.first(want)));
+    const std::span<std::uint8_t> packed = m_Packed.Span();
+    const std::size_t want = static_cast<std::size_t>(std::min<std::uint64_t>(packed.size(), stream_end - m_nRead));
+    const std::optional<std::size_t> read = m_pStore->ReadSource(AsChars(packed.first(want)));
     read_seconds = ClockSeconds() - step_started;
     m_Times.reading += read_seconds;
     if (!read || *read > want) {
@@ -487,9 +533,13 @@ void SystemFetch::UnpackPiece(double now) {
     // An archive that ends before its stream does hands the decoder nothing more, which it answers as broken.
     m_nRead = *read == 0 ? stream_end : m_nRead + *read;
   }
-  StoredDisk writer(*m_pStore, m_Fetching.clock, m_Times);
-  const UnpackProgress progress = m_Unpacker.Unpack(std::span<const std::uint8_t>{m_Piece}.subspan(m_nPieceStart, m_nPieceEnd - m_nPieceStart), writer);
+  StoredDisk card(*m_pStore, m_Fetching.clock, m_Times);
+  BufferedDisk writer(m_Written, card);
+  UnpackProgress progress = m_Unpacker.Unpack(std::span<const std::uint8_t>{m_Packed.Span()}.subspan(m_nPieceStart, m_nPieceEnd - m_nPieceStart), writer);
   m_nPieceStart += progress.taken;
+  if (progress.step == UnpackStep::kDone && !m_Written.Flush(card)) {
+    progress.step = UnpackStep::kWriteFailed;
+  }
   m_Record.part_done = m_Unpacker.WrittenBytes();
   m_Times.ended = ClockSeconds();
   const double step_seconds = m_Times.ended - step_started;
@@ -505,7 +555,7 @@ void SystemFetch::UnpackPiece(double now) {
 
 void SystemFetch::Complete(double now) {
   const bool closed = m_pStore->CloseCopy();
-  m_Unpacker.End();
+  EndUnpacker();
   if (!closed || !m_pStore->Replace(m_Writing.View(), m_Disk.View())) {
     Fail(JobFailure::OfSystem(kReasonCannotUnpack), now);
     return;
@@ -517,7 +567,7 @@ void SystemFetch::Complete(double now) {
 
 void SystemFetch::Fail(const JobFailure &failure, double now) {
   static_cast<void>(m_pStore->CloseCopy());
-  m_Unpacker.End();
+  EndUnpacker();
   if (m_Record.changed) {
     m_pStore->Remove(m_Writing.View());
     m_pStore->Remove(m_Archive.View());
@@ -525,6 +575,12 @@ void SystemFetch::Fail(const JobFailure &failure, double now) {
   }
   m_Phase = Phase::kIdle;
   m_Record.Fail(failure, now);
+}
+
+void SystemFetch::EndUnpacker() {
+  m_Unpacker.End();
+  m_Packed.Reset();
+  m_Written.End();
 }
 
 }  // namespace prvsly::admin

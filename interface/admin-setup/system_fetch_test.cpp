@@ -464,7 +464,28 @@ void TestWhatFailsWhileUnpacking() {
   }
 }
 
-/** @brief Checks that a fetch in a runner is running until the runner has fetched and the server has unpacked. */
+/// The seconds the test clock moves on at each reading: `0.25`, a power of two's fraction, so the sums the log line names are exact.
+constexpr double kClockStep = 0.25;
+
+/// The test clock's time, which each reading moves on by `kClockStep`; `0.0` at the start.
+double g_ClockNow = 0.0;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the clock a plain function pointer reads
+
+/// How often the unpacking let the other tasks run; `0` at the start.
+int g_Yields = 0;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): what a plain function pointer counts
+
+/**
+ * @brief The test clock.
+ * @return Its time, after moving it on by `kClockStep`.
+ */
+double TestClock() {
+  g_ClockNow += kClockStep;
+  return g_ClockNow;
+}
+
+/** @brief Counts a yield of the unpacking. */
+void CountYield() { ++g_Yields; }
+
+/** @brief Checks that a fetch in a runner is running until the runner has fetched and unpacked, and that the server's steps leave the unpacking to it. */
 void TestAFetchRunsInTheRunner() {
   const std::string archive = SmallArchive();
   const TestSystem system(archive);
@@ -474,7 +495,10 @@ void TestAFetchRunsInTheRunner() {
   transport.answers[std::string{kMirrorAddress}] = prvsly::fetch::OkResponse(archive);
   LaterRunner runner;
   prvsly::next::CardFolder scratch;
-  SystemFetch fetch{store, SystemFetching{.transport = &transport, .runner = &runner, .log = nullptr, .smallest_disk_bytes = 1}};
+  TestLog log;
+  g_ClockNow = 0.0;
+  g_Yields = 0;
+  SystemFetch fetch{store, SystemFetching{.transport = &transport, .runner = &runner, .log = &log, .smallest_disk_bytes = 1, .clock = TestClock, .yield = CountYield}};
   fetch.Tick(kNow);
   Check(!fetch.Running() && fetch.Record() == nullptr, kName, "a step of the server before any fetch does nothing");
   fetch.Start(&system.row, kStartedAt, kNow, scratch);
@@ -483,10 +507,21 @@ void TestAFetchRunsInTheRunner() {
   Check(fetch.Record()->doing == "fetching" && fetch.Record()->part_of == archive.size(), kName, "the record says it fetches the archive's bytes");
   runner.taken->Work();
   Check(fetch.Running() && transport.asked.size() == 1, kName, "the fetch runs on once the archive is here");
-  for (int tick = 0; tick < kMostTicks && fetch.Running(); ++tick) {
+  runner.taken = nullptr;
+  fetch.Tick(kNow);
+  Check(runner.taken == &fetch && fetch.Running() && fetch.Record()->doing == "unpacking", kName, "a step of the server finds the disk and hands its unpacking to the runner");
+  for (int tick = 0; tick < kTicksToUnpack; ++tick) {
     fetch.Tick(kNow);
   }
-  Check(fetch.Record()->ok && store.files.contains(kDiskPath), kName, "the server's steps unpack the disk");
+  Check(fetch.Running() && fetch.Record()->part_done == 0 && !store.files.contains(kDiskPath), kName, "the server's steps leave the unpacking to the runner");
+  runner.taken->Work();
+  Check(fetch.Record()->ok && !fetch.Running() && store.files.contains(kDiskPath) && IsSmallDisk(store.files.at(std::string{kDiskPath})), kName,
+        "the runner unpacks the disk to its end, byte for byte");
+  Check(g_Yields >= kTicksToUnpack, kName, "the runner lets the other tasks run between its steps");
+  Check(store.largest_write == prvsly::admin::test::kSmallDiskBytes, kName, "the small disk goes to the card in one write, as it is less than a buffer");
+  Check(!log.lines.empty() && log.lines.back().starts_with("System fetch of test-system: " + std::to_string(prvsly::admin::test::kSmallDiskBytes) + " bytes unpacked in ") &&
+            log.lines.back().find(" in 1 writes (longest 0.250 s); ") != std::string::npos,
+        kName, "the log line names the bytes, the one write and its time on the clock");
   runner.taken->Work();
   Check(fetch.Record()->ok && transport.asked.size() == 1, kName, "the runner's call once the fetch is over fetches nothing");
 }

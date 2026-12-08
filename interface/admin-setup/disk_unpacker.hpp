@@ -36,8 +36,8 @@ namespace prvsly::admin {
 /// The largest dictionary a block may ask for: `67108864` bytes, 64 MiB, which NeXTSTEP 3.3's archive asks for; the others ask for 16 MiB.
 inline constexpr std::uint32_t kDictionaryBytesMax = std::uint32_t{64} * 1024 * 1024;
 
-/// The most bytes one call of `DiskUnpacker::Unpack()` decodes: `32768`, 32 KiB. The call holds the admin's task while the card takes the bytes, and the card takes about 0.87 MiB a second (next5), so a step holds it for about 37 ms and the admin goes on answering; the decoding itself is a twentieth of that.
-inline constexpr std::size_t kUnpackBytesPerStep = std::size_t{32} * 1024;
+/// The most bytes one call of `DiskUnpacker::Unpack()` decodes: `1048576`, 1 MiB. The fetch lets the admin's other tasks run between two calls (`SystemFetch`), and a call that decodes 1 MiB of a disk takes the Pi a few milliseconds, so the step's size costs the unpacking little and keeps the admin answering.
+inline constexpr std::size_t kUnpackBytesPerStep = std::size_t{1024} * 1024;
 
 /** @brief Where the disk's bytes go as they are unpacked. */
 class DiskWriter {
@@ -51,7 +51,7 @@ public:
 
   /**
    * @brief Writes the disk's next bytes.
-   * @param bytes They, from `1` to `kUnpackBytesPerStep` of them.
+   * @param bytes They, at least `1`.
    * @return `true` once they are written; `false` if they could not be, which ends the unpacking.
    */
   [[nodiscard]] virtual bool Write(std::span<const std::uint8_t> bytes) = 0;
@@ -89,14 +89,16 @@ public:
   /**
    * @brief Starts on a disk; one begun before is ended.
    * @param disk Where the disk lies, as `FindDisk()` found it.
+   * @param step_bytes The most bytes one call of `Unpack()` decodes, from `1`; `kUnpackBytesPerStep` by default, and smaller in the tests, whose disk is small.
    * @return `true` once the decoder and its dictionary are ready; `false` if
-   *         the properties are not LZMA's, the dictionary is larger than
-   *         `kDictionaryBytesMax`, or there is not the memory.
+   *         @p step_bytes is `0`, the properties are not LZMA's, the
+   *         dictionary is larger than `kDictionaryBytesMax`, or there is not
+   *         the memory.
    */
-  [[nodiscard]] bool Begin(const DiskInArchive &disk);
+  [[nodiscard]] bool Begin(const DiskInArchive &disk, std::size_t step_bytes = kUnpackBytesPerStep);
 
   /**
-   * @brief Decodes the next piece of the packed stream, at most `kUnpackBytesPerStep` bytes of output, and writes what of it is the disk.
+   * @brief Decodes the next piece of the packed stream, at most the step `Begin()` was given of output, and writes what of it is the disk.
    * @param packed The packed stream's next bytes, any number, the first
    *        after those taken before; bytes past the stream's end are not
    *        taken. Empty once the whole stream is given, so the decoder
@@ -130,6 +132,7 @@ private:
   CLzmaDec m_Decoder{};                 ///< The LZMA SDK's decoder; its probabilities and dictionary unset at the start.
   HeapArray<std::uint8_t> m_Dictionary; ///< The decoder's dictionary, which it writes its output into; empty at the start.
   DiskInArchive m_Disk{};               ///< The disk being unpacked; all `0` at the start.
+  std::size_t m_nStepBytes = kUnpackBytesPerStep; ///< The most bytes one call decodes, as `Begin()` was given it; `kUnpackBytesPerStep` at the start.
   std::uint64_t m_nTaken = 0;           ///< The packed bytes the decoder has taken, to `m_Disk.pack_bytes`; `0` at the start.
   std::uint64_t m_nSkipped = 0;         ///< The decoded bytes dropped ahead of the disk, to `m_Disk.skip_bytes`; `0` at the start.
   std::uint64_t m_nWritten = 0;         ///< The disk's bytes written, to `m_Disk.disk_bytes`; `0` at the start.

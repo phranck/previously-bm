@@ -44,6 +44,7 @@ public:
   int listings = 0;                                       ///< How often `List()` was asked, as each asks the card on the Pi; `0` by default.
   int file_lookups = 0;                                   ///< How often `FileBytes()` was asked, as each looks for a name on the card on the Pi; `0` by default.
   int reads = 0;                                          ///< How often `ReadAt()` was asked, as each opens a file and seeks in it on the Pi; `0` by default.
+  std::size_t largest_write = 0;                          ///< The most bytes one `WriteTarget()` was given, as the card takes each as one write on the Pi; `0` by default.
   int place_waits = 0;                                    ///< How many asks for a placement's outcome answer that it still waits, as the emulator's tick is still to come on the Pi; `0`, an answer at the first ask, by default.
 
   /**
@@ -169,6 +170,7 @@ public:
       return false;
     }
     found->second.append(bytes.data(), bytes.size());
+    largest_write = std::max(largest_write, bytes.size());
     return true;
   }
 

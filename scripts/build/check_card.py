@@ -83,11 +83,16 @@ AGENT_MARKER = b"nextagent"
 # The line for a file of the card that holds AGENT_MARKER. The value is the file's path on the card.
 AGENT_ON_CARD = "%s holds the NeXT agent of the test Pis (tests/pi/nextagent), which no release carries"
 # The test build's route that starts a card's first start without a card written anew (kPathFirstSystem in
-# interface/admin-test/test_routes.cpp, which check_card_test.py holds to this one). Only a test build has it, as the
-# NeXT agent, so no kernel on a card may hold its path.
+# interface/admin-test/test_routes.cpp, which check_card_test.py holds to this one).
 FIRST_SYSTEM_ROUTE = b"/api/test/first-system"
-# The line for a kernel of the card that holds FIRST_SYSTEM_ROUTE. The value is the kernel's name.
-FIRST_SYSTEM_ROUTE_IN_KERNEL = "%s holds the test build's first-start route (/api/test/first-system), which no release carries"
+# The test build's route that reads a fetched system's disk back from the card whole (kPathSystemDigest in the same
+# file, which check_card_test.py holds to this one).
+SYSTEM_DIGEST_ROUTE = b"/api/test/system-digest"
+# The test build's routes that no kernel on a card may hold the path of, as only a test build has them, as the NeXT
+# agent.
+TEST_ONLY_ROUTES = (FIRST_SYSTEM_ROUTE, SYSTEM_DIGEST_ROUTE)
+# The line for a kernel of the card that holds one of TEST_ONLY_ROUTES. The values are the kernel's name and the route.
+TEST_ROUTE_IN_KERNEL = "%s holds the test build's route %s, which no release carries"
 # How much of a file the search for AGENT_MARKER reads at once: `1048576` bytes (1 MiB), so a disk image of
 # gigabytes is searched without being held whole.
 SEARCH_CHUNK_BYTES = 1048576
@@ -186,8 +191,9 @@ def check(folder, release):
             problems.append(DIRTY_KERNEL % kernel)
         if kernel_build.is_test_build(content):
             problems.append("%s is a test build (PRVSLY_TEST_API=1): build it again without" % kernel)
-        if FIRST_SYSTEM_ROUTE in content:
-            problems.append(FIRST_SYSTEM_ROUTE_IN_KERNEL % kernel)
+        for route in TEST_ONLY_ROUTES:
+            if route in content:
+                problems.append(TEST_ROUTE_IN_KERNEL % (kernel, route.decode()))
         for name in boot_files(firmware, board):
             if not has_content(os.path.join(folder, name)):
                 problems.append("Missing or empty (the %s boots with it): %s" % (kernel, name))

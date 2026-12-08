@@ -13,6 +13,7 @@ Previously is new. It is tested on a Raspberry Pi 4 B, a Pi 5 and a Pi 500, and 
 | `README.txt`, `guide.md` | A short introduction, and this guide              |
 | `config.txt`     | Raspberry Pi firmware settings: the display mode            |
 | `cmdline.txt`    | Previously's options (see Options)                              |
+| `first-system.txt` | The NeXT system chosen in Raspberry Pi Imager, which the first start fetches ([First start](getting-started.md#first-start)) |
 | `previously.cfg`     | Settings changed in the F12 menu (written by Previously)    |
 | `previously.password` | The admin password's salted scrypt hash, never the password itself (written by the admin, also for the F12 menu's Set Password...) |
 | `previous.cfg`   | Previous's settings: the machine, ROMs, memory, the disks (written when the F12 menu changes them, and by a start that finds none or has to change one) |
@@ -38,9 +39,9 @@ Previously looks for its files on the medium the Pi started from. After a start 
 
 ## ROMs
 
-A NeXT starts from its ROM. The NeXT's system ROMs are copyrighted and not included: copy images of yours into the card's `roms` folder, whose `README.txt` says which ROM fits which NeXT ([card/roms.txt](../card/roms.txt) in the source). Previously finds them by size: 64K for the NeXT Computer (ROM 0.8 to 1.2), 128K for the 68040 machines (ROM 2.x) and the Turbos (ROM 3.x, told by a name with "3." in it, as `Rev_3.3_v74.BIN`). The NeXTdimension ROM is included from [Previous 4.5 (r1858)](https://previous.nextcommunity.net/release/Previous_4.5-macOS-r1858.zip) as `ND_step1_v43.BIN`. The web admin shows its source, size and SHA-256, installs it in the card's `roms` folder if it is missing, and offers it for download. Another ROM can be chosen in the F12 menu's Machine panel: *Choose ROM...* lists the ROMs in the card's `roms` folder that start the machine the panel has chosen, each with the machines it starts, and *Choose* takes the one chosen for that machine. With a NeXTdimension enabled, its own *Choose ROM...* lists only the board's ROMs.
+A NeXT starts from its ROM. The NeXT's system ROMs are copyrighted and not on the card image. The first start of a card Raspberry Pi Imager wrote copies the ROMs that come with the system it fetches into the card's `roms` folder where that folder holds no ROM yet ([First start](getting-started.md#first-start)). Otherwise copy images of yours into the card's `roms` folder, whose `README.txt` says which ROM fits which NeXT ([card/roms.txt](../card/roms.txt) in the source). Previously finds them by size: 64K for the NeXT Computer (ROM 0.8 to 1.2), 128K for the 68040 machines (ROM 2.x) and the Turbos (ROM 3.x, told by a name with "3." in it, as `Rev_3.3_v74.BIN`). The NeXTdimension ROM is included from [Previous 4.5 (r1858)](https://previous.nextcommunity.net/release/Previous_4.5-macOS-r1858.zip) as `ND_step1_v43.BIN`. The web admin shows its source, size and SHA-256, installs it in the card's `roms` folder if it is missing, and offers it for download. Another ROM can be chosen in the F12 menu's Machine panel: *Choose ROM...* lists the ROMs in the card's `roms` folder that start the machine the panel has chosen, each with the machines it starts, and *Choose* takes the one chosen for that machine. With a NeXTdimension enabled, its own *Choose ROM...* lists only the board's ROMs.
 
-Without a hard disk in SCSI Disk 0, the NeXT on a new card stays in its ROM monitor at the `NeXT>` prompt, where `help` lists the monitor's commands. As soon as SCSI Disk 0 holds a hard disk (see Disks), the NeXT starts from it.
+Without a hard disk in SCSI Disk 0, the NeXT stays in its ROM monitor at the `NeXT>` prompt, where `help` lists the monitor's commands. As soon as SCSI Disk 0 holds a hard disk (see Disks), the NeXT starts from it.
 
 ## Disks
 
@@ -97,7 +98,7 @@ A settings change that needs a restart asks NeXTSTEP to shut down first. Previou
 
 ### Messages
 
-When the NeXT stops, or before it starts from a disk no drive holds, a message says so in an attention panel on the desk, without the menu. **Return** presses the button at the right, **Tab** and the arrow keys move the keyboard's ring between the two buttons, **Space** presses the one it is on, and **F12** opens the menu.
+When the NeXT stops, before it starts from a disk no drive holds, and while a new card's first start fetches its system ([First start](getting-started.md#first-start)), a message says so in an attention panel on the desk, without the menu. **Return** presses the button at the right, **Tab** and the arrow keys move the keyboard's ring between the two buttons, **Space** presses the one it is on, and **F12** opens the menu.
 
 | Message          | When | Its buttons |
 |------------------|------|-------------|
@@ -105,6 +106,9 @@ When the NeXT stops, or before it starts from a disk no drive holds, a message s
 | CPU Halted       | The NeXT's CPU halted, as it does with another machine's ROM | Previously Menu..., which opens the Machine panel, and Restart NeXT |
 | Previous Stopped | Previous can't go on, for the reason it gives | Power Off Previously, and Restart Previously |
 | No Start Disk    | The NeXT is set to start from SCSI Disk, Optical Disk or Floppy Disk, and no drive of that kind holds a disk | Start NeXT, which starts it as it is set, and Previously Menu..., which opens the Disks panel |
+| First Start      | A new card's first start waits for the network, fetches its system or unpacks its disk, the last two with a progress bar | Power Off Previously, and Previously Menu... |
+| No Network       | The first start has neither an Ethernet cable nor Wi-Fi settings, or has not joined its Wi-Fi network within a minute | Power Off Previously, and Previously Menu..., which opens the Network panel |
+| First Start Failed | The system could not be fetched or unpacked, for the reason it gives | Power Off Previously, and Try Again, which fetches it again |
 
 ### Notifications
 

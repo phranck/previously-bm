@@ -39,10 +39,14 @@ NEXTSTEP_2_2_WORKSPACE = "next4-2026-11-26-nextstep-2.2-workspace.ppm.gz"
 NEXTSTEP_2_2_POWER_PANEL = "next4-2026-11-26-nextstep-2.2-power-panel.ppm.gz"
 # The No Start Disk panel on next4.fritz.box, recorded on November 6, 2026.
 NO_START_DISK_RECORDING = "next4-2026-11-06-no-start-disk.ppm.gz"
-# The screens.json entries of the Power panel, the Workspace and No Start Disk.
+# The panel in which OPENSTEP 4.2 asks for a language and a keyboard on its disk's first start, on next500 as a
+# monochrome NeXTstation. Recorded on December 8, 2026.
+OPENSTEP_SETUP_RECORDING = "next500-2026-12-08-openstep-4.2-setup.ppm.gz"
+# The screens.json entries of the Power panel, the Workspace, No Start Disk and OPENSTEP 4.2's setup.
 POWER_PANEL = "power_panel"
 WORKSPACE = "workspace"
 NO_START_DISK = "no_start_disk"
+OPENSTEP_SETUP = "openstep_setup"
 # The F12 menu's picture on next4's display of 1024 by 600, and how far it
 # moves an attention panel from the mockup's place: half the 224 columns more,
 # and no rows, as it is no taller (AttentionOffset() in
@@ -107,6 +111,19 @@ class NoStartDiskTest(unittest.TestCase):
         self.assertEqual((right, down), WIDE_OFFSET)
         self.assertTrue(screens.shows(moved_into(recorded, WIDE_WIDTH, WIDE_HEIGHT, right, down), NO_START_DISK))
         self.assertFalse(screens.shows(moved_into(recorded, WIDE_WIDTH, WIDE_HEIGHT, 0, 0), NO_START_DISK))
+
+
+class OpenstepSetupTest(unittest.TestCase):
+    """OPENSTEP 4.2's panel for a language and a keyboard is told apart from the Workspace."""
+
+    def test_the_panel_is_found(self):
+        self.assertTrue(screens.shows(recording(OPENSTEP_SETUP_RECORDING), OPENSTEP_SETUP))
+        self.assertFalse(screens.shows(recording(OPENSTEP_SETUP_RECORDING), WORKSPACE))
+
+    def test_the_workspace_is_no_setup(self):
+        for name in (MONOCHROME_WORKSPACE, TURBOCOLOR_WORKSPACE, NEXTSTEP_2_2_WORKSPACE):
+            with self.subTest(recording=name):
+                self.assertFalse(screens.shows(recording(name), OPENSTEP_SETUP))
 
 
 class MenuTitleTest(unittest.TestCase):

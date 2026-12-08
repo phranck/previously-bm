@@ -25,7 +25,7 @@ arm-boost changes config.txt and starts the Pi twice, cpu-clock starts the NeXT
 two or three times at other clocks, terminal turns the NeXT's
 Ethernet in previous.cfg and starts the Pi twice, software-download fetches
 a CD image from archive.org, several hundred MB, and deletes it again,
-system-fetch fetches and unpacks a disk system from archive.org, starts the NeXT
+system-fetch fetches and unpacks a disk system from the first of its sources, starts the NeXT
 from it, and deletes it again, held-restore writes a test disk, backs it up and
 asks to remove it during the backup, restores it twice and puts its disk into a drive, admin-client removes the admin's password, starts
 the NeXT again and locks this Mac out of the admin for five minutes, kiosk-stop
@@ -1336,9 +1336,10 @@ FETCH_JOB = "fetch"
 SETUP_ASKED = "setup.asked"
 DISK_BOOTING = "disk.booting"
 DISK_WAS_ALREADY_SET = "disk.was-already-set"
-# The least speed an unpacked disk is given time for as it is written to the card, in bytes a second: `524288`,
-# 512 KiB/s. next5's card takes about 0.87 MiB a second, and the deadline only has to end a fetch that hangs.
-UNPACK_BYTES_PER_SECOND_LEAST = 524288
+# The least speed an unpacked disk is given time for as it is written to the card, in bytes a second: `262144`,
+# 256 KiB/s. next5 unpacks nextstep-2.2 at about 484000 bytes a second (1956160142 bytes in 4045 s on
+# 2026-12-08), and the deadline only has to end a fetch that hangs.
+UNPACK_BYTES_PER_SECOND_LEAST = 262144
 
 # The copy routes (disk_routes.hpp): a backup of a system's disk into the folder of copies, and a copy put back over
 # that disk, with the copy's file name under BACKUP_MEMBER; and the jobs their records name (kJobBackUp and kJobRestore
@@ -6364,7 +6365,8 @@ def fetched_and_started(host, who, system):
 
 
 def check_system_fetch(host, who):
-    """The admin fetches a disk system from archive.org and the NeXT starts from it, and the Pi is as it was afterwards.
+    """The admin fetches a disk system from the first of its sources (kSystemSources in system_fetch.hpp) and the NeXT
+    starts from it, and the Pi is as it was afterwards.
 
     The check waits for the Workspace (wait_for_workspace()), and changes nothing where the admin's setup takes no
     FETCH_JOB (SETUP_CAPABILITY, the list of jobs it takes), where a job runs, where every system's disk is on the card, or where the card has less room than

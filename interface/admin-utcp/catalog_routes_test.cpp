@@ -240,6 +240,12 @@ public:
     return prvsly::admin::DiskFileRemoval::kAbsent;
   }
 
+  /** @brief Hashes no system's disk. @param system The system, which it does not read. @return `DigestOutcome::kAbsent`. */
+  [[nodiscard]] prvsly::admin::SystemDigest DigestSystem(const prvsly::admin::KnownSystem &system) override {
+    static_cast<void>(system);
+    return {.outcome = prvsly::admin::DigestOutcome::kAbsent};
+  }
+
   /** @brief Removes no copy. @param name The copy's name, which it does not read. @return `DiskFileRemoval::kAbsent`. */
   [[nodiscard]] prvsly::admin::DiskFileRemoval RemoveBackup(std::string_view name) override {
     static_cast<void>(name);

@@ -64,9 +64,10 @@ void RunFirstStart() {
     return;
   }
   const std::string_view disk{start.disk};
+  TextLine relative;
+  relative << (disk.starts_with(kCardRoot) ? disk.substr(1) : disk);
   std::array<char, next::kCardPathBytes> path{};
-  prvsly_next_card_path(path.data(), static_cast<unsigned>(path.size()), "",
-                        (disk.starts_with(kCardRoot) ? disk.substr(1) : disk).data());
+  prvsly_next_card_path(path.data(), static_cast<unsigned>(path.size()), "", relative.CString());
   SetFirstStartMachine(path.data());
   NoteSettingsChanged();
   TextLine line;

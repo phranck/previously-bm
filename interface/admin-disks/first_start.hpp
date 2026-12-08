@@ -53,7 +53,7 @@ public:
 enum class FirstStartPhase : std::uint8_t {
   kNone,        ///< The card names no system; the default.
   kNetwork,     ///< The network has no address yet.
-  kFetching,    ///< The archive arrives from archive.org.
+  kFetching,    ///< The archive arrives.
   kUnpacking,   ///< The disk is unpacked onto the card.
   kDone,        ///< The disk is on the card.
   kFailed,      ///< The fetch failed, and waits to be tried again.

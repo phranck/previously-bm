@@ -8,6 +8,7 @@
 
 #include "core/network/imager_network.hpp"
 
+#include "core/memory/span_at.hpp"
 #include "core/text/trim.hpp"
 #include "core/text/utf8.hpp"
 
@@ -43,6 +44,8 @@ constexpr std::size_t kByteDigits = 2;
 constexpr std::size_t kCodePointDigits = 4;
 /// The base of an escape's digits: `16`.
 constexpr unsigned kHexBase = 16;
+/// The value of the hexadecimal digit `a` or `A`: `10`.
+constexpr unsigned kHexLetterValue = 10;
 
 /**
  * @brief One hexadecimal digit's value.
@@ -54,10 +57,10 @@ std::optional<unsigned> HexDigit(char digit) {
     return static_cast<unsigned>(digit - '0');
   }
   if (digit >= 'a' && digit <= 'f') {
-    return static_cast<unsigned>(digit - 'a') + 10U;
+    return static_cast<unsigned>(digit - 'a') + kHexLetterValue;
   }
   if (digit >= 'A' && digit <= 'F') {
-    return static_cast<unsigned>(digit - 'A') + 10U;
+    return static_cast<unsigned>(digit - 'A') + kHexLetterValue;
   }
   return std::nullopt;
 }
@@ -193,9 +196,10 @@ std::optional<std::size_t> ReadValue(std::string_view text, std::span<char> out)
     bytes.Add(TrimmedText(text, kBlanks));
     return bytes.Size();
   }
+  const std::span<const char> characters{text};
   std::size_t at = 1;
-  while (at < text.size() && text[at] != kQuote) {
-    if (text[at] == kEscape) {
+  while (at < text.size() && At(characters, at) != kQuote) {
+    if (At(characters, at) == kEscape) {
       const std::size_t taken = AddEscape(text.substr(at + 1), bytes);
       if (taken == 0) {
         return std::nullopt;
@@ -238,7 +242,7 @@ std::string_view ValueAfter(std::string_view line, std::string_view key) { retur
 
 }  // namespace
 
-std::optional<ImagerWifi> ImagerWifi::Read(std::string_view text, std::string_view command_line_country) {
+std::optional<ImagerWifi> ImagerWifi::Read(std::string_view text, std::string_view command_line_country) {  // NOLINT(bugprone-easily-swappable-parameters): the file, then the country of the command line, as `imager_network.hpp` documents
   ImagerWifi wifi;
   std::optional<std::size_t> access_points;  // the indent of `access-points:` while its first point is looked for
   std::optional<std::size_t> point;          // the indent of the first point's name while its lines are read

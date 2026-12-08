@@ -18,7 +18,7 @@
  * (`CardDiscStore`); a lookup and a download each run in a task of their own
  * over a connection of their own (`JobTask`, `PiTransport`). The routes about the disks
  * stand on the card and the emulator's drives (`CardDiskStore`), and fetch a
- * disk system from archive.org onto the card (`admin::SystemFetch`), in a task
+ * disk system onto the card (`admin::SystemFetch`), in a task
  * and over a connection of its own as well. On a card's first start the admin
  * fetches the system the card names with it once the network has an address
  * (`admin::FirstStart`), puts how far it is for the screen

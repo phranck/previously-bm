@@ -19,6 +19,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -106,14 +107,16 @@ void PrepareFirstStartNetwork(CardSettings &settings) {
     medium = PRVSLY_NETWORK_ETHERNET;
     LogLine(kAdminLogSource, LogNotice) << "First start over Ethernet";
     break;
-  case FirstStartMedium::kWifi:
-    if (!WriteWifiFile(chosen.wifi->Config())) {
+  case FirstStartMedium::kWifi: {
+    const std::optional<ImagerWifi> &wifi = chosen.wifi;
+    if (!wifi || !WriteWifiFile(wifi->Config())) {
       LogLine(kAdminLogSource, LogError) << "First start: cannot write " << PRVSLY_WIFI_CONFIG_PATH;
       return;
     }
     medium = PRVSLY_NETWORK_WIFI;
-    LogLine(kAdminLogSource, LogNotice) << "First start over Wi-Fi, country " << chosen.wifi->Config().country;
+    LogLine(kAdminLogSource, LogNotice) << "First start over Wi-Fi, country " << wifi->Config().country;
     break;
+  }
   }
   if (!settings.Set(PRVSLY_SETTING_NETWORK, medium) || !settings.Save()) {
     LogLine(kAdminLogSource, LogError) << "First start: cannot keep the network in the settings file";

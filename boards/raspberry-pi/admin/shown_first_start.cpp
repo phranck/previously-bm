@@ -79,7 +79,7 @@ void PublishFirstStartSetting(const admin::KnownSystem &system, bool wifi, std::
 
 void PublishFirstStart(const admin::KnownSystem *system, const admin::FirstStartState &state) {
   s_Shown.system.store(system, std::memory_order_relaxed);
-  s_Shown.reason.store(state.reason.data(), std::memory_order_relaxed);
+  s_Shown.reason.store(state.reason.data(), std::memory_order_relaxed);  // NOLINT(bugprone-suspicious-stringview-data-usage): kept with its size, `reason_size`
   s_Shown.reason_size.store(state.reason.size(), std::memory_order_relaxed);
   s_Shown.part_done.store(state.part_done, std::memory_order_relaxed);
   s_Shown.part_of.store(state.part_of, std::memory_order_relaxed);
@@ -115,13 +115,12 @@ extern "C" int prvsly_first_start_read(struct prvsly_first_start *out) {
   if (out == nullptr || system == nullptr || state.phase == prvsly::admin::FirstStartPhase::kNone) {
     return 0;
   }
-  // The system's name views a literal of the table of systems, which ends in a NUL.
   *out = {.phase = prvsly::HostPhaseOf(state.phase),
-          .system = system->name.data(),
+          .system = system->name.data(),  // NOLINT(bugprone-suspicious-stringview-data-usage): a literal of the table of systems, which ends in a NUL
           .disk = prvsly::s_Shown.disk.CString(),
           .done = state.part_done,
           .of = state.part_of,
-          .reason = state.reason.data(),
+          .reason = state.reason.data(),  // NOLINT(bugprone-suspicious-stringview-data-usage): handed on with its size, `reason_bytes`
           .reason_bytes = static_cast<unsigned>(state.reason.size()),
           .wifi = prvsly::s_Shown.wifi.load(std::memory_order_relaxed) ? 1 : 0,
           .wifi_name = prvsly::s_Shown.wifi_name.data(),

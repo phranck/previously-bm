@@ -279,6 +279,8 @@ const char *RunPrevious(const char *config_file) {
     // unplugged until the menu's Machine panel plugs it in.
     ConfigureParams.Ethernet.bEthernetConnected = true;
   }
+  // A card's first start puts the NeXT's system and its ROM on the card, which Previous checks for below.
+  RunFirstStart();
   StartupSettings();
   Configuration_Apply(true);
   // Its Main_Init().

@@ -30,6 +30,7 @@ enum class Dialog : std::uint8_t {
   SwitchedOff,          ///< The NeXT switched itself off.
   Halted,               ///< The CPU halted.
   Stopped,              ///< Previous stopped for another reason.
+  FirstStart,           ///< A card's first start fetches its system before the NeXT starts.
 };
 
 /**

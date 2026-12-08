@@ -38,5 +38,6 @@ int main() {
   Check(DialogName(Dialog::SwitchedOff) == std::string_view("switched_off"), kName, "switched off is named");
   Check(DialogName(Dialog::Halted) == std::string_view("halted"), kName, "a halted CPU is named");
   Check(DialogName(Dialog::Stopped) == std::string_view("stopped"), kName, "a general stop is named");
+  Check(DialogName(Dialog::FirstStart) == std::string_view("first_start"), kName, "a card's first start is named");
   return prvsly::test::Finish();
 }

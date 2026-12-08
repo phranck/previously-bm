@@ -60,7 +60,7 @@ namespace prvsly::admin {
 
 /** @brief How a source names a system's archive in its address, which also says which of the table's archives it serves. */
 enum class SystemPath : std::uint8_t {
-  kMirror,          ///< `<identifier>.7z`, the own mirror's archive, of `KnownSystem::mirror_bytes` and `KnownSystem::mirror_digest`.
+  kMirror,          ///< `<identifier>.7z` after the source's folder, the own mirror's archive, of `KnownSystem::mirror_bytes` and `KnownSystem::mirror_digest`.
   kArchive,         ///< `KnownSystem::archive` as a path segment, the published archive, of `KnownSystem::archive_bytes` and `KnownSystem::digest`; the default.
   kItemAndArchive,  ///< `KnownSystem::item`, `/`, then `KnownSystem::archive`, each a path segment: the published archive, as archive.org files it.
 };
@@ -74,7 +74,7 @@ struct SystemSource {
 
 /// Where a system's archive is fetched from, in the order they are asked: the own mirror, WinWorld's two hosts, which serve the published archives byte for byte and name a limit of 25 downloads a day, and archive.org, as the Python admin's `systems.ARCHIVE`.
 inline constexpr std::array<SystemSource, 4> kSystemSources{{
-    {.host = {.name = "nextfiles.previous.li", .below = false}, .folder = "", .path = SystemPath::kMirror},
+    {.host = {.name = "nextfiles.previous.li", .below = false}, .folder = "systems/", .path = SystemPath::kMirror},
     {.host = {.name = "dl.winworldpc.com", .below = false}, .folder = "", .path = SystemPath::kArchive},
     {.host = {.name = "dl-alt1.winworldpc.com", .below = false}, .folder = "", .path = SystemPath::kArchive},
     {.host = {.name = "archive.org", .below = true}, .folder = "download/", .path = SystemPath::kItemAndArchive},

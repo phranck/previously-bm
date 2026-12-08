@@ -252,6 +252,12 @@ public:
     return prvsly::admin::TestDiskMaking::kFailed;
   }
 
+  /** @brief Names no first start's system. @param system The system, which it does not read. @return A default reply. */
+  [[nodiscard]] prvsly::TestApiReply NameFirstSystem(const prvsly::admin::KnownSystem *system) override {
+    static_cast<void>(system);
+    return {};
+  }
+
   /** @brief Has no log. @return `BodyOpen::kAbsent`, the default of `OpenedBody`. */
   [[nodiscard]] prvsly::admin::OpenedBody OpenLog() override { return {}; }
 

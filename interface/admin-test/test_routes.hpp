@@ -1,6 +1,6 @@
 /**
  * @file test_routes.hpp
- * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, of the admin password, of a downloaded CD image, of a fetched system's disk and of a copy of a disk, a test disk written under a system's name, the firmware settings read and replaced, a profile started, stopped and handed over, a hold of the card by the emulator's core, a hold of the log file's writer, and a restart that keeps the admin's start counter.
+ * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, of the admin password, of a downloaded CD image, of a fetched system's disk and of a copy of a disk, a test disk written under a system's name, the system a card's first start fetches, the firmware settings read and replaced, a profile started, stopped and handed over, a hold of the card by the emulator's core, a hold of the log file's writer, and a restart that keeps the admin's start counter.
  *
  * They let anyone signed in operate NeXTSTEP, so a release never has them
  * (`docs/adr/0007`). Every route needs a session; the
@@ -22,6 +22,7 @@
  * | `POST /api/test/remove-system?name`   | Deletes the disk a fetch of a system wrote (`TestMachine::RemoveSystem()`). |
  * | `POST /api/test/remove-backup?name`   | Deletes a copy from the folder of copies (`TestMachine::RemoveBackup()`). |
  * | `POST /api/test/make-disk?name`       | Writes a test disk under a system's own name (`TestMachine::MakeDisk()`). |
+ * | `POST /api/test/first-system[?name]`  | Names the system the next start fetches, or with no query removes that name (`TestMachine::NameFirstSystem()`). |
  * | `GET /api/test/log`                   | The log as plain text (`TestMachine::OpenLog()`).      |
  * | `GET /api/test/claim-code`            | `{"code":"..."}`, the claim code the screen shows (`TestMachine::ClaimCode()`); without a session. |
  * | `GET /api/test/firmware-config`       | The card's `config.txt` as plain text (`TestMachine::OpenFirmwareConfig()`). |
@@ -121,6 +122,20 @@
  * | `400`  | `test.make-disk-name`       | A name that is no known system's identifier (`FindSystem()`). |
  * | `409`  | `test.disk-present`         | A card with a file under the system's name, or with the folder its archive unpacks into; nothing changes. |
  * | `503`  | `test.disk-not-made`        | A disk the card would not take; nothing of it is left.       |
+ *
+ * The first-system file is what Raspberry Pi Imager leaves on a card it
+ * wrote, `kFirstSystemFile`, naming the system the card's first start
+ * fetches. A test build writes it so a check can start a first start without
+ * a card written anew, and removes it so a check that failed leaves no first
+ * start behind. `name` is the system's identifier, decoded as for a disc; a
+ * request without a query removes the file. The first start itself removes it
+ * once the system's disk is on the card. The refusals:
+ *
+ * | Status | Reason                      | When                                                         |
+ * |--------|-----------------------------|--------------------------------------------------------------|
+ * | `400`  | `test.first-system-query`   | A body, or a query of another parameter than one `name`.     |
+ * | `400`  | `test.first-system-name`    | A name that is no known system's identifier (`FindSystem()`). |
+ * | `503`  | the machine's reason        | A file the card would not write or delete.                   |
  *
  * A new `config.txt` is the request's body, at most `kConfigBytesMax` bytes,
  * with the layout a kernel install needs (`CardConfigReady()` in
@@ -270,6 +285,13 @@ private:
    * @param answer Where the answer goes: `{"ok":true}` once the disk is whole under the system's name, or a refusal of the file's table.
    */
   void MakeDisk(const Request &request, Answer &answer);
+
+  /**
+   * @brief Answers `POST /api/test/first-system[?name]`.
+   * @param request The request, whose query is one `name` or empty and which has no body.
+   * @param answer Where the answer goes: `{"ok":true}` once the file names the system, or is gone, or a refusal of the file's table.
+   */
+  void NameFirstSystem(const Request &request, Answer &answer);
 
   /**
    * @brief Answers `GET /api/test/screen[?slot=0]`.

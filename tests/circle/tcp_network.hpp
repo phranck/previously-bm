@@ -3,7 +3,9 @@
  * @brief Circle's transport layer with its clients' view of the wire.
  *
  * The TCP tests, `tests/circle/tcp_repeated_syn_test.cpp`,
- * `tests/circle/tcp_receive_window_test.cpp` and
+ * `tests/circle/tcp_receive_window_test.cpp`,
+ * `tests/circle/tcp_window_scale_test.cpp`,
+ * `tests/circle/tcp_reassembly_test.cpp` and
  * `tests/circle/tcp_half_close_test.cpp`, and the socket test,
  * `tests/circle/socket_send_yield_test.cpp`, run Circle's real
  * `CTransportLayer` and TCP connections (`lib/net/transportlayer.cpp`,
@@ -67,10 +69,13 @@ class Network {
   /// @param sequence The segment's sequence number.
   /// @param acknowledgment The segment's acknowledgment number; `0` when `tcp_wire::kFlagAck` is not set.
   /// @param data The data after the header; default none.
+  /// @param peer_window The window the segment advertises, and the window scale option of a SYN; default
+  /// `tcp_wire::kPeerWindow` and none.
   /// @return The segments the Pi sent in answer, in the order it sent them.
   std::vector<tcp_wire::Segment> ClientSends(u16 client_port, u16 flags, u32 sequence, u32 acknowledgment,
-                                             const std::vector<u8> &data = {}) {
-    m_Wire.Deliver(client_port, m_Port, flags, sequence, acknowledgment, data);
+                                             const std::vector<u8> &data = {},
+                                             const tcp_wire::PeerWindow &peer_window = {}) {
+    m_Wire.Deliver(client_port, m_Port, flags, sequence, acknowledgment, data, peer_window);
     return Pass();
   }
 
@@ -94,6 +99,10 @@ class Network {
   /// @brief The transport layer itself, for a call this class does not make, or for a socket on top of it.
   /// @return The transport layer.
   CTransportLayer &Transport() { return m_Transport; }
+
+  /// @brief The peers' address, for a connection the Pi opens.
+  /// @return The address, `tcp_wire::Addresses::peer`.
+  CIPAddress Peer() const { return m_Wire.Peer(); }
 
   /// @brief The Pi's network configuration, for a socket on top of the transport layer.
   /// @return The configuration; only its address is set.

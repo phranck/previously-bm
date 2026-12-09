@@ -145,6 +145,7 @@ bool PiTransport::Open(const fetch::Ipv4Address &address, std::string_view host,
     return false;
   }
   const std::string name(host);
+  m_Rounds.emplace();
   m_pSocket = std::make_unique<CSocket>(network, IPPROTO_TCP);
   if (m_pSocket->Connect(CIPAddress(address.data()), port) < 0) {
     LogLine(kHttpsLogSource, LogWarning) << "Cannot connect to " << name;
@@ -235,6 +236,7 @@ void PiTransport::Drop() {
     m_pConfig.reset();
   }
   m_pSocket.reset();
+  m_Rounds.reset();
   m_nReceivedRead = 0;
   m_nReceivedLength = 0;
 }

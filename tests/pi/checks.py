@@ -104,9 +104,10 @@ the Pi up to four times and leaves its admin off for five minutes.
                quit with Command-Q and the Workspace's File menu closed again;
                the log's speed lines and pauses of that time hold the gaps
                between frames and ticks
-    window     the window the admin offers a new TCP connection, which has to
-               hold WINDOW_BYTES_MIN bytes or more, read from the Mac's side
-               of the connection with macOS's TCP_CONNECTION_INFO
+    window     the window the admin offers a new TCP connection once it has
+               answered a request on it, which has to hold WINDOW_BYTES_MIN
+               bytes or more, read from the Mac's side of the connection with
+               macOS's TCP_CONNECTION_INFO
     card-hold  the Pi pinged from the Mac every PING_INTERVAL_SECONDS while
                the emulator's core holds the card CARD_HOLD_ROUNDS times for
                CARD_HOLD_MS, each hold counted once a read of config.txt
@@ -683,12 +684,18 @@ QUIT_LETTER = "q"
 FILE_MENU_TITLE_ROW = 10
 FILE_MENU_TITLE_COLUMNS = (130, 200)
 
-# The fewest bytes the window the admin offers a connection may hold: `64240`, 44 segments of 1460 bytes, the most a
-# window holds without window scaling, which Circle's TCP doesn't offer, and what the Pi's stack offers
-# (kTcpReceiveWindowSegments in boards/raspberry-pi/network/link.cpp). Circle's tasks acknowledge what arrived each time
-# they run on core 0, once after each of its interrupts, so an upload gets one window a run, and a smaller window makes
-# it slower by its share.
-WINDOW_BYTES_MIN = 64240
+# The fewest bytes the window the admin offers a connection may hold: `262144`, 256 KiB. The Pi's stack offers 180
+# segments of 1460 bytes, 262,800, with window scaling, which macOS asks for on every connection
+# (kTcpReceiveWindowSegments in boards/raspberry-pi/network/link.cpp); the window the check reads is that less the
+# request the admin has not taken yet, rounded down to the scale's steps of 8 bytes. Circle's tasks acknowledge what
+# arrived each time they run on core 0, once after each of its interrupts, so an upload gets one window a run, and a
+# smaller window makes it slower by its share.
+WINDOW_BYTES_MIN = 256 * 1024
+# What the window check sends before it reads the window: a request the admin answers. The window of the admin's
+# SYN/ACK is never scaled (RFC 7323 section 2.2), so the scaled window arrives only with the admin's next segment.
+WINDOW_PROBE_REQUEST = b"GET / HTTP/1.0\r\n\r\n"
+# The bytes of the admin's answer the window check reads, as their arrival is all it waits for: `1`.
+WINDOW_PROBE_ANSWER_BYTES = 1
 # macOS's socket option that gives a TCP connection's state as `struct tcp_connection_info` (TCP_CONNECTION_INFO in
 # <netinet/tcp.h>), which Python's socket module names on macOS alone, and None elsewhere; the window check needs it.
 CONNECTION_INFO_OPTION = getattr(socket, "TCP_CONNECTION_INFO", None)
@@ -3649,17 +3656,22 @@ def offered_window(info):
 
 def check_window(host):
     """The window the admin on HOST offers a new connection at the address HOST answers at
-    (testloop.answering_address()), read from the Mac's side of the connection (offered_window()) before anything is
-    sent on it, has to hold WINDOW_BYTES_MIN bytes or more. The line gives the window. Raises CheckFailed where the
-    admin takes no connection, and on a system whose sockets give no TCP_CONNECTION_INFO (CONNECTION_INFO_OPTION)."""
+    (testloop.answering_address()), read from the Mac's side of the connection (offered_window()) once the admin has
+    answered WINDOW_PROBE_REQUEST on it, has to hold WINDOW_BYTES_MIN bytes or more. The line gives the window. Raises
+    CheckFailed where the admin takes no connection or does not answer, and on a system whose sockets give no
+    TCP_CONNECTION_INFO (CONNECTION_INFO_OPTION)."""
     if CONNECTION_INFO_OPTION is None:
         raise CheckFailed("the window check reads TCP_CONNECTION_INFO, which only macOS's sockets give")
     address = testloop.answering_address(host)
     try:
         with socket.create_connection(address, timeout=testloop.CONNECT_PROBE_SECONDS) as connection:
+            connection.sendall(WINDOW_PROBE_REQUEST)
+            answered = connection.recv(WINDOW_PROBE_ANSWER_BYTES)
             info = connection.getsockopt(socket.IPPROTO_TCP, CONNECTION_INFO_OPTION, CONNECTION_INFO_START.size)
     except OSError as error:
         raise CheckFailed("the admin at %s:%d took no connection: %s" % (address[0], address[1], error)) from error
+    if not answered:
+        raise CheckFailed("the admin at %s:%d closed the connection without an answer" % address)
     window = offered_window(info)
     text = "the admin offers a window of %d bytes" % window
     if window < WINDOW_BYTES_MIN:

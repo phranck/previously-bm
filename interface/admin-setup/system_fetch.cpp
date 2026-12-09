@@ -73,52 +73,6 @@ std::optional<FetchPaths> PathsOf(const KnownSystem &system) {
   return FetchPaths{.archive = *archive, .writing = *writing, .disk = *disk};
 }
 
-/** @brief Where the archive's body goes as it arrives: the store, `kCopyPieceBytes` at a time, the digest, and the record's count. */
-class ArchiveSink final : public fetch::BodySink {
-public:
-  /**
-   * @brief A sink into the store's open target.
-   * @param store The store, its target open.
-   * @param digest The archive's SHA-1, which takes every byte.
-   * @param record The record, whose `part_done` counts up to `part_of`.
-   * @param piece Where bytes wait until a whole piece is written.
-   */
-  ArchiveSink(DiskStore &store, crypto::Sha1 &digest, JobRecord &record, std::span<std::uint8_t> piece)
-      : m_pStore(&store), m_pDigest(&digest), m_pRecord(&record), m_Piece(piece) {}
-
-  bool Take(std::span<const std::uint8_t> bytes) override {
-    m_pDigest->Update(bytes);
-    m_pRecord->part_done = std::min(m_pRecord->part_done + bytes.size(), m_pRecord->part_of);
-    while (!bytes.empty()) {
-      const std::size_t count = std::min(bytes.size(), m_Piece.size() - m_nHeld);
-      std::ranges::copy(bytes.first(count), m_Piece.begin() + static_cast<std::ptrdiff_t>(m_nHeld));
-      m_nHeld += count;
-      bytes = bytes.subspan(count);
-      if (m_nHeld == m_Piece.size() && !Flush()) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  /**
-   * @brief Writes the bytes that wait.
-   * @return `true` once they are on the card, also where none wait; `false` if the card took less.
-   */
-  [[nodiscard]] bool Flush() {
-    const bool written = m_nHeld == 0 || m_pStore->WriteTarget(AsChars(std::span<const std::uint8_t>{m_Piece}.first(m_nHeld)));
-    m_nHeld = 0;
-    return written;
-  }
-
-private:
-  DiskStore *m_pStore;             ///< The store; never null.
-  crypto::Sha1 *m_pDigest;         ///< The digest; never null.
-  JobRecord *m_pRecord;            ///< The record; never null.
-  std::span<std::uint8_t> m_Piece; ///< Where bytes wait; set by the constructor.
-  std::size_t m_nHeld = 0;         ///< How many wait; `0` at the start.
-};
-
 /** @brief The fetched archive on the card, as the 7z reader reads it. */
 class StoredArchive final : public ArchiveSource {
 public:
@@ -189,6 +143,29 @@ public:
 private:
   DiskWriteBuffer *m_pBuffer;  ///< The buffer; never null.
   DiskWriter *m_pCard;         ///< Where full buffers go; never null.
+};
+
+/** @brief Where the archive's body goes as it arrives: the digest, the record's count, and a writer that hands the card `kDiskWriteBytes` at a time. */
+class ArchiveSink final : public fetch::BodySink {
+public:
+  /**
+   * @brief A sink into a writer.
+   * @param writer Where the bytes go, a `BufferedDisk` before the store's open target.
+   * @param digest The archive's SHA-1, which takes every byte.
+   * @param record The record, whose `part_done` counts up to `part_of`.
+   */
+  ArchiveSink(DiskWriter &writer, crypto::Sha1 &digest, JobRecord &record) : m_pWriter(&writer), m_pDigest(&digest), m_pRecord(&record) {}
+
+  bool Take(std::span<const std::uint8_t> bytes) override {
+    m_pDigest->Update(bytes);
+    m_pRecord->part_done = std::min(m_pRecord->part_done + bytes.size(), m_pRecord->part_of);
+    return m_pWriter->Write(bytes);
+  }
+
+private:
+  DiskWriter *m_pWriter;    ///< Where the bytes go; never null.
+  crypto::Sha1 *m_pDigest;  ///< The digest; never null.
+  JobRecord *m_pRecord;     ///< The record; never null.
 };
 
 /**
@@ -323,17 +300,21 @@ SystemFetch::SourceEnd SystemFetch::FetchFrom(const SystemSource &source, const 
   fetch::FetchResult result{};
   std::string_view ended = kLogNoFile;
   bool stored = false;
-  if (m_pStore->OpenTarget(m_Archive.View())) {
+  if (m_Written.Begin() && m_pStore->OpenTarget(m_Archive.View())) {
     m_Record.changed = true;
     crypto::Sha1 digest;
-    ArchiveSink sink(*m_pStore, digest, m_Record, m_Piece);
+    // The archive's writes are not timed: the unpacking's log line is the one that names writes.
+    UnpackTimes untimed{};
+    StoredDisk card(*m_pStore, nullptr, untimed);
+    BufferedDisk writer(m_Written, card);
+    ArchiveSink sink(writer, digest, m_Record);
     const fetch::FetchRequest request{.address = sourced.address,
                                       .hosts = std::span<const fetch::AllowedHost>{&source.host, 1},
                                       .accept = {},
                                       .most_bytes = sourced.bytes,
                                       .silence_seconds = kSystemFetchSilenceSeconds};
     result = fetch::Fetch(transport, request, sink);
-    const bool flushed = sink.Flush();
+    const bool flushed = m_Written.Flush(card);
     const bool closed = m_pStore->CloseCopy();
     const bool whole = result.outcome == fetch::FetchOutcome::kDone;
     ended = fetch::OutcomeName(result.outcome);
@@ -346,6 +327,7 @@ SystemFetch::SourceEnd SystemFetch::FetchFrom(const SystemSource &source, const 
       end = whole ? SourceEnd::kTaken : SourceEnd::kNotWhole;
     }
   }
+  m_Written.End();
   const std::string_view reason = ReasonOf(end);
   TextLine line;
   line << "System fetch of " << system.identifier << " from " << source.host.name << ": status " << result.status << ", " << ended << " after " << result.bytes << " of " << sourced.bytes

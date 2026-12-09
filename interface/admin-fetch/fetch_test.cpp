@@ -36,6 +36,7 @@ using prvsly::fetch::FetchRequest;
 using prvsly::fetch::FetchResult;
 using prvsly::fetch::Ipv4Address;
 using prvsly::fetch::kHttpsPort;
+using prvsly::fetch::kReceiveBytes;
 using prvsly::fetch::kRedirectsMax;
 using prvsly::fetch::NoTransport;
 using prvsly::fetch::OutcomeName;
@@ -60,6 +61,9 @@ constexpr std::uint64_t kMostBytes = 64;
 
 /// The silence a test's request allows.
 constexpr unsigned kSilenceSeconds = 20;
+
+/// The most plaintext one TLS record carries: `16384`, 2 to the 14th (RFC 8446 section 5.1), which mbed TLS hands over at most per read.
+constexpr std::size_t kTlsRecordBytes = 16384;
 
 /** @brief A transport that answers from a script and records what it was asked. */
 class ScriptedTransport final : public Transport {
@@ -99,6 +103,7 @@ public:
     if (position == current.size()) {
       return silent_end ? std::nullopt : std::optional<std::size_t>{0};
     }
+    largest_ask = std::max(largest_ask, into.size());
     const std::size_t count = std::min({into.size(), current.size() - position, piece});
     std::copy_n(current.begin() + static_cast<std::ptrdiff_t>(position), count, into.begin());
     position += count;
@@ -117,6 +122,7 @@ public:
   int ready_calls = 0;                                        ///< How often `Ready()` was asked; `0` at the start.
   int closes = 0;                                             ///< How often `Close()` was called; `0` at the start.
   unsigned silence = 0;                                       ///< The silence the last `Open()` was given; `0` at the start.
+  std::size_t largest_ask = 0;                                ///< The most bytes one `Receive()` was offered room for; `0` at the start.
   std::vector<std::string> resolved{};                        ///< The names resolved, in order; none at the start.
   std::vector<std::string> opened{};                          ///< The hosts and ports opened, `host:port`, in order; none at the start.
   std::vector<std::string> sent{};                            ///< The requests sent, in order; none at the start.
@@ -304,6 +310,15 @@ void TestResponsesEndTheFetch() {
   Check(Fetch(stopped, RequestFor("https://github.com/x"), stopping_sink).outcome == FetchOutcome::kStopped, kName, "a sink that asks to stop stops the fetch");
 }
 
+/** @brief Checks that each receive has room for a whole TLS record, so a record arrives in one call. */
+void TestAReceiveTakesAWholeRecord() {
+  ScriptedTransport transport;
+  transport.responses.emplace_back(kHello);
+  KeptBody sink;
+  (void)Fetch(transport, RequestFor("https://github.com/x"), sink);
+  Check(transport.largest_ask == kReceiveBytes && kReceiveBytes >= kTlsRecordBytes, kName, "a receive offers room for a whole TLS record");
+}
+
 /** @brief Checks that the desktop's transport fetches nothing, and that each of its calls fails. */
 void TestNoTransportFetchesNothing() {
   NoTransport transport;
@@ -338,6 +353,7 @@ int main() {
   TestRedirectsEnd();
   TestTheNetworkFails();
   TestResponsesEndTheFetch();
+  TestAReceiveTakesAWholeRecord();
   TestNoTransportFetchesNothing();
   return prvsly::test::Finish();
 }

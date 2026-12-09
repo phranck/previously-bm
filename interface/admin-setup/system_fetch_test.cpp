@@ -380,14 +380,26 @@ void TestWhatFailsAtTheWeb() {
     Check(bench.transport.asked == std::vector<std::string>{std::string{kMirrorAddress}}, kName, "no source is asked after the card refused the archive");
   }
   {
-    // More than a piece, so the card refuses a whole piece while the archive still arrives.
-    const std::string large(prvsly::admin::kCopyPieceBytes + 1, 'x');
+    // More than a write, so the card refuses a whole write while the archive still arrives.
+    const std::string large(prvsly::admin::kDiskWriteBytes + 1, 'x');
     const TestSystem big(large);
     Bench bench;
     bench.store.write_fails_after = 1;
     bench.transport.answers[std::string{kAddress}] = prvsly::fetch::OkResponse(large);
-    CheckFails(bench, big.row, prvsly::admin::kReasonCannotFetch, "an archive the card refuses a piece of while it arrives cannot be fetched");
+    CheckFails(bench, big.row, prvsly::admin::kReasonCannotFetch, "an archive the card refuses a write of while it arrives cannot be fetched");
   }
+}
+
+/** @brief Checks that the archive goes to the card in writes of `kDiskWriteBytes`, as large as the disk's, however small the pieces it arrives in. */
+void TestTheArchiveGoesInLargeWrites() {
+  // Two whole writes and a byte, so the archive needs writes of the full size and a last short one.
+  const std::string large((prvsly::admin::kDiskWriteBytes * 2) + 1, 'x');
+  const TestSystem big(large);
+  Bench bench;
+  bench.transport.answers[std::string{kMirrorAddress}] = prvsly::fetch::OkResponse(large);
+  static_cast<void>(bench.Run(&big.row));
+  Check(!bench.log.lines.empty() && bench.log.lines.front().ends_with(", on the card, fetched"), kName, "the large archive is fetched whole onto the card");
+  Check(bench.store.largest_write == prvsly::admin::kDiskWriteBytes, kName, "the archive goes to the card kDiskWriteBytes at a time");
 }
 
 /**
@@ -538,6 +550,7 @@ int main() {
   TestWhatEndsBeforeTheWebIsAsked();
   TestASystemWithTooLongPathsIsRefused();
   TestWhatFailsAtTheWeb();
+  TestTheArchiveGoesInLargeWrites();
   TestWhatFailsWhileUnpacking();
   TestAFetchRunsInTheRunner();
   return prvsly::test::Finish();

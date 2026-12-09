@@ -55,6 +55,7 @@ import re
 import shutil
 import socket
 import tempfile
+import threading
 import time
 import unittest
 import unittest.mock
@@ -5133,8 +5134,11 @@ class DifferencesTest(unittest.TestCase):
 
 @unittest.skipUnless(checks.CONNECTION_INFO_OPTION, "this system's sockets give no TCP_CONNECTION_INFO")
 class WindowTest(unittest.TestCase):
-    """The window check reads the window a listener on this Mac offers from a connection to it, and fails where the
-    window is smaller than the least or the listener takes no connection."""
+    """The window check reads the window a listener on this Mac offers from a connection to it once it answered, and
+    fails where the window is smaller than the least, or the listener takes no connection or does not answer."""
+
+    # What the listener answers each request with, as the admin answers WINDOW_PROBE_REQUEST.
+    ANSWER = b"HTTP/1.0 200 OK\r\n\r\n"
 
     def setUp(self):
         self.listener = socket.socket()
@@ -5142,6 +5146,20 @@ class WindowTest(unittest.TestCase):
         self.listener.bind((LOOPBACK, 0))
         self.listener.listen()
         self.address = self.listener.getsockname()
+        self.requests = []
+        self.answer = self.ANSWER
+
+    def serve_one(self):
+        """Accepts one connection on the listener in a thread of its own, records the request it reads in
+        self.requests, and answers it with self.answer before closing it."""
+        def serve():
+            connection, _ = self.listener.accept()
+            with connection:
+                self.requests.append(connection.recv(len(checks.WINDOW_PROBE_REQUEST)))
+                connection.sendall(self.answer)
+        server = threading.Thread(target=serve, daemon=True)
+        server.start()
+        self.addCleanup(server.join)
 
     def check(self, least):
         """Runs the window check on PI, whose admin is the listener, with LEAST as the fewest bytes the window may
@@ -5162,10 +5180,25 @@ class WindowTest(unittest.TestCase):
     def test_a_window_of_the_least_passes_and_one_smaller_fails(self):
         # Two connections to one listener can be offered different windows, so the window read is given.
         with unittest.mock.patch.object(checks, "offered_window", return_value=PI_WINDOW):
+            self.serve_one()
             self.assertEqual(self.check(PI_WINDOW), "the admin offers a window of %d bytes" % PI_WINDOW)
+            self.serve_one()
             with self.assertRaises(checks.CheckFailed) as raised:
                 self.check(PI_WINDOW + 1)
         self.assertIn("fewer than the %d bytes" % (PI_WINDOW + 1), str(raised.exception))
+
+    def test_the_window_is_read_once_the_admin_answered_a_request(self):
+        # The SYN/ACK's window is never scaled, so the check asks first and reads the window the answer came with.
+        self.serve_one()
+        self.check(1)
+        self.assertEqual(self.requests, [checks.WINDOW_PROBE_REQUEST])
+
+    def test_an_admin_that_closes_without_an_answer_fails(self):
+        self.answer = b""
+        self.serve_one()
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.check(1)
+        self.assertIn("without an answer", str(raised.exception))
 
     def test_an_admin_that_takes_no_connection_fails(self):
         self.listener.close()

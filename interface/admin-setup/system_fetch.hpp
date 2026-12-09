@@ -11,7 +11,8 @@
  * `fetch::Fetch()`, which reaches that source's host alone, and a public
  * address of it. Each source is read no further than the size the table of
  * systems names for the archive it serves, written as
- * `/disks/<identifier>.7z.new`, and taken only where its size and its SHA-1
+ * `/disks/<identifier>.7z.new` through a `DiskWriteBuffer`, `kDiskWriteBytes`
+ * a write, and taken only where its size and its SHA-1
  * are the table's. A source that does not answer, or sends anything else, is
  * followed by the next; a card that does not take the archive ends the
  * fetch. The fetch waits on the network, so on the Pi it runs in a task of
@@ -317,14 +318,14 @@ private:
   JobFailure m_Fetched{};                               ///< Why `Work()` refused the archive; an empty reason, an archive taken, at the start.
   DiskInArchive m_Found{};                              ///< Where the disk lies in the archive; all `0` at the start.
   DiskUnpacker m_Unpacker;                              ///< The decoder of the disk's packed stream; nothing begun at the start.
-  std::array<std::uint8_t, kCopyPieceBytes> m_Piece{};  ///< The archive's bytes on their way to the card while it is fetched, and those ahead of the disk's packed stream while it is sought; all `0` at the start.
+  std::array<std::uint8_t, kCopyPieceBytes> m_Piece{};  ///< The archive's bytes ahead of the disk's packed stream while it is sought; all `0` at the start.
   std::size_t m_nPieceStart = 0;                        ///< The first byte of `m_Packed` not yet given to the decoder; `0` at the start.
   std::size_t m_nPieceEnd = 0;                          ///< The end of the bytes `m_Packed` holds; `0` at the start.
   std::uint64_t m_nRead = 0;                            ///< The archive's bytes read so far while it is unpacked, from its first; `0` at the start.
   next::CardFolder m_Roms;                              ///< `kRomsPath` as `RomsOnCard()` lists it; empty at the start.
   UnpackTimes m_Times{};                                ///< Where the unpacking under way spent its time; all `0` at the start.
   HeapArray<std::uint8_t> m_Packed;                     ///< The archive's bytes on their way from the card to the decoder, `kUnpackReadBytes` of room while it unpacks; empty at the start.
-  DiskWriteBuffer m_Written;                            ///< The disk's bytes on their way to the card; not begun at the start.
+  DiskWriteBuffer m_Written;                            ///< The archive's bytes on their way to the card while it is fetched, and the disk's while it is unpacked; not begun at the start.
   bool m_bUnpackInRunner = false;                       ///< Whether the runner unpacks the disk, so `Tick()` leaves it alone; `false` at the start.
   double m_dHandedAt = 0.0;                             ///< When `Tick()` began the unpacking, the time its end is dated without a clock; `0.0` at the start.
 };

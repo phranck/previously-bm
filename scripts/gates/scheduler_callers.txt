@@ -125,13 +125,15 @@ prvsly::PiTransport::Resolve(std::basic_string_view<char, std::char_traits<char>
 
 # Functions a task or core 0 is given to wait with. `YieldToTasks()` goes to
 # the admin's password and to its routes for the emulator only, which run in
-# the admin's tasks (`boards/raspberry-pi/admin/pi_admin.cpp`).
+# the admin's tasks, and `YieldBetweenUnpackSteps()` to the system fetch,
+# which runs in its own task (`boards/raspberry-pi/admin/pi_admin.cpp`).
 # `SleepAsATask()` goes to the screen capture of the admin's emulator and of
 # the test machine, and to the test machine's hold of the admin, which the
 # admin's tasks run, and to the Wi-Fi scan, which
 # sleeps inside its thunk above. `PiEmulator::Wait()` is the virtual wait the
 # admin calls on its emulator.
 prvsly::(anonymous namespace)::YieldToTasks()
+prvsly::(anonymous namespace)::YieldBetweenUnpackSteps()
 prvsly::SleepAsATask(unsigned int)
 prvsly::PiEmulator::Wait(double)
 

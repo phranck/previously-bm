@@ -11,6 +11,7 @@
 #include "boards/raspberry-pi/admin/log_source.hpp"
 #include "boards/raspberry-pi/admin/shown_claim_code.hpp"
 #include "boards/raspberry-pi/admin/shown_first_start.hpp"
+#include "boards/raspberry-pi/circle/prompt_rounds.hpp"
 #include "boards/raspberry-pi/circle/clock.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
@@ -28,6 +29,9 @@ namespace {
 
 /// What the hash, the writing of a picture of the screen and the unpacking of a fetched system call now and then: lets Circle's other tasks and the emulator run, since each takes a good part of a second or more.
 void YieldToTasks() { CScheduler::Get()->Yield(); }
+
+/// What the unpacking of a fetched system calls between two of its steps: a turn for the other tasks with core 0's rounds held, so the next step does not wait for the timer's next interrupt (`YieldHoldingRounds()`).
+void YieldBetweenUnpackSteps() { YieldHoldingRounds(YieldToTasks); }
 
 /**
  * @brief The Pi's steady clock, which times the unpacking of a fetched system.
@@ -65,7 +69,7 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
       m_Pi(m_Platform, m_Board),
       m_Activity(m_Platform, m_Board),
       m_pSystemFetches(new (std::nothrow) JobTask(kSystemFetchTaskName)),  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
-      m_SystemFetch(m_DiskStore, {.transport = &m_SystemTransport, .runner = m_pSystemFetches, .log = &m_Log, .smallest_disk_bytes = admin::kSmallestDiskBytes, .clock = SteadySeconds, .yield = YieldToTasks}),
+      m_SystemFetch(m_DiskStore, {.transport = &m_SystemTransport, .runner = m_pSystemFetches, .log = &m_Log, .smallest_disk_bytes = admin::kSmallestDiskBytes, .clock = SteadySeconds, .yield = YieldBetweenUnpackSteps}),
       m_Disks(m_DiskStore, m_Platform, m_Machine, m_Capabilities, &m_SystemFetch),
       m_FirstStart(PublishedFirstStartSystem()),
       m_Listed(m_ListedStore),

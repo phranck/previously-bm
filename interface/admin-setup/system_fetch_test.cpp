@@ -518,10 +518,12 @@ void TestAFetchRunsInTheRunner() {
   Check(fetch.Record()->ok && !fetch.Running() && store.files.contains(kDiskPath) && IsSmallDisk(store.files.at(std::string{kDiskPath})), kName,
         "the runner unpacks the disk to its end, byte for byte");
   Check(g_Yields >= kTicksToUnpack, kName, "the runner lets the other tasks run between its steps");
-  Check(store.largest_write == prvsly::admin::test::kSmallDiskBytes, kName, "the small disk goes to the card in one write, as it is less than a buffer");
+  constexpr std::uint64_t kWriteBytes = prvsly::admin::kDiskWriteBytes;
+  constexpr std::uint64_t kWrites = (prvsly::admin::test::kSmallDiskBytes + kWriteBytes - 1) / kWriteBytes;
+  Check(store.largest_write == std::min(prvsly::admin::test::kSmallDiskBytes, kWriteBytes), kName, "the small disk goes to the card a buffer at a time");
   Check(!log.lines.empty() && log.lines.back().starts_with("System fetch of test-system: " + std::to_string(prvsly::admin::test::kSmallDiskBytes) + " bytes unpacked in ") &&
-            log.lines.back().find(" in 1 writes (longest 0.250 s); ") != std::string::npos,
-        kName, "the log line names the bytes, the one write and its time on the clock");
+            log.lines.back().find(" in " + std::to_string(kWrites) + " writes (longest 0.250 s); ") != std::string::npos,
+        kName, "the log line names the bytes, the writes and the longest one's time on the clock");
   runner.taken->Work();
   Check(fetch.Record()->ok && transport.asked.size() == 1, kName, "the runner's call once the fetch is over fetches nothing");
 }

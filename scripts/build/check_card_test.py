@@ -32,9 +32,9 @@ CARD_VARIABLE = "PRVSLY_CARD"
 # none that Previous has, since only the commit matters here.
 BANNER_FORMAT = "Previously %s (%s, Previous %s)"
 FIXTURE_PREVIOUS_REVISION = "r0"
-# The test build's routes, and the line there that gives the first-start route its path: group 1 the path.
+# The test build's routes, and the line there that gives a route its path, by the constant's name: group 1 the path.
 TEST_ROUTES_SOURCE = os.path.join("interface", "admin-test", "test_routes.cpp")
-FIRST_SYSTEM_PATH = re.compile(r'constexpr std::string_view kPathFirstSystem = "([^"]+)";')
+ROUTE_PATH_FORMAT = r'constexpr std::string_view %s = "([^"]+)";'
 
 
 def dirty_commit():
@@ -78,26 +78,31 @@ class CardCheckTest(unittest.TestCase):
         self.assertIn(check_card.AGENT_ON_CARD % "disks/rc.local", problems)
         self.assertNotIn(check_card.AGENT_ON_CARD % "disks/README.txt", problems)
 
-    def test_a_kernel_with_the_first_start_route_is_refused(self):
-        """check() names each kernel that holds the test build's first-start route, and none that holds only the
-        file the first start reads."""
+    def test_a_kernel_with_a_test_route_is_refused(self):
+        """check() names each kernel that holds one of the test build's routes, by the route, and none that holds
+        only the file the first start reads."""
         banner = BANNER_FORMAT % (version.RELEASE, version.commit(), FIXTURE_PREVIOUS_REVISION)
-        contents = {"previously-pi4.img": banner.encode() + b"\0" + check_card.FIRST_SYSTEM_ROUTE,
-                    "previously-pi5.img": banner.encode() + b"\0/first-system.txt"}
-        with tempfile.TemporaryDirectory(prefix="previously-card-") as folder:
-            for kernel, content in contents.items():
-                with open(os.path.join(folder, kernel), "wb") as image:
-                    image.write(content)
-            problems = check_card.check(folder, False)
-        self.assertIn(check_card.FIRST_SYSTEM_ROUTE_IN_KERNEL % "previously-pi4.img", problems)
-        self.assertNotIn(check_card.FIRST_SYSTEM_ROUTE_IN_KERNEL % "previously-pi5.img", problems)
+        for route in check_card.TEST_ONLY_ROUTES:
+            contents = {"previously-pi4.img": banner.encode() + b"\0" + route,
+                        "previously-pi5.img": banner.encode() + b"\0/first-system.txt"}
+            with tempfile.TemporaryDirectory(prefix="previously-card-") as folder:
+                for kernel, content in contents.items():
+                    with open(os.path.join(folder, kernel), "wb") as image:
+                        image.write(content)
+                problems = check_card.check(folder, False)
+            self.assertIn(check_card.TEST_ROUTE_IN_KERNEL % ("previously-pi4.img", route.decode()), problems)
+            self.assertFalse([line for line in problems if line.startswith("previously-pi5.img holds")])
 
-    def test_the_route_is_the_test_builds_own(self):
-        """FIRST_SYSTEM_ROUTE is the path kPathFirstSystem gives the route in the test build's source."""
+    def test_the_routes_are_the_test_builds_own(self):
+        """FIRST_SYSTEM_ROUTE and SYSTEM_DIGEST_ROUTE are the paths kPathFirstSystem and kPathSystemDigest give the
+        routes in the test build's source."""
         with open(os.path.join(ROOT, TEST_ROUTES_SOURCE), encoding="utf-8") as source:
-            found = FIRST_SYSTEM_PATH.search(source.read())
-        self.assertIsNotNone(found)
-        self.assertEqual(found.group(1).encode(), check_card.FIRST_SYSTEM_ROUTE)
+            text = source.read()
+        for constant, route in (("kPathFirstSystem", check_card.FIRST_SYSTEM_ROUTE),
+                                ("kPathSystemDigest", check_card.SYSTEM_DIGEST_ROUTE)):
+            found = re.search(ROUTE_PATH_FORMAT % constant, text)
+            self.assertIsNotNone(found)
+            self.assertEqual(found.group(1).encode(), route)
 
 
 if __name__ == "__main__":

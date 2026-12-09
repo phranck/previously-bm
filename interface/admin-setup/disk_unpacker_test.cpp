@@ -45,6 +45,9 @@ using prvsly::test::Check;
 /// The most calls one unpacking may take before a test gives up on it: `1000000`, far more than any piece size here needs.
 constexpr std::size_t kCallsMax = 1'000'000;
 
+/// The step the step bound's test unpacks in: `32768`, 32 KiB, a third of the small disk.
+constexpr std::size_t kSmallStepBytes = std::size_t{32} * 1024;
+
 /// The bits of a byte: `8`.
 constexpr unsigned kBitsPerByte = 8;
 
@@ -66,6 +69,7 @@ public:
     }
     m_Bytes.insert(m_Bytes.end(), bytes.begin(), bytes.end());
     m_nLargestWrite = std::max(m_nLargestWrite, bytes.size());
+    ++m_nWrites;
     return true;
   }
 
@@ -81,9 +85,16 @@ public:
    */
   [[nodiscard]] std::size_t LargestWrite() const { return m_nLargestWrite; }
 
+  /**
+   * @brief How many writes were kept.
+   * @return From `0` upwards.
+   */
+  [[nodiscard]] std::size_t Writes() const { return m_nWrites; }
+
 private:
   std::vector<std::uint8_t> m_Bytes; ///< What was written; empty at the start.
   std::size_t m_nLargestWrite = 0;   ///< The most bytes one write was given; `0` at the start.
+  std::size_t m_nWrites = 0;         ///< How many writes were kept; `0` at the start.
   bool m_bRefuse = false;            ///< Whether every write is refused; `false` by default.
 };
 
@@ -93,11 +104,12 @@ private:
  * @param disk Where the disk lies.
  * @param piece The packed bytes each call is given at most, from `1`.
  * @param writer Where the disk goes.
+ * @param step The most bytes one call decodes (`DiskUnpacker::Begin()`); `kUnpackBytesPerStep` by default.
  * @return The step the unpacking ended on; `UnpackStep::kMore` if it did not end within `kCallsMax` calls, or `UnpackStep::kBroken` if `Begin()` refused.
  */
-UnpackStep UnpackInPieces(const std::vector<std::uint8_t> &archive, const DiskInArchive &disk, std::size_t piece, DiskWriter &writer) {
+UnpackStep UnpackInPieces(const std::vector<std::uint8_t> &archive, const DiskInArchive &disk, std::size_t piece, DiskWriter &writer, std::size_t step = kUnpackBytesPerStep) {
   DiskUnpacker unpacker;
-  if (!unpacker.Begin(disk)) {
+  if (!unpacker.Begin(disk, step)) {
     return UnpackStep::kBroken;
   }
   const std::span<const std::uint8_t> packed = std::span{archive}.subspan(static_cast<std::size_t>(disk.pack_offset));
@@ -152,21 +164,26 @@ void TestPieces() {
   for (const std::size_t piece : kPieces) {
     MemoryWriter writer;
     const std::string name = "pieces of " + std::to_string(piece);
-    Check(UnpackInPieces(archive, disk, piece, writer) == UnpackStep::kDone, name.c_str(), "the unpacking is done");
+    Check(UnpackInPieces(archive, disk, piece, writer, kSmallStepBytes) == UnpackStep::kDone, name.c_str(), "the unpacking is done");
     Check(IsSmallDisk(writer.Bytes()), name.c_str(), "the disk's bytes are the pattern");
   }
 }
 
 /**
- * @brief The whole packed stream at once still comes out at most `kUnpackBytesPerStep` a call, so a step of the admin writes no more than that to the card.
+ * @brief The whole packed stream at once still comes out at most the step `Begin()` was given a call, so a step of the fetch decodes no more than that.
  */
 void TestStepBound() {
   const std::vector<std::uint8_t> archive = ReadTestFile(kSmallSystem);
   const DiskInArchive disk = SmallDisk(archive);
   MemoryWriter writer;
-  Check(UnpackInPieces(archive, disk, static_cast<std::size_t>(disk.pack_bytes), writer) == UnpackStep::kDone, "step bound", "the unpacking is done");
-  Check(kUnpackBytesPerStep < kSmallDiskBytes, "step bound", "the disk takes more than one step");
-  Check(writer.LargestWrite() <= kUnpackBytesPerStep, "step bound", "no call writes more than a step");
+  Check(UnpackInPieces(archive, disk, static_cast<std::size_t>(disk.pack_bytes), writer, kSmallStepBytes) == UnpackStep::kDone, "step bound", "the unpacking is done");
+  Check(kSmallStepBytes < kSmallDiskBytes, "step bound", "the disk takes more than one step");
+  Check(writer.LargestWrite() <= kSmallStepBytes && writer.Writes() > 1, "step bound", "no call writes more than a step");
+  MemoryWriter whole;
+  Check(UnpackInPieces(archive, disk, static_cast<std::size_t>(disk.pack_bytes), whole) == UnpackStep::kDone && IsSmallDisk(whole.Bytes()), "step bound",
+        "with the default step the disk comes out whole");
+  DiskUnpacker unpacker;
+  Check(!unpacker.Begin(disk, 0), "step bound", "a step of no bytes is refused");
 }
 
 /**

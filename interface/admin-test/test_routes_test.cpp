@@ -38,7 +38,9 @@ namespace {
 using prvsly::TestApiReply;
 using prvsly::TestApiScreenshot;
 using prvsly::admin::Answer;
+using prvsly::admin::DigestOutcome;
 using prvsly::admin::DiscRemoval;
+using prvsly::admin::SystemDigest;
 using prvsly::admin::ProfileOpen;
 using prvsly::admin::ProfileStart;
 using prvsly::admin::ProfileStop;
@@ -64,6 +66,15 @@ constexpr std::string_view kConfigBytes = "[all]\n#os_prefix=kernel\n";
 /// A new `config.txt` with the layout a kernel install needs: one prefix line, turned off as `card/config.txt` ships it.
 constexpr std::string_view kReadyConfig = "[pi4]\narm_boost=1\n[all]\n#os_prefix=kernel\ncmdline=/cmdline.txt\n";
 
+/// The digest the fake machine's disks hash to: bytes `0x00` to `0x13`, whose hexadecimal digits are `kDigestDigits`.
+constexpr prvsly::crypto::Sha1Digest kDigest{0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13};
+/// The size of the fake machine's disk that `kDigest` is the SHA-1 of: `2012774400` bytes, as an unpacked system's.
+constexpr std::uint64_t kDigestDiskBytes = 2012774400;
+/// How the answer of a digest that read the whole disk writes it.
+constexpr std::string_view kDigestRead = "{\"read\":2012774400,\"of\":2012774400,\"sha1\":\"000102030405060708090a0b0c0d0e0f10111213\"}";
+/// How the answer of a digest that read part of the disk writes it.
+constexpr std::string_view kDigestReading = "{\"read\":16777216,\"of\":2012774400}";
+
 /** @brief A machine that records what it was asked and gives the replies a test sets. */
 class FakeMachine final : public TestMachine {
 public:
@@ -77,6 +88,7 @@ public:
   DiscRemoval disc_outcome = DiscRemoval::kRemoved;             ///< What `RemoveDisc()` gives; `kRemoved` by default.
   DiskFileRemoval system_outcome = DiskFileRemoval::kRemoved;       ///< What `RemoveSystem()` gives; `kRemoved` by default.
   DiskFileRemoval backup_outcome = DiskFileRemoval::kRemoved;       ///< What `RemoveBackup()` gives; `kRemoved` by default.
+  SystemDigest digest{.outcome = DigestOutcome::kRead, .digest = kDigest, .read = kDigestDiskBytes, .of = kDigestDiskBytes};  ///< What `DigestSystem()` gives; a disk of `kDigestDiskBytes` read whole to `kDigest` by default.
   TestDiskMaking disk_outcome = TestDiskMaking::kMade;              ///< What `MakeDisk()` gives; `kMade` by default.
   TestApiReply first_system_reply{};                            ///< What `NameFirstSystem()` gives; `200` by default.
   bool log_readable = true;                                     ///< Whether `OpenLog()` gives the log; `true` by default.
@@ -164,6 +176,12 @@ public:
   DiskFileRemoval RemoveSystem(const prvsly::admin::KnownSystem &system) override {
     asked = "remove-system:" + std::string(system.identifier);
     return system_outcome;
+  }
+
+  /** @brief Hashes a fetched system's disk a part further. @param system The system. @param from Where it goes on from. @return `digest`. */
+  SystemDigest DigestSystem(const prvsly::admin::KnownSystem &system, std::uint64_t from) override {
+    asked = "system-digest:" + std::string(system.identifier) + ":" + std::to_string(from);
+    return digest;
   }
 
   /** @brief Removes a copy of a disk. @param name Its file name. @return `backup_outcome`. */
@@ -632,6 +650,39 @@ void TestRemovingASystem() {
   Check(RefusedByMachine(rig, Method::kPost, path + "?name=nextstep-2.2", 503, "test.system-not-removed"), kName, "a disk the card would not delete says so");
 }
 
+void TestDigestingASystem() {
+  Rig rig;
+  const std::string path = "/api/test/system-digest";
+  Check(rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kNone, kName,
+        "a system's digest is for a session, with GET only");
+  Served read;
+  Serve(rig.routes, Method::kGet, path + "?name=openstep-4.2&from=0", {}, read);
+  Check(read.answer.Status() == 200 && read.Has(kDigestRead) && rig.machine.asked == "system-digest:openstep-4.2:0", kName,
+        "a known system goes to the machine, and the SHA-1 of the disk read whole is answered in lowercase hexadecimal digits");
+  rig.machine.digest = {.outcome = DigestOutcome::kReading, .read = 16777216, .of = kDigestDiskBytes};
+  Served reading;
+  Serve(rig.routes, Method::kGet, path + "?from=8388608&name=openstep-4.2", {}, reading);
+  Check(reading.answer.Status() == 200 && reading.Has(kDigestReading) && !reading.Has("sha1") && rig.machine.asked == "system-digest:openstep-4.2:8388608", kName,
+        "a part read is answered with how far it got and no SHA-1, in either order of the parameters");
+  const std::array<std::string_view, 3> unknown{"name=&from=0", "name=nextstep-9.9&from=0", "name=openstep-4.2.dd&from=0"};
+  for (const std::string_view query : unknown) {
+    Check(RefusedUnasked(rig, Method::kGet, path + "?" + std::string(query), {}, 400, "test.system-digest-name"), kName,
+          "a name that is no known system's identifier is refused, and the machine never hears of it");
+  }
+  const std::array<std::string_view, 6> other_queries{"", "name=openstep-4.2", "from=0", "system=openstep-4.2&from=0", "name=openstep-4.2&from=-1", "name=openstep-4.2&from=0&from=1"};
+  for (const std::string_view query : other_queries) {
+    Check(RefusedUnasked(rig, Method::kGet, path + "?" + std::string(query), {}, 400, "test.system-digest-query"), kName,
+          "a missing parameter, another key, a from that is no number and a third parameter are refused");
+  }
+  Check(RefusedUnasked(rig, Method::kGet, path + "?name=openstep-4.2&from=0", "{}", 400, "test.system-digest-query"), kName, "a digest with a body is refused");
+  rig.machine.digest = {.outcome = DigestOutcome::kAbsent};
+  Check(RefusedByMachine(rig, Method::kGet, path + "?name=openstep-4.2&from=0", 404, "test.no-system"), kName, "a system whose disk the card does not hold is not found");
+  rig.machine.digest = {.outcome = DigestOutcome::kElsewhere};
+  Check(RefusedByMachine(rig, Method::kGet, path + "?name=openstep-4.2&from=5", 409, "test.system-digest-from"), kName, "a from where the reading does not stand is a conflict");
+  rig.machine.digest = {.outcome = DigestOutcome::kFailed};
+  Check(RefusedByMachine(rig, Method::kGet, path + "?name=openstep-4.2&from=0", 503, "test.system-unreadable"), kName, "a disk the card failed to read says so");
+}
+
 void TestRemovingABackup() {
   Rig rig;
   const std::string path = "/api/test/remove-backup";
@@ -1020,6 +1071,7 @@ int main() {
   TestRemovingThePassword();
   TestRemovingADisc();
   TestRemovingASystem();
+  TestDigestingASystem();
   TestRemovingABackup();
   TestMakingATestDisk();
   TestNamingTheFirstSystem();

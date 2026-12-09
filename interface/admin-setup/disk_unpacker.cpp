@@ -20,8 +20,11 @@ namespace prvsly::admin {
 
 DiskUnpacker::~DiskUnpacker() { End(); }
 
-bool DiskUnpacker::Begin(const DiskInArchive &disk) {
+bool DiskUnpacker::Begin(const DiskInArchive &disk, std::size_t step_bytes) {
   End();
+  if (step_bytes == 0) {
+    return false;
+  }
   CLzmaProps props{};
   if (LzmaProps_Decode(&props, disk.props.data(), kLzmaPropsBytes) != SZ_OK || props.dicSize > kDictionaryBytesMax) {
     return false;
@@ -34,6 +37,7 @@ bool DiskUnpacker::Begin(const DiskInArchive &disk) {
   m_Decoder.dicBufSize = m_Dictionary.Span().size();
   LzmaDec_Init(&m_Decoder);
   m_Disk = disk;
+  m_nStepBytes = step_bytes;
   m_nTaken = 0;
   m_nSkipped = 0;
   m_nWritten = 0;
@@ -74,7 +78,7 @@ UnpackProgress DiskUnpacker::Unpack(std::span<const std::uint8_t> packed, DiskWr
     m_Decoder.dicPos = 0;
   }
   const std::size_t start = m_Decoder.dicPos;
-  const std::size_t limit = std::min(m_Decoder.dicBufSize, start + kUnpackBytesPerStep);
+  const std::size_t limit = start + std::min(m_nStepBytes, m_Decoder.dicBufSize - start);
   const std::span<const std::uint8_t> input = packed.first(static_cast<std::size_t>(std::min<std::uint64_t>(packed.size(), m_Disk.pack_bytes - m_nTaken)));
   SizeT taken = input.size();
   ELzmaStatus status = LZMA_STATUS_NOT_SPECIFIED;

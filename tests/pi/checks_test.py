@@ -12,7 +12,8 @@ line, its reading of the ARM's clock from the log, and its config.txt put back
 after a step that fails, the software-download check's reading of the catalog,
 the lookup's answer, the download's state and the tree, and its catalog and
 previous.cfg put back after a step that fails, the system-fetch check's choice
-of a system, its reading of the job's record and its deadline, and its
+of a system, its reading of the job's record and its deadline, the fetched
+disk's SHA-1 read back a part an ask and compared with the local disk, and its
 previous.cfg and card put back after a step that fails, the admin-client
 check's start of the Pi before its password is removed, its call of
 client_test.py, and the shared password given back after the lockout and
@@ -43,6 +44,7 @@ ImageMagick's magick on the PATH and are skipped where it is not. Only Python's 
 import array
 import contextlib
 import datetime
+import hashlib
 import http
 import io
 import itertools
@@ -1765,6 +1767,52 @@ class FirstStartCheckTest(unittest.TestCase):
         self.assertIn(checks.WELCOME_PANEL_SCREEN, screens.load_screens())
 
 
+class FetchedDiskComparedTest(unittest.TestCase):
+    """The system-fetch check reads the fetched disk's SHA-1 back a part an ask (checks.SYSTEM_DIGEST_ROUTE) and
+    compares it with the local disk of its name in the folder checks.SYSTEM_DISKS_VARIABLE names."""
+
+    # The local test disk's bytes.
+    DISK = b"a fetched disk"
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder)
+        with open(os.path.join(self.folder, FETCHED_SYSTEM + ".dd"), "wb") as disk:
+            disk.write(self.DISK)
+        self.asked = []
+
+    def compare(self, answers):
+        """checks.fetched_disk_compared() with the folder set and the admin answering ANSWERS in turn; the clause."""
+        answers = iter(answers)
+
+        def answer(host, path, repeatable=None, **rest):
+            """Stands in for testloop.request(): notes the query and gives the next answer."""
+            self.asked.append(urllib.parse.parse_qs(urllib.parse.urlsplit(path).query))
+            return json.dumps(next(answers)).encode()
+
+        with unittest.mock.patch.dict(os.environ, {checks.SYSTEM_DISKS_VARIABLE: self.folder}), \
+                unittest.mock.patch.object(testloop, "request", answer):
+            return checks.fetched_disk_compared(PI, FETCHED_SYSTEM)
+
+    def test_the_disk_is_read_back_over_several_asks_and_matches(self):
+        digest = hashlib.sha1(self.DISK).hexdigest()
+        text = self.compare([{"read": 8, "of": 14}, {"read": 14, "of": 14, "sha1": digest}])
+        self.assertIn("has the SHA-1 of %s, %s" % (os.path.join(self.folder, FETCHED_SYSTEM + ".dd"), digest), text)
+        self.assertEqual([asked["from"] for asked in self.asked], [["0"], ["8"]])
+        self.assertEqual(self.asked[0]["name"], [FETCHED_SYSTEM])
+
+    def test_a_disk_of_another_sha1_fails_the_check(self):
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.compare([{"read": 14, "of": 14, "sha1": "0" * 40}])
+        self.assertIn("has the SHA-1 %s" % ("0" * 40), str(raised.exception))
+
+    def test_without_a_local_disk_nothing_is_asked(self):
+        with unittest.mock.patch.dict(os.environ, {checks.SYSTEM_DISKS_VARIABLE: ""}):
+            text = checks.fetched_disk_compared(PI, FETCHED_SYSTEM)
+        self.assertIn("compared with none", text)
+        self.assertEqual(self.asked, [])
+
+
 class SystemFetchCheckTest(unittest.TestCase):
     """The system-fetch check fetches a system, starts the NeXT from it, and puts previous.cfg and the card back, also
     where a step fails. The admin is played by StandInSetupAdmin, and the Workspace, the NeXT's power, the Pi's restart,
@@ -1796,9 +1844,11 @@ class SystemFetchCheckTest(unittest.TestCase):
         self.admin.take_requests()
 
     def test_the_smallest_system_is_fetched_started_and_removed(self):
-        text = checks.check_system_fetch(PI, SESSION)
-        self.assertIn("nextstep-2.2 fetched and unpacked in 0 s, 2 MB, and its Workspace 40 s after the NeXT started",
-                      text)
+        with unittest.mock.patch.dict(os.environ, {checks.SYSTEM_DISKS_VARIABLE: ""}):
+            text = checks.check_system_fetch(PI, SESSION)
+        self.assertIn("nextstep-2.2 fetched and unpacked in 0 s, 2 MB; its disk was compared with none, as "
+                      "PRVSLY_SYSTEM_DISKS names no folder with nextstep-2.2.dd; and its Workspace 40 s after the NeXT "
+                      "started", text)
         self.assertIn("NeXTSTEP on the fetched disk was shut down", text)
         self.assertIn("previous.cfg was written back and the Pi restarted to its Workspace", text)
         self.assertIn("the disk of nextstep-2.2 was removed; previous.cfg is as it was", text)

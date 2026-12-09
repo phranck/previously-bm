@@ -212,8 +212,10 @@ void TestASystemIsFetchedAndUnpacked() {
   Check(!bench.store.files.contains("/disks/nextstep-3.3.7z.new") && !bench.store.files.contains("/disks/nextstep-3.3.dd.new"), kName, "what earlier fetches left behind is removed");
   Check(record.part_done == prvsly::admin::test::kSmallDiskBytes && record.part_of == prvsly::admin::test::kSmallDiskBytes, kName, "the record counts the disk's bytes");
   const std::string bytes = std::to_string(archive.size());
-  Check(bench.log.lines == std::vector<std::string>{"System fetch of test-system from previous.li: status 200, done after " + bytes + " of " + bytes + " bytes, on the card, fetched"},
+  Check(bench.log.lines.size() == 2 && bench.log.lines.front() == "System fetch of test-system from previous.li: status 200, done after " + bytes + " of " + bytes + " bytes, on the card, fetched",
         kName, "the fetch logs the host, the status, how it ended, the bytes and that it was taken");
+  Check(bench.log.lines.back().starts_with("System fetch of test-system: " + std::to_string(prvsly::admin::test::kSmallDiskBytes) + " bytes unpacked in 0.000 s; read 0.000 s,"), kName,
+        "the unpacking logs the disk's bytes and, without a clock, no time");
 }
 
 /** @brief Checks that a fetch writes the archive's ROMs into a card's empty `/roms`, and none beside a ROM there. */
@@ -233,11 +235,11 @@ void TestTheRomsAreCopied() {
   Check(copied && bench.store.files.at("/roms/Rev_1.0_v41.BIN").size() == std::size_t{64} * 1024 &&
             static_cast<std::uint8_t>(bench.store.files.at("/roms/Rev_2.5_v66.BIN").front()) == 29,
         kName, "each ROM is written under its name, whole, beside the folder's text");
-  Check(bench.log.lines.back() == "System fetch of test-system: 3 of 3 ROMs copied to /roms", kName, "the log says how many ROMs were copied");
+  Check(bench.log.lines.at(1) == "System fetch of test-system: 3 of 3 ROMs copied to /roms", kName, "the log says how many ROMs were copied");
   Bench owned;
   owned.transport.answers[std::string{kMirrorAddress}] = prvsly::fetch::OkResponse(archive);
   owned.store.Put("/roms/Own_2.5.bin", "a ROM of the card's owner");
-  Check(owned.Run(&system.row).ok && !owned.store.files.contains("/roms/Rev_2.5_v66.BIN") && owned.log.lines.size() == 1, kName,
+  Check(owned.Run(&system.row).ok && !owned.store.files.contains("/roms/Rev_2.5_v66.BIN") && owned.log.lines.size() == 2, kName,
         "a card whose /roms holds a ROM gets none of the archive's");
 }
 
@@ -253,7 +255,7 @@ void TestTheSourcesAreAskedInTurn() {
   Check(record.ok && bench.store.files.contains(kDiskPath) && IsSmallDisk(bench.store.files.at(std::string{kDiskPath})), kName, "the archive of the last source is taken and unpacked");
   Check(bench.transport.asked == std::vector<std::string>{std::string{kMirrorAddress}, std::string{kWinWorldAddress}, std::string{kWinWorldOtherAddress}, std::string{kAddress}}, kName,
         "the mirror, WinWorld's two hosts and archive.org are asked in that order");
-  Check(bench.log.lines.size() == prvsly::admin::kSystemSources.size(), kName, "each source asked has its line");
+  Check(bench.log.lines.size() == prvsly::admin::kSystemSources.size() + 1, kName, "each source asked has its line, and the unpacking one");
   Check(bench.log.lines.at(0).ends_with(", unreachable after 0 of " + std::to_string(archive.size()) + " bytes, on the card, setup.cannot-fetch") &&
             bench.log.lines.at(1).starts_with("System fetch of test-system from dl.winworldpc.com: status 503, ") &&
             bench.log.lines.at(2).ends_with(", setup.not-what-was-expected") && bench.log.lines.at(3).ends_with(", fetched"),
@@ -462,7 +464,28 @@ void TestWhatFailsWhileUnpacking() {
   }
 }
 
-/** @brief Checks that a fetch in a runner is running until the runner has fetched and the server has unpacked. */
+/// The seconds the test clock moves on at each reading: `0.25`, a power of two's fraction, so the sums the log line names are exact.
+constexpr double kClockStep = 0.25;
+
+/// The test clock's time, which each reading moves on by `kClockStep`; `0.0` at the start.
+double g_ClockNow = 0.0;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the clock a plain function pointer reads
+
+/// How often the unpacking let the other tasks run; `0` at the start.
+int g_Yields = 0;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): what a plain function pointer counts
+
+/**
+ * @brief The test clock.
+ * @return Its time, after moving it on by `kClockStep`.
+ */
+double TestClock() {
+  g_ClockNow += kClockStep;
+  return g_ClockNow;
+}
+
+/** @brief Counts a yield of the unpacking. */
+void CountYield() { ++g_Yields; }
+
+/** @brief Checks that a fetch in a runner is running until the runner has fetched and unpacked, and that the server's steps leave the unpacking to it. */
 void TestAFetchRunsInTheRunner() {
   const std::string archive = SmallArchive();
   const TestSystem system(archive);
@@ -472,7 +495,10 @@ void TestAFetchRunsInTheRunner() {
   transport.answers[std::string{kMirrorAddress}] = prvsly::fetch::OkResponse(archive);
   LaterRunner runner;
   prvsly::next::CardFolder scratch;
-  SystemFetch fetch{store, SystemFetching{.transport = &transport, .runner = &runner, .log = nullptr, .smallest_disk_bytes = 1}};
+  TestLog log;
+  g_ClockNow = 0.0;
+  g_Yields = 0;
+  SystemFetch fetch{store, SystemFetching{.transport = &transport, .runner = &runner, .log = &log, .smallest_disk_bytes = 1, .clock = TestClock, .yield = CountYield}};
   fetch.Tick(kNow);
   Check(!fetch.Running() && fetch.Record() == nullptr, kName, "a step of the server before any fetch does nothing");
   fetch.Start(&system.row, kStartedAt, kNow, scratch);
@@ -481,10 +507,23 @@ void TestAFetchRunsInTheRunner() {
   Check(fetch.Record()->doing == "fetching" && fetch.Record()->part_of == archive.size(), kName, "the record says it fetches the archive's bytes");
   runner.taken->Work();
   Check(fetch.Running() && transport.asked.size() == 1, kName, "the fetch runs on once the archive is here");
-  for (int tick = 0; tick < kMostTicks && fetch.Running(); ++tick) {
+  runner.taken = nullptr;
+  fetch.Tick(kNow);
+  Check(runner.taken == &fetch && fetch.Running() && fetch.Record()->doing == "unpacking", kName, "a step of the server finds the disk and hands its unpacking to the runner");
+  for (int tick = 0; tick < kTicksToUnpack; ++tick) {
     fetch.Tick(kNow);
   }
-  Check(fetch.Record()->ok && store.files.contains(kDiskPath), kName, "the server's steps unpack the disk");
+  Check(fetch.Running() && fetch.Record()->part_done == 0 && !store.files.contains(kDiskPath), kName, "the server's steps leave the unpacking to the runner");
+  runner.taken->Work();
+  Check(fetch.Record()->ok && !fetch.Running() && store.files.contains(kDiskPath) && IsSmallDisk(store.files.at(std::string{kDiskPath})), kName,
+        "the runner unpacks the disk to its end, byte for byte");
+  Check(g_Yields >= kTicksToUnpack, kName, "the runner lets the other tasks run between its steps");
+  constexpr std::uint64_t kWriteBytes = prvsly::admin::kDiskWriteBytes;
+  constexpr std::uint64_t kWrites = (prvsly::admin::test::kSmallDiskBytes + kWriteBytes - 1) / kWriteBytes;
+  Check(store.largest_write == std::min(prvsly::admin::test::kSmallDiskBytes, kWriteBytes), kName, "the small disk goes to the card a buffer at a time");
+  Check(!log.lines.empty() && log.lines.back().starts_with("System fetch of test-system: " + std::to_string(prvsly::admin::test::kSmallDiskBytes) + " bytes unpacked in ") &&
+            log.lines.back().find(" in " + std::to_string(kWrites) + " writes (longest 0.250 s); ") != std::string::npos,
+        kName, "the log line names the bytes, the writes and the longest one's time on the clock");
   runner.taken->Work();
   Check(fetch.Record()->ok && transport.asked.size() == 1, kName, "the runner's call once the fetch is over fetches nothing");
 }

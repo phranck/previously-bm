@@ -218,7 +218,10 @@ the Pi up to four times and leaves its admin off for five minutes.
     system-fetch
                the admin's setup: the smallest disk system not on the card
                fetched from archive.org and unpacked, which has to end ok
-               with its disk on the card, and the NeXT shut down and started
+               with its disk on the card; where PRVSLY_SYSTEM_DISKS names a
+               folder of the systems' disks, the disk read back from the card
+               has to have the SHA-1 of the one of its name there, and the line
+               says where none was compared; the NeXT is then shut down and started
                from it, which has to show its Workspace; previous.cfg is then
                written back, the Pi restarted to its Workspace and the disk
                deleted through the test build's route, also where a step
@@ -361,6 +364,7 @@ command line.
 import collections
 import contextlib
 import datetime
+import hashlib
 import http
 import json
 import math
@@ -1326,6 +1330,19 @@ REASON_NO_SYSTEM = "test.no-system"
 # The reason the same route gives where the card refuses to remove the disk, as a file that is open is never removed
 # (kReasonSystemNotRemoved in interface/admin-test/test_routes.cpp).
 REASON_SYSTEM_NOT_REMOVED = "test.system-not-removed"
+# The test build's route that reads the disk a fetch of a system wrote back from the card a part an ask, the system's
+# identifier in its query under REMOVE_SYSTEM_NAME_KEY and where it goes on from under SYSTEM_DIGEST_FROM_KEY, and
+# answers the bytes read under SYSTEM_DIGEST_READ_MEMBER and, once the whole disk is read, its SHA-1 under
+# SYSTEM_DIGEST_MEMBER (interface/admin-test/test_routes.hpp).
+SYSTEM_DIGEST_ROUTE = "/api/test/system-digest"
+SYSTEM_DIGEST_FROM_KEY = "from"
+SYSTEM_DIGEST_READ_MEMBER = "read"
+SYSTEM_DIGEST_MEMBER = "sha1"
+# The variable that names the folder of the systems' disks on this Mac, each `<identifier>.dd`, which a fetched disk
+# is compared with; unset, none is compared.
+SYSTEM_DISKS_VARIABLE = "PRVSLY_SYSTEM_DISKS"
+# The bytes the Mac reads of a local disk at a time to hash it: `4194304`, 4 MiB.
+LOCAL_DIGEST_READ_BYTES = 4 * 1024 * 1024
 # The test build's route that names the system the next start fetches, as a card Raspberry Pi Imager wrote names it,
 # with the system's identifier in its query under FIRST_SYSTEM_NAME_KEY, and removes that name without a query
 # (interface/admin-test/test_routes.hpp).
@@ -6370,6 +6387,33 @@ def fetched_system_restored(host, who, system, config, commit):
     return clauses, same and written_back
 
 
+def fetched_disk_compared(host, identifier):
+    """Compares the disk the fetch of the system IDENTIFIER wrote on HOST, read back from the card (SYSTEM_DIGEST_ROUTE),
+    with the disk of its name in the folder SYSTEM_DISKS_VARIABLE names, by SHA-1, and returns a clause that says how
+    they compare, or that none was compared where the variable is unset or the folder holds no such disk. Raises
+    CheckFailed where the two differ."""
+    folder = os.environ.get(SYSTEM_DISKS_VARIABLE)
+    local = os.path.join(folder, identifier + ".dd") if folder else None
+    if local is None or not os.path.isfile(local):
+        return "its disk was compared with none, as %s names no folder with %s.dd" % (SYSTEM_DISKS_VARIABLE, identifier)
+    started = time.monotonic()
+    answer = {SYSTEM_DIGEST_READ_MEMBER: 0}
+    while SYSTEM_DIGEST_MEMBER not in answer:
+        query = urllib.parse.urlencode({REMOVE_SYSTEM_NAME_KEY: identifier,
+                                        SYSTEM_DIGEST_FROM_KEY: answer[SYSTEM_DIGEST_READ_MEMBER]})
+        # An ask goes on from where the one before left the reading, so a lost answer is not asked again.
+        answer = json.loads(testloop.request(host, "%s?%s" % (SYSTEM_DIGEST_ROUTE, query), repeatable=False))
+    read_seconds = time.monotonic() - started
+    local_hash = hashlib.sha1()
+    with open(local, "rb") as disk:
+        for piece in iter(lambda: disk.read(LOCAL_DIGEST_READ_BYTES), b""):
+            local_hash.update(piece)
+    if answer.get(SYSTEM_DIGEST_MEMBER) != local_hash.hexdigest():
+        raise CheckFailed("the disk of %s on the card has the SHA-1 %s, and %s has %s"
+                          % (identifier, answer.get(SYSTEM_DIGEST_MEMBER), local, local_hash.hexdigest()))
+    return "its disk, read back in %d s, has the SHA-1 of %s, %s" % (read_seconds, local, local_hash.hexdigest())
+
+
 def fetched_and_started(host, who, system):
     """Fetches SYSTEM, an entry of an answer of SETUP_ROUTE, on HOST for WHO's lease and starts the NeXT from its disk,
     and returns a clause that names both.
@@ -6393,6 +6437,7 @@ def fetched_and_started(host, who, system):
                                                                         record.get(FAILED_MEMBER)))
     if not system_in(setup_state(host), identifier)[HERE_MEMBER]:
         raise CheckFailed("the fetch of %s ended ok, but the setup says its disk is not on the card" % identifier)
+    compared = fetched_disk_compared(host, identifier)
     note("NeXTSTEP on %s shuts down, and the NeXT boots %s" % (host, identifier))
     power_off(host, who)
     booted = post_json(host, BOOT_DISK_ROUTE, {DISK_MEMBER: identifier})
@@ -6403,8 +6448,8 @@ def fetched_and_started(host, who, system):
     start_seconds = start_next(host, who)
     if not system_in(setup_state(host), identifier)[BOOTING_MEMBER]:
         raise CheckFailed("the NeXT showed a Workspace, but the setup says it does not boot %s" % identifier)
-    return "%s fetched and unpacked in %d s, %.0f MB, and its Workspace %d s after the NeXT started" % (
-        identifier, fetch_seconds, system[SIZE_MEMBER] / BYTES_PER_MB, start_seconds)
+    return "%s fetched and unpacked in %d s, %.0f MB; %s; and its Workspace %d s after the NeXT started" % (
+        identifier, fetch_seconds, system[SIZE_MEMBER] / BYTES_PER_MB, compared, start_seconds)
 
 
 def check_system_fetch(host, who):

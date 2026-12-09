@@ -9,6 +9,7 @@
 
 #include "core/numbers/whole_number.hpp"
 #include "core/profiler/recording.hpp"
+#include "core/text/hex_text.hpp"
 #include "interface/admin-disks/known_systems.hpp"
 #include "interface/admin-frame/platform.hpp"
 #include "interface/admin-frame/reasons.hpp"
@@ -19,6 +20,7 @@
 #include "interface/admin-kernel/prefix_switch.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -38,6 +40,7 @@ constexpr std::string_view kPathRemoveWifi = "/api/test/remove-wifi";  ///< `POS
 constexpr std::string_view kPathRemovePassword = "/api/test/remove-password";  ///< `POST`: removes the machine's admin password, so it shows the claim code of its last start at once.
 constexpr std::string_view kPathRemoveDisc = "/api/test/remove-disc";  ///< `POST`: deletes a downloaded CD image.
 constexpr std::string_view kPathRemoveSystem = "/api/test/remove-system";  ///< `POST`: deletes the disk a fetch of a system wrote.
+constexpr std::string_view kPathSystemDigest = "/api/test/system-digest";  ///< `GET`: the SHA-1 of the disk a fetch of a system wrote.
 constexpr std::string_view kPathRemoveBackup = "/api/test/remove-backup";  ///< `POST`: deletes a copy from the folder of copies.
 constexpr std::string_view kPathMakeDisk = "/api/test/make-disk";  ///< `POST`: writes a test disk under a system's own name.
 constexpr std::string_view kPathFirstSystem = "/api/test/first-system";  ///< `POST`: names the system the next start fetches, or removes that name.
@@ -54,6 +57,10 @@ constexpr std::string_view kKeySlot = "slot";                 ///< The key of th
 constexpr std::string_view kCubeSlot = "0";                   ///< The one `slot` a screenshot takes: `0`, the cube's own display beside a NeXTdimension's picture.
 constexpr std::string_view kKeyCode = "code";                 ///< The key of the claim code in its answer.
 constexpr std::string_view kKeyStarts = "starts";             ///< The key of the count of starts without proof, in the answer of a restart that keeps it.
+constexpr std::string_view kKeySha1 = "sha1";                 ///< The key of a disk's SHA-1, in the answer of a digest that read the whole disk.
+constexpr std::string_view kKeyFrom = "from";                 ///< The key of where a digest's reading goes on from, in its query.
+constexpr std::string_view kKeyRead = "read";                 ///< The key of the disk's bytes a digest read so far, in its answer.
+constexpr std::string_view kKeyOf = "of";                     ///< The key of the disk's size, in a digest's answer.
 constexpr std::string_view kKeyName = "name";                 ///< The key of what a removal removes, or a test disk is made for, in its query: the image's file name for a disc or a copy, the system's identifier for a system and a test disk.
 constexpr std::string_view kKeyPeriodUs = "period_us";        ///< The key of the time between two samples, in the query of a start and in a stop's answer.
 constexpr std::string_view kKeyMs = "ms";                     ///< The key of how long the card or the log file's writer is held, in the query of a hold.
@@ -106,6 +113,14 @@ constexpr std::string_view kReasonNoSystem = "test.no-system";
 constexpr std::string_view kReasonSystemInADrive = "test.system-in-a-drive";
 /// The reason of a system's disk the card would not delete: answered `503`.
 constexpr std::string_view kReasonSystemNotRemoved = "test.system-not-removed";
+/// The reason of a digest of a system with a body, or with a query of other parameters than one `name` and one `from` of decimal digits: answered `400`.
+constexpr std::string_view kReasonSystemDigestQuery = "test.system-digest-query";
+/// The reason of a digest that goes on from another place than where the reading of that system stands: answered `409`.
+constexpr std::string_view kReasonSystemDigestFrom = "test.system-digest-from";
+/// The reason of a digest of a name that is no known system's identifier (`FindSystem()`): answered `400`.
+constexpr std::string_view kReasonSystemDigestName = "test.system-digest-name";
+/// The reason of a system's disk the card failed to read whole: answered `503`.
+constexpr std::string_view kReasonSystemUnreadable = "test.system-unreadable";
 /// The reason of a removal of a copy with a body, or with a query of another parameter than one `name`: answered `400`.
 constexpr std::string_view kReasonRemoveBackupQuery = "test.remove-backup-query";
 /// The reason of a copy's name that is empty, holds a path separator, or holds `..`: answered `400`.
@@ -354,7 +369,7 @@ RouteAccess TestRoutes::AccessOf(http::Method method, std::string_view path) con
   if (method == http::Method::kGet && path == kPathClaimCode) {
     return RouteAccess::kPublic;
   }
-  const bool is_get = method == http::Method::kGet && (path == kPathScreen || path == kPathLog || path == kPathProfile || path == kPathFirmwareConfig);
+  const bool is_get = method == http::Method::kGet && (path == kPathScreen || path == kPathLog || path == kPathProfile || path == kPathFirmwareConfig || path == kPathSystemDigest);
   const bool is_post = method == http::Method::kPost && (path == kPathKey || path == kPathMouse || path == kPathCard || path == kPathRemoveWifi || path == kPathRemovePassword || path == kPathRemoveDisc || path == kPathRemoveSystem || path == kPathRemoveBackup || path == kPathMakeDisk || path == kPathFirstSystem ||
                                                          path == kPathProfileStart || path == kPathProfileStop || path == kPathFirmwareConfig || path == kPathCardHold || path == kPathLogHold ||
                                                          path == kPathRestartKeepingStarts);
@@ -589,6 +604,52 @@ void TestRoutes::RemoveSystem(const Request &request, Answer &answer) {
   }
 }
 
+void TestRoutes::DigestSystem(const Request &request, Answer &answer) {
+  const std::string_view query = request.head->query;
+  const std::optional<std::string_view> name_value = http::QueryValue(query, kKeyName);
+  const std::optional<std::string_view> from_value = http::QueryValue(query, kKeyFrom);
+  // The query holds exactly the two parameters, so one separator stands between them.
+  const bool two_parameters = std::ranges::count(query, kParameterSeparator) == 1;
+  const std::optional<std::uint64_t> from = from_value ? WholeNumber<std::uint64_t>(*from_value) : std::nullopt;
+  if (!request.body.empty() || !two_parameters || !name_value || !from) {
+    answer.Refuse(http::kStatusBadRequest, kReasonSystemDigestQuery);
+    return;
+  }
+  const KnownSystem *system = FindSystem(http::FormDecoded(*name_value));
+  if (system == nullptr) {
+    answer.Refuse(http::kStatusBadRequest, kReasonSystemDigestName);
+    return;
+  }
+  const SystemDigest digest = m_pMachine->DigestSystem(*system, *from);
+  switch (digest.outcome) {
+    case DigestOutcome::kRead:
+    case DigestOutcome::kReading:
+      break;
+    case DigestOutcome::kAbsent:
+      answer.Refuse(http::kStatusNotFound, kReasonNoSystem);
+      return;
+    case DigestOutcome::kElsewhere:
+      answer.Refuse(http::kStatusConflict, kReasonSystemDigestFrom);
+      return;
+    case DigestOutcome::kFailed:
+      answer.Refuse(http::kStatusUnavailable, kReasonSystemUnreadable);
+      return;
+  }
+  json::Writer &body = answer.Body();
+  body.BeginObject();
+  body.Key(kKeyRead);
+  body.Integer(static_cast<std::int64_t>(digest.read));
+  body.Key(kKeyOf);
+  body.Integer(static_cast<std::int64_t>(digest.of));
+  if (digest.outcome == DigestOutcome::kRead) {
+    std::array<char, crypto::kSha1Bytes * kHexDigitsPerByte> digits{};
+    static_cast<void>(WriteHex(digest.digest, digits));  // the digits are sized for the digest, so it fits
+    body.Key(kKeySha1);
+    body.String(std::string_view(digits.data(), digits.size()));
+  }
+  body.EndObject();
+}
+
 void TestRoutes::RemoveBackup(const Request &request, Answer &answer) {
   const std::optional<std::string> name = NameAsked(request);
   if (!name) {
@@ -717,6 +778,8 @@ void TestRoutes::Handle(const Request &request, Answer &answer) {
     RemoveDisc(request, answer);
   } else if (path == kPathRemoveSystem) {
     RemoveSystem(request, answer);
+  } else if (path == kPathSystemDigest) {
+    DigestSystem(request, answer);
   } else if (path == kPathRemoveBackup) {
     RemoveBackup(request, answer);
   } else if (path == kPathMakeDisk) {

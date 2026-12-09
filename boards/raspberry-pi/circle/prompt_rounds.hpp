@@ -20,7 +20,8 @@
  * open, whose streams send small events and whose page asks every few
  * seconds, keeps core 0 busy a few per cent of the time. A task that waits for
  * the network on its own, the clock's for DNS and NTP, holds the rounds
- * meanwhile (`PromptRoundsHold`).
+ * meanwhile (`PromptRoundsHold`), and a task that yields between the pieces of
+ * a long job holds them for its turn (`YieldHoldingRounds()`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -70,6 +71,22 @@ public:
   /** @brief Lets the rounds go. */
   ~PromptRoundsHold() { g_Holds.fetch_sub(1, std::memory_order_relaxed); }
 };
+
+/**
+ * @brief Gives the other tasks a turn and holds core 0's rounds meanwhile, so the task that yields gets its next turn in the same round of the kernel's loop.
+ *
+ * A task that yields between pieces of a long job, and has the next piece
+ * ready, would otherwise wait for core 0's next interrupt after each turn, up
+ * to the timer's 10 ms. The unpacking of a fetched system yields after each
+ * card write of 64 KiB, about 7 ms on next5, and lost 137 of its 368 s to
+ * those waits (#794).
+ *
+ * @param yield The turn itself, `CScheduler::Yield()` on the Pi; not null.
+ */
+inline void YieldHoldingRounds(void (*yield)()) {
+  const PromptRoundsHold hold;
+  yield();
+}
 
 /**
  * @brief Notes that a request arrived at the admin, or a piece of an answer waits, just now.

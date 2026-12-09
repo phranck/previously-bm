@@ -31,6 +31,24 @@ void FormatFat16Volume();
 unsigned Fat16SectorReads();
 
 /**
+ * @brief How many times FatFs wrote to the volume.
+ * @return The `disk_write()` calls since the program started or since `ForgetFat16Writes()`, `0` at the start.
+ */
+unsigned Fat16Writes();
+
+/**
+ * @brief The most sectors one write of FatFs held.
+ * @return The largest `count` of a `disk_write()` call since the program started or since `ForgetFat16Writes()`,
+ *         `0` at the start.
+ */
+unsigned Fat16LargestWrite();
+
+/**
+ * @brief Starts `Fat16Writes()` and `Fat16LargestWrite()` again from `0`.
+ */
+void ForgetFat16Writes();
+
+/**
  * @brief How many blocks FatFs holds on the heap.
  * @return The blocks `ff_memalloc()` gave and `ff_memfree()` did not take back yet, `0` at the start.
  */

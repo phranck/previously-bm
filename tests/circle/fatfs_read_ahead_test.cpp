@@ -19,7 +19,8 @@
 // costs two failed reads. A drive whose buffer the heap cannot give reads
 // every sector from the card and logs one warning, until `disk_initialize()`
 // tries again. Without the option, every read is one command for exactly the
-// sectors it asks for.
+// sectors it asks for. With and without it, a write reaches a card in commands
+// of up to 16 MByte and a USB drive in commands of up to 64 KByte.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -164,8 +165,10 @@ unsigned ReadAheadsFor(unsigned sectors, unsigned overlap) {
 /// when told to, writes.
 class FakeCard : public CDevice {
  public:
-  FakeCard() : data_(kCardSectors * kSectorSize) {
-    for (std::uint64_t sector = 0; sector < kCardSectors; ++sector) {
+  /// @brief A card of `sectors` sectors, each filled with its `Mark()`.
+  /// @param sectors Its sectors: `kCardSectors` by default.
+  explicit FakeCard(std::uint64_t sectors = kCardSectors) : data_(sectors * kSectorSize) {
+    for (std::uint64_t sector = 0; sector < sectors; ++sector) {
       Set(sector, Mark(sector));
     }
   }
@@ -222,6 +225,7 @@ class FakeCard : public CDevice {
   /// @return `count`, or `-1` with `write_fails`.
   int Write(const void *buffer, size_t count) override {
     ++writes;
+    largest_write = std::max(largest_write, static_cast<unsigned>(count / kSectorSize));
     std::memcpy(data_.data() + position_, buffer, count);
     position_ += count;
     return write_fails ? -1 : static_cast<int>(count);
@@ -248,6 +252,7 @@ class FakeCard : public CDevice {
 
   unsigned reads = 0;                       ///< The read commands, failed ones included.
   unsigned writes = 0;                      ///< The write commands, failed ones included.
+  unsigned largest_write = 0;               ///< The most sectors one write command held.
   unsigned sectors_read = 0;                ///< The sectors all read commands asked for.
   unsigned largest = 0;                     ///< The most sectors one read command asked for.
   std::uint64_t last_first = 0;             ///< The first sector of the last read command.
@@ -610,6 +615,56 @@ void NoBufferReadsFromTheCard() {
         kReadAhead ? "after disk_initialize() a run reads ahead again" : "after disk_initialize() a run reads nothing ahead");
 }
 
+/// @brief FatFs's physical drive that `diskio.cpp` maps to `kUsbName`: `2`.
+constexpr BYTE kUsbDrive = 2;
+
+/// @brief The device name `diskio.cpp` looks up for drive 2: `"umsd1"`.
+constexpr const char *kUsbName = "umsd1";
+
+/// @brief The most sectors one write command gives a card: 16 MByte,
+/// `MAX_WRITE_SECTORS_CARD` in `diskio.cpp`.
+constexpr unsigned kCardWriteSectors = static_cast<unsigned>(0x1000000 / kSectorSize);
+
+/// @brief The most sectors one write command gives any other device: 64 KByte,
+/// `MAX_WRITE_SECTORS_OTHER` in `diskio.cpp`.
+constexpr unsigned kOtherWriteSectors = static_cast<unsigned>(0x10000 / kSectorSize);
+
+/// @brief Whether each of a run of sectors holds one byte.
+/// @param card The card.
+/// @param first The run's first sector.
+/// @param count Its sectors.
+/// @param value The byte.
+/// @return True if each does.
+bool Holds(const FakeCard &card, std::uint64_t first, std::uint64_t count, BYTE value) {
+  for (std::uint64_t sector = first; sector < first + count; ++sector) {
+    if (card.Byte(sector) != value) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// @brief A write goes to a card in commands of up to `kCardWriteSectors`,
+/// and to a USB drive in commands of up to `kOtherWriteSectors`, from aligned
+/// and misaligned buffers alike, and each sector lands where it should.
+void WritesSplitByDevice() {
+  constexpr UINT kCardWrite = kCardWriteSectors + 3;
+  FakeCard card(kCardWrite + kRunStart);
+  {
+    Drive drive(card);
+    const bool right = WriteSectors(kRunStart, kCardWrite, 0x5A) == RES_OK && Holds(card, kRunStart, kCardWrite, 0x5A);
+    Check(drive.initialized && right && card.writes == 2 && card.largest_write == kCardWriteSectors, kName,
+          "a write of more than 16 MByte goes to a card as a command of 16 MByte and one of the rest");
+  }
+  constexpr UINT kUsbWrite = (2 * kOtherWriteSectors) + 5;
+  FakeCard usb;
+  Drive drive(usb, kUsbDrive, kUsbName);
+  bool right = WriteSectors(kRunStart, kUsbWrite, 0x6B, kMisalign, kUsbDrive) == RES_OK &&
+               Holds(usb, kRunStart, kUsbWrite, 0x6B) && usb.Byte(kRunStart + kUsbWrite) == FakeCard::Mark(kRunStart + kUsbWrite);
+  Check(drive.initialized && right && usb.writes == 3 && usb.largest_write == kOtherWriteSectors, kName,
+        "a write to a USB drive goes as commands of 64 KByte at most, from a misaligned buffer too");
+}
+
 }  // namespace
 
 int main() {
@@ -631,5 +686,6 @@ int main() {
   DirectReads();
   HeldAndLargeReads();
   MisalignedReads();
+  WritesSplitByDevice();
   return prvsly::test::Finish();
 }

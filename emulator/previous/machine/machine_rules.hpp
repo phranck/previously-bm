@@ -95,6 +95,14 @@ enum class RomKind : std::uint8_t {
  */
 [[nodiscard]] std::optional<RomKind> KindOfRom(std::string_view name, std::uint64_t bytes);
 
+/// The ROM Previous misses as it asks for one (`DlgMissing_Rom` in `dialog_calls.cpp`).
+struct MissingRom {
+  /// The machine as Previous names it, such as `"NeXTstation "`, whose blanks around it are left out; empty by default.
+  std::string_view machine;
+  /// The ROM's path the setting names; empty for none, the default.
+  std::string_view path;
+};
+
 /**
  * @brief Why Previous stops without the ROM a machine starts from, as the
  *        screen and the log say it (`DlgMissing_Rom` in `dialog_calls.cpp`).
@@ -104,12 +112,10 @@ enum class RomKind : std::uint8_t {
  * for the NeXTstation." With one, the ROM set is gone: "The NeXTstation's ROM
  * /roms/Rev_2.5_v66.BIN is not on the card."
  *
- * @param machine The machine as Previous names it, such as `"NeXTstation "`,
- *        whose blanks around it are left out.
- * @param path The ROM's path the setting names; empty for none.
+ * @param missing The machine and the ROM's path.
  * @param out Where the sentence goes, after what it holds.
  */
-void MissingRomReason(std::string_view machine, std::string_view path, TextLine &out);
+void MissingRomReason(const MissingRom &missing, TextLine &out);
 
 /**
  * @brief Whether a ROM's path comes after another's, in any case: of two of

@@ -150,7 +150,7 @@ bool DlgAlert_Notice(const char *text) {
  */
 void DlgMissing_Rom(const char *type, char *imgname, const char * /*defname*/, bool *enabled) {
   prvsly::TextLine line;
-  prvsly::MissingRomReason(type, imgname, line);
+  prvsly::MissingRomReason({.machine = type, .path = imgname}, line);
   prvsly::machine::Stop(line.CString());
   if (enabled != nullptr) {
     *enabled = false;

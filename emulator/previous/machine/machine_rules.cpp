@@ -92,12 +92,12 @@ std::optional<RomKind> KindOfRom(std::string_view name, std::uint64_t bytes) {
   return ContainsAnyCase(name, kTurboRevision) ? RomKind::kTurbo : RomKind::k68040;
 }
 
-void MissingRomReason(std::string_view machine, std::string_view path, TextLine &out) {
-  const std::string_view named = TrimmedText(machine, kMachineNameBlanks);
-  if (path.empty()) {
+void MissingRomReason(const MissingRom &missing, TextLine &out) {
+  const std::string_view named = TrimmedText(missing.machine, kMachineNameBlanks);
+  if (missing.path.empty()) {
     out << "The card holds no ROM for the " << named << '.';
   } else {
-    out << "The " << named << "'s ROM " << path << " is not on the card.";
+    out << "The " << named << "'s ROM " << missing.path << " is not on the card.";
   }
 }
 

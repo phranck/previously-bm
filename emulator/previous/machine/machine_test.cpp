@@ -88,15 +88,15 @@ void TestRoms() {
 void TestMissingRom() {
   const char *name = "missing ROM";
   prvsly::TextLine none;
-  prvsly::MissingRomReason("NeXTstation ", "", none);
+  prvsly::MissingRomReason({.machine = "NeXTstation ", .path = ""}, none);
   Check(none.View() == "The card holds no ROM for the NeXTstation.", name,
         "without a ROM of its kind the sentence names the machine, without the blank Previous leaves after it");
   prvsly::TextLine named;
-  prvsly::MissingRomReason("NeXTstation ", "/roms/Rev_2.5_v66.BIN", named);
+  prvsly::MissingRomReason({.machine = "NeXTstation ", .path = "/roms/Rev_2.5_v66.BIN"}, named);
   Check(named.View() == "The NeXTstation's ROM /roms/Rev_2.5_v66.BIN is not on the card.", name,
         "a ROM set but gone is named with its path");
   prvsly::TextLine turbo;
-  prvsly::MissingRomReason("NeXTcube Turbo Color", "", turbo);
+  prvsly::MissingRomReason({.machine = "NeXTcube Turbo Color", .path = ""}, turbo);
   Check(turbo.View() == "The card holds no ROM for the NeXTcube Turbo Color.", name, "a machine's whole name stays");
 }
 

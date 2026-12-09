@@ -87,10 +87,11 @@ constexpr unsigned kScanStepMs = 100;
 /// `boards/raspberry-pi/kernel/pi_kernel.cpp`), and a peer sends at most one
 /// window before the stack acknowledges it in the next run, so this window
 /// is what an upload to the admin gets per run. Ethernet's receive ring
-/// holds such a window between two runs, with 256 frames on the Pi 4
-/// (Circle's `lib/bcm54213.cpp`) and 64 on the Pi 5 (`lib/macb.cpp`), and
-/// the Wi-Fi chip's driver queues what it receives without a limit
-/// (`addon/wlan/bcm4343.cpp`).
+/// holds 256 frames on the Pi 4 (Circle's `lib/bcm54213.cpp`), more than
+/// such a window, and 64 on the Pi 5 (`lib/macb.cpp`), fewer. A Pi 500
+/// still fetches a system's archive at 4.2 to 4.8 MB/s with this window,
+/// where 44 segments gave 1.3 MB/s (#784). The Wi-Fi chip's driver queues what it receives
+/// without a limit (`addon/wlan/bcm4343.cpp`).
 constexpr unsigned kTcpReceiveWindowSegments = 180;
 /// The chip's command to start scanning: `"escan 3"`, which has Circle's
 /// driver start a scan every `3` seconds until it is stopped

@@ -15,6 +15,7 @@
 #define PRVSLY_EMULATOR_PREVIOUS_MACHINE_MACHINE_RULES_HPP_
 
 #include "core/next/next_choices.hpp"
+#include "core/text/text_line.hpp"
 #include "emulator/previous/machine/state.hpp"
 
 #include <cstddef>
@@ -93,6 +94,28 @@ enum class RomKind : std::uint8_t {
  * @return The kind, or `std::nullopt` for a file of another size.
  */
 [[nodiscard]] std::optional<RomKind> KindOfRom(std::string_view name, std::uint64_t bytes);
+
+/// The ROM Previous misses as it asks for one (`DlgMissing_Rom` in `dialog_calls.cpp`).
+struct MissingRom {
+  /// The machine as Previous names it, such as `"NeXTstation "`, whose blanks around it are left out; empty by default.
+  std::string_view machine;
+  /// The ROM's path the setting names; empty for none, the default.
+  std::string_view path;
+};
+
+/**
+ * @brief Why Previous stops without the ROM a machine starts from, as the
+ *        screen and the log say it (`DlgMissing_Rom` in `dialog_calls.cpp`).
+ *
+ * Without a path the card holds no ROM of the machine's kind, as the setting
+ * stays empty then (`UseRom()` in `rom_settings.cpp`): "The card holds no ROM
+ * for the NeXTstation." With one, the ROM set is gone: "The NeXTstation's ROM
+ * /roms/Rev_2.5_v66.BIN is not on the card."
+ *
+ * @param missing The machine and the ROM's path.
+ * @param out Where the sentence goes, after what it holds.
+ */
+void MissingRomReason(const MissingRom &missing, TextLine &out);
 
 /**
  * @brief Whether a ROM's path comes after another's, in any case: of two of

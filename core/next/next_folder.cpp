@@ -22,10 +22,16 @@ namespace {
 constexpr std::string_view kRomExtension = ".bin";
 /// Another: `".rom"`, in any case.
 constexpr std::string_view kRomExtensionToo = ".rom";
+/// The prefix of a NeXTdimension ROM's name: `"ND_"`, in any case, as Previous's `ND_step1_v43.BIN`.
+constexpr std::string_view kDimensionRomPrefix = "ND_";
 
 }  // namespace
 
 bool IsRomName(std::string_view name) { return EndsAnyCase(name, kRomExtension) || EndsAnyCase(name, kRomExtensionToo); }
+
+bool IsDimensionRomName(std::string_view name) {
+  return name.size() >= kDimensionRomPrefix.size() && EqualAnyCase(name.substr(0, kDimensionRomPrefix.size()), kDimensionRomPrefix);
+}
 
 void CardFolder::Clear() {
   m_nTextUsed = 0;

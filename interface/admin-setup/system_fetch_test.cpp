@@ -218,13 +218,14 @@ void TestASystemIsFetchedAndUnpacked() {
         "the unpacking logs the disk's bytes and, without a clock, no time");
 }
 
-/** @brief Checks that a fetch writes the archive's ROMs into a card's empty `/roms`, and none beside a ROM there. */
+/** @brief Checks that a fetch writes the archive's ROMs into a card's `/roms` that holds no NeXT ROM, as a release card's with its text and the NeXTdimension's ROM, and none beside a NeXT ROM there. */
 void TestTheRomsAreCopied() {
   const std::string archive = SmallRomsArchive();
   const TestSystem system(archive);
   Bench bench;
   bench.transport.answers[std::string{kMirrorAddress}] = prvsly::fetch::OkResponse(archive);
   bench.store.Put("/roms/README.txt", "what the folder is for");
+  bench.store.Put("/roms/ND_step1_v43.BIN", "the NeXTdimension's ROM, which starts no NeXT");
   const JobRecord &record = bench.Run(&system.row);
   Check(record.ok && bench.store.files.contains(kDiskPath) && IsSmallDisk(bench.store.files.at(std::string{kDiskPath})), kName,
         "the disk of an archive with ROMs is unpacked as any");

@@ -763,7 +763,9 @@ def test_requests(simulator, results):
     NeXT."""
     results.say("No ROM")
     norom = simulator.run("norom", "120 quit\n", with_roms=False)
-    results.check(norom.logged(r"No ROM for the NeXT Computer"), "norom", "says there is no ROM")
+    # The desktop's Previous names its own data folder's ROM, so the stop names that path (MissingRomReason()).
+    results.check(norom.logged(r"Previous stops: The NeXT Computer's ROM \S+Rev_1\.0_v41\.BIN is not on the card\."), "norom",
+                  "says which ROM is not on the card")
 
     results.say("Web UI requests")
     reboot = simulator.run("reboot", "%d webui reboot\n" % REQUEST_FRAME + key(USAGE_Y, ANSWER_FRAME) + "1400 quit\n")

@@ -19,7 +19,8 @@
  * its own (`JobRunner`) while the admin goes on answering.
  *
  * The disk is then found in the archive's headers (`FindDisk()`). Where
- * the card's `kRomsPath` holds no ROM, the archive's ROMs (`FindRoms()`) are
+ * the card's `kRomsPath` holds no ROM that starts a NeXT (the NeXTdimension's
+ * ROM, which every card ships, starts none: `next::IsDimensionRomName()`), the archive's ROMs (`FindRoms()`) are
  * unpacked and written there first, each as `/roms/<name>.new` until it is
  * whole, so the NeXT finds a ROM to start from; a ROM that cannot be written
  * is left out and logged, and the fetch goes on. The disk is
@@ -223,14 +224,14 @@ private:
   void RemoveLeftovers();
 
   /**
-   * @brief Copies the archive's ROMs into `kRomsPath`, where it holds no ROM, and logs how many were copied where it holds any.
+   * @brief Copies the archive's ROMs into `kRomsPath`, where it holds no ROM that starts a NeXT, and logs how many were copied where it holds any.
    * @param archive The fetched archive.
    */
   void CopyRoms(ArchiveSource &archive);
 
   /**
-   * @brief Whether `kRomsPath` holds a ROM.
-   * @return `true` where it lists a file whose name is a ROM's (`next::IsRomName()`); `false` without the folder.
+   * @brief Whether `kRomsPath` holds a ROM that starts a NeXT.
+   * @return `true` where it lists a file whose name is a ROM's (`next::IsRomName()`) and not a NeXTdimension's (`next::IsDimensionRomName()`); `false` without the folder.
    */
   [[nodiscard]] bool RomsOnCard();
 

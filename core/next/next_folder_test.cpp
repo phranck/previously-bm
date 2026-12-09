@@ -89,6 +89,9 @@ void TestRomName() {
   Check(next::IsRomName("Rev_3.3_v74.BIN") && next::IsRomName("x.Rom") && !next::IsRomName("bin") && !next::IsRomName("rom.txt") &&
             !next::IsRomName("README.txt"),
         kName, "a ROM's name ends in .bin or .rom, in any case");
+  Check(next::IsDimensionRomName("ND_step1_v43.BIN") && next::IsDimensionRomName("nd_own.rom") && !next::IsDimensionRomName("Rev_2.5_v66.BIN") &&
+            !next::IsDimensionRomName("ND") && !next::IsDimensionRomName("MyND_.BIN"),
+        kName, "a NeXTdimension ROM's name starts ND_, in any case, and no other does");
 }
 
 }  // namespace

@@ -26,6 +26,7 @@
 #include "core/text/text_line.hpp"
 #include "emulator/previous/machine/front_calls.h"
 #include "emulator/previous/machine/machine_internal.hpp"
+#include "emulator/previous/machine/machine_rules.hpp"
 #include "host/log.h"
 
 #include <cstddef>
@@ -137,18 +138,19 @@ bool DlgAlert_Notice(const char *text) {
 /**
  * @brief A ROM Previous can't find: it stops.
  *
- * The screen and the log say `"No ROM for the "`, the machine and the path
- * (`prvsly::machine::Stop`).
+ * The screen and the log say which ROM is missing (`prvsly::MissingRomReason()`,
+ * `prvsly::machine::Stop`).
  *
  * @param type The machine, `"NeXT Computer"` and the like.
- * @param imgname The ROM's path, as the setting names it.
+ * @param imgname The ROM's path, as the setting names it; empty where the
+ *        card holds no ROM of the machine's kind.
  * @param enabled Where `false` goes: for the machine's own ROM a flag of
  *        Previous's check, for a NeXTdimension board's its `bEnabled`;
  *        nothing for `nullptr`.
  */
 void DlgMissing_Rom(const char *type, char *imgname, const char * /*defname*/, bool *enabled) {
   prvsly::TextLine line;
-  line << "No ROM for the " << type << ": " << imgname << " is not there";
+  prvsly::MissingRomReason({.machine = type, .path = imgname}, line);
   prvsly::machine::Stop(line.CString());
   if (enabled != nullptr) {
     *enabled = false;

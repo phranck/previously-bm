@@ -684,11 +684,13 @@ QUIT_LETTER = "q"
 FILE_MENU_TITLE_ROW = 10
 FILE_MENU_TITLE_COLUMNS = (130, 200)
 
-# The fewest bytes the window the admin offers a connection may hold: `262800`, 180 segments of 1460 bytes, what the
-# Pi's stack offers with window scaling, which macOS asks for on every connection (kTcpReceiveWindowSegments in
-# boards/raspberry-pi/network/link.cpp). Circle's tasks acknowledge what arrived each time they run on core 0, once
-# after each of its interrupts, so an upload gets one window a run, and a smaller window makes it slower by its share.
-WINDOW_BYTES_MIN = 262800
+# The fewest bytes the window the admin offers a connection may hold: `262144`, 256 KiB. The Pi's stack offers 180
+# segments of 1460 bytes, 262,800, with window scaling, which macOS asks for on every connection
+# (kTcpReceiveWindowSegments in boards/raspberry-pi/network/link.cpp); the window the check reads is that less the
+# request the admin has not taken yet, rounded down to the scale's steps of 8 bytes. Circle's tasks acknowledge what
+# arrived each time they run on core 0, once after each of its interrupts, so an upload gets one window a run, and a
+# smaller window makes it slower by its share.
+WINDOW_BYTES_MIN = 256 * 1024
 # What the window check sends before it reads the window: a request the admin answers. The window of the admin's
 # SYN/ACK is never scaled (RFC 7323 section 2.2), so the scaled window arrives only with the admin's next segment.
 WINDOW_PROBE_REQUEST = b"GET / HTTP/1.0\r\n\r\n"

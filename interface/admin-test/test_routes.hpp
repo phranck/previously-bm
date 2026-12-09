@@ -33,6 +33,7 @@
  * | `GET /api/test/profile`               | The stopped recording as `application/octet-stream` (`TestMachine::OpenProfile()`). |
  * | `POST /api/test/card-hold?ms`         | Has the emulator's core hold the card for `ms` milliseconds (`TestMachine::HoldCard()`). |
  * | `POST /api/test/log-hold?ms`          | Has the core that writes the log file wait `ms` milliseconds before its next piece (`TestMachine::HoldLog()`). |
+ * | `POST /api/test/admin-hold?ms`        | Holds the admin's own task for `ms` milliseconds, then answers (`TestMachine::HoldAdmin()`). |
  * | `POST /api/test/restart-keeping-starts` | `{"starts":N}`, then restarts the machine with the admin's start counter kept (`TestMachine::KeepStartsAtNextRestart()`). |
  *
  * `period_us` is the time between two samples of a core in microseconds: up
@@ -200,6 +201,19 @@
  * | `400`  | `test.log-hold-query`    | A body, or a query of another parameter than one `ms`.          |
  * | `400`  | `test.log-hold-ms`       | An `ms` that is no such number.                                 |
  * | `409`  | `test.log-hold-pending`  | A hold while the writer has not taken the one before.           |
+ *
+ * A hold of the admin holds the task that answers the admin's requests for
+ * `ms` milliseconds before it answers this one, as a long request holds it,
+ * while the network goes on taking connections into the listening socket's
+ * backlog. So the test loop can check that the admin takes connections again
+ * once the hold ends, after clients that gave up meanwhile reset or closed
+ * theirs. `ms` is one to six decimal digits, from `kAdminHoldMsMin` to
+ * `kAdminHoldMsMax`. The refusals:
+ *
+ * | Status | Reason                    | When                                                   |
+ * |--------|---------------------------|--------------------------------------------------------|
+ * | `400`  | `test.admin-hold-query`   | A body, or a query of another parameter than one `ms`. |
+ * | `400`  | `test.admin-hold-ms`      | An `ms` that is no such number.                        |
  *
  * A restart that keeps the start counter lets a check bring the count of the
  * admin's starts without proof to `kStartsLimit` and watch the next boot
@@ -389,6 +403,13 @@ private:
    * @param answer Where the answer goes: `{"ok":true}` once the hold is asked for, or a refusal of the file's table.
    */
   void HoldLog(const Request &request, Answer &answer);
+
+  /**
+   * @brief Answers `POST /api/test/admin-hold?ms`.
+   * @param request The request, whose query is one `ms` and which has no body.
+   * @param answer Where the answer goes: `{"ok":true}` once the hold is over, or a refusal of the file's table.
+   */
+  void HoldAdmin(const Request &request, Answer &answer);
 
   /**
    * @brief Answers `POST /api/test/restart-keeping-starts`.

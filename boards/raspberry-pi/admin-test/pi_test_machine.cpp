@@ -250,4 +250,9 @@ bool PiTestMachine::HoldLog(std::uint32_t ms) {
   return true;
 }
 
+void PiTestMachine::HoldAdmin(std::uint32_t ms) {
+  LogLine(kTestLogSource, LogNotice) << "The admin holds its task for " << ms << " ms";
+  m_SleepTask(ms);
+}
+
 }  // namespace prvsly

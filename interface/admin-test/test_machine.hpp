@@ -36,6 +36,10 @@ inline constexpr std::uint32_t kCardHoldMsMax = 2000;
 inline constexpr std::uint32_t kLogHoldMsMin = 1;
 /// The longest hold of the log file's writer `TestMachine::HoldLog()` is asked for: `2000` ms, as long as the card's.
 inline constexpr std::uint32_t kLogHoldMsMax = 2000;
+/// The shortest hold of the admin `TestMachine::HoldAdmin()` is asked for: `1` ms.
+inline constexpr std::uint32_t kAdminHoldMsMin = 1;
+/// The longest hold of the admin `TestMachine::HoldAdmin()` is asked for: `600000` ms, ten minutes, more than the three minutes a request held the admin on next4 in #786.
+inline constexpr std::uint32_t kAdminHoldMsMax = 600000;
 
 /** @brief What came of starting a profile. */
 enum class ProfileStart : std::uint8_t {
@@ -234,6 +238,12 @@ public:
    * @return `true` once the hold is asked for, which the writer takes as it writes the next piece of the log; `false` while an earlier one is not taken yet, and then nothing changes.
    */
   [[nodiscard]] virtual bool HoldLog(std::uint32_t ms) = 0;
+
+  /**
+   * @brief Holds the admin's own task for a while, as a long request holds it, so the test loop can check that the admin takes connections again afterwards, whatever the clients that gave up meanwhile did to theirs.
+   * @param ms How long, from `kAdminHoldMsMin` to `kAdminHoldMsMax` milliseconds, which the route has checked. The other tasks run meanwhile, the network's among them.
+   */
+  virtual void HoldAdmin(std::uint32_t ms) = 0;
 
   /**
    * @brief Has the next reset of the admin's start counter leave the count as it is, so the restart the route asks for next counts as a start the admin did not survive (`interface/admin-frame/start_guard.hpp`).

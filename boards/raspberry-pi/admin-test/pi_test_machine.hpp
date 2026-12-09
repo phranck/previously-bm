@@ -1,6 +1,6 @@
 /**
  * @file pi_test_machine.hpp
- * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log, Wi-Fi, admin password and firmware settings files on the card, the downloaded CD images, a fetched system's disk, the first start's system, the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`), a hold of the card by the emulator's core, and a hold of the log file's writer.
+ * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log, Wi-Fi, admin password and firmware settings files on the card, the downloaded CD images, a fetched system's disk, the first start's system, the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`), a hold of the card by the emulator's core, a hold of the log file's writer, and a hold of the admin's own task.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -8,6 +8,7 @@
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_TEST_PI_TEST_MACHINE_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_TEST_PI_TEST_MACHINE_HPP_
 
+#include "boards/raspberry-pi/circle/task_sleep.hpp"
 #include "boards/raspberry-pi/storage/card_file_body.hpp"
 #include "core/next/next_folder.hpp"
 #include "core/profiler/recording_bytes.hpp"
@@ -35,6 +36,9 @@ public:
 
   /// What has the next reset of the start counter leave the count as it is: a call that arms that and returns the count the card holds now.
   using StartsKeeper = unsigned (*)();
+
+  /// How the admin's task sleeps through a hold: a call that sleeps for the milliseconds it is given.
+  using TaskSleep = void (*)(unsigned milliseconds);
 
   /**
    * @brief The Pi, as the test routes drive it.
@@ -196,6 +200,12 @@ public:
   [[nodiscard]] bool HoldLog(std::uint32_t ms) override;
 
   /**
+   * @brief Logs the hold, then sleeps the admin's task as a Circle task through `m_SleepTask`, so the network's task goes on taking connections meanwhile.
+   * @param ms How long, as the route checked it.
+   */
+  void HoldAdmin(std::uint32_t ms) override;
+
+  /**
    * @brief Has the next reset of the start counter leave the count as it is, through the keeper the constructor was given, and logs the count.
    * @return The count the card holds now, which the next boot reads and raises by one.
    */
@@ -220,6 +230,8 @@ private:
   std::string_view m_PasswordPath;  ///< The admin's password file on the card, from the constructor.
   next::CardFolder m_Scratch;   ///< Where `MakeDisk()` lists a system's unpacked folder; empty at the start, and its rows mean nothing between calls.
   admin::DiskDigester m_Digester;  ///< The reading of a system's disk that `DigestSystem()` goes on with; none at the start.
+  /// How `HoldAdmin()` sleeps: `SleepAsATask()`, called through this pointer as the screen capture calls it, so the scheduler gate (`scripts/gates/scheduler_callers.txt`) finds that reviewed function at the top of the chain in a test build as in a release.
+  TaskSleep m_SleepTask = SleepAsATask;
   std::array<char, admin::kClaimCodeDigits> m_ShownCode{};  ///< The claim code `ClaimCode()` read last, which its answer views; all `0` bytes at the start.
 };
 

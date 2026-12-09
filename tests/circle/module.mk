@@ -49,7 +49,7 @@ CIRCLE_FATFS_OBJECTS := $(OUT)/tests/circle/ff.o $(OUT)/tests/circle/ffunicode.o
 CIRCLE_EXTRA_WARNINGS :=
 # The warnings Circle's own files build with: Circle's -Wall, each one an error.
 CIRCLE_WARNINGS := -Wall -Werror $(CIRCLE_EXTRA_WARNINGS)
-CUSTOM_TESTS += tests/circle/timer_counter_wrap_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/fatfs_open_lock_test tests/circle/fatfs_card_partition_test tests/circle/socket_send_yield_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_receive_window_test tests/circle/tcp_window_scale_test tests/circle/tcp_half_close_test tests/circle/cputhrottle_fan_pin_test
+CUSTOM_TESTS += tests/circle/timer_counter_wrap_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/fatfs_open_lock_test tests/circle/fatfs_card_partition_test tests/circle/socket_send_yield_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_receive_window_test tests/circle/tcp_window_scale_test tests/circle/tcp_reassembly_test tests/circle/tcp_half_close_test tests/circle/cputhrottle_fan_pin_test
 
 # The host tests the integration carries in Circle's own unittest/, each a
 # run.py that builds Circle's real sources with stand-ins of its own and runs
@@ -381,7 +381,7 @@ CIRCLE_TCP_TEST_HEADERS := tests/circle/tcp_wire.hpp tests/circle/tcp_network.hp
                            $(CIRCLE_STUB_HEADERS)
 
 CIRCLE_TCP_TESTS := $(OUT)/tests/circle/tcp_repeated_syn_test $(OUT)/tests/circle/tcp_receive_window_test \
-                    $(OUT)/tests/circle/tcp_window_scale_test
+                    $(OUT)/tests/circle/tcp_window_scale_test $(OUT)/tests/circle/tcp_reassembly_test
 
 $(CIRCLE_TCP_TESTS): $(OUT)/tests/circle/%: tests/circle/%.cpp $(CIRCLE_TCP_OBJECTS) $(CIRCLE_TCP_TEST_HEADERS)
 	@mkdir -p $(dir $@)

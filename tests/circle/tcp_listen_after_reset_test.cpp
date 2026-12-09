@@ -157,6 +157,27 @@ void TestLettingGoOfAResetClientKeepsTheListener() {
   network.Process();
 }
 
+/// @brief A client that reset a connection the server still holds is accepted again when it comes back from the same
+/// port, as a client that polls a held server may.
+///
+/// With one entry: the client is accepted and resets, and the server holds its socket. The client's new SYN from the
+/// same port goes past the connection it reset, which is closed, to the one that listens.
+void TestAClientBackOnItsPortIsAccepted() {
+  Network network(kPort);
+  {
+    auto socket = ListeningSocket(network, kPort, 1, kName);
+    ClientConnects(network, kFirstClientPort);
+    std::unique_ptr<CSocket> held = AcceptClient(*socket);
+    Check(held != nullptr, kName, "the client is accepted");
+    network.ClientSends(kFirstClientPort, kFlagReset, kClientSequence + 1, 0);
+    network.Process();
+    NewClientIsAccepted(network, *socket, kFirstClientPort,
+                        "while the server holds the socket of a reset client, its SYN from the same port is answered with a SYN/ACK",
+                        "and the client is accepted again");
+  }
+  network.Process();
+}
+
 /// @brief A socket keeps listening after the clients that filled its table while the server was held gave up.
 /// @param ending How the clients end their connections.
 /// @param answered What the check of the SYN/ACK says.
@@ -207,5 +228,6 @@ int main() {
                                "after the clients of a hold closed, a new client's SYN is answered with a SYN/ACK",
                                "and the new client is accepted");
   TestAConnectionClosedBeforeItsAcceptIsClosed();
+  TestAClientBackOnItsPortIsAccepted();
   return prvsly::test::Finish();
 }

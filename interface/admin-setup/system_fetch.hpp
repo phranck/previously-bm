@@ -105,8 +105,8 @@ struct SourcedArchive {
  */
 [[nodiscard]] SourcedArchive ArchiveAt(const SystemSource &source, const KnownSystem &system);
 
-/// The archive's bytes read from the card at a time while its disk is unpacked: `262144`, 256 KiB, as large as a write (`kDiskWriteBytes`), so a read holds the card no longer than a write does.
-inline constexpr std::size_t kUnpackReadBytes = std::size_t{256} * 1024;
+/// The archive's bytes read from the card at a time while its disk is unpacked: `131072`, 128 KiB, as large as a write (`kDiskWriteBytes`), so a read holds the card no longer than a write does.
+inline constexpr std::size_t kUnpackReadBytes = std::size_t{128} * 1024;
 
 static_assert(kUnpackBytesPerStep <= kDiskWriteBytes, "a step of the unpacking writes the card at most once before it lets the admin's card calls in");
 

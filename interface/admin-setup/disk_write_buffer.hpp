@@ -31,8 +31,8 @@ namespace prvsly::admin {
 /// The bytes of one of the card's clusters: `32768`, 32 KiB, as the release's card image is formatted (`CLUSTER_SECTORS` in `scripts/build/card_image.py`, 64 sectors a cluster).
 inline constexpr std::size_t kCardClusterBytes = std::size_t{32} * 1024;
 
-/// The bytes the buffer hands the card in one write: `262144`, 256 KiB, 8 of the card's clusters. Each card call of core 0 holds the card until it returns, and every other card call, the admin's among them, waits for it. A Pi 500's card takes such a write in about 36 ms at 7.3 MB/s, nine tenths of the 8 MB/s it reaches with 4 MiB, while a write of 32 KiB reaches 4.5 MB/s.
-inline constexpr std::size_t kDiskWriteBytes = kCardClusterBytes * 8;
+/// The bytes the buffer hands the card in one write: `131072`, 128 KiB, 4 of the card's clusters. Each card call of core 0 holds the card until it returns, and every other card call, the admin's among them, waits for it. A write costs a card some 2 to 3 ms besides its bytes, so next500's card takes 128 KiB in about 20 ms at 6.7 MB/s and next4's in about 26 ms at 5.0 MB/s, where 32 KiB reach 4.5 and 4.1 MB/s.
+inline constexpr std::size_t kDiskWriteBytes = kCardClusterBytes * 4;
 
 static_assert(kDiskWriteBytes % kCardClusterBytes == 0, "every write but the last ends on a cluster");
 

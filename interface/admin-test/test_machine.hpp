@@ -38,7 +38,7 @@ inline constexpr std::uint32_t kLogHoldMsMin = 1;
 inline constexpr std::uint32_t kLogHoldMsMax = 2000;
 /// The shortest hold of the admin `TestMachine::HoldAdmin()` is asked for: `1` ms.
 inline constexpr std::uint32_t kAdminHoldMsMin = 1;
-/// The longest hold of the admin `TestMachine::HoldAdmin()` is asked for: `600000` ms, ten minutes, longer than any request has held the admin on a Pi.
+/// The longest hold of the admin `TestMachine::HoldAdmin()` is asked for: `600000` ms, ten minutes, more than the three minutes a request held the admin on next4 in #786.
 inline constexpr std::uint32_t kAdminHoldMsMax = 600000;
 
 /** @brief What came of starting a profile. */

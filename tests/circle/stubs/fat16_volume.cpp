@@ -64,6 +64,8 @@ struct Fat16State {
   /// The volume's sectors, all `0` until `FormatFat16Volume()`; `disk_read()` and `disk_write()` reach them.
   std::vector<BYTE> volume = std::vector<BYTE>(std::size_t{kVolumeSectors} * kFat16SectorBytes);
   unsigned sectorReads = 0;  ///< The `disk_read()` calls so far, `0` at the start.
+  unsigned writes = 0;       ///< The `disk_write()` calls since the start or `ForgetFat16Writes()`, `0` at the start.
+  unsigned largestWrite = 0; ///< The largest `count` of those calls, `0` at the start.
   int blocks = 0;            ///< The blocks `ff_memalloc()` gave and `ff_memfree()` didn't take back, `0` at the start.
 };
 
@@ -115,6 +117,15 @@ void FormatFat16Volume() {
 
 unsigned Fat16SectorReads() { return State().sectorReads; }
 
+unsigned Fat16Writes() { return State().writes; }
+
+unsigned Fat16LargestWrite() { return State().largestWrite; }
+
+void ForgetFat16Writes() {
+  State().writes = 0;
+  State().largestWrite = 0;
+}
+
 int Fat16HeldBlocks() { return State().blocks; }
 
 }  // namespace prvsly::test
@@ -145,7 +156,7 @@ DRESULT disk_read(BYTE /*pdrv*/, BYTE *buff, LBA_t sector, UINT count) {
 }
 
 /**
- * @brief Writes sectors of the volume.
+ * @brief Writes sectors of the volume, and counts the call and its sectors.
  * @param buff What to write.
  * @param sector The first.
  * @param count How many.
@@ -155,6 +166,8 @@ DRESULT disk_write(BYTE /*pdrv*/, const BYTE *buff, LBA_t sector, UINT count) {
   if (sector + count > kVolumeSectors) {
     return RES_PARERR;
   }
+  ++State().writes;
+  State().largestWrite = std::max(State().largestWrite, static_cast<unsigned>(count));
   std::memcpy(&State().volume.at(std::size_t{sector} * kFat16SectorBytes), buff,
               std::size_t{count} * kFat16SectorBytes);
   return RES_OK;

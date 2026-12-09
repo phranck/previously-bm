@@ -49,7 +49,7 @@ CIRCLE_FATFS_OBJECTS := $(OUT)/tests/circle/ff.o $(OUT)/tests/circle/ffunicode.o
 CIRCLE_EXTRA_WARNINGS :=
 # The warnings Circle's own files build with: Circle's -Wall, each one an error.
 CIRCLE_WARNINGS := -Wall -Werror $(CIRCLE_EXTRA_WARNINGS)
-CUSTOM_TESTS += tests/circle/timer_counter_wrap_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/fatfs_open_lock_test tests/circle/fatfs_card_partition_test tests/circle/socket_send_yield_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_receive_window_test tests/circle/tcp_window_scale_test tests/circle/tcp_reassembly_test tests/circle/tcp_half_close_test tests/circle/tcp_listen_after_reset_test tests/circle/cputhrottle_fan_pin_test
+CUSTOM_TESTS += tests/circle/timer_counter_wrap_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/fatfs_contiguous_write_test tests/circle/fatfs_open_lock_test tests/circle/fatfs_card_partition_test tests/circle/socket_send_yield_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_receive_window_test tests/circle/tcp_window_scale_test tests/circle/tcp_reassembly_test tests/circle/tcp_half_close_test tests/circle/tcp_listen_after_reset_test tests/circle/cputhrottle_fan_pin_test
 
 # The host tests the integration carries in Circle's own unittest/, each a
 # run.py that builds Circle's real sources with stand-ins of its own and runs
@@ -120,6 +120,7 @@ $(OUT)/tests/circle/heap_large_blocks_test: tests/circle/heap_large_blocks_test.
 
 # The read-ahead tests run Circle's real addon/fatfs/diskio.cpp against a card
 # of the test's own, which they register with Circle's device name service.
+# They also check how a write is split into commands for each device.
 # diskio.cpp and the test build once with the read-ahead (FATFS_READ_AHEAD)
 # and once without; the devices of lib/ build with the rules of the TCP
 # objects.
@@ -166,10 +167,12 @@ $(CIRCLE_FAT16_VOLUME_OBJECT): tests/circle/stubs/fat16_volume.cpp tests/circle/
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -c -o $@ $<
 
-# The FatFs tests: the cluster map of a big file (FF_USE_FASTSEEK), and the
-# file lock (FF_FS_LOCK and FF_FS_LOCK_SHARED_OPENS), which refuses to remove
-# or rename a file that is open and counts the files open at once.
-CIRCLE_FATFS_TESTS := $(OUT)/tests/circle/fatfs_cluster_map_test $(OUT)/tests/circle/fatfs_open_lock_test
+# The FatFs tests: the cluster map of a big file (FF_USE_FASTSEEK), the writes
+# across clusters that follow each other on the volume, and the file lock
+# (FF_FS_LOCK and FF_FS_LOCK_SHARED_OPENS), which refuses to remove or rename a
+# file that is open and counts the files open at once.
+CIRCLE_FATFS_TESTS := $(OUT)/tests/circle/fatfs_cluster_map_test $(OUT)/tests/circle/fatfs_contiguous_write_test \
+                      $(OUT)/tests/circle/fatfs_open_lock_test
 
 $(CIRCLE_FATFS_TESTS): $(OUT)/tests/circle/%: tests/circle/%.cpp $(CIRCLE_FATFS_OBJECTS) $(CIRCLE_FAT16_VOLUME_OBJECT) \
                        tests/circle/stubs/fat16_volume.hpp core/testing/check.hpp $(CIRCLE_STUB_HEADERS)

@@ -11,6 +11,7 @@
 #include "core/memory/span_at.hpp"
 #include "core/next/next_folder.hpp"
 #include "core/text/any_case.hpp"
+#include "core/text/trim.hpp"
 
 #include <algorithm>
 #include <array>
@@ -48,6 +49,10 @@ constexpr double kPercent = 100.0;
 /// mockup's words (`desk.html`).
 constexpr std::array<std::string_view, 4> kRomMachines{"NeXT Computer", "NeXTcube, NeXTstation, NeXTstation Color",
                                                        "Turbos and Color", "NeXTdimension"};
+/// What is left out around a machine's name as Previous writes it for a
+/// missing ROM: blanks, as its `"%s %s"` leaves one after a machine without
+/// Color (`Dialog_CheckFiles` in `dialog.c`).
+constexpr std::string_view kMachineNameBlanks = " ";
 
 }  // namespace
 
@@ -85,6 +90,15 @@ std::optional<RomKind> KindOfRom(std::string_view name, std::uint64_t bytes) {
     return *revision == kTurboMajor ? RomKind::kTurbo : RomKind::k68040;
   }
   return ContainsAnyCase(name, kTurboRevision) ? RomKind::kTurbo : RomKind::k68040;
+}
+
+void MissingRomReason(std::string_view machine, std::string_view path, TextLine &out) {
+  const std::string_view named = TrimmedText(machine, kMachineNameBlanks);
+  if (path.empty()) {
+    out << "The card holds no ROM for the " << named << '.';
+  } else {
+    out << "The " << named << "'s ROM " << path << " is not on the card.";
+  }
 }
 
 bool LaterRomName(std::string_view path, std::string_view other) {

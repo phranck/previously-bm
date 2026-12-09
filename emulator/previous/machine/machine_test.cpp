@@ -4,7 +4,7 @@
 // Tests what the NeXT's machine works out without Previous
 // (emulator/previous/machine/machine_rules.hpp): the kind of ROM each
 // machine starts from and the kinds that start it, a ROM's kind by its size
-// and name, a ROM's file name, the newer of two ROMs, a path on the card
+// and name, the sentence for a missing ROM, a ROM's file name, the newer of two ROMs, a path on the card
 // that fits or doesn't, a frame due once the display's count of its refreshes
 // moves and, without the count, once a refresh on the clock and again from
 // now after a pause, a display's refresh rate and its measure with a refresh missed,
@@ -18,6 +18,7 @@
 
 #include "core/next/next_choices.hpp"
 #include "core/testing/check.hpp"
+#include "core/text/text_line.hpp"
 #include "emulator/previous/machine/machine_rules.hpp"
 #include "emulator/previous/machine/state.hpp"
 
@@ -82,6 +83,21 @@ void TestRoms() {
   Check(prvsly::LaterRomName("/roms/Rev_1.2_v.bin", "/roms/rev_1.0_v.BIN") &&
             !prvsly::LaterRomName("/roms/Rev_1.0.bin", "/roms/rev_1.2.bin"),
         name, "the later name, in any case, is the newer ROM");
+}
+
+void TestMissingRom() {
+  const char *name = "missing ROM";
+  prvsly::TextLine none;
+  prvsly::MissingRomReason("NeXTstation ", "", none);
+  Check(none.View() == "The card holds no ROM for the NeXTstation.", name,
+        "without a ROM of its kind the sentence names the machine, without the blank Previous leaves after it");
+  prvsly::TextLine named;
+  prvsly::MissingRomReason("NeXTstation ", "/roms/Rev_2.5_v66.BIN", named);
+  Check(named.View() == "The NeXTstation's ROM /roms/Rev_2.5_v66.BIN is not on the card.", name,
+        "a ROM set but gone is named with its path");
+  prvsly::TextLine turbo;
+  prvsly::MissingRomReason("NeXTcube Turbo Color", "", turbo);
+  Check(turbo.View() == "The card holds no ROM for the NeXTcube Turbo Color.", name, "a machine's whole name stays");
 }
 
 void TestCardPath() {
@@ -225,6 +241,7 @@ void TestShares() {
 
 int main() {
   TestRoms();
+  TestMissingRom();
   TestCardPath();
   TestFrames();
   TestFramesByCount();

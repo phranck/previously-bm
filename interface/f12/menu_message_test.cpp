@@ -36,7 +36,7 @@ using prvsly::test::Check;
 
 constexpr const char *kName = "f12 menu message";
 /// A reason Previous stopped for, longer than the mockup's sample.
-constexpr std::string_view kWhy = "No ROM for the NeXT Computer: /roms/Rev_1.0_v41.BIN is not there";
+constexpr std::string_view kWhy = "The NeXT Computer's ROM /roms/Rev_1.0_v41.BIN is not on the card.";
 /// The mockup's picture, which the messages' layouts are measured in.
 constexpr f12::MenuSize kMockup{.width = f12::kPictureWidth, .height = f12::kPictureHeight};
 /// A picture of `1024` by `600`, as on next4's display, where a message

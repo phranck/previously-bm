@@ -269,7 +269,7 @@ Previously logs what it is doing, which helps when something doesn't work: the v
 
 ## Troubleshooting
 
-**"No ROM for the NeXT Computer" (or another machine)**: there is no ROM for the machine in the card's `roms` folder (see ROMs). Copy yours there.
+**"The card holds no ROM for the NeXT Computer." (or another machine)**: there is no ROM for the machine in the card's `roms` folder (see ROMs). Copy yours there. **"The NeXT Computer's ROM /roms/… is not on the card."** names the ROM the machine is set to, which is gone: copy it back, or choose another with *Choose ROM...*.
 
 **"The NeXT's CPU halted"**: usually a ROM that isn't the machine's (a 2.x or 3.x ROM on the 68030 NeXT Computer, or the other way round). The CPU Halted message's *Previously Menu...* opens the Machine panel: choose the machine again, which sets its CPU, and check its ROM with *Choose ROM...*.
 

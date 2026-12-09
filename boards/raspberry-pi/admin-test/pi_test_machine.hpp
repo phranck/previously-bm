@@ -1,6 +1,6 @@
 /**
  * @file pi_test_machine.hpp
- * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log, Wi-Fi, admin password and firmware settings files on the card, the downloaded CD images, a fetched system's disk, the first start's system, the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`), a hold of the card by the emulator's core, and a hold of the log file's writer.
+ * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log, Wi-Fi, admin password and firmware settings files on the card, the downloaded CD images, a fetched system's disk, the first start's system, the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`), a hold of the card by the emulator's core, a hold of the log file's writer, and a hold of the admin's own task.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -194,6 +194,12 @@ public:
    * @return What `log_hold::Request()` gives: `false` while an earlier hold is not taken yet, and then nothing is logged.
    */
   [[nodiscard]] bool HoldLog(std::uint32_t ms) override;
+
+  /**
+   * @brief Logs the hold, then sleeps the admin's task as a Circle task (`SleepAsATask()`), so the network's task goes on taking connections meanwhile.
+   * @param ms How long, as the route checked it.
+   */
+  void HoldAdmin(std::uint32_t ms) override;
 
   /**
    * @brief Has the next reset of the start counter leave the count as it is, through the keeper the constructor was given, and logs the count.

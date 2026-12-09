@@ -111,6 +111,7 @@ public:
   std::uint32_t hold_asked = 0;                                 ///< The milliseconds of the last `HoldCard()`; `0` before the first.
   bool log_hold_taken = true;                                   ///< What `HoldLog()` gives; `true` by default, `false` as while an earlier hold is not taken yet.
   std::uint32_t log_hold_asked = 0;                             ///< The milliseconds of the last `HoldLog()`; `0` before the first.
+  std::uint32_t admin_hold_asked = 0;                           ///< The milliseconds of the last `HoldAdmin()`; `0` before the first.
   std::string asked;                                            ///< The last call as `name:query`; empty at the start.
 
   /**
@@ -280,6 +281,12 @@ public:
     return log_hold_taken;
   }
 
+  /** @brief Holds the admin, which the fake only records. @param ms How long, kept in `admin_hold_asked`. */
+  void HoldAdmin(std::uint32_t ms) override {
+    asked = "admin-hold";
+    admin_hold_asked = ms;
+  }
+
   /** @brief Stops the profile. @return `stopped`. */
   ProfileStopped StopProfile() override {
     asked = "profile-stop";
@@ -410,7 +417,8 @@ void Serve(TestRoutes &routes, Method method, std::string_view target, std::stri
 void TestWhichRoutesExist() {
   Rig rig;
   const std::array<std::string_view, 3> reads{"/api/test/screen", "/api/test/log", "/api/test/profile"};
-  const std::array<std::string_view, 7> writes{"/api/test/key", "/api/test/mouse", "/api/test/card", "/api/test/profile-start", "/api/test/profile-stop", "/api/test/card-hold", "/api/test/log-hold"};
+  const std::array<std::string_view, 8> writes{"/api/test/key",        "/api/test/mouse",     "/api/test/card",     "/api/test/profile-start",
+                                               "/api/test/profile-stop", "/api/test/card-hold", "/api/test/log-hold", "/api/test/admin-hold"};
   for (const std::string_view path : reads) {
     Check(rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kNone, kName,
           "what is read is for a session, with GET only");
@@ -905,29 +913,32 @@ struct HoldRoute {
   std::uint32_t ms_max = 0;                        ///< The longest hold the route takes; `0` by default.
   std::string reason_query;                        ///< The reason of a request the route does not take.
   std::string reason_ms;                           ///< The reason of an `ms` that is no such number.
-  std::string reason_pending;                      ///< The reason of a hold while the one before is not taken.
-  bool FakeMachine::*taken = nullptr;              ///< The fake's flag of whether a hold is taken: `hold_taken` or `log_hold_taken`.
-  std::uint32_t FakeMachine::*asked_ms = nullptr;  ///< The fake's record of the last hold's milliseconds: `hold_asked` or `log_hold_asked`.
+  std::string reason_pending;                      ///< The reason of a hold while the one before is not taken; empty for a hold that is never pending.
+  bool FakeMachine::*taken = nullptr;              ///< The fake's flag of whether a hold is taken: `hold_taken` or `log_hold_taken`; null for a hold that is never pending.
+  std::uint32_t FakeMachine::*asked_ms = nullptr;  ///< The fake's record of the last hold's milliseconds: `hold_asked`, `log_hold_asked` or `admin_hold_asked`.
 };
 
 /**
- * @brief Tests a route that holds something for `ms` milliseconds: the lengths it takes, the lengths and queries it refuses, and a hold the machine has not taken yet.
+ * @brief Tests a route that holds something for `ms` milliseconds: the lengths it takes, the lengths and queries it refuses, and a hold the machine has not taken yet where it has a `taken` flag.
  * @param route The route and what it is tested against.
  */
 void TestHolding(const HoldRoute &route) {
   Rig rig;
   const std::string &hold = route.path;
-  const std::array<std::pair<std::string_view, std::uint32_t>, 4> lengths{{{"250", 250}, {"1", route.ms_min}, {"2000", route.ms_max}, {"0001", route.ms_min}}};
+  const std::string longest = std::to_string(route.ms_max);
+  const std::array<std::pair<std::string, std::uint32_t>, 4> lengths{{{"250", 250}, {"1", route.ms_min}, {longest, route.ms_max}, {"0001", route.ms_min}}};
   for (const auto &[text, ms] : lengths) {
     Served held;
-    Serve(rig.routes, Method::kPost, hold + "?ms=" + std::string(text), {}, held);
+    Serve(rig.routes, Method::kPost, hold + "?ms=" + text, {}, held);
     Check(held.answer.Status() == 200 && held.Has("{\"ok\":true}") && rig.machine.asked == route.asked && rig.machine.*route.asked_ms == ms, kName,
-          "a hold from the shortest to the longest, in up to four digits, goes to the machine and is answered ok");
+          "a hold from the shortest to the longest, in up to as many digits as the longest, goes to the machine and is answered ok");
   }
-  const std::array<std::string_view, 10> not_lengths{"ms", "ms=", "ms=0", "ms=2001", "ms=00001", "ms=-5", "ms=+5", "ms=0x10", "ms=1.5", "ms=%35"};
+  const std::string too_long = "ms=" + std::string(longest.size(), '0') + "1";
+  const std::string over = "ms=" + std::to_string(route.ms_max + 1);
+  const std::array<std::string_view, 10> not_lengths{"ms", "ms=", "ms=0", over, too_long, "ms=-5", "ms=+5", "ms=0x10", "ms=1.5", "ms=%35"};
   for (const std::string_view query : not_lengths) {
     Check(RefusedUnasked(rig, Method::kPost, hold + "?" + std::string(query), {}, 400, route.reason_ms), kName,
-          "a length that is not one to four decimal digits of a number in the range is refused, and nothing is held");
+          "a length that is not up to as many decimal digits as the longest, of a number in the range, is refused, and nothing is held");
   }
   const std::array<std::string_view, 4> other_queries{"Ms=5", "period_us=5", "ms=5&ms=6", "id=1&ms=5"};
   for (const std::string_view query : other_queries) {
@@ -936,8 +947,10 @@ void TestHolding(const HoldRoute &route) {
   }
   Check(RefusedUnasked(rig, Method::kPost, hold, {}, 400, route.reason_query), kName, "a hold without a length is refused");
   Check(RefusedUnasked(rig, Method::kPost, hold + "?ms=5", "{}", 400, route.reason_query), kName, "a hold with a body is refused");
-  rig.machine.*route.taken = false;
-  Check(RefusedByMachine(rig, Method::kPost, hold + "?ms=5", 409, route.reason_pending), kName, "a hold while the one before is not taken yet is a conflict");
+  if (route.taken != nullptr) {
+    rig.machine.*route.taken = false;
+    Check(RefusedByMachine(rig, Method::kPost, hold + "?ms=5", 409, route.reason_pending), kName, "a hold while the one before is not taken yet is a conflict");
+  }
 }
 
 void TestHoldingTheCard() {
@@ -962,6 +975,16 @@ void TestHoldingTheLog() {
                .reason_pending = "test.log-hold-pending",
                .taken = &FakeMachine::log_hold_taken,
                .asked_ms = &FakeMachine::log_hold_asked});
+}
+
+void TestHoldingTheAdmin() {
+  TestHolding({.path = "/api/test/admin-hold",
+               .asked = "admin-hold",
+               .ms_min = prvsly::admin::kAdminHoldMsMin,
+               .ms_max = prvsly::admin::kAdminHoldMsMax,
+               .reason_query = "test.admin-hold-query",
+               .reason_ms = "test.admin-hold-ms",
+               .asked_ms = &FakeMachine::admin_hold_asked});
 }
 
 void TestRestartingWithTheStartsKept() {
@@ -1079,6 +1102,7 @@ int main() {
   TestReplacingTheFirmwareSettings();
   TestHoldingTheCard();
   TestHoldingTheLog();
+  TestHoldingTheAdmin();
   TestRestartingWithTheStartsKept();
   TestTheLog();
   TestEveryBodyLentIsBusy();

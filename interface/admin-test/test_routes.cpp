@@ -52,6 +52,7 @@ constexpr std::string_view kPathProfile = "/api/test/profile";             ///< 
 constexpr std::string_view kPathFirmwareConfig = "/api/test/firmware-config";  ///< `GET`: the card's `config.txt`; `POST`: replaces it.
 constexpr std::string_view kPathCardHold = "/api/test/card-hold";          ///< `POST`: has the emulator's core hold the card.
 constexpr std::string_view kPathLogHold = "/api/test/log-hold";            ///< `POST`: has the core that writes the log file wait before its next piece.
+constexpr std::string_view kPathAdminHold = "/api/test/admin-hold";        ///< `POST`: holds the admin's own task before it answers.
 constexpr std::string_view kPathRestartKeepingStarts = "/api/test/restart-keeping-starts";  ///< `POST`: restarts the machine with the admin's start counter kept.
 constexpr std::string_view kKeySlot = "slot";                 ///< The key of the NeXT's slot whose display a screenshot shows, in its query.
 constexpr std::string_view kCubeSlot = "0";                   ///< The one `slot` a screenshot takes: `0`, the cube's own display beside a NeXTdimension's picture.
@@ -63,7 +64,7 @@ constexpr std::string_view kKeyRead = "read";                 ///< The key of th
 constexpr std::string_view kKeyOf = "of";                     ///< The key of the disk's size, in a digest's answer.
 constexpr std::string_view kKeyName = "name";                 ///< The key of what a removal removes, or a test disk is made for, in its query: the image's file name for a disc or a copy, the system's identifier for a system and a test disk.
 constexpr std::string_view kKeyPeriodUs = "period_us";        ///< The key of the time between two samples, in the query of a start and in a stop's answer.
-constexpr std::string_view kKeyMs = "ms";                     ///< The key of how long the card or the log file's writer is held, in the query of a hold.
+constexpr std::string_view kKeyMs = "ms";                     ///< The key of how long the card, the log file's writer or the admin is held, in the query of a hold.
 constexpr std::string_view kKeySecondsHeld = "seconds_held";  ///< The key of the seconds a stopped recording holds, in a stop's answer.
 constexpr std::string_view kKeyBytes = "bytes";               ///< The key of a stopped recording's size, in a stop's answer.
 constexpr std::string_view kKeyCores = "cores";               ///< The key of the cores' figures, in a stop's answer.
@@ -84,6 +85,8 @@ constexpr std::string_view kParentStep = "..";
 constexpr std::size_t kPeriodDigitsMax = 6;
 /// The most digits an `ms` of a hold is written with: `4`, as many as `kCardHoldMsMax` and `kLogHoldMsMax` have.
 constexpr std::size_t kHoldDigitsMax = 4;
+/// The most digits an `ms` of a hold of the admin is written with: `6`, as many as `kAdminHoldMsMax` has.
+constexpr std::size_t kAdminHoldDigitsMax = 6;
 /// The places after the point of `seconds_held`: `3`, down to a millisecond.
 constexpr unsigned kSecondsHeldPlaces = 3;
 
@@ -181,6 +184,10 @@ constexpr std::string_view kReasonLogHoldQuery = "test.log-hold-query";
 constexpr std::string_view kReasonLogHoldMs = "test.log-hold-ms";
 /// The reason of a hold of the log file's writer while an earlier one is not taken yet: answered `409`.
 constexpr std::string_view kReasonLogHoldPending = "test.log-hold-pending";
+/// The reason of a hold of the admin with a body, or with a query of another parameter than one `ms`: answered `400`.
+constexpr std::string_view kReasonAdminHoldQuery = "test.admin-hold-query";
+/// The reason of an `ms` that is not one to `kAdminHoldDigitsMax` decimal digits of a number from `kAdminHoldMsMin` to `kAdminHoldMsMax`: answered `400`.
+constexpr std::string_view kReasonAdminHoldMs = "test.admin-hold-ms";
 /// The reason of a restart that keeps the start counter, asked for with a query or a body, which it takes neither of: answered `400`.
 constexpr std::string_view kReasonRestartKeepingStartsQuery = "test.restart-keeping-starts-query";
 
@@ -192,9 +199,9 @@ struct PeriodAsked {
 
 /** @brief The numbers a value of a query may name, and how it may be written. */
 struct NumberRange {
-  std::size_t digits_max = 0;  ///< The most decimal digits the value may be written with: `kPeriodDigitsMax` for a `period_us`, `kHoldDigitsMax` for an `ms`; `0` by default, which no value meets.
-  std::uint32_t least = 0;     ///< The smallest number it may name: `profiler::kPeriodMinUs` for a `period_us`, `kCardHoldMsMin` or `kLogHoldMsMin` for an `ms`; `0` by default.
-  std::uint32_t most = 0;      ///< The largest number it may name: `profiler::kPeriodMaxUs` for a `period_us`, `kCardHoldMsMax` or `kLogHoldMsMax` for an `ms`; `0` by default.
+  std::size_t digits_max = 0;  ///< The most decimal digits the value may be written with: `kPeriodDigitsMax` for a `period_us`, `kHoldDigitsMax` or `kAdminHoldDigitsMax` for an `ms`; `0` by default, which no value meets.
+  std::uint32_t least = 0;     ///< The smallest number it may name: `profiler::kPeriodMinUs` for a `period_us`, `kCardHoldMsMin`, `kLogHoldMsMin` or `kAdminHoldMsMin` for an `ms`; `0` by default.
+  std::uint32_t most = 0;      ///< The largest number it may name: `profiler::kPeriodMaxUs` for a `period_us`, `kCardHoldMsMax`, `kLogHoldMsMax` or `kAdminHoldMsMax` for an `ms`; `0` by default.
 };
 
 /// What a `period_us` may be: up to `kPeriodDigitsMax` digits, from `profiler::kPeriodMinUs` to `profiler::kPeriodMaxUs`.
@@ -203,23 +210,27 @@ constexpr NumberRange kPeriodRange{.digits_max = kPeriodDigitsMax, .least = prof
 constexpr NumberRange kCardHoldRange{.digits_max = kHoldDigitsMax, .least = kCardHoldMsMin, .most = kCardHoldMsMax};
 /// What the `ms` of a hold of the log file's writer may be: up to `kHoldDigitsMax` digits, from `kLogHoldMsMin` to `kLogHoldMsMax`.
 constexpr NumberRange kLogHoldRange{.digits_max = kHoldDigitsMax, .least = kLogHoldMsMin, .most = kLogHoldMsMax};
+/// What the `ms` of a hold of the admin may be: up to `kAdminHoldDigitsMax` digits, from `kAdminHoldMsMin` to `kAdminHoldMsMax`.
+constexpr NumberRange kAdminHoldRange{.digits_max = kAdminHoldDigitsMax, .least = kAdminHoldMsMin, .most = kAdminHoldMsMax};
 
 /** @brief What a hold's route takes, and the reasons it refuses the rest with. */
 struct HoldRule {
-  NumberRange range{};              ///< What the `ms` may be: `kCardHoldRange` or `kLogHoldRange`; by default a range no value meets.
-  std::string_view reason_query{};  ///< The reason for a body, or a query of another parameter than one `ms`: `kReasonCardHoldQuery` or `kReasonLogHoldQuery`; empty by default.
-  std::string_view reason_ms{};     ///< The reason for an `ms` outside `range`: `kReasonCardHoldMs` or `kReasonLogHoldMs`; empty by default.
+  NumberRange range{};              ///< What the `ms` may be: `kCardHoldRange`, `kLogHoldRange` or `kAdminHoldRange`; by default a range no value meets.
+  std::string_view reason_query{};  ///< The reason for a body, or a query of another parameter than one `ms`: `kReasonCardHoldQuery`, `kReasonLogHoldQuery` or `kReasonAdminHoldQuery`; empty by default.
+  std::string_view reason_ms{};     ///< The reason for an `ms` outside `range`: `kReasonCardHoldMs`, `kReasonLogHoldMs` or `kReasonAdminHoldMs`; empty by default.
 };
 
 /// What a hold of the card takes: an `ms` in `kCardHoldRange`, with the card hold's reasons.
 constexpr HoldRule kCardHoldRule{.range = kCardHoldRange, .reason_query = kReasonCardHoldQuery, .reason_ms = kReasonCardHoldMs};
 /// What a hold of the log file's writer takes: an `ms` in `kLogHoldRange`, with the log hold's reasons.
 constexpr HoldRule kLogHoldRule{.range = kLogHoldRange, .reason_query = kReasonLogHoldQuery, .reason_ms = kReasonLogHoldMs};
+/// What a hold of the admin takes: an `ms` in `kAdminHoldRange`, with the admin hold's reasons.
+constexpr HoldRule kAdminHoldRule{.range = kAdminHoldRange, .reason_query = kReasonAdminHoldQuery, .reason_ms = kReasonAdminHoldMs};
 
 /**
  * @brief The number a value of a query names, in a range.
  * @param value The value, as it is written in the query.
- * @param range What it may be: `kPeriodRange` for a `period_us`, `kCardHoldRange` or `kLogHoldRange` for an `ms`.
+ * @param range What it may be: `kPeriodRange` for a `period_us`, `kCardHoldRange`, `kLogHoldRange` or `kAdminHoldRange` for an `ms`.
  * @return The number; `std::nullopt` unless @p value is one to `range.digits_max` decimal digits and nothing else, of a number from `range.least` to `range.most`.
  */
 std::optional<std::uint32_t> NumberOf(std::string_view value, const NumberRange &range) {
@@ -247,7 +258,7 @@ std::optional<std::string_view> OnlyValue(std::string_view query, std::string_vi
  * @brief The length of a hold a request asks for, or the refusal of the request.
  * @param request The request, whose query is one `ms` and which has no body.
  * @param answer Where the refusal goes where the request is none to take: `400` with the rule's `reason_query` for a body or a query of another parameter than one `ms`, `400` with its `reason_ms` for an `ms` outside its `range`.
- * @param rule What the hold takes: `kCardHoldRule` or `kLogHoldRule`.
+ * @param rule What the hold takes: `kCardHoldRule`, `kLogHoldRule` or `kAdminHoldRule`.
  * @return The milliseconds; `std::nullopt` once the request is refused.
  */
 std::optional<std::uint32_t> HoldMsAsked(const Request &request, Answer &answer, const HoldRule &rule) {
@@ -371,7 +382,7 @@ RouteAccess TestRoutes::AccessOf(http::Method method, std::string_view path) con
   }
   const bool is_get = method == http::Method::kGet && (path == kPathScreen || path == kPathLog || path == kPathProfile || path == kPathFirmwareConfig || path == kPathSystemDigest);
   const bool is_post = method == http::Method::kPost && (path == kPathKey || path == kPathMouse || path == kPathCard || path == kPathRemoveWifi || path == kPathRemovePassword || path == kPathRemoveDisc || path == kPathRemoveSystem || path == kPathRemoveBackup || path == kPathMakeDisk || path == kPathFirstSystem ||
-                                                         path == kPathProfileStart || path == kPathProfileStop || path == kPathFirmwareConfig || path == kPathCardHold || path == kPathLogHold ||
+                                                         path == kPathProfileStart || path == kPathProfileStop || path == kPathFirmwareConfig || path == kPathCardHold || path == kPathLogHold || path == kPathAdminHold ||
                                                          path == kPathRestartKeepingStarts);
   return is_get || is_post ? RouteAccess::kSession : RouteAccess::kNone;
 }
@@ -743,6 +754,15 @@ void TestRoutes::HoldLog(const Request &request, Answer &answer) {
   answer.Succeed();
 }
 
+void TestRoutes::HoldAdmin(const Request &request, Answer &answer) {
+  const std::optional<std::uint32_t> ms = HoldMsAsked(request, answer, kAdminHoldRule);
+  if (!ms) {
+    return;
+  }
+  m_pMachine->HoldAdmin(*ms);
+  answer.Succeed();
+}
+
 void TestRoutes::RestartKeepingStarts(const Request &request, Answer &answer) {
   if (RefusedForQuery(request, answer, kReasonRestartKeepingStartsQuery) || RefusedForBody(request, answer, kReasonRestartKeepingStartsQuery)) {
     return;
@@ -800,6 +820,8 @@ void TestRoutes::Handle(const Request &request, Answer &answer) {
     HoldCard(request, answer);
   } else if (path == kPathLogHold) {
     HoldLog(request, answer);
+  } else if (path == kPathAdminHold) {
+    HoldAdmin(request, answer);
   } else if (path == kPathRestartKeepingStarts) {
     RestartKeepingStarts(request, answer);
   } else {

@@ -127,15 +127,13 @@ prvsly::PiTransport::Resolve(std::basic_string_view<char, std::char_traits<char>
 # the admin's password and to its routes for the emulator only, which run in
 # the admin's tasks (`boards/raspberry-pi/admin/pi_admin.cpp`).
 # `SleepAsATask()` goes to the screen capture of the admin's emulator and of
-# the test machine, which the admin's tasks run, and to the Wi-Fi scan, which
+# the test machine, and to the test machine's hold of the admin, which the
+# admin's tasks run, and to the Wi-Fi scan, which
 # sleeps inside its thunk above. `PiEmulator::Wait()` is the virtual wait the
-# admin calls on its emulator. `PiTestMachine::HoldAdmin()` is the virtual
-# hold of a test build's admin, which `TestRoutes::HoldAdmin()` calls in the
-# admin's task (`interface/admin-test/test_routes.cpp`).
+# admin calls on its emulator.
 prvsly::(anonymous namespace)::YieldToTasks()
 prvsly::SleepAsATask(unsigned int)
 prvsly::PiEmulator::Wait(double)
-prvsly::PiTestMachine::HoldAdmin(unsigned int)
 
 # Destructors of static objects. The C library would run them from its
 # `exit()`, through `__call_exitprocs()`. The kernel has its own `exit()`,

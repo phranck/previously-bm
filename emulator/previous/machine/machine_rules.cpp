@@ -9,6 +9,7 @@
 #include "emulator/previous/machine/machine_rules.hpp"
 
 #include "core/memory/span_at.hpp"
+#include "core/next/next_folder.hpp"
 #include "core/text/any_case.hpp"
 
 #include <algorithm>
@@ -47,8 +48,6 @@ constexpr double kPercent = 100.0;
 /// mockup's words (`desk.html`).
 constexpr std::array<std::string_view, 4> kRomMachines{"NeXT Computer", "NeXTcube, NeXTstation, NeXTstation Color",
                                                        "Turbos and Color", "NeXTdimension"};
-/// The prefix of a NeXTdimension ROM's name, as Previous's `ND_step1_v43.BIN`.
-constexpr std::string_view kDimensionPrefix = "ND_";
 
 }  // namespace
 
@@ -75,7 +74,7 @@ std::optional<RomKind> KindOfRom(std::string_view name, std::uint64_t bytes) {
   if (bytes != k68040RomBytes) {
     return std::nullopt;
   }
-  if (name.size() >= kDimensionPrefix.size() && EqualAnyCase(name.substr(0, kDimensionPrefix.size()), kDimensionPrefix)) {
+  if (next::IsDimensionRomName(name)) {
     return RomKind::kDimension;
   }
   // The first major revision in the name decides: a 2 or a 3 before '.' or '_'.

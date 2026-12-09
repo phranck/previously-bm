@@ -356,7 +356,8 @@ bool SystemFetch::RomsOnCard() {
   const std::span<const std::string_view> names = m_Roms.Names();
   const std::span<const bool> folders = m_Roms.Folders();
   for (std::size_t row = 0; row < names.size(); ++row) {
-    if (!At(folders, row) && next::IsRomName(At(names, row))) {
+    // The NeXTdimension's ROM, which every card ships, starts no NeXT.
+    if (!At(folders, row) && next::IsRomName(At(names, row)) && !next::IsDimensionRomName(At(names, row))) {
       return true;
     }
   }

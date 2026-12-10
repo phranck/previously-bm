@@ -4,7 +4,7 @@ text in the very bytes the admin ships.
 
     python3 scripts/build/kit_faces.py OUT
 
-reads TeX Gyre Heros's Regular and Bold out of admin/web/fonts/ of this tree
+reads TeX Gyre Heros's Regular and Bold out of previously-admin/web/fonts/ of this tree
 (interface_kit.py) and writes them into OUT as prvsly::kit's byte arrays,
 kHerosRegular and kHerosBold, the files unchanged. OUT is written only when
 it would change.
@@ -20,8 +20,8 @@ import kit_tokens
 
 # The faces the menu sets text in, by their constant: their path in this tree.
 FACES = {
-    "kHerosRegular": "admin/web/fonts/texgyreheros-regular.otf",
-    "kHerosBold": "admin/web/fonts/texgyreheros-bold.otf",
+    "kHerosRegular": "previously-admin/web/fonts/texgyreheros-regular.otf",
+    "kHerosBold": "previously-admin/web/fonts/texgyreheros-bold.otf",
 }
 # The bytes written on one line of the header.
 BYTES_PER_LINE = 16
@@ -57,7 +57,7 @@ def main(arguments):
     except interface_kit.KitError as error:
         print("kit_faces: %s" % error, file=sys.stderr)
         return 1
-    kit_tokens.write_if_changed(arguments[0], header(faces, "admin/web/fonts of this tree"))
+    kit_tokens.write_if_changed(arguments[0], header(faces, "previously-admin/web/fonts of this tree"))
     return 0
 
 

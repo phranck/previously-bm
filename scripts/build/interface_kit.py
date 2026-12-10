@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The files of the admin's kit the menu is drawn from, read out of this tree.
 
-The kit is admin/interface and admin/web of this repository. kit_file() gives the path of one of them, and kit_files()
+The kit is the interface and web folders of the submodule previously-admin at the root of this
+repository, pinned to a tag. kit_file() gives the path of one of its files, and kit_files()
 lists every file below a folder, so the generators read what the tree holds
 and nothing else. A change to the kit is a change to these files, and the
 headers and the admin's table are made again at the next build.

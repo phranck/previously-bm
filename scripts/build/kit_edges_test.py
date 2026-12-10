@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of kit_edges.py: a pattern drawn widened, as design/edges.py
+"""Tests of kit_edges.py: a pattern drawn widened, as previously-admin/design/edges.py
 draws one, comes back out as the pattern, a drawing
 whose middle varies is refused, and the header names each edge.
 
@@ -10,7 +10,7 @@ import unittest
 
 import kit_edges
 
-# A pattern as design/edges.py writes one: W white, D dark gray, K black, a
+# A pattern as previously-admin/design/edges.py writes one: W white, D dark gray, K black, a
 # dot where nothing is drawn.
 RAISED = ("WWWWK",
           "W..DK",
@@ -18,12 +18,12 @@ RAISED = ("WWWWK",
           "WDDDK",
           "WKKKK")
 COLORS = {"W": "FFFFFF", "D": "555555", "K": "000000"}
-# How many pixels the middle becomes, as in design/edges.py.
+# How many pixels the middle becomes, as in previously-admin/design/edges.py.
 MIDDLE = 10
 
 
 def drawing(rows, middle=MIDDLE):
-    """ROWS widened and drawn as design/edges.py draws an edge."""
+    """ROWS widened and drawn as previously-admin/design/edges.py draws an edge."""
     widened = [row[:2] + row[2] * middle + row[3:] for row in rows]
     widened = widened[:2] + [widened[2]] * middle + widened[3:]
     size = len(widened)
@@ -54,8 +54,8 @@ class EdgesTest(unittest.TestCase):
     def test_edge_names(self):
         """Each edge picture among the parts gives its name, and nothing else
         there gives one."""
-        files = ["admin/web/parts/edge-groove.svg", "admin/web/parts/edge-raised.svg", "admin/web/parts/radio.png",
-                 "admin/web/parts/edge-slot.svg", "admin/web/parts/sub/edge-other.svg", "admin/web/edge-loose.svg"]
+        files = ["previously-admin/web/parts/edge-groove.svg", "previously-admin/web/parts/edge-raised.svg", "previously-admin/web/parts/radio.png",
+                 "previously-admin/web/parts/edge-slot.svg", "previously-admin/web/parts/sub/edge-other.svg", "previously-admin/web/edge-loose.svg"]
         self.assertEqual(kit_edges.edge_names(files), ["groove", "raised", "slot"])
 
     def test_header(self):

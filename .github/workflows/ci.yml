@@ -74,14 +74,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      # The Python the Pi runs, which the admin's checks insist on, and the
-      # Node the interface is developed with.
+      # The Python the Pi runs, which the admin's checks insist on.
       - uses: actions/setup-python@v7.1.0
         with:
           python-version-file: .python-version
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .nvmrc
 
       - name: Tools
         run: |
@@ -96,6 +92,8 @@ jobs:
           path: ~/.cache/previously/toolchains
           key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build/toolchain.mk') }}
 
+      # Among them previously-admin, the admin's interface, which the kernel
+      # compiles in and the kit's headers are made from.
       - run: make submodules
 
       # A board's circle-stdlib is kept for as long as what it is made from

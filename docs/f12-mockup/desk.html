@@ -87,7 +87,7 @@
   .slid { display: grid; grid-template-columns: 1fr 64px; gap: 8px; align-items: end; }
   .slid .figure { text-align: left; }
   /* The figure of a slider that can't be used, gray as a disabled switch's
-     words (design/kit/switches.css). */
+     words (previously-admin/design/kit/switches.css). */
   .slid .figure.disabled { color: var(--dark); }
 
   /* The world map the time zone is chosen on, in a sunken bezel whose inner
@@ -498,7 +498,7 @@ import { defineTheKit } from "./nextstep.js";
    this page left it. */
 localStorage.clear();
 /* Drawn larger where the page around it asks, the way the kit's own desk is
-   (setDeskScale in design/kit/desk.js): the body's zoom. */
+   (setDeskScale in previously-admin/design/kit/desk.js): the body's zoom. */
 document.body.style.zoom = new URLSearchParams(location.search).get("scale") ?? "1";
 defineTheKit();
 
@@ -823,7 +823,7 @@ followBootScreen();
 
 /* Each core's busy share as a row of lamps, its figure beside it in the room
    of the widest it says, as Activity Monitor draws them
-   (admin/interface/app/activity.js). */
+   (previously-admin/interface/app/activity.js). */
 for (const [key, percent] of [["Core0", 100], ["Core1", 100], ["Core2", 50], ["Core3", 25]]) {
   const meter = document.querySelector(`nx-leds[data-f12="${key}"]`);
   meter.widest = "100 %";
@@ -832,7 +832,7 @@ for (const [key, percent] of [["Core0", 100], ["Core1", 100], ["Core2", 50], ["C
 }
 /* The one-minute load of a board of four cores as Activity Monitor charts it:
    the top at the cores, orange from LOAD_WARM_SHARE of them and red above
-   all of them (chartActivity() in admin/interface/app/activity.js, whose
+   all of them (chartActivity() in previously-admin/interface/app/activity.js, whose
    share the kernel reads at its build). The sample is a NeXTSTEP start
    settling down to the reading's figure. */
 const LOAD_CORES = 4;

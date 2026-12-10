@@ -4646,7 +4646,7 @@ def panel_picture(frame, width=MENU_PICTURE_WIDTH, height=MENU_PICTURE_HEIGHT):
 # How far the info-lamps tests move the Info panel from where the layout has it, (across, down), as a panel left
 # elsewhere stands.
 INFO_MOVED = (20, 10)
-# A lit lamp's color, the darker green (`--lamp-live-start`), and a dark one's (`--lamp-dark`), as design/kit/leds.css has
+# A lit lamp's color, the darker green (`--lamp-live-start`), and a dark one's (`--lamp-dark`), as previously-admin/design/kit/leds.css has
 # them.
 LIT_LAMP = bytes((0x16, 0x78, 0x2B))
 DARK_LAMP = bytes((0x26, 0x26, 0x26))

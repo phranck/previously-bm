@@ -17,26 +17,26 @@ class RoutesTest(unittest.TestCase):
 
     def test_route(self):
         """A file's route is its path below the interface's folder."""
-        self.assertEqual("/index.html", admin_files.route("admin/web/index.html"))
-        self.assertEqual("/parts/dimple.png", admin_files.route("admin/web/parts/dimple.png"))
+        self.assertEqual("/index.html", admin_files.route("previously-admin/web/index.html"))
+        self.assertEqual("/parts/dimple.png", admin_files.route("previously-admin/web/parts/dimple.png"))
 
     def test_content_type(self):
         """A file's type comes from the end of its name, and a name with none
         is read by name; text says its characters are UTF-8."""
-        self.assertEqual("text/html; charset=utf-8", admin_files.content_type("admin/web/index.html"))
-        self.assertEqual("text/javascript; charset=utf-8", admin_files.content_type("admin/web/previously.js"))
-        self.assertEqual("image/png", admin_files.content_type("admin/web/parts/DIMPLE.PNG"))
-        self.assertEqual("text/plain; charset=utf-8", admin_files.content_type("admin/web/vendor/LICENSE"))
-        self.assertEqual("application/octet-stream", admin_files.content_type("admin/web/vendor/unknown.xyz"))
+        self.assertEqual("text/html; charset=utf-8", admin_files.content_type("previously-admin/web/index.html"))
+        self.assertEqual("text/javascript; charset=utf-8", admin_files.content_type("previously-admin/web/previously.js"))
+        self.assertEqual("image/png", admin_files.content_type("previously-admin/web/parts/DIMPLE.PNG"))
+        self.assertEqual("text/plain; charset=utf-8", admin_files.content_type("previously-admin/web/vendor/LICENSE"))
+        self.assertEqual("application/octet-stream", admin_files.content_type("previously-admin/web/vendor/unknown.xyz"))
 
     def test_cache_control(self):
         """The pictures, faces and the library are kept for a day, the rest is
         asked about."""
-        self.assertEqual("public, max-age=86400", admin_files.cache_control("admin/web/parts/dimple.png"))
-        self.assertEqual("public, max-age=86400", admin_files.cache_control("admin/web/fonts/OFL.txt"))
-        self.assertEqual("public, max-age=86400", admin_files.cache_control("admin/web/vendor/xterm.js"))
-        self.assertEqual("no-cache", admin_files.cache_control("admin/web/index.html"))
-        self.assertEqual("no-cache", admin_files.cache_control("admin/web/lang/de.json"))
+        self.assertEqual("public, max-age=86400", admin_files.cache_control("previously-admin/web/parts/dimple.png"))
+        self.assertEqual("public, max-age=86400", admin_files.cache_control("previously-admin/web/fonts/OFL.txt"))
+        self.assertEqual("public, max-age=86400", admin_files.cache_control("previously-admin/web/vendor/xterm.js"))
+        self.assertEqual("no-cache", admin_files.cache_control("previously-admin/web/index.html"))
+        self.assertEqual("no-cache", admin_files.cache_control("previously-admin/web/lang/de.json"))
 
 
 class SourceTest(unittest.TestCase):
@@ -59,7 +59,7 @@ class SourceTest(unittest.TestCase):
     def test_table(self):
         """Each file is an entry with its route, its type, its tag and how
         long it is kept; the bytes are written once under their index."""
-        text = admin_files.source({"admin/web/index.html": (b"<html>", "ab" * 32)}, "a test", {})
+        text = admin_files.source({"previously-admin/web/index.html": (b"<html>", "ab" * 32)}, "a test", {})
         self.assertIn('BuiltFile({.path = "/index.html", .content_type = "text/html; charset=utf-8", .etag = "\\"%s\\"", .cache_control = "no-cache"}, ' % ("ab" * 32), text)
         self.assertIn("constexpr unsigned char kBytes0[] =\n    \"<html>\";", text)
         self.assertIn("std::span<const std::uint8_t>(kBytes0).first(sizeof(kBytes0) - 1)", text)
@@ -80,7 +80,7 @@ class TreeTest(unittest.TestCase):
         """The interface's files are all below its folder, and its start page
         is one of them."""
         files = interface_kit.kit_files(admin_files.WEB_FOLDER)
-        self.assertIn("admin/web/index.html", files)
+        self.assertIn("previously-admin/web/index.html", files)
         for path in files:
             self.assertTrue(path.startswith(admin_files.WEB_FOLDER), path)
 

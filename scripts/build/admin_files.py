@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The admin's interface, every file of the admin/web folder of this tree, as a
+"""The admin's interface, every file of the web folder of the submodule previously-admin, as a
 C++ source the kernel serves it from.
 
     python3 scripts/build/admin_files.py OUT
 
-Every file below admin/web is read from the tree (interface_kit.py), and OUT
+Every file below previously-admin/web is read from the tree (interface_kit.py), and OUT
 defines prvsly::admin::BuiltFiles(), the table of them (interface/admin-files/
 built_files.hpp), one BuiltFile for each: its route, its content type, its
 ETag, which is its SHA-256 in quotes, how long a browser keeps it, and its
@@ -25,7 +25,7 @@ import kit_tokens
 
 # The folder of the interface in this tree: a file's route is its path below
 # it.
-WEB_FOLDER = "admin/web/"
+WEB_FOLDER = "previously-admin/web/"
 # The routes a browser keeps for a day: the pictures, the faces and the one
 # library change when a package is installed and at no other time. Everything
 # else changes with every build, so a browser asks about it.
@@ -60,7 +60,7 @@ LITERAL = frozenset(range(0x20, 0x7F)) - {ord('"'), ord("\\"), ord("?")}
 
 def route(path):
     """The route a browser asks for the file at PATH:
-    admin/web/parts/dimple.png is /parts/dimple.png."""
+    previously-admin/web/parts/dimple.png is /parts/dimple.png."""
     return "/" + path[len(WEB_FOLDER):]
 
 

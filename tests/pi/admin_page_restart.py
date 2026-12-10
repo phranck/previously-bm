@@ -113,7 +113,7 @@ STATUS_PATH = "/api/status"
 
 #: How long the page may take to read a status that shows the NeXT switched
 #: off once Previous shows its Switched Off message, in seconds: three of the
-#: page's status polls, `REFRESH_MS` (5000) in admin/interface/app/pi.js.
+#: page's status polls, `REFRESH_MS` (5000) in previously-admin/interface/app/pi.js.
 PAGE_READS_SWITCHED_OFF_SECONDS = 15
 
 #: When the script started, for the seconds each line it prints names.

@@ -6,16 +6,15 @@
 #                     build/pi5/previously-pi5.img
 #   make pi4, pi5     one of them
 #   make desktop      the desktop simulator: build/desktop/previously-sim
-#   make test         the host tests (scripts/build/host_tests.mk), the
-#                     kit's and the page's tests, and the desktop simulator's
+#   make test         the host tests (scripts/build/host_tests.mk) and the
+#                     desktop simulator's
 #   make check        the gates on both Pis and the desktop: the modules'
-#                     dependencies, the Python's lint, the interface's lint
-#                     and types, clang-tidy and Doxygen; and the host tests'
+#                     dependencies, the Python's lint, clang-tidy and
+#                     Doxygen; and the host tests'
 #                     coverage; make check-static, check-pi4, check-pi5,
 #                     check-desktop and check-coverage run one part of it
 #   make submodules   the submodules the build uses, cloned at their pins, and
 #                     no others
-#   make kit, web     the generated interface files (scripts/build/admin_kit.mk)
 #   make docs         the modules' interfaces as HTML in build/docs
 #   make card         the card's boot partition in build/card, with both
 #                     kernels built for release, once the tests pass, and
@@ -42,7 +41,6 @@
 include scripts/build/toolchain.mk
 include scripts/build/libraries.mk
 include scripts/build/kit.mk
-include scripts/build/admin_kit.mk
 include scripts/build/jobs.mk
 
 # Every recipe and sub-make runs with the toolchain first on the PATH,
@@ -70,13 +68,13 @@ desktop:
 # need the NeXT's ROMs in the folder PRVSLY_ROMS names.
 test:
 	@$(MAKE) --no-print-directory $(PRVSLY_SUBMAKE_JOBS) -f scripts/build/host_tests.mk test
-	@$(MAKE) --no-print-directory kit-test
 	@if [ -n "$$PRVSLY_ROMS" ]; then tests/desktop/run.py; else \
 		echo "PRVSLY_ROMS is not set: the desktop simulator's tests are left out."; fi
 
 # make check is its parts, one after the other; CI runs each part in a job
 # of its own (.github/workflows/ci.yml). check-static: the modules'
-# dependencies, the build's tests, the Python's lint and the interface's.
+# dependencies, the build's tests and the Python's lint. The admin's
+# interface is the submodule previously-admin, which its own repository checks.
 # check-pi4, check-pi5 and check-desktop: clang-tidy and Doxygen for one
 # board. check-coverage: the host tests' coverage.
 PRVSLY_CHECK_BOARDS := $(PRVSLY_BOARDS) desktop
@@ -88,7 +86,6 @@ check-static:
 	@python3 scripts/gates/depends.py
 	@python3 scripts/build/submodules_test.py
 	@scripts/gates/lint.sh
-	@$(MAKE) --no-print-directory kit-lint
 
 # The gates read the test builds' code, the endpoints included, as tidy.sh
 # and docs.sh run each source with the flags of a build, so a Pi's libraries

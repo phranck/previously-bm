@@ -13,6 +13,7 @@
 #include "interface/f12/menu_structure.hpp"
 
 #include "core/cooling/fan_policy.hpp"
+#include "core/input/keyboard_layout_table.hpp"
 #include "core/memory/span_at.hpp"
 #include "core/network/named_zone.hpp"
 #include "core/network/time_zone_table.hpp"
@@ -316,12 +317,21 @@ constexpr std::array kBootScreen{
             .unit = "Duration",
             .enabled = Enabled::BootScreenOn},
 };
+/// The keyboard layouts the pop-up list offers, each by the name the menu
+/// shows, in `input::kLayoutNames`'s order.
+constexpr std::array kKeyboardLayouts = Words(input::kLayoutNames, &input::LayoutName::shown);
+/// The layout every text entry of the menu types with, which takes effect at
+/// once (`PRVSLY_SETTING_KEYBOARD`).
+constexpr std::array kKeyboard{
+    Control{.kind = Kind::PopUp, .setting = Setting::Keyboard, .effect = Effect::AtOnce, .options = kKeyboardLayouts},
+};
 /// The Startup panel's groups: what the NeXT starts from and its tests side
-/// by side, the boot screen under them.
+/// by side, the boot screen under them, and the keyboard layout under it.
 constexpr std::array kStartupGroups{
     Group{.legend = "Start From", .controls = kStartFrom},
     Group{.legend = "Tests at Power-On", .controls = kTests},
     Group{.legend = "Boot Screen", .controls = kBootScreen},
+    Group{.legend = "Keyboard", .controls = kKeyboard},
 };
 
 // --- Display ----------------------------------------------------------------

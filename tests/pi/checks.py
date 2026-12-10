@@ -965,10 +965,13 @@ SHIFT_TABS_TO_TIME_ZONE = 2
 # The Tabs from the Administration panel's first control, Activate Web UI, to Show Address at Start: `1`
 # (kRemoteControl there).
 TABS_TO_SHOW_ADDRESS = 1
+# The Shift-Tabs from the Startup panel's first control back to Duration: `2`, past the Keyboard's pop-up list, the
+# panel's last control, as the Keyboard group stands after Boot Screen (kStartupGroups there).
+SHIFT_TABS_TO_DURATION = 2
 # The values the menu-keys check changes, one a panel that holds a value, in the menu's order. Each is one whose change
 # the menu puts into effect at once or after a restart without restarting anything itself (Effect in
 # interface/f12/menu_structure.cpp), the floppy's Write Protected included (Effect::RestartsNextForHardDisk). The Startup
-# panel's is its last control, Duration, which only a shown boot screen enables (Enabled::BootScreenOn); its switch
+# panel's is Duration, which only a shown boot screen enables (Enabled::BootScreenOn); its switch
 # Custom Boot-Screen is not turned, as the menu writes PRVSLY_SWITCH_ON for a setting that reads `animated` or `still`
 # (core/settings/settings.h), which the way back would not give back.
 MENU_VALUES = (
@@ -978,7 +981,7 @@ MENU_VALUES = (
     MenuValue("Machine", testloop.ENTRY_MACHINE,
               (SHIFT_TAB,) * SHIFT_TABS_TO_SWAP + (testloop.USAGE_SPACE, testloop.USAGE_TAB, testloop.USAGE_SPACE),
               EMULATOR_CONFIG_ROUTE, "Keyboard", "bSwapCmdAlt", False),
-    MenuValue("Startup", testloop.ENTRY_STARTUP, (SHIFT_TAB,), SETTINGS_ROUTE, None, "boot_screen_seconds", True),
+    MenuValue("Startup", testloop.ENTRY_STARTUP, (SHIFT_TAB,) * SHIFT_TABS_TO_DURATION, SETTINGS_ROUTE, None, "boot_screen_seconds", True),
     MenuValue("Display", testloop.ENTRY_DISPLAY, (), SETTINGS_ROUTE, None, "scale", True),
     MenuValue("Sound", testloop.ENTRY_SOUND, (), SETTINGS_ROUTE, None, "volume", True),
     MenuValue("Network", testloop.ENTRY_NETWORK, (SHIFT_TAB,) * SHIFT_TABS_TO_TIME_ZONE + (testloop.USAGE_SPACE,),

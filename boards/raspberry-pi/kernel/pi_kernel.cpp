@@ -311,8 +311,10 @@ bool Kernel::Start() {
   StartFans();
   // A card the Imager wrote fetches its system over the network, which is chosen before it starts.
   // The screen shows the first start from the emulator's first look on, before the admin's first step.
+  // The F12 menu types with the Imager's keyboard layout from its first opening on.
   if (const admin::KnownSystem *first = FirstStartSystem()) {
     PrepareFirstStartNetwork(m_Settings);
+    PrepareFirstStartKeyboard(m_Settings);
     ShowFirstStartSetting(*first, m_Settings);
     PublishFirstStart(first, {.phase = admin::FirstStartPhase::kNetwork});
   }

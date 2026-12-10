@@ -281,8 +281,9 @@
   <p class="note">A change of machine, NeXTdimension, ROM, memory, Variable Speed or CPU clock restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x.</p>
 </nx-window>
 
-<!-- Startup: what the NeXT starts from, what it tests first, and the boot
-     screen Previously shows while it starts, with how long it stands. -->
+<!-- Startup: what the NeXT starts from, what it tests first, the boot
+     screen Previously shows while it starts, with how long it stands, and the
+     keyboard layout the menu types with (#800). -->
 <nx-window data-f12="Startup" name="f12-startup" title="Startup" fixed y="8" w="628" closed>
   <div class="stack">
     <div class="columns" style="grid-template-columns: 180px 1fr">
@@ -323,6 +324,13 @@
         </div>
         <div class="slid" style="align-self: start"><nx-slider id="boot-seconds" data-f12="BootScreenSeconds"></nx-slider><span class="figure" id="boot-seconds-figure" data-f12="BootScreenSeconds">4 s</span></div>
       </div>
+    </fieldset>
+    <!-- The layout every text entry of this menu types with, the admin and
+         Wi-Fi passwords among them. Raspberry Pi Imager's layout sets it on
+         a card's first start; NeXTSTEP keeps its own. -->
+    <fieldset class="group">
+      <legend>Keyboard</legend>
+      <nx-popup id="keyboard-layout" data-f12="Keyboard"></nx-popup>
     </fieldset>
   </div>
   <p class="note">A change of the start device or the tests restarts the NeXT. The boot screen changes the next time Previously starts. Its ROM monitor (NeXT&gt;) offers more: p sets these, b starts from a device.</p>
@@ -582,6 +590,35 @@ fill(byId("networks"), [["Brandstätter", "secure, strong"], ["Bodensee-Gast", "
    chooses the city nearest to it, the map's ends meeting at the date line, and
    a city chosen from the list moves the band. Both read interface/f12/map/,
    which tools/time-zones/generate.py writes. */
+/* Makes a pop-up list's button as wide as it is with its longest choice, as
+   NeXTSTEP gives a pop-up list a frame of its own, so the choice never
+   changes its width. A hidden panel lays nothing out, so every hidden element
+   around the button is shown while it is measured and hidden again before the
+   page paints. */
+function widenToLongest(popup) {
+  const button = popup.querySelector(".popup-button");
+  const hiddenAround = [];
+  for (let element = button; element; element = element.parentElement) {
+    if (element.hidden) hiddenAround.push(element);
+  }
+  hiddenAround.forEach((element) => { element.hidden = false; });
+  const widest = Math.max(...popup.choices.map((choice) => {
+    popup.label.textContent = choice.label;
+    return button.getBoundingClientRect().width;
+  }));
+  hiddenAround.forEach((element) => { element.hidden = true; });
+  button.style.minWidth = `${Math.ceil(widest)}px`;
+  popup.drawLabel();
+}
+
+/* The keyboard layouts, by XKB's name and the name the menu shows
+   (kLayoutNames in core/input/keyboard_layout_table.hpp), U.S. chosen. */
+const keyboardLayout = byId("keyboard-layout");
+keyboardLayout.offer([["us", "U.S."], ["gb", "U.K."], ["de", "German"], ["ch", "Swiss German"], ["fr", "French"],
+                      ["it", "Italian"], ["es", "Spanish"], ["se", "Swedish"]]
+  .map(([value, label]) => ({ value, label })), "us");
+widenToLongest(keyboardLayout);
+
 const ZONE_CHOSEN = "Europe/Berlin";
 const zoneMap = byId("world-map");
 const zoneCity = byId("zone-city");
@@ -598,24 +635,7 @@ fetch("map/zones.json").then((response) => response.json()).then(({ width, zones
     wrapped.style.width = `${past}px`;
   };
   zoneCity.offer(zones.map((zone) => ({ value: zone.name, label: zone.city })), ZONE_CHOSEN);
-  /* The button is as wide as it is with its longest city, as NeXTSTEP gives
-     a pop-up list a frame of its own, so the choice never changes its width.
-     A hidden panel lays nothing out, so every hidden element around the
-     button is shown while it is measured and hidden again before the page
-     paints. */
-  const button = zoneCity.querySelector(".popup-button");
-  const hiddenAround = [];
-  for (let element = button; element; element = element.parentElement) {
-    if (element.hidden) hiddenAround.push(element);
-  }
-  hiddenAround.forEach((element) => { element.hidden = false; });
-  const widest = Math.max(...zones.map((zone) => {
-    zoneCity.label.textContent = zone.city;
-    return button.getBoundingClientRect().width;
-  }));
-  hiddenAround.forEach((element) => { element.hidden = true; });
-  button.style.minWidth = `${Math.ceil(widest)}px`;
-  zoneCity.drawLabel();
+  widenToLongest(zoneCity);
   showZone(ZONE_CHOSEN);
   zoneCity.addEventListener("nx-pick", (event) => showZone(event.detail.value));
   zoneMap.querySelector("img").addEventListener("click", (event) => {

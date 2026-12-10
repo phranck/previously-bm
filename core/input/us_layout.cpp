@@ -21,8 +21,6 @@ namespace {
 /// `0x1D`. A lower case letter is its key alone and a capital the same key
 /// with Shift.
 constexpr std::uint8_t kUsageA = 0x04;
-/// The letters' keys: `26`, from `kUsageA` on.
-constexpr unsigned kLetters = 26;
 /// The usage of `'1'`: `0x1E`; the digits to `'9'` follow, then `'0'` at
 /// `0x27`. A character's place in `kDigits` or `kShiftedDigits` is its key's
 /// distance from it.
@@ -79,24 +77,6 @@ std::optional<TypedKey> UsKey(char character) {
   for (const SymbolKey &symbol : kSymbols) {
     if (character == symbol.plain || character == symbol.shifted) {
       return TypedKey{.usage = symbol.usage, .shift = character == symbol.shifted};
-    }
-  }
-  return std::nullopt;
-}
-
-std::optional<char> UsCharacter(unsigned usage, bool shift) {
-  if (usage >= kUsageA && usage < kUsageA + kLetters) {
-    return static_cast<char>((shift ? 'A' : 'a') + (usage - kUsageA));
-  }
-  if (usage == PRVSLY_USAGE_SPACE) {
-    return ' ';
-  }
-  if (usage >= kUsageOne && usage < kUsageOne + kDigits.size()) {
-    return (shift ? kShiftedDigits : kDigits).at(usage - kUsageOne);
-  }
-  for (const SymbolKey &symbol : kSymbols) {
-    if (usage == symbol.usage) {
-      return shift ? symbol.shifted : symbol.plain;
     }
   }
   return std::nullopt;

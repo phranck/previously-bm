@@ -298,6 +298,26 @@
 #define PRVSLY_SETTING_TIMEZONE_NEXTSTEP_DEFAULT false
 /** @} */
 
+/** @name The keyboard layout the F12 menu types with.
+ *
+ * XKB's name of one of the layouts in `kLayoutNames`
+ * (`core/input/keyboard_layout_table.hpp`): `"us"`, `"gb"`, `"de"`, `"ch"`,
+ * `"fr"`, `"it"`, `"es"` or `"se"`. Every text entry of the F12 menu, the
+ * admin password and the Wi-Fi password among them, turns a key into the
+ * character that layout types (`KeyboardTyping` in
+ * `core/input/keyboard_layout.hpp`); any other name types as `"us"`. The
+ * Startup panel's Keyboard pop-up list writes it, and it takes effect at
+ * once (`interface/f12/front/menu_front.cpp`). The first start of a card
+ * Raspberry Pi Imager wrote sets it from Imager's keyboard layout where the
+ * settings file has none (`PrepareFirstStartKeyboard` in
+ * `boards/raspberry-pi/admin/first_start_card.hpp`). The NeXT's own keyboard
+ * does not follow it: NeXTSTEP sets its own. */
+/** @{ */
+#define PRVSLY_SETTING_KEYBOARD "keyboard"  /**< The key: `"keyboard"`. */
+/** Without the setting: `"us"`, the U.S. layout. */
+#define PRVSLY_SETTING_KEYBOARD_DEFAULT "us"
+/** @} */
+
 /** @name The HTTP admin, the Pi's web UI.
  *
  * The Pi reads the switch once, as the kernel starts, right after the

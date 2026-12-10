@@ -116,7 +116,9 @@ bool Placed(const f12::PanelLayout &layout, const f12::Control &control) {
     case f12::Kind::Entry:
       return Has(layout, f12::PartKind::Entry, control.setting, -1);
     case f12::Kind::PopUp:
-      return Has(layout, f12::PartKind::PopUp, control.setting, -1) && Has(layout, f12::PartKind::Map, control.setting, -1);
+      // The time zone is chosen on its map as well.
+      return Has(layout, f12::PartKind::PopUp, control.setting, -1) &&
+             (control.setting != f12::Setting::TimeZone || Has(layout, f12::PartKind::Map, control.setting, -1));
     case f12::Kind::Reading:
       return Has(layout, f12::PartKind::Reading, control.setting, -1) ||
              Has(layout, f12::PartKind::Portrait, control.setting, -1) || Has(layout, f12::PartKind::Leds, control.setting, -1) ||

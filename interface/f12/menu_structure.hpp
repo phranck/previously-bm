@@ -158,6 +158,9 @@ enum class Setting : std::uint8_t {
   Resolution,            ///< The display's mode.
   BootScreen,            ///< The boot screen, the emulated NeXT on a gradient while it starts, on or off.
   BootScreenSeconds,     ///< How long the boot screen's photo stands, 1 to 10 seconds.
+  /// The layout the menu's text entries type with, its place in
+  /// `input::kLayoutNames` (`PRVSLY_SETTING_KEYBOARD`).
+  Keyboard,
   Volume,                ///< The volume, off to 100 %.
   Output,                ///< Where the sound goes.
   SoundPlaying,          ///< The output that plays now, and its name.
@@ -322,7 +325,7 @@ enum class PanelId : std::uint8_t {
   Info,     ///< What this is and how it runs.
   Disks,    ///< Every drive the NeXT has, and what is in it.
   Machine,  ///< Which NeXT, its ROM and memory, and how it is used.
-  Startup,  ///< What the NeXT starts from, what it tests first, and the boot screen.
+  Startup,  ///< What the NeXT starts from, what it tests first, the boot screen, and the keyboard layout the menu types with.
   Display,  ///< How large the picture is, and the mode the screen runs in.
   Sound,    ///< How loud, and where it goes.
   Network,  ///< How the Pi is connected, Wi-Fi, the time zone.

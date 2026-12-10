@@ -12,6 +12,10 @@
 #include "boards/raspberry-pi/admin/shown_first_start.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
+#include "core/input/imager_keyboard.hpp"
+#include "core/input/keyboard_layout.hpp"
+#include "core/input/keyboard_layout_table.hpp"
+#include "core/memory/span_at.hpp"
 #include "core/network/first_start_network.hpp"
 #include "core/network/wifi_config.hpp"
 #include "core/settings/settings.h"
@@ -30,6 +34,9 @@ namespace {
 /// The file Raspberry Pi Imager writes the network into, in the card's root:
 /// `"/network-config"`, cloud-init's (`core/network/imager_network.hpp`).
 constexpr std::string_view kImagerNetworkFile = "/network-config";
+/// The file Raspberry Pi Imager writes the keyboard layout into, in the
+/// card's root: `"/user-data"`, cloud-init's (`core/input/imager_keyboard.hpp`).
+constexpr std::string_view kImagerUserDataFile = "/user-data";
 /// The command line's key the Imager writes the Wi-Fi country with:
 /// `"cfg80211.ieee80211_regdom"`, which Linux's Wi-Fi reads.
 constexpr const char *kCommandLineCountry = "cfg80211.ieee80211_regdom";
@@ -121,6 +128,29 @@ void PrepareFirstStartNetwork(CardSettings &settings) {
   if (!settings.Set(PRVSLY_SETTING_NETWORK, medium) || !settings.Save()) {
     LogLine(kAdminLogSource, LogError) << "First start: cannot keep the network in the settings file";
   }
+}
+
+void PrepareFirstStartKeyboard(CardSettings &settings) {
+  if (settings.Text(PRVSLY_SETTING_KEYBOARD, nullptr) != nullptr) {
+    return;
+  }
+  std::array<char, input::kImagerUserDataBytesMax> text{};
+  const std::optional<input::ImagerKeyboard> imager = input::ImagerKeyboard::Read(ReadSmallFile(kImagerUserDataFile, text));
+  if (!imager) {
+    LogLine(kAdminLogSource, LogNotice) << "First start: the card names no keyboard layout, the F12 menu types as U.S.";
+    return;
+  }
+  const std::optional<std::size_t> layout = imager->Layout();
+  if (!layout) {
+    LogLine(kAdminLogSource, LogWarning) << "First start: the keyboard layout " << imager->Name()
+                                         << " is none of the F12 menu's, it types as U.S.";
+  }
+  const input::LayoutName &chosen = At(std::span{input::kLayoutNames}, layout.value_or(input::kUsLayout));
+  if (!settings.Set(PRVSLY_SETTING_KEYBOARD, chosen.xkb) || !settings.Save()) {
+    LogLine(kAdminLogSource, LogError) << "First start: cannot keep the keyboard layout in the settings file";
+    return;
+  }
+  LogLine(kAdminLogSource, LogNotice) << "First start: the F12 menu types as " << chosen.shown;
 }
 
 void ShowFirstStartSetting(const admin::KnownSystem &system, CardSettings &settings) {

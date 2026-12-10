@@ -1153,8 +1153,8 @@ def keys_to_open(entry, fan_connector=False):
 
 def typed_keys(text):
     """The keys that type TEXT on a US keyboard, one key a character, in
-    order, as the F12 menu reads them (input::UsCharacter() in
-    core/input/us_layout.cpp): a (usage, shift) pair for each, SHIFT True
+    order, as the F12 menu reads them in its U.S. layout (KeyboardTyping in
+    core/input/keyboard_layout.hpp): a (usage, shift) pair for each, SHIFT True
     where Shift is held with the key. A letter's key follows USAGE_A in the
     order of LETTERS, a capital's is the same key with Shift (CAPITALS); a
     digit's follows USAGE_ONE in the order of DIGITS_ROW, and the character

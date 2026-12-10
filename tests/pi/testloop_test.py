@@ -117,7 +117,7 @@ LAYOUT_SYMBOL_DEFINITION = r"\{\.plain = '(\\?.)', \.shifted = '(\\?.)', \.usage
 ESCAPE = "\\"
 # Each of testloop's first keys of a run of typed characters, by its name, with the name us_layout.cpp gives it.
 LAYOUT_USAGES = (("USAGE_A", "kUsageA"), ("USAGE_ONE", "kUsageOne"))
-# The letters a US keyboard types without Shift, in the order of their keys: `26`, as kLetters in us_layout.cpp.
+# The letters a US keyboard types without Shift, in the order of their keys: `26`, a to z.
 LETTER_KEYS = 26
 # Text typed without Shift, and the usages of its keys: the first and the last letter, and the first and the last digit
 # of the digits' row, whose last is 0.

@@ -1,12 +1,12 @@
 /**
  * @file us_layout.hpp
- * @brief The US keyboard's layout: the key a character is typed with, and
- *        the character a key types.
+ * @brief The US keyboard's layout: the key a character is typed with.
  *
  * The desktop simulator types a script's text with it
- * (`boards/desktop/input/us_typing.hpp`), and the F12 menu turns a key into
- * what it types into an entry (`interface/f12/front/menu_front.cpp`). One table
- * serves both directions, so the two can't disagree.
+ * (`boards/desktop/input/us_typing.hpp`). The F12 menu types the other way,
+ * a key into its character, through the layouts of `keyboard_layout.hpp`,
+ * whose U.S. layout types with every key this gives the character it was
+ * asked for (`keyboard_layout_test.cpp`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -39,17 +39,6 @@ struct TypedKey {
  *         type.
  */
 [[nodiscard]] std::optional<TypedKey> UsKey(char character);
-
-/**
- * @brief The character a key types on a US keyboard.
- * @param usage The key's USB HID usage, any.
- * @param shift Whether Shift is held with it.
- * @return The character for a letter's, a digit's, the space bar's or a
- *         symbol's key, as `UsKey()` gives that key for it; `std::nullopt`
- *         for every other key, Return among them, which a field takes as a
- *         key rather than as a character.
- */
-[[nodiscard]] std::optional<char> UsCharacter(unsigned usage, bool shift);
 
 }  // namespace prvsly::input
 

@@ -144,13 +144,14 @@ ENTRY_MACHINE = 2
 ENTRY_STARTUP = 3
 ENTRY_DISPLAY = 4
 ENTRY_SOUND = 5
-ENTRY_NETWORK = 6
-ENTRY_ADMINISTRATION = 7
-ENTRY_COOLING = 8
-ENTRY_RESTART_NEXT = 9
-ENTRY_RESTART_PREVIOUSLY = 10
-ENTRY_POWER_OFF = 11
-ENTRY_HIDE = 12
+ENTRY_KEYBOARD_MOUSE = 6
+ENTRY_NETWORK = 7
+ENTRY_ADMINISTRATION = 8
+ENTRY_COOLING = 9
+ENTRY_RESTART_NEXT = 10
+ENTRY_RESTART_PREVIOUSLY = 11
+ENTRY_POWER_OFF = 12
+ENTRY_HIDE = 13
 # The Ups that light ENTRY_COOLING in a menu opened with no entry lit on a
 # board with a fan connector: the first Up lights the last row, Hide, and the
 # next ones Power Off, Restart Previously, Restart NeXT and Cooling..., `5`

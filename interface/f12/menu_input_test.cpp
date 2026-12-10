@@ -53,13 +53,14 @@ constexpr int kDisks = 1;
 constexpr int kMachine = 2;          ///< As `kDisks`.
 constexpr int kStartup = 3;          ///< As `kDisks`.
 constexpr int kDisplay = 4;          ///< As `kDisks`.
-constexpr int kNetwork = 6;          ///< As `kDisks`.
-constexpr int kAdministration = 7;   ///< As `kDisks`.
-constexpr int kCooling = 8;          ///< As `kDisks`, shown only on a board with a fan connector.
-constexpr int kRestartNext = 9;      ///< As `kDisks`.
-constexpr int kRestartPreviously = 10;  ///< As `kDisks`.
-constexpr int kPowerOff = 11;        ///< As `kDisks`.
-constexpr int kHide = 12;            ///< As `kDisks`.
+constexpr int kKeyboardMouse = 6;    ///< As `kDisks`.
+constexpr int kNetwork = 7;          ///< As `kDisks`.
+constexpr int kAdministration = 8;   ///< As `kDisks`.
+constexpr int kCooling = 9;          ///< As `kDisks`, shown only on a board with a fan connector.
+constexpr int kRestartNext = 10;     ///< As `kDisks`.
+constexpr int kRestartPreviously = 11;  ///< As `kDisks`.
+constexpr int kPowerOff = 12;        ///< As `kDisks`.
+constexpr int kHide = 13;            ///< As `kDisks`.
 /// A character UTF-8 writes in its widest form, four bytes: U+1F600.
 constexpr char32_t kWidest = U'\U0001F600';
 /// The first optical drive's row in the Disks panel's list.
@@ -215,13 +216,12 @@ void TestMachinePanel() {
   Check(input.Focused()->setting == f12::Setting::Memory && Press(input, PRVSLY_USAGE_RIGHT).kind == f12::Outcome::Kind::None,
         kName, "the memory slider stops at its last step");
   Press(input, PRVSLY_USAGE_TAB);
-  Check(ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::SwapCommandAlternate) &&
-            values.On(f12::Setting::SwapCommandAlternate),
-        kName, "Space turns a switch over");
+  const bool ethernet_before = values.On(f12::Setting::EthernetConnected);
+  Check(ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::EthernetConnected) &&
+            values.On(f12::Setting::EthernetConnected) != ethernet_before,
+        kName, "Ethernet Connected follows the memory, and Space turns a switch over");
   input.Key({.usage = PRVSLY_USAGE_TAB, .modifiers = PRVSLY_MODIFIER_LEFT_SHIFT});
   Check(input.Focused()->setting == f12::Setting::Memory, kName, "Shift-Tab walks back");
-  Press(input, PRVSLY_USAGE_TAB);
-  Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
@@ -236,6 +236,23 @@ void TestMachinePanel() {
         kName, "and with no step chosen an arrow chooses one, Original included");
   Press(input, PRVSLY_USAGE_TAB);
   Check(input.Focused()->setting == f12::Setting::Model, kName, "and Tab wraps from the last control to the first");
+}
+
+void TestKeyboardMousePanel() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kKeyboardMouse);
+  Check(input.KeyPanel() == f12::PanelId::KeyboardMouse && input.Focused()->setting == f12::Setting::Keyboard, kName,
+        "Keyboard & Mouse... opens its panel with the keyboard's layout first");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::SwapCommandAlternate) &&
+            values.On(f12::Setting::SwapCommandAlternate),
+        kName, "Swap Command and Alternate follows the layout");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::MouseSpeed, kName, "and the mouse's speed comes last");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::Keyboard, kName, "Tab wraps from the mouse's speed to the layout");
 }
 
 void TestShownControls() {
@@ -276,7 +293,7 @@ void TestShownControls() {
   values.SetOn(f12::Setting::Dimension, false);
   const std::size_t cube_without = f12::FocusableOf(machine, values).count;
   values.SetOn(f12::Setting::Dimension, true);
-  Check(cube_without == 10 && f12::FocusableOf(machine, values).count == cube_without + 2, kName,
+  Check(cube_without == 8 && f12::FocusableOf(machine, values).count == cube_without + 2, kName,
         "a cube's NeXTdimension adds its ROM button and memory slider to the tab order while enabled");
   values.SetOn(f12::Setting::VariableSpeed, true);
   Check(f12::FocusableOf(machine, values).count == cube_without + 1, kName, "Variable Speed takes the CPU clock out of the tab order");
@@ -1023,7 +1040,7 @@ void TestDrag() {
   input.Open();
   input.Show(f12::PanelId::Machine);
   const f12::Control *memory = f12::ControlOf(f12::PanelId::Machine, f12::Setting::Memory);
-  const f12::Control *mouse = f12::ControlOf(f12::PanelId::Machine, f12::Setting::MouseSpeed);
+  const f12::Control *clock = f12::ControlOf(f12::PanelId::Machine, f12::Setting::CpuClock);
   Check(input.Dragging() == nullptr && input.Drag(On(f12::PanelId::Machine, f12::Setting::Memory, 3)).kind == f12::Outcome::Kind::None, kName,
         "a pointer moved with the button held that was not pressed on a slider drags nothing");
   Check(ChangedOf(input.Click(On(f12::PanelId::Machine, f12::Setting::Memory, 1)), f12::Setting::Memory) && input.Dragging() == memory &&
@@ -1035,8 +1052,8 @@ void TestDrag() {
         kName, "the knob follows the pointer, to either side");
   Check(input.Drag(On(f12::PanelId::Machine, f12::Setting::Memory, 0)).kind == f12::Outcome::Kind::None, kName,
         "a move that stays on the step changes nothing");
-  Check(input.Drag(On(f12::PanelId::Machine, f12::Setting::MouseSpeed, 2)).kind == f12::Outcome::Kind::None && input.Drag({}).kind == f12::Outcome::Kind::None &&
-            input.Drag(On(f12::PanelId::Machine, f12::Setting::Memory, -1)).kind == f12::Outcome::Kind::None && mouse != nullptr,
+  Check(input.Drag(On(f12::PanelId::Machine, f12::Setting::CpuClock, 2)).kind == f12::Outcome::Kind::None && input.Drag({}).kind == f12::Outcome::Kind::None &&
+            input.Drag(On(f12::PanelId::Machine, f12::Setting::Memory, -1)).kind == f12::Outcome::Kind::None && clock != nullptr,
         kName, "it moves no other control, and a pointer on no step leaves the knob");
   input.Release({});
   Check(input.Dragging() == nullptr && input.Drag(On(f12::PanelId::Machine, f12::Setting::Memory, 4)).kind == f12::Outcome::Kind::None &&
@@ -1177,6 +1194,7 @@ int main() {
   TestMenu();
   TestReopen();
   TestMachinePanel();
+  TestKeyboardMousePanel();
   TestShownControls();
   TestEntries();
   TestAdministrationPanel();

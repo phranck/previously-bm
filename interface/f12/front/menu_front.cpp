@@ -163,8 +163,8 @@ struct Menu {
   /// and the pointer stood as the button was pressed; none at the start and
   /// once the button is let go (`EndPanelDrag()`).
   std::optional<PanelDrag> panel_drag{};
-  /// The keyboard layout every text entry types with, the Startup panel's
-  /// Keyboard as the menu opened or as it was chosen since, and the dead key
+  /// The keyboard layout every text entry types with, the Keyboard & Mouse
+  /// panel's Layout as the menu opened or as it was chosen since, and the dead key
   /// that waits for the next key; U.S. with none waiting at the start.
   input::KeyboardTyping typing{};
 };
@@ -637,9 +637,10 @@ void ApplyChange(Setting changed) {
   }
 }
 
-/** @brief Fills the Startup panel's Keyboard from the `keyboard` setting as
- *         the menu opens, and types through that layout from there, no dead
- *         key waiting. A name that is none of the layouts types as U.S. */
+/** @brief Fills the Keyboard & Mouse panel's Layout from the `keyboard`
+ *         setting as the menu opens, and types through that layout from
+ *         there, no dead key waiting. A name that is none of the layouts types
+ *         as U.S. */
 void ShowKeyboard() {
   const std::size_t layout =
       input::LayoutNamed(prvsly_setting_text(PRVSLY_SETTING_KEYBOARD, PRVSLY_SETTING_KEYBOARD_DEFAULT)).value_or(input::kUsLayout);
@@ -647,11 +648,12 @@ void ShowKeyboard() {
   s_Menu.typing.Use(layout);
 }
 
-/** @brief Fills where each panel was left (`panel_place.hpp`), the Startup
- *         panel's boot screen and keyboard layout (`ShowKeyboard()`), and
- *         the Display, Sound, Network, Administration and Cooling panels'
- *         values from Previously's own settings, the emulator's volume, the
- *         Wi-Fi file and the HTTP admin's start counter, as the menu opens (`NetworkPanel::Show()`,
+/** @brief Fills where each panel was left (`panel_place.hpp`), the
+ *         Keyboard & Mouse panel's layout (`ShowKeyboard()`), the Startup
+ *         panel's boot screen, and the Display, Sound, Network,
+ *         Administration and Cooling panels' values from Previously's own
+ *         settings, the emulator's volume, the Wi-Fi file and the HTTP
+ *         admin's start counter, as the menu opens (`NetworkPanel::Show()`,
  *         `AdministrationPanel::Show()`). */
 void ShowPreviouslySettings() {
   MenuValues &values = s_Menu.values;
@@ -739,7 +741,7 @@ Next NextOf(const Outcome &outcome) {
 
 /**
  * @brief Gives a pressed key to the menu, with what it types through the
- *        Startup panel's keyboard layout (`input::KeyboardTyping`).
+ *        Keyboard & Mouse panel's layout (`input::KeyboardTyping`).
  *
  * A key that types two characters, a dead key's own and one it does not
  * compose with, gives the first to the menu as a character without a key

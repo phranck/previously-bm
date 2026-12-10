@@ -53,10 +53,10 @@ constexpr int kDisks = 1;
 constexpr int kMachine = 2;      ///< As `kDisks`.
 constexpr int kStartup = 3;      ///< As `kDisks`.
 constexpr int kDisplay = 4;      ///< As `kMachine`.
-constexpr int kNetwork = 6;      ///< As `kMachine`.
-constexpr int kAdministration = 7;  ///< As `kMachine`.
-constexpr int kCooling = 8;      ///< As `kMachine`, shown only on a board with a fan connector.
-constexpr int kRestartNext = 9;  ///< As `kMachine`.
+constexpr int kNetwork = 7;      ///< As `kMachine`.
+constexpr int kAdministration = 8;  ///< As `kMachine`.
+constexpr int kCooling = 9;      ///< As `kMachine`, shown only on a board with a fan connector.
+constexpr int kRestartNext = 10;  ///< As `kMachine`.
 /// The memory slider's last step, its fifth.
 constexpr int kLastMemory = 4;
 /// The first optical drive's row in the Disks panel's list.

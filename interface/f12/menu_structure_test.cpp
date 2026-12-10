@@ -70,28 +70,29 @@ std::optional<f12::Control> Changing(f12::Setting setting) {
   return count == 1 ? found : std::nullopt;
 }
 
-/// The place of the menu's first entry that acts, Restart NeXT: `9`, after the nine that open a panel.
-constexpr std::size_t kFirstActing = 9;
-/// The place of its last entry, Hide: `12`.
-constexpr std::size_t kLastEntry = 12;
+/// The place of the menu's first entry that acts, Restart NeXT: `10`, after the ten that open a panel.
+constexpr std::size_t kFirstActing = 10;
+/// The place of its last entry, Hide: `13`.
+constexpr std::size_t kLastEntry = 13;
 
 /** @brief The menu's entries in the mockup's order, Administration... and Cooling... between Network... and Restart NeXT. */
 void TestEntries() {
-  constexpr std::array<std::string_view, 13> kLabels{"Info...",      "Disks...",           "Machine...", "Startup...",
-                                                     "Display...",   "Sound...",           "Network...", "Administration...",
-                                                     "Cooling...",   "Restart NeXT",       "Restart Previously", "Power Off",
-                                                     "Hide"};
+  constexpr std::array<std::string_view, 14> kLabels{"Info...",           "Disks...",          "Machine...",
+                                                     "Startup...",        "Display...",        "Sound...",
+                                                     "Keyboard & Mouse...", "Network...",      "Administration...",
+                                                     "Cooling...",        "Restart NeXT",      "Restart Previously",
+                                                     "Power Off",         "Hide"};
   const auto entries = f12::Entries();
   Check(entries.size() == kLabels.size() &&
             std::ranges::equal(entries, kLabels, {}, &f12::Entry::label),
-        kName, "thirteen entries, as the mockup has them");
+        kName, "fourteen entries, as the mockup has them");
   bool panels_in_order = true;
   for (std::size_t at = 0; at < f12::Panels().size(); at++) {
     panels_in_order = panels_in_order && entries[at].opens == f12::Panels()[at].id &&
                       f12::PanelOf(f12::Panels()[at].id).id == f12::Panels()[at].id;
   }
   Check(f12::Panels().size() == kFirstActing && panels_in_order && entries[kFirstActing - 1].opens == f12::PanelId::Cooling,
-        kName, "the first nine open the nine panels, in order, Cooling the last of them");
+        kName, "the first ten open the ten panels, in order, Cooling the last of them");
   const auto only_cooling_hides = [](const f12::Entry &entry) {
     return entry.shown == (entry.opens == f12::PanelId::Cooling ? f12::Shown::FanConnector : f12::Shown::Always);
   };

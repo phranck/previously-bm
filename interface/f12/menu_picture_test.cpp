@@ -75,10 +75,10 @@ constexpr int kDisks = 1;
 constexpr int kMachine = 2;       ///< As `kDisks`.
 constexpr int kStartup = 3;       ///< As `kDisks`.
 constexpr int kDisplay = 4;       ///< As `kDisks`.
-constexpr int kNetwork = 6;       ///< As `kDisks`.
-constexpr int kAdministration = 7;  ///< As `kDisks`.
-constexpr int kCooling = 8;       ///< As `kDisks`, shown only on a board with a fan connector.
-constexpr int kRestartNext = 9;   ///< As `kDisks`.
+constexpr int kNetwork = 7;       ///< As `kDisks`.
+constexpr int kAdministration = 8;  ///< As `kDisks`.
+constexpr int kCooling = 9;       ///< As `kDisks`, shown only on a board with a fan connector.
+constexpr int kRestartNext = 10;  ///< As `kDisks`.
 /// The first optical drive's row in the Disks panel's list.
 constexpr int kOpticalDrive = 7;
 /// How many rows of sizes New Blank Disk... shows at once: the list's view is 116 pixels high.

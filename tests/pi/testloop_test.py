@@ -140,6 +140,7 @@ ENTRY_LABEL = r'Entry\{\.label = "([^"]+)"'
 # Each of testloop's entries by its name, with the label the menu shows for it.
 ENTRY_LABELS = (("ENTRY_INFO", "Info..."), ("ENTRY_DISKS", "Disks..."), ("ENTRY_MACHINE", "Machine..."),
                 ("ENTRY_STARTUP", "Startup..."), ("ENTRY_DISPLAY", "Display..."), ("ENTRY_SOUND", "Sound..."),
+                ("ENTRY_KEYBOARD_MOUSE", "Keyboard & Mouse..."),
                 ("ENTRY_NETWORK", "Network..."), ("ENTRY_ADMINISTRATION", "Administration..."),
                 ("ENTRY_COOLING", "Cooling..."), ("ENTRY_RESTART_NEXT", "Restart NeXT"),
                 ("ENTRY_RESTART_PREVIOUSLY", "Restart Previously"), ("ENTRY_POWER_OFF", "Power Off"), ("ENTRY_HIDE", "Hide"))

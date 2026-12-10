@@ -4,12 +4,13 @@
  *        controls, and the questions it asks.
  *
  * The structure is the menu phranck approved on October 30, 2026, with the
- * Administration panel he approved on November 20, 2026 and the Cooling
- * panel of #258 (`docs/f12-mockup/desk.html`): a menu of thirteen entries at
- * the upper left, nine of which open a panel beside it, and one of which,
- * Restart NeXT, asks an attention panel first, as the Disks panel's Eject
- * does. The Cooling entry is there only on a board with a fan connector
- * (`Shown::FanConnector`), so the menu shows twelve elsewhere. Each
+ * Administration panel he approved on November 20, 2026, the Cooling panel
+ * of #258 and the Keyboard & Mouse panel of #800
+ * (`docs/f12-mockup/desk.html`): a menu of fourteen entries at the upper
+ * left, ten of which open a panel beside it, and one of which, Restart NeXT,
+ * asks an attention panel first, as the Disks panel's Eject does. The
+ * Cooling entry is there only on a board with a fan connector
+ * (`Shown::FanConnector`), so the menu shows thirteen elsewhere. Each
  * control names the value it reads and writes (`Setting`)
  * and what a change does (`Effect`), and leaves where the value lives to the
  * menu's panels in the kernel (P068), which bind each `Setting` to Previous's
@@ -325,9 +326,12 @@ enum class PanelId : std::uint8_t {
   Info,     ///< What this is and how it runs.
   Disks,    ///< Every drive the NeXT has, and what is in it.
   Machine,  ///< Which NeXT, its ROM and memory, and how it is used.
-  Startup,  ///< What the NeXT starts from, what it tests first, the boot screen, and the keyboard layout the menu types with.
+  Startup,  ///< What the NeXT starts from, what it tests first, and the boot screen.
   Display,  ///< How large the picture is, and the mode the screen runs in.
   Sound,    ///< How loud, and where it goes.
+  /// The keyboard layout the menu types with, the NeXT's Command and
+  /// Alternate, and the mouse's speed.
+  KeyboardMouse,
   Network,  ///< How the Pi is connected, Wi-Fi, the time zone.
   /// How the admin is reached, the web UI, its address at each start and
   /// UTCP, and its password.

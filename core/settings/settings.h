@@ -306,8 +306,8 @@
  * admin password and the Wi-Fi password among them, turns a key into the
  * character that layout types (`KeyboardTyping` in
  * `core/input/keyboard_layout.hpp`); any other name types as `"us"`. The
- * Startup panel's Keyboard pop-up list writes it, and it takes effect at
- * once (`interface/f12/front/menu_front.cpp`). The first start of a card
+ * Keyboard & Mouse panel's Layout pop-up list writes it, and it takes effect
+ * at once (`interface/f12/front/menu_front.cpp`). The first start of a card
  * Raspberry Pi Imager wrote sets it from Imager's keyboard layout where the
  * settings file has none (`PrepareFirstStartKeyboard` in
  * `boards/raspberry-pi/admin/first_start_card.hpp`). The NeXT's own keyboard
@@ -585,6 +585,7 @@
 #define PRVSLY_SETTING_PANEL_STARTUP_AT "panel_startup_at"               /**< The Startup panel's: `"panel_startup_at"`. */
 #define PRVSLY_SETTING_PANEL_DISPLAY_AT "panel_display_at"               /**< The Display panel's: `"panel_display_at"`. */
 #define PRVSLY_SETTING_PANEL_SOUND_AT "panel_sound_at"                   /**< The Sound panel's: `"panel_sound_at"`. */
+#define PRVSLY_SETTING_PANEL_KEYBOARD_MOUSE_AT "panel_keyboard_mouse_at" /**< The Keyboard & Mouse panel's: `"panel_keyboard_mouse_at"`. */
 #define PRVSLY_SETTING_PANEL_NETWORK_AT "panel_network_at"               /**< The Network panel's: `"panel_network_at"`. */
 #define PRVSLY_SETTING_PANEL_ADMINISTRATION_AT "panel_administration_at" /**< The Administration panel's: `"panel_administration_at"`. */
 #define PRVSLY_SETTING_PANEL_COOLING_AT "panel_cooling_at"               /**< The Cooling panel's: `"panel_cooling_at"`. */

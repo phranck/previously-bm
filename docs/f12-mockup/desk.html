@@ -110,6 +110,7 @@
   <nx-menu-item opens="f12-startup">Startup...</nx-menu-item>
   <nx-menu-item opens="f12-display">Display...</nx-menu-item>
   <nx-menu-item opens="f12-sound">Sound...</nx-menu-item>
+  <nx-menu-item opens="f12-keyboardmouse">Keyboard &amp; Mouse...</nx-menu-item>
   <nx-menu-item opens="f12-network">Network...</nx-menu-item>
   <nx-menu-item opens="f12-administration">Administration...</nx-menu-item>
   <!-- Only on a board with a fan connector, a Pi 5 and a CM5
@@ -224,22 +225,14 @@
         <div class="pair"><button id="choose-dimension-rom" data-f12="ChooseDimensionRom">Choose ROM...</button><nx-field data-f12="DimensionRom">ND_step1_v43.BIN</nx-field></div>
       </div>
     </fieldset>
-    <div class="columns">
-      <fieldset class="group">
-        <legend>ROM and Memory</legend>
-        <div class="stack">
-          <div class="pair"><button id="choose-rom" data-f12="ChooseRom">Choose ROM...</button><nx-field id="rom" data-f12="Rom">Rev_3.3_v74.BIN</nx-field></div>
-          <div class="slid"><nx-slider id="memory" data-f12="Memory"></nx-slider><span class="figure" id="memory-figure" data-f12="Memory">32 MB</span></div>
-        </div>
-      </fieldset>
-      <fieldset class="group">
-        <legend>Keyboard and Mouse</legend>
-        <div class="stack">
-          <label class="two-state"><input type="checkbox" class="switch" data-f12="SwapCommandAlternate"><span>Swap Command and Alternate</span></label>
-          <div class="slid"><nx-slider id="mouse" data-f12="MouseSpeed"></nx-slider><span class="figure" id="mouse-figure" data-f12="MouseSpeed">Normal</span></div>
-        </div>
-      </fieldset>
-    </div>
+    <!-- The ROM beside the memory, as the NeXTdimension's group above stands. -->
+    <fieldset class="group">
+      <legend>ROM and Memory</legend>
+      <div class="columns">
+        <div class="pair"><button id="choose-rom" data-f12="ChooseRom">Choose ROM...</button><nx-field id="rom" data-f12="Rom">Rev_3.3_v74.BIN</nx-field></div>
+        <div class="slid"><nx-slider id="memory" data-f12="Memory"></nx-slider><span class="figure" id="memory-figure" data-f12="Memory">32 MB</span></div>
+      </div>
+    </fieldset>
     <fieldset class="group">
       <legend>Running</legend>
       <!-- Each switch says under it what it does as it stands, in the kit's
@@ -281,9 +274,8 @@
   <p class="note">A change of machine, NeXTdimension, ROM, memory, Variable Speed or CPU clock restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x.</p>
 </nx-window>
 
-<!-- Startup: what the NeXT starts from, what it tests first, the boot
-     screen Previously shows while it starts, with how long it stands, and the
-     keyboard layout the menu types with (#800). -->
+<!-- Startup: what the NeXT starts from, what it tests first, and the boot
+     screen Previously shows while it starts, with how long it stands. -->
 <nx-window data-f12="Startup" name="f12-startup" title="Startup" fixed y="8" w="628" closed>
   <div class="stack">
     <div class="columns" style="grid-template-columns: 180px 1fr">
@@ -324,13 +316,6 @@
         </div>
         <div class="slid" style="align-self: start"><nx-slider id="boot-seconds" data-f12="BootScreenSeconds"></nx-slider><span class="figure" id="boot-seconds-figure" data-f12="BootScreenSeconds">4 s</span></div>
       </div>
-    </fieldset>
-    <!-- The layout every text entry of this menu types with, the admin and
-         Wi-Fi passwords among them. Raspberry Pi Imager's layout sets it on
-         a card's first start; NeXTSTEP keeps its own. -->
-    <fieldset class="group">
-      <legend>Keyboard</legend>
-      <nx-popup id="keyboard-layout" data-f12="Keyboard"></nx-popup>
     </fieldset>
   </div>
   <p class="note">A change of the start device or the tests restarts the NeXT. The boot screen changes the next time Previously starts. Its ROM monitor (NeXT&gt;) offers more: p sets these, b starts from a device.</p>
@@ -383,6 +368,29 @@
     <button data-f12="PlayNextTone">Play NeXT Tone</button>
     <button data-f12="PlayTestTone">Play Test Tone</button>
   </div>
+</nx-window>
+
+<!-- Keyboard & Mouse: the layout every text entry of this menu types with,
+     the admin and Wi-Fi passwords among them (#800), and the NeXT's Command
+     and Alternate, beside the mouse's speed. Raspberry Pi Imager's layout sets
+     the menu's on a card's first start; NeXTSTEP keeps its own. -->
+<nx-window data-f12="KeyboardMouse" name="f12-keyboardmouse" title="Keyboard &amp; Mouse" fixed y="8" w="628" closed>
+  <div class="stack">
+    <div class="columns">
+      <fieldset class="group">
+        <legend>Keyboard</legend>
+        <div class="stack">
+          <div class="pair"><b>Layout</b><nx-popup id="keyboard-layout" data-f12="Keyboard"></nx-popup></div>
+          <label class="two-state"><input type="checkbox" class="switch" data-f12="SwapCommandAlternate"><span>Swap Command and Alternate</span></label>
+        </div>
+      </fieldset>
+      <fieldset class="group">
+        <legend>Mouse</legend>
+        <div class="slid"><nx-slider id="mouse" data-f12="MouseSpeed"></nx-slider><span class="figure" id="mouse-figure" data-f12="MouseSpeed">Normal</span></div>
+      </fieldset>
+    </div>
+  </div>
+  <p class="note">The layout is the one this menu types with, its passwords among them. NeXTSTEP sets its own in its Preferences.</p>
 </nx-window>
 
 <!-- Network: how the Pi is connected, Wi-Fi, the time zone. -->

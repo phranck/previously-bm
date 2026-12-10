@@ -78,10 +78,11 @@ Several panels can be open at once, and they may overlap. The one in front is th
 |--------------------|-------------|
 | Info...            | The version under a drawing of the board, the machine, its ROM, how fast the NeXT runs, the display, the network and the board |
 | Disks...           | The SCSI disks, the optical drives and the floppy drive, with Insert Disk..., New Blank Disk... and Eject (see Disks) |
-| Machine...         | The machine, its ROM (Choose ROM...) and memory, the NeXTdimension's settings on a cube, Swap Command and Alternate, the mouse's speed, the NeXT's Ethernet, Variable Speed, the NeXT's CPU clock, the ARM's clock on a board that boosts |
-| Startup...         | What the NeXT starts from, its tests at power-on, the boot screen and how long it stands, and the keyboard layout the menu types with (see Startup) |
+| Machine...         | The machine, its ROM (Choose ROM...) and memory, the NeXTdimension's settings on a cube, the NeXT's Ethernet, Variable Speed, the NeXT's CPU clock, the ARM's clock on a board that boosts |
+| Startup...         | What the NeXT starts from, its tests at power-on, and the boot screen and how long it stands (see Startup) |
 | Display...         | The picture's size and the resolution (see Display) |
 | Sound...           | The volume, the output (automatic, USB, HDMI or the headphone jack), the output playing now, and two test tones |
+| Keyboard & Mouse... | The keyboard layout the menu types with, Swap Command and Alternate, and the mouse's speed (see Keyboard and mouse) |
 | Network...         | The Pi's address, its connection, Wi-Fi with its scan, and the time zone on a world map with a pop-up list of cities and whether it applies to NeXTSTEP (see Networking and the web UI) |
 | Administration...  | The web UI, its address at start, UTCP, and the admin password (see Networking and the web UI) |
 | Restart NeXT       | Switches the NeXT off and on, after asking |
@@ -128,17 +129,17 @@ A key reaches the NeXT as the key in the same place on a NeXT keyboard. For the 
 | Sound volume down, up    | F5, F6, or End, Home                   |
 | Brightness down, up      | F1, F2, or Page Down, Page Up          |
 
-The Machine panel's *Swap Command and Alternate* swaps those two. Caps Lock holds Shift, as on a NeXT keyboard (which has none). F12 is the F12 menu. A Pi 5's power button or a Pi 500's power key shuts the Pi down once the NeXT has: it presses the NeXT's power key, NeXTSTEP asks in its Power panel, and the Pi follows once the NeXT has switched itself off.
+The Keyboard & Mouse panel's *Swap Command and Alternate* swaps those two. Caps Lock holds Shift, as on a NeXT keyboard (which has none). F12 is the F12 menu. A Pi 5's power button or a Pi 500's power key shuts the Pi down once the NeXT has: it presses the NeXT's power key, NeXTSTEP asks in its Power panel, and the Pi follows once the NeXT has switched itself off.
 
-A USB mouse is the NeXT's mouse, with its left and right buttons. Its movements are scaled, with some acceleration, as in Previous; the Machine panel's mouse speed, from Slowest to Fastest, makes it slower or faster (`fLinScale` and `fExpScale` in `previous.cfg`'s `[Mouse]` section are the exact settings).
+The Keyboard & Mouse panel's *Layout* pop-up list sets the layout the F12 menu types with: U.S., U.K., German, Swiss German, French, Italian, Spanish or Swedish, each the standard layout with AltGr (the right Alt) and its dead keys. Every text entry of the menu follows it, the admin password and the Wi-Fi password among them, so a password typed there is the one a browser on a computer with that layout sends. A change takes effect at once. The first start of a card Raspberry Pi Imager wrote takes the keyboard layout chosen in Imager's customization, where it is one of these, and U.S. otherwise. NeXTSTEP sets its own keyboard layout in its Preferences, and the menu's does not change it.
+
+A USB mouse is the NeXT's mouse, with its left and right buttons. Its movements are scaled, with some acceleration, as in Previous; the Keyboard & Mouse panel's mouse speed, from Slowest to Fastest, makes it slower or faster (`fLinScale` and `fExpScale` in `previous.cfg`'s `[Mouse]` section are the exact settings).
 
 ## Startup
 
 The F12 menu's *Startup* panel has Previous's boot options, which the NeXT keeps in its NVRAM: what it starts from (*ROM Monitor*, *SCSI Disk*, *Optical Disk*, *Floppy Disk* or *Network*), and its tests at power-on (*Memory Test*, *Extended Diagnostics*, *Power-On Test*, *Show the Display*, *Sound Out Test*, *Loop Until a Key*, *SCSI Tests* and *Verbose*). A change of these restarts the NeXT. A NeXT set to start from a disk that no drive holds says so before it starts (No Start Disk, see Messages). The ROM monitor has more: `p` sets the boot settings, `b` starts from a device, as `b sd(1,0,0)` for SCSI disk 1.
 
 The panel's *Boot Screen* group has the boot screen's switch, *Custom Boot-Screen*, and its *Duration* slider, which sets how long the photo stands, from 1 to 10 seconds. The slider can be used while the switch is on (see The boot screen).
-
-The panel's *Keyboard* pop-up list sets the layout the F12 menu types with: U.S., U.K., German, Swiss German, French, Italian, Spanish or Swedish, each the standard layout with AltGr (the right Alt) and its dead keys. Every text entry of the menu follows it, the admin password and the Wi-Fi password among them, so a password typed there is the one a browser on a computer with that layout sends. A change takes effect at once. The first start of a card Raspberry Pi Imager wrote takes the keyboard layout chosen in Imager's customization, where it is one of these, and U.S. otherwise. NeXTSTEP sets its own keyboard layout in its Preferences, and the menu's does not change it.
 
 ## Machines and speed
 
@@ -261,9 +262,9 @@ NeXTSTEP keeps its own time zone, the one you choose in its Preferences, unless 
 | `utcp`              | `0`, `1`                     | `1`      | OpenAPI and UTCP discovery and the native structured state and Previous-control endpoints in every build (the Administration panel's *UTCP*); takes effect at once |
 | `timezone`          | a zone's name, as `Europe/Berlin`, or minutes east of UTC | `Etc/UTC` | Time zone of the Pi's clock, with daylight saving for a zone's name, and of NeXTSTEP's where `timezone_nextstep` is on (the Network panel's *Time Zone*); minutes are a fixed offset, anything else UTC |
 | `timezone_nextstep` | `0`, `1`                     | `0`      | Points NeXTSTEP at its own zone file of `timezone` at each start, in place of the zone chosen in NeXTSTEP's Preferences (the Network panel's *Apply to NeXTSTEP*) |
-| `keyboard`          | `us`, `gb`, `de`, `ch`, `fr`, `it`, `es`, `se` | `us` | The keyboard layout the F12 menu's text entries type with (the Startup panel's *Keyboard*); any other value types as `us`. A card's first start sets it from Raspberry Pi Imager's keyboard layout where it is not set. Takes effect at once |
+| `keyboard`          | `us`, `gb`, `de`, `ch`, `fr`, `it`, `es`, `se` | `us` | The keyboard layout the F12 menu's text entries type with (the Keyboard & Mouse panel's *Layout*); any other value types as `us`. A card's first start sets it from Raspberry Pi Imager's keyboard layout where it is not set. Takes effect at once |
 | `usbpowerdelay`     | milliseconds                 | Circle's | Circle: wait for USB devices to power up (by default 300 ms, 510 ms behind a hub) |
-| `panel_info_at`, `panel_disks_at`, `panel_machine_at`, `panel_startup_at`, `panel_display_at`, `panel_sound_at`, `panel_network_at`, `panel_administration_at`, `panel_cooling_at` | `column,row` | none | Where the F12 menu's panel was left, as its top left corner in the menu's picture. The F12 menu writes it after the panel's title bar was dragged. Without it, or where the panel no longer fits there, the panel opens beside the menu |
+| `panel_info_at`, `panel_disks_at`, `panel_machine_at`, `panel_startup_at`, `panel_display_at`, `panel_sound_at`, `panel_keyboard_mouse_at`, `panel_network_at`, `panel_administration_at`, `panel_cooling_at` | `column,row` | none | Where the F12 menu's panel was left, as its top left corner in the menu's picture. The F12 menu writes it after the panel's title bar was dragged. Without it, or where the panel no longer fits there, the panel opens beside the menu |
 
 ## Logging
 
@@ -285,7 +286,7 @@ Previously logs what it is doing, which helps when something doesn't work: the v
 
 **"boot sd(0,0,0)" and nothing more**: the NeXT is waiting for a SCSI disk that isn't there (a Turbo's ROM waits a long time for one to spin up). Insert one, or set the Startup panel's *Start From* to *ROM Monitor*.
 
-**The mouse pointer is too fast or too slow**: the Machine panel's mouse speed.
+**The mouse pointer is too fast or too slow**: the Keyboard & Mouse panel's mouse speed.
 
 **No picture**: uncomment `hdmi_safe=1` in `config.txt`. If that works, your display doesn't accept 1080p at 60 Hz; try another `hdmi_mode`. If the picture goes once Previously starts, put `resolution=1920x1080` into `cmdline.txt`, or into `previously.cfg`, which the admin replaces.
 

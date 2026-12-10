@@ -152,6 +152,20 @@ class SyncTest(unittest.TestCase):
         self.assertTrue(os.access(os.path.join(self.tree, SINGLE_FILE), os.X_OK))
 
 
+class ArgumentsTest(unittest.TestCase):
+    """Where the sync looks for the clone."""
+
+    def test_the_default_clone_is_previously_linux_beside_the_tree(self):
+        """Without `--from` and PRVSLY_INTERFACE_CLONE, the clone is the folder previously-linux beside this tree."""
+        saved = os.environ.pop("PRVSLY_INTERFACE_CLONE", None)
+        try:
+            options = sync_interface.parse_arguments([])
+        finally:
+            if saved is not None:
+                os.environ["PRVSLY_INTERFACE_CLONE"] = saved
+        self.assertEqual(os.path.join(interface_kit.ROOT, "..", "previously-linux"), options.clone)
+
+
 class TreeTest(unittest.TestCase):
     """The tree this test runs in."""
 

@@ -241,7 +241,7 @@ def check(host, who, kernel, installed, published, automatic):
     shown = time.monotonic()
     require_answer(wait_for_published(host, published, asking=automatic), published, published, False)
     choose(host, True)
-    print("%s (%s): lookup %.1f s after the restart, install until the restart %.1f s (last record %s), restart until the admin answers "
+    print("%s (%s): lookup %.1f s (from the restart for automatic, from the first Check Now for manual), install until the restart %.1f s (last record %s), restart until the admin answers "
           "%.1f s, until the Workspace %.1f s; runs %s, test build %s"
           % (host, "automatic" if automatic else "manual", looked - asked, gone - started, json.dumps(record), back - gone, shown - gone, after.get("commit"),
              after.get("test_build")))

@@ -12,6 +12,7 @@
 #include "core/text/any_case.hpp"
 #include "core/text/base64.hpp"
 #include "core/text/trim.hpp"
+#include "interface/admin-fetch/kept_body.hpp"
 #include "interface/admin-fetch/web_address.hpp"
 #include "interface/admin-frame/answer.hpp"
 #include "interface/admin-http/query.hpp"
@@ -164,17 +165,6 @@ constexpr std::string_view kDetailUnreachable = "archive.org could not be reache
 /// What an error status is told as, before the status, as urllib's `HTTPError` says it.
 constexpr std::string_view kDetailStatusPrefix = "HTTP Error ";
 
-/** @brief A sink that keeps a whole body in memory; `FetchRequest::most_bytes` bounds it. */
-class KeptBody final : public fetch::BodySink {
-public:
-  bool Take(std::span<const std::uint8_t> piece) override {
-    bytes.insert(bytes.end(), piece.begin(), piece.end());
-    return true;
-  }
-
-  std::vector<std::uint8_t> bytes{};  ///< The body so far; empty at the start.
-};
-
 /** @brief One fetch from the archive and its body. */
 struct Fetched {
   FetchResult result{};               ///< How it ended; `kDone` by default.
@@ -189,7 +179,7 @@ struct Fetched {
  * @return How it ended and the body.
  */
 Fetched FetchFromArchive(fetch::Transport &transport, std::string_view address, std::uint64_t most_bytes) {
-  KeptBody sink;
+  fetch::KeptBody sink;
   const fetch::FetchRequest request{
       .address = address, .hosts = fetch::kArchiveHosts, .accept = kLookupAccept, .most_bytes = most_bytes, .silence_seconds = kLookupSilenceSeconds};
   Fetched fetched{.result = fetch::Fetch(transport, request, sink)};

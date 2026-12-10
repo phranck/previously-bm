@@ -1,6 +1,6 @@
 /**
  * @file kernel_upload_test.cpp
- * @brief Tests how a kernel arrives as the body of one request (`kernel_upload.hpp`): the blocks the store is handed, the answer once the body is whole, a store that fails, and an upload that is dropped.
+ * @brief Tests how a kernel arrives as the body of one request (`kernel_upload.hpp`, `kernel_blocks.hpp`): the blocks the store is handed, the answer once the body is whole, a store that fails, an upload that is dropped, and one kernel at a time for everybody who shares the blocks.
  *
  * The store is `MemoryKernelStore`, which keeps the blocks in memory and counts each call.
  *
@@ -11,6 +11,7 @@
 #include "interface/admin-frame/answer.hpp"
 #include "interface/admin-frame/connection.hpp"
 #include "interface/admin-frame/reasons.hpp"
+#include "interface/admin-kernel/kernel_blocks.hpp"
 #include "interface/admin-kernel/kernel_upload.hpp"
 #include "interface/admin-kernel/memory_kernel_store.hpp"
 
@@ -26,6 +27,7 @@ namespace {
 using prvsly::admin::Answer;
 using prvsly::admin::kAnswerBodyBytesMax;
 using prvsly::admin::kKernelBlockBytes;
+using prvsly::admin::KernelBlocks;
 using prvsly::admin::KernelUpload;
 using prvsly::admin::MemoryKernelStore;
 using prvsly::test::Check;
@@ -71,7 +73,8 @@ struct Answered {
 
 void TestAKernelInBlocks() {
   MemoryKernelStore store;
-  KernelUpload upload(store);
+  KernelBlocks blocks(store);
+  KernelUpload upload(blocks);
   const std::string kernel = TestKernel();
   Check(!upload.Busy() && upload.Begin() && upload.Busy(), kName, "an upload begins a kernel and is busy with it");
   SendInSegments(upload, kernel);
@@ -87,13 +90,15 @@ void TestAKernelInBlocks() {
 void TestAStoreThatCannotBegin() {
   MemoryKernelStore store;
   store.begin_fails = true;
-  KernelUpload upload(store);
+  KernelBlocks blocks(store);
+  KernelUpload upload(blocks);
   Check(!upload.Begin() && !upload.Busy(), kName, "a store that cannot begin a kernel begins none, and the upload is not busy");
 }
 
 void TestABlockTheStoreCannotKeep() {
   MemoryKernelStore store;
-  KernelUpload upload(store);
+  KernelBlocks blocks(store);
+  KernelUpload upload(blocks);
   const std::string kernel = TestKernel();
   Check(upload.Begin(), kName, "a kernel is begun");
   store.append_fails = true;
@@ -108,7 +113,8 @@ void TestABlockTheStoreCannotKeep() {
 void TestAKernelTheStoreCannotPutInPlace() {
   MemoryKernelStore store;
   store.commit_fails = true;
-  KernelUpload upload(store);
+  KernelBlocks blocks(store);
+  KernelUpload upload(blocks);
   Check(upload.Begin(), kName, "a kernel is begun");
   SendInSegments(upload, TestKernel());
   Answered answered;
@@ -119,7 +125,8 @@ void TestAKernelTheStoreCannotPutInPlace() {
 
 void TestAnUploadThatIsDropped() {
   MemoryKernelStore store;
-  KernelUpload upload(store);
+  KernelBlocks blocks(store);
+  KernelUpload upload(blocks);
   const std::string kernel = TestKernel();
   Check(upload.Begin(), kName, "a kernel is begun");
   upload.Take(std::span<const char>(kernel.data(), kSegmentBytes));
@@ -132,6 +139,16 @@ void TestAnUploadThatIsDropped() {
   Check(answered.answer.Status() == kOk && store.placed == kernel, kName, "and holds none of the bytes of the one dropped");
 }
 
+/** @brief Checks that two uploads over one kernel on its way see each other's, as the download of a release and the route share it. */
+void TestOneKernelAtATime() {
+  MemoryKernelStore store;
+  KernelBlocks blocks(store);
+  KernelUpload first(blocks);
+  KernelUpload second(blocks);
+  Check(first.Begin() && second.Busy(), kName, "a kernel begun through one upload makes every other upload over the same blocks busy");
+  Check(blocks.Finish() && !second.Busy() && store.begins == 1, kName, "once it is finished, no upload is busy and the next kernel may begin");
+}
+
 }  // namespace
 
 int main() {
@@ -140,5 +157,6 @@ int main() {
   TestABlockTheStoreCannotKeep();
   TestAKernelTheStoreCannotPutInPlace();
   TestAnUploadThatIsDropped();
+  TestOneKernelAtATime();
   return prvsly::test::Finish();
 }

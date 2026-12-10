@@ -74,7 +74,7 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
       m_FirstStart(PublishedFirstStartSystem()),
       m_Listed(m_ListedStore),
       m_DimensionRom(m_ListedStore, m_RomBodies),
-      m_Kernel(m_KernelStore),
+      m_Kernel(m_KernelBlocks),
       m_Catalog(m_Frame),
       m_System(m_Platform, m_Emulator),
       m_Terminal(m_TerminalLink, m_Sessions, m_Log),

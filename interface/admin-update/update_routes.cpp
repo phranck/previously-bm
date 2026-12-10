@@ -42,9 +42,6 @@ constexpr std::string_view kQuerySince = "since";        ///< The query's key th
 constexpr std::string_view kQueryVersion = "version";    ///< The query's key that names one release.
 constexpr std::string_view kQueryYes = "1";              ///< The value of `check` and `since` that asks.
 
-/// What the updates answer as `automatic`: `false`, since the machine looks only when the page asks.
-constexpr bool kLooksOnItsOwn = false;
-
 /// The letters of a language's code: `2`, as the `lang` of a release's `details` blocks names them.
 constexpr std::size_t kLanguageLetters = 2;
 
@@ -73,25 +70,36 @@ std::string VersionOf(std::string_view query) {
 
 RouteAccess UpdateRoutes::AccessOf(http::Method method, std::string_view path) const {
   const bool reading = method == http::Method::kGet && (path == kUpdateRoute || path == kUpdatesRoute || path == kUpdateNotesRoute);
-  return reading || (method == http::Method::kPost && path == kUpdateRoute) ? RouteAccess::kSession : RouteAccess::kNone;
+  const bool asking = method == http::Method::kPost && (path == kUpdateRoute || path == kUpdatesRoute || path == kUpdatesLookRoute);
+  return reading || asking ? RouteAccess::kSession : RouteAccess::kNone;
 }
 
 void UpdateRoutes::Handle(const Request &request, Answer &answer) {
   const std::string_view path = request.head->path;
   const std::string_view query = request.head->query;
+  const bool posted = request.head->method == http::Method::kPost;
   if (path == kUpdateNotesRoute) {
     WriteNotes(query, request.now, answer);
     return;
   }
+  if (posted && path == kUpdatesRoute) {
+    AnswerChoice(request.body, answer);
+    return;
+  }
   json::Writer &body = answer.Body();
+  if (path == kUpdatesLookRoute) {
+    m_Update.AskToLook(request.now);
+    WriteChosen(true, body);
+    return;
+  }
   if (path == kUpdatesRoute) {
     body.BeginObject();
     body.Key(kKeyAutomatic);
-    body.Bool(kLooksOnItsOwn);
+    body.Bool(Automatic());
     body.EndObject();
     return;
   }
-  if (request.head->method == http::Method::kPost) {
+  if (posted) {
     const bool taken = m_Update.AskToInstall(request.now);
     answer.SetStatus(taken ? http::kStatusOk : http::kStatusConflict);
     body.BeginObject();
@@ -115,6 +123,43 @@ void UpdateRoutes::Handle(const Request &request, Answer &answer) {
   }
   body.BeginObject();
   WriteUpdate(body);
+  body.EndObject();
+}
+
+void UpdateRoutes::Tick(double now) {
+  if (Automatic()) {
+    m_Update.Watch(now);
+  }
+  m_Update.Tick(now);
+}
+
+bool UpdateRoutes::Automatic() {
+  if (!m_Automatic) {
+    m_Automatic = m_pChoice->Automatic();
+  }
+  return *m_Automatic;
+}
+
+void UpdateRoutes::AnswerChoice(std::string_view body, Answer &answer) {
+  const std::optional<bool> chosen = ChoiceIn(body);
+  if (!chosen) {
+    answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  const bool kept = m_pChoice->Keep(*chosen);
+  if (kept) {
+    m_Automatic = chosen;
+  }
+  answer.SetStatus(kept ? http::kStatusOk : http::kStatusConflict);
+  WriteChosen(kept, answer.Body());
+}
+
+void UpdateRoutes::WriteChosen(bool ok, json::Writer &body) {
+  body.BeginObject();
+  body.Key(kAnswerKeyOk);
+  body.Bool(ok);
+  body.Key(kKeyAutomatic);
+  body.Bool(Automatic());
   body.EndObject();
 }
 

@@ -140,6 +140,7 @@ private:
   admin::ListedFileRoutes m_Listed;         ///< The listed files' download and upload.
   admin::JsonBodies m_RomBodies;                     ///< The NeXTdimension ROM's metadata responses.
   admin::DimensionRomRoutes m_DimensionRom; ///< The NeXTdimension ROM's provenance and installation.
+  admin::MemoryUpdateChoice m_UpdateChoice; ///< Whether the simulator looks for releases on its own, kept in memory, so it looks again at the next start.
   admin::UpdateRoutes m_Update;             ///< The update, which reaches no network and has no kernel to write here, so it knows of no release and an install ends `setup.cannot-ask-about-releases`.
   std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the machine's, the configuration's, the software catalog's, the NeXT's, the board's, the activity's, the disks', the list's, the dimension ROM's and the update's.
   /// What the sets offer the page, the status's last part and a member of the setup: made after the sets, so its span is of an array that is there, while the status's parts and the disks hold its address from before and read it only at a request.

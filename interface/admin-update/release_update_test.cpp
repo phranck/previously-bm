@@ -1,6 +1,6 @@
 /**
  * @file release_update_test.cpp
- * @brief Tests the lookup and the install of a release (`release_update.hpp`) against a GitHub kept in memory: the kernel goes in place and the machine restarts only where it arrived whole, has the digest the signed list names, and the list's signature verifies; anything else leaves the kernel that runs.
+ * @brief Tests the lookup and the install of a release (`release_update.hpp`) against a GitHub kept in memory: the kernel goes in place and the machine restarts only where it arrived whole, has the digest the signed list names, and the list's signature verifies; anything else leaves the kernel that runs; and the watch that looks on the machine's own.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -314,6 +314,30 @@ void TestTheLookup() {
   Check(transport.asked.empty() && held.Record()->running, kName, "while the runner runs another job, the install waits, running");
 }
 
+/** @brief Checks the watch: it looks at once, then only when the list it read is an hour old, at most every five minutes, and never installs. */
+void TestTheWatch() {
+  Rig rig;
+  rig.update.Watch(0.0);
+  rig.update.Tick(0.0);
+  Check(rig.transport.asked.size() == 1 && rig.update.Known().size() == 2, kName, "the first watch looks at once");
+  rig.update.Watch(3599.0);
+  rig.update.Tick(3599.0);
+  Check(rig.transport.asked.size() == 1, kName, "a list younger than an hour is not read again");
+  rig.update.Watch(3600.0);
+  rig.update.Tick(3600.0);
+  Check(rig.transport.asked.size() == 1, kName, "nor within five minutes of the last watch");
+  rig.update.Watch(3899.0);
+  rig.update.Tick(3899.0);
+  Check(rig.transport.asked.size() == 2, kName, "the first watch after the hour reads it again");
+  rig.transport.answers.clear();
+  rig.update.Watch(7499.0);
+  rig.update.Tick(7499.0);
+  rig.update.Watch(7799.0);
+  rig.update.Tick(7799.0);
+  Check(rig.transport.asked.size() == 4, kName, "a lookup that learns nothing is tried again at the next watch");
+  Check(rig.update.Record() == nullptr && rig.KernelStayed(), kName, "watching never installs");
+}
+
 }  // namespace
 
 int main() {
@@ -327,5 +351,6 @@ int main() {
   TestNoList();
   TestAnUploadUnderWay();
   TestTheLookup();
+  TestTheWatch();
   return prvsly::test::Finish();
 }

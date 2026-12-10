@@ -49,6 +49,7 @@ boards/raspberry-pi/admin-software/card_disc_store.cpp pi software-download the 
 boards/raspberry-pi/https/pi_transport.cpp           pi   software-download the admin's HTTPS requests to archive.org over Circle's network, which only tests/pi/checks.py software-download runs, and which writes no artifact
 boards/raspberry-pi/admin/card_kernel_store.cpp         pi   deploy      the kernel the admin takes, written through Circle's FatFs
 boards/raspberry-pi/admin/card_password_file.cpp        pi   deploy      the admin's password on the card, through Circle's FatFs
+boards/raspberry-pi/admin/card_update_choice.cpp        pi   deploy      the choice to look for releases on its own, read from the card through Circle's FatFs at the admin's first tick
 boards/raspberry-pi/admin/circle_peer.cpp               pi   deploy      the admin's connections on Circle's sockets
 boards/raspberry-pi/admin/first_start_card.cpp       pi   deploy      the system and the network a card's first start reads from the card, through Circle's FatFs, which every start runs
 boards/raspberry-pi/admin/hash_workspace.cpp            pi   deploy      the password's hash in the Pi's memory, which a session needs

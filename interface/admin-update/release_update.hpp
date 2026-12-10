@@ -6,7 +6,8 @@
  * keeps what `ReadReleaseList()` makes of it. Lookups have a floor under
  * them, `kLookupSoonestSeconds`, whoever asks, as the Python admin's
  * `SOONEST_SECONDS` has it, because an address may ask GitHub sixty times an
- * hour.
+ * hour. A machine set to look on its own (`UpdateChoice`) asks through
+ * `Watch()`, as the Python admin's watch does; it never installs on its own.
  *
  * An install is the Python admin's `update-tool` job, in its two steps.
  * `tool-package` asks for the list afresh, takes the newest release, and
@@ -60,6 +61,12 @@ namespace prvsly::admin {
 
 /// The least time between two lookups, whoever asks for one: `20` seconds, as the Python admin's `SOONEST_SECONDS`.
 inline constexpr double kLookupSoonestSeconds = 20.0;
+
+/// How old what is known of the releases may be before a machine that looks on its own asks again: `3600` seconds, as the Python admin's `FRESH_SECONDS`, one of the sixty requests an address may make to GitHub in that time.
+inline constexpr double kReleasesFreshSeconds = 3600.0;
+
+/// How often a machine that looks on its own sees whether what it knows has grown old: every `300` seconds, as the Python admin's `TICK_SECONDS`, so a machine whose network came up after it started learns of the releases within minutes.
+inline constexpr double kWatchEverySeconds = 300.0;
 
 /// How long GitHub may stay silent before a fetch of the update gives up: `60` seconds, as a download of software waits.
 inline constexpr unsigned kUpdateSilenceSeconds = 60;
@@ -123,6 +130,12 @@ public:
    * @param now The time in seconds on the server's clock.
    */
   void AskToLook(double now);
+
+  /**
+   * @brief Looks on the machine's own, as the Python admin's watch does: at most every `kWatchEverySeconds`, it asks for a lookup (`AskToLook()`) where no list was read yet or the last one read is `kReleasesFreshSeconds` old. The first call looks at once.
+   * @param now The time in seconds on the server's clock.
+   */
+  void Watch(double now);
 
   /**
    * @brief Asks for an install of the newest release.
@@ -269,6 +282,8 @@ private:
   JobStarts m_Starts{};                     ///< The clock the installs' starts are told by.
   std::string m_FailureValue{};             ///< The text the last failure names; empty at the start.
   std::optional<double> m_LookedAt{};       ///< When a lookup or install last asked GitHub, on the server's clock; none at the start.
+  std::optional<double> m_ReadAt{};         ///< When GitHub's list was last read, on the server's clock, which `Watch()` measures its age by; none at the start.
+  std::optional<double> m_WatchedAt{};      ///< When `Watch()` last saw whether the list has grown old; none at the start.
   double m_dNow = 0.0;                      ///< The time the last `Tick()` was given, which dates what a job records; `0.0` at the start.
   bool m_bLookPending = false;              ///< Whether a lookup is asked for and not started; `false` at the start.
   bool m_bInstallPending = false;           ///< Whether an install is asked for and not started; `false` at the start.

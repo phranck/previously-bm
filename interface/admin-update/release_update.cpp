@@ -100,6 +100,16 @@ void ReleaseUpdate::AskToLook(double now) {
   m_bLookPending = true;
 }
 
+void ReleaseUpdate::Watch(double now) {
+  if (m_WatchedAt && now - *m_WatchedAt < kWatchEverySeconds) {
+    return;
+  }
+  m_WatchedAt = now;
+  if (!m_ReadAt || now - *m_ReadAt >= kReleasesFreshSeconds) {
+    AskToLook(now);
+  }
+}
+
 bool ReleaseUpdate::AskToInstall(double now) {
   if (m_bInstallPending || m_Record.running) {
     return false;
@@ -174,6 +184,7 @@ bool ReleaseUpdate::FetchList() {
     return false;
   }
   m_Known = std::move(*releases);
+  m_ReadAt = m_dNow;
   line << ", " << m_Known.size() << " releases";
   if (!m_Known.empty()) {
     line << ", newest " << VersionText(m_Known.front().version);

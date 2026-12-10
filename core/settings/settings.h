@@ -60,6 +60,15 @@
  *  sessions. */
 #define PRVSLY_ADMIN_SESSIONS_FILE "previously-admin.sessions"
 
+/** The HTTP admin's choice whether the Pi looks for new releases on its own:
+ *  `"previously-updates.json"`, in the card's root. It holds
+ *  `{"automatic":true}` or `{"automatic":false}`, as the Python admin's
+ *  `updates.json` does; without it, and with anything else in it, the Pi
+ *  looks (`admin::AutomaticIn()` in `interface/admin-update/update_choice.hpp`).
+ *  The Pi's admin reads it once and replaces it whole when Preferences
+ *  changes the choice (`boards/raspberry-pi/admin/card_update_choice.hpp`). */
+#define PRVSLY_UPDATE_CHOICE_FILE "previously-updates.json"
+
 /** @name Logging: where the log goes.
  *
  * The Pi reads it once, as it starts (`Kernel::StartConsole` in

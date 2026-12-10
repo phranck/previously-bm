@@ -29,7 +29,7 @@ DesktopAdmin::DesktopAdmin(std::string config_path, admin::LogSink &log, admin::
       m_Disks(m_DiskStore, m_Platform, m_Machine, m_Capabilities),
       m_Listed(m_ListedStore),
       m_DimensionRom(m_ListedStore, m_RomBodies),
-      m_Update(m_Platform, {}),
+      m_Update(m_Platform, m_UpdateChoice, {}),
       m_RouteSets{&m_Machine, &m_Configuration, &m_Software, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Update},
       m_Capabilities(m_RouteSets),
       m_Frame(m_Platform, &m_Password, m_Sessions, m_Attempts, m_RouteSets),

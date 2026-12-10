@@ -9,19 +9,23 @@ that scripts/build/release.py --prerelease publishes). The check deploys
 KERNEL, keeps the choice with POST /api/updates and restarts the Pi, so the
 start reads the choice from the card. With automatic it waits until GET
 /api/update names PUBLISHED as newer without asking for a lookup, so the Pi
-found it on its own. With manual it first checks that the Pi names no
-published release for MANUAL_QUIET_SECONDS, then asks with POST
-/api/updates/look, Preferences' Check Now. Then GET
-/api/update/notes?since=1 has to list PUBLISHED; the check shuts NeXTSTEP down, installs PUBLISHED
+found it on its own; its first watch runs before the clock is set, so that can
+take one watch more (AUTOMATIC_WAIT_SECONDS). With manual it checks that the
+Pi's log has no lookup MANUAL_QUIET_SECONDS after the start, where a Pi set to
+automatic has its first, then asks with POST /api/updates/look, Preferences'
+Check Now. Then GET /api/update/notes?since=1 has to list PUBLISHED; the check
+shuts NeXTSTEP down, installs PUBLISHED
 with POST /api/update, and waits until the Pi has restarted into it by itself:
-/api/update then names PUBLISHED as installed and nothing newer, and the
-Workspace shows. It prints how long the lookup, the install and the start took,
+/api/update then names PUBLISHED as installed and nothing newer once Check Now
+asked, and the Workspace shows. It prints how long the lookup, the install and the start took,
 and keeps the choice to look on its own again, the card's default.
 
 NAME and PILOCK_TOKEN have to hold HOST's lease (tests/pi/pilock.py).
 """
 
 import json
+import os
+import subprocess
 import sys
 import time
 
@@ -37,9 +41,22 @@ AUTOMATIC_MEMBER = "automatic"
 # The choices --choice takes, and what each keeps as AUTOMATIC_MEMBER.
 CHOICE_OPTION = "--choice"
 CHOICES = {"automatic": True, "manual": False}
-# How long a Pi set to manual has to name no published release after its start: three times the admin's 20 s between
-# two lookups, longer than the first watch of a Pi set to automatic takes to find one (LOOKUP_WAIT_SECONDS).
-MANUAL_QUIET_SECONDS = 60
+# How long after its start a Pi set to manual has to have logged no lookup: three times the 10 s after which a Pi set to
+# automatic logs its first (00:00:09.76 on next5, 2026-12-10).
+MANUAL_QUIET_SECONDS = 30
+# The line every lookup logs (ReleaseUpdate::FetchList() in interface/admin-update/release_update.cpp).
+LOOKUP_LOG_MARK = "admin: Release lookup:"
+# The admin's time between two watches (kWatchEverySeconds in interface/admin-update/release_update.hpp).
+WATCH_EVERY_SECONDS = 300
+# The longest wait for a Pi set to automatic to name a release on its own: the first watch runs before the clock is
+# set and finds nothing, so the second, one watch later, has LOOKUP_WAIT_SECONDS for its answer.
+AUTOMATIC_WAIT_SECONDS = WATCH_EVERY_SECONDS + 60
+# The lease pilock.py run gives the check, renewed as the check goes on, as a run takes longer than one lease.
+PILOCK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pilock.py")
+LEASE_MINUTES = "15"
+# How often a wait that asks repeats Check Now: the admin's 20 s between two lookups (kLookupSoonestSeconds in
+# interface/admin-update/release_update.hpp), so a lookup that ran before the clock was set is followed by one after.
+LOOK_AGAIN_SECONDS = 20
 # The notes of every release newer than the installed one, with the runs of releases that share them.
 NOTES_SINCE_ROUTE = "/api/update/notes?since=1"
 # The members of UPDATE_ROUTE's answer (interface/admin-update/update_routes.cpp).
@@ -95,15 +112,33 @@ def choose(host, automatic):
     require_chosen(json.loads(testloop.request(host, UPDATES_ROUTE, body, "POST")), automatic)
 
 
+def lookups_in(log):
+    """The lines of LOG that tell a lookup."""
+    return [line for line in log.splitlines() if LOOKUP_LOG_MARK in line]
+
+
 def require_quiet(host):
-    """Raises UpdateCheckError where HOST names a published release within MANUAL_QUIET_SECONDS, as a Pi set to
-    manual looks only when asked."""
-    deadline = time.monotonic() + MANUAL_QUIET_SECONDS
-    while time.monotonic() < deadline:
-        answer = update(host)
-        if answer is not None and answer.get(PUBLISHED_MEMBER) is not None:
-            raise UpdateCheckError("%s, set to manual, looked on its own: %s" % (host, answer))
-        time.sleep(testloop.STATUS_POLL_SECONDS)
+    """Raises UpdateCheckError where HOST, set to manual, looked on its own: a lookup in its log since its start
+    MANUAL_QUIET_SECONDS after it, or a published release named."""
+    time.sleep(MANUAL_QUIET_SECONDS)
+    looked = lookups_in(testloop.log_since_start(host))
+    answer = update(host) or {}
+    if looked or answer.get(PUBLISHED_MEMBER) is not None:
+        raise UpdateCheckError("%s, set to manual, looked on its own: %s %s" % (host, looked, answer))
+
+
+def extend_lease(host, who):
+    """Gives WHO's lease of HOST LEASE_MINUTES more from now, with the token pilock.py run passed in PILOCK_TOKEN."""
+    token = os.environ.get("PILOCK_TOKEN", "")
+    renewed = subprocess.run([sys.executable, PILOCK, "extend", host, "--who", who, "--token", token, "--lease", LEASE_MINUTES],
+                             capture_output=True, text=True, check=False)
+    if renewed.returncode != 0:
+        raise UpdateCheckError("the lease of %s could not be extended: %s" % (host, renewed.stderr.strip()))
+
+
+def look(host, automatic):
+    """Asks HOST for a lookup with LOOK_ROUTE, Check Now, and checks its answer."""
+    require_chosen(json.loads(testloop.request(host, LOOK_ROUTE, b"", "POST")), automatic)
 
 
 def update(host):
@@ -136,17 +171,22 @@ def newest_in_notes(answer):
     return runs[0].get(LAST_MEMBER) if runs and isinstance(runs[0], dict) else None
 
 
-def wait_for_published(host, published):
+def wait_for_published(host, published, seconds=LOOKUP_WAIT_SECONDS, asking=None):
     """Asks HOST's GET UPDATE_ROUTE every STATUS_POLL_SECONDS until it names a published release, and returns that
-    answer. Raises UpdateCheckError where none is named within LOOKUP_WAIT_SECONDS, or another than PUBLISHED."""
-    deadline = time.monotonic() + LOOKUP_WAIT_SECONDS
+    answer. With ASKING, the choice HOST keeps, it asks for a lookup with Check Now every LOOK_AGAIN_SECONDS meanwhile;
+    without, HOST has to look on its own. Raises UpdateCheckError where none is named within SECONDS,
+    LOOKUP_WAIT_SECONDS by default."""
+    deadline = time.monotonic() + seconds
+    looked_at = None
     while time.monotonic() < deadline:
+        if asking is not None and (looked_at is None or time.monotonic() - looked_at >= LOOK_AGAIN_SECONDS):
+            look(host, asking)
+            looked_at = time.monotonic()
         answer = update(host)
         if answer is not None and answer.get(PUBLISHED_MEMBER) is not None:
             return answer
         time.sleep(testloop.STATUS_POLL_SECONDS)
-    raise UpdateCheckError("%s named no published release within %d s (%s expected)"
-                           % (host, LOOKUP_WAIT_SECONDS, published))
+    raise UpdateCheckError("%s named no published release within %d s (%s expected)" % (host, seconds, published))
 
 
 def wait_for_install(host):
@@ -168,22 +208,27 @@ def wait_for_install(host):
                            % (host, INSTALL_WAIT_SECONDS, json.dumps(record)))
 
 
-def check(host, kernel, installed, published, automatic):
-    """Runs the check (see the module's docstring) on HOST and prints its times."""
+def check(host, who, kernel, installed, published, automatic):
+    """Runs the check (see the module's docstring) on HOST, under WHO's lease, and prints its times."""
     testloop.deploy(host, kernel)
     testloop.wait_for_screen(host, "workspace", testloop.WORKSPACE_WAIT_SECONDS)
     choose(host, automatic)
+    extend_lease(host, who)
+    restarted = time.monotonic()
     testloop.restart(host)
-    testloop.wait_for_screen(host, "workspace", testloop.WORKSPACE_WAIT_SECONDS)
-    if not automatic:
+    if automatic:
+        asked = restarted
+        require_answer(wait_for_published(host, published, AUTOMATIC_WAIT_SECONDS), installed, published, True)
+    else:
         require_quiet(host)
-        require_chosen(json.loads(testloop.request(host, LOOK_ROUTE, b"", "POST")), automatic)
-    asked = time.monotonic()
-    require_answer(wait_for_published(host, published), installed, published, True)
+        asked = time.monotonic()
+        require_answer(wait_for_published(host, published, asking=automatic), installed, published, True)
     looked = time.monotonic()
     notes = json.loads(testloop.request(host, NOTES_SINCE_ROUTE))
     if newest_in_notes(notes) != published:
         raise UpdateCheckError("%s lists %s, not %s" % (NOTES_SINCE_ROUTE, newest_in_notes(notes), published))
+    testloop.wait_for_screen(host, "workspace", testloop.WORKSPACE_WAIT_SECONDS)
+    extend_lease(host, who)
     testloop.shutdown(host)
     boot_before = testloop.status(host).get("boot")
     started = time.monotonic()
@@ -192,11 +237,11 @@ def check(host, kernel, installed, published, automatic):
     gone = time.monotonic()
     after = testloop.wait_for_new_boot(host, boot_before)
     back = time.monotonic()
-    require_answer(update(host) or {}, published, published, False)
     testloop.wait_for_screen(host, "workspace", testloop.WORKSPACE_WAIT_SECONDS)
     shown = time.monotonic()
+    require_answer(wait_for_published(host, published, asking=automatic), published, published, False)
     choose(host, True)
-    print("%s (%s): lookup %.1f s, install until the restart %.1f s (last record %s), restart until the admin answers "
+    print("%s (%s): lookup %.1f s after the restart, install until the restart %.1f s (last record %s), restart until the admin answers "
           "%.1f s, until the Workspace %.1f s; runs %s, test build %s"
           % (host, "automatic" if automatic else "manual", looked - asked, gone - started, json.dumps(record), back - gone, shown - gone, after.get("commit"),
              after.get("test_build")))
@@ -213,7 +258,7 @@ def main(arguments):
     try:
         testloop.require_lease(host, who)
         testloop.LEASES[host] = who
-        check(host, kernel, installed, published, automatic)
+        check(host, who, kernel, installed, published, automatic)
     except testloop.NoLease as refusal:
         print("update_check: %s" % refusal, file=sys.stderr)
         return refusal.exit_code

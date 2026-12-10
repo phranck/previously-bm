@@ -36,6 +36,14 @@ class AnswerTest(unittest.TestCase):
         self.assertIsNone(update_check.newest_in_notes({"versions": []}))
 
 
+class LookupLogTest(unittest.TestCase):
+    def test_only_lookup_lines_count(self):
+        log = ("00:00:09.76 admin: Release lookup: not ready, status 0, 0 bytes, no list read\n"
+               "00:00:10.00 admin: 10.0.0.193 GET /api/update 200\n")
+        self.assertEqual(update_check.lookups_in(log), [log.splitlines()[0]])
+        self.assertEqual(update_check.lookups_in("00:00:10.00 admin: 10.0.0.193 GET /api/update 200\n"), [])
+
+
 class ChoiceTest(unittest.TestCase):
     def test_the_option_names_the_choice(self):
         self.assertEqual(update_check.take_choice(["host", "--choice", "manual", "kernel"]), (["host", "kernel"], False))

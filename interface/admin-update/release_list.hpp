@@ -72,12 +72,6 @@ struct Release {
   std::optional<ReleaseAsset> kernel{};    ///< This board's kernel; none by default and where it is missing or fails its check.
   std::optional<ReleaseAsset> sums{};      ///< Its `SHA256SUMS`; none by default and where it is missing or fails its check.
   std::optional<ReleaseAsset> signature{}; ///< Its `SHA256SUMS.sig`; none by default and where it is missing or fails its check.
-
-  /**
-   * @brief Whether the release offers this board a kernel to install.
-   * @return `true` where the kernel, `SHA256SUMS` and the signature are all there.
-   */
-  [[nodiscard]] bool Installable() const { return kernel.has_value() && sums.has_value() && signature.has_value(); }
 };
 
 /** @brief How the list is read on this machine. */

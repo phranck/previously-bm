@@ -206,12 +206,13 @@ private:
   void Install();
 
   /**
-   * @brief The install's first step up to the kernel's digest: the newest release, newer than the one that runs, and its signed list of digests.
-   * @param chosen Where the release goes.
-   * @param digest Where the digest the signed list names for this board's kernel goes.
-   * @return Why the install goes no further; an empty reason once both are known.
+   * @brief The install's first step up to the kernel's digest: the newest release, newer than the one that runs, with this board's kernel, its `SHA256SUMS` and its signature, and its signed list of digests.
+   * @param version Where the release's version goes, once it has all three files.
+   * @param kernel Where this board's kernel among its files goes, once it has all three; left empty where it lacks one.
+   * @param digest Where the digest the signed list names for that kernel goes.
+   * @return Why the install goes no further; an empty reason once all three are known.
    */
-  [[nodiscard]] JobFailure ChooseRelease(Release &chosen, crypto::Sha256Digest &digest);
+  [[nodiscard]] JobFailure ChooseRelease(ReleaseVersion &version, ReleaseAsset &kernel, crypto::Sha256Digest &digest);
 
   /**
    * @brief Downloads this board's kernel through the kernel on its way, and puts it in place where it is whole and has the digest.

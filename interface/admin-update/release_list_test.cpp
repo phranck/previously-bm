@@ -91,7 +91,7 @@ void TestGitHubsAnswer() {
     return;
   }
   const Release &release = releases->front();
-  Check(release.Installable() && release.kernel->size == 14120344 && release.sums->size == 170 && release.signature->size == 71, kName,
+  Check(release.kernel && release.sums && release.signature && release.kernel->size == 14120344 && release.sums->size == 170 && release.signature->size == 71, kName,
         "with this board's kernel, SHA256SUMS and the signature, each of the size GitHub states");
   Check(release.kernel->address == "https://github.com/phranck/previously-bm/releases/download/v0.2.0/previously-pi5.img", kName, "the kernel is downloaded from where GitHub says");
   Check(release.notes.starts_with("This is the first release of Previously on bare metal."), kName, "its notes are kept");
@@ -118,7 +118,7 @@ void TestNewestFirst() {
   const std::optional<std::vector<Release>> releases = ReadReleaseList(list, ReleaseReading{.kernel_name = kKernel, .prereleases = true});
   Check(releases && VersionsOf(*releases) == std::vector<std::string>{"0.10.0", "0.10.0-rc", "0.9.1", "0.2.0"}, kName,
         "releases come newest version first, a release before its own prerelease");
-  Check(releases && !releases->front().Installable(), kName, "a release without the files is read, and offers nothing to install");
+  Check(releases && !releases->front().kernel && !releases->front().sums && !releases->front().signature, kName, "a release without the files is read, and offers nothing to install");
 }
 
 /** @brief Checks that a file whose address or size fails its check counts as missing. */
@@ -136,7 +136,7 @@ void TestFilesThatFailTheirCheck() {
   for (const std::string &kernel : kernels) {
     const std::string list = "[" + ReleaseJson(tag, "", kernel + "," + Asset("SHA256SUMS", "170", folder + "SHA256SUMS") + "," + Asset("SHA256SUMS.sig", "71", folder + "SHA256SUMS.sig")) + "]";
     const std::optional<std::vector<Release>> releases = ReadReleaseList(list, ReleaseReading{.kernel_name = kKernel});
-    Check(releases && releases->size() == 1 && !releases->front().kernel && releases->front().sums && !releases->front().Installable(), kName,
+    Check(releases && releases->size() == 1 && !releases->front().kernel && releases->front().sums && releases->front().signature, kName,
           "a kernel from another host, without https, empty or too large counts as missing, and the release offers nothing to install");
   }
   const std::string too_large_sums = "[" + ReleaseJson(tag, "", Asset("SHA256SUMS", "4097", folder + "SHA256SUMS")) + "]";

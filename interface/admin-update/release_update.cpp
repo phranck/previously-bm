@@ -64,7 +64,7 @@ private:
 
 /**
  * @brief The first of a release's files an install needs that it lacks.
- * @param release A release that is not `Release::Installable()`.
+ * @param release A release that lacks its kernel, its `SHA256SUMS` or its `SHA256SUMS.sig`.
  * @param kernel_name This board's kernel.
  * @return The name of the kernel, `SHA256SUMS` or `SHA256SUMS.sig`, in that order.
  */
@@ -200,23 +200,27 @@ bool ReleaseUpdate::FetchSmall(const ReleaseAsset &asset, std::uint64_t bytes_ma
   return true;
 }
 
-JobFailure ReleaseUpdate::ChooseRelease(Release &chosen, crypto::Sha256Digest &digest) {
+JobFailure ReleaseUpdate::ChooseRelease(ReleaseVersion &version, ReleaseAsset &kernel, crypto::Sha256Digest &digest) {
   if (!FetchList()) {
     return JobFailure::Of(kReasonCannotAskAboutReleases);
   }
   if (m_Known.empty() || !NewerThanInstalled(m_Known.front().version)) {
     return FailureNaming(kReasonToolIsCurrent, kFailureKeyVersion, m_Known.empty() ? std::string{InstalledText()} : VersionText(m_Known.front().version));
   }
-  chosen = m_Known.front();
-  if (!chosen.Installable()) {
-    return FailureNaming(kReasonCannotFetch, kFailureKeyName, std::string{MissingFile(chosen, m_Updating.kernel_name)});
+  const Release &newest = m_Known.front();
+  if (!newest.kernel || !newest.sums || !newest.signature) {
+    return FailureNaming(kReasonCannotFetch, kFailureKeyName, std::string{MissingFile(newest, m_Updating.kernel_name)});
   }
+  const ReleaseAsset sums_file = *newest.sums;
+  const ReleaseAsset signature_file = *newest.signature;
+  kernel = *newest.kernel;
+  version = newest.version;
   std::vector<std::uint8_t> sums{};
-  if (!FetchSmall(chosen.sums.value(), kReleaseSumsBytesMax, sums)) {
+  if (!FetchSmall(sums_file, kReleaseSumsBytesMax, sums)) {
     return FailureNaming(kReasonCannotFetch, kFailureKeyName, std::string{kReleaseSumsName});
   }
   std::vector<std::uint8_t> signature{};
-  if (!FetchSmall(chosen.signature.value(), kReleaseSignatureBytesMax, signature)) {
+  if (!FetchSmall(signature_file, kReleaseSignatureBytesMax, signature)) {
     return FailureNaming(kReasonCannotFetch, kFailureKeyName, std::string{kReleaseSignatureName});
   }
   m_Record.doing = kDoingChecking;
@@ -263,14 +267,15 @@ JobFailure ReleaseUpdate::PlaceKernel(const ReleaseAsset &kernel, const crypto::
 }
 
 void ReleaseUpdate::Install() {
-  Release chosen{};
+  ReleaseVersion version{};
+  ReleaseAsset kernel{};
   crypto::Sha256Digest digest{};
-  JobFailure failure = ChooseRelease(chosen, digest);
+  JobFailure failure = ChooseRelease(version, kernel, digest);
   if (failure.reason.empty()) {
-    failure = PlaceKernel(chosen.kernel.value(), digest);
+    failure = PlaceKernel(kernel, digest);
   }
   TextLine line;
-  line << "Release install of " << (chosen.kernel ? VersionText(chosen.version) : std::string{"no release"}) << ": ";
+  line << "Release install of " << (kernel.address.empty() ? std::string{"no release"} : VersionText(version)) << ": ";
   if (!failure.reason.empty()) {
     line << failure.reason;
     if (!failure.value.empty()) {
@@ -283,7 +288,7 @@ void ReleaseUpdate::Install() {
   // The record runs on until the restart, so the page shows the install until the machine goes away.
   m_Record.changed = true;
   m_bRestartDue = true;
-  line << chosen.kernel.value().size << " bytes in place";
+  line << kernel.size << " bytes in place";
   Log(line.View());
 }
 

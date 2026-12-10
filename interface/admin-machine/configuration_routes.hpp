@@ -11,9 +11,11 @@
  * parts given to come after it, such as Software, as the Python admin's
  * `files.tree()` orders them. `POST /api/machine/save`,
  * `/rename` and `/remove` change the saved configurations. `POST /api/machine` writes the machine chosen into
- * `previous.cfg`, so the emulator runs it from its next start; it starts and
- * stops nothing, and its answer carries what the status says of the file
- * afterwards, as the Python admin's does. As a `StatusPart` the set adds to `GET /api/status`
+ * `previous.cfg` and asks the emulator to start the NeXT with it
+ * (`EmulatorSource::StartWithFileSettings()`): NeXTSTEP shuts down through
+ * its power key and the NeXT starts again as that machine, the way the F12
+ * menu's settings start it. Its answer carries what the status says of the
+ * file afterwards, as the Python admin's does. As a `StatusPart` the set adds to `GET /api/status`
  * what `previous.cfg` says the machine is set to, what the file says about
  * itself and whether the machine is set up. Every route needs a session.
  *
@@ -27,6 +29,7 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_MACHINE_CONFIGURATION_ROUTES_HPP_
 #define PRVSLY_INTERFACE_ADMIN_MACHINE_CONFIGURATION_ROUTES_HPP_
 
+#include "interface/admin-emulator/emulator_source.hpp"
 #include "interface/admin-frame/body_leases.hpp"
 #include "interface/admin-frame/connection_table.hpp"
 #include "interface/admin-frame/folder_part.hpp"
@@ -65,10 +68,11 @@ public:
    * @param folders The parts whose folders the tree's root holds before Machines, in order; neither the span nor the parts are copied, so they outlive the routes. None by default, which leaves Machines the root's one folder.
    * @param systems What the status asks whether a system's disk is on the machine (`DiskRoutes`); it outlives the routes. `nullptr` by default, which answers that none is.
    * @param after The parts whose folders the tree's root holds after Machines, in order, such as `SoftwareRoutes`; kept like @p folders. None by default.
+   * @param emulator What starts the NeXT with a machine written into `previous.cfg`; it outlives the routes. `nullptr` by default, which writes the machine and starts nothing.
    */
   explicit ConfigurationRoutes(MachineStore &store, std::span<FolderPart *const> folders = {}, InstalledSystems *systems = nullptr,
-                               std::span<FolderPart *const> after = {})
-      : m_pStore(&store), m_Folders(folders), m_pSystems(systems), m_After(after) {}
+                               std::span<FolderPart *const> after = {}, EmulatorSource *emulator = nullptr)
+      : m_pStore(&store), m_Folders(folders), m_pSystems(systems), m_After(after), m_pEmulator(emulator) {}
 
   /**
    * @brief Which routes the set has.
@@ -146,6 +150,12 @@ private:
 
   /**
    * @brief Answers `POST /api/machine`.
+   *
+   * A machine that changed `previous.cfg` starts the NeXT
+   * (`EmulatorSource::StartWithFileSettings()`) and is answered
+   * `kReasonMachineRunning`; one the file held already starts nothing and is
+   * answered `kReasonMachineWasAlreadySet`.
+   *
    * @param body The request's body, an object.
    * @param answer Where the answer goes.
    */
@@ -155,6 +165,7 @@ private:
   std::span<FolderPart *const> m_Folders;    ///< The parts whose folders come before Machines; none by default.
   InstalledSystems *m_pSystems;              ///< Whether a system's disk is on the machine; `nullptr` by default, which answers that none is.
   std::span<FolderPart *const> m_After;      ///< The parts whose folders come after Machines; none by default.
+  EmulatorSource *m_pEmulator;               ///< What starts the NeXT with a machine written; `nullptr` by default, which starts nothing.
   BodyLeases<JsonBody, kTreesKept> m_Trees{};  ///< The bodies the trees are written into; none lent at the start.
 };
 

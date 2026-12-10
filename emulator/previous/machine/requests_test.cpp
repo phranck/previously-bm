@@ -94,6 +94,9 @@ CNF_PARAMS s_HeldParams{};
 /// Whether settings are held for the next start (`s_HeldParams`); `false`,
 /// `ConfigureParams` alone, at the start.
 bool s_Held = false;
+/// How often the settings in `previous.cfg` were held for the next start
+/// (`HoldFileSettings()`); `0` at the start.
+unsigned s_FileHolds = 0;
 /// The line the requests logged last (`prvsly_log()`); empty at the start. Only the thread that takes the requests up
 /// logs, so `TestRequestsAcrossThreads()` writes it from its emulator's thread alone.
 std::string s_LastLog;
@@ -417,6 +420,32 @@ void TestDimensionGoesThroughTheSettingsPath() {
                       kName, "without a running NeXT the board is switched off and the Pi restarts with it");
 }
 
+/**
+ * @brief The machine the admin wrote into `previous.cfg` starts the way the
+ *        F12 menu's settings do: held for the next start, then a running
+ *        NeXT is asked to switch itself off and starts again with them, and
+ *        without one the Pi restarts.
+ */
+void TestFileSettingsStartAsTheMenusDo() {
+  s_Running = true;
+  s_Panel = false;
+  const unsigned power_keys = s_PowerKeys;
+  const unsigned reboots = s_Reboots;
+  prvsly_next_request_file_settings();
+  prvsly::test::Check(prvsly_next_pending_requests() != 0 && prvsly::machine::FileSettingsRequested() && s_FileHolds == 0, kName,
+                      "a start with the file's settings waits for the emulator, pending");
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_FileHolds == 1 && s_PowerKeys == power_keys + 1 && s_Reboots == reboots && prvsly_next_pending_requests() == 0 &&
+                          !prvsly::machine::FileSettingsRequested(),
+                      kName, "a running NeXT holds the file's settings and is asked to switch itself off");
+  s_Running = false;
+  prvsly::test::Check(prvsly::machine::FinishShutdown() && s_Reboots == reboots, kName, "it starts again with them once it is off, and the Pi stays on");
+  prvsly_next_request_file_settings();
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_FileHolds == 2 && s_Reboots == reboots + 1, kName,
+                      "without a running NeXT the file's settings are held and the Pi restarts with them");
+}
+
 void TestPowerWaitsForTheFilesToSynchronize() {
   s_Running = false;
   const unsigned power_offs = s_PowerOffs;
@@ -665,6 +694,7 @@ bool NextRuns() { return s_Running; }
 NextRun LatestRun() { return {.progress = {.running = s_Running}}; }
 bool PowerPanelShown() { return s_Panel; }
 bool TakeHeldSettings() { return false; }
+void HoldFileSettings() { ++s_FileHolds; }
 NextSettings ReadNextSettings() { return s_Settings; }
 void CloseWithSettings(const NextSettings &chosen, const NextSettings &shown, AfterSettings after) {
   ++s_Closes;
@@ -736,6 +766,7 @@ int main() {
   TestKioskAnswersOnlyThePanelPresentAtTheTick();
   TestKioskPowerKeyWaitsForTheTick();
   TestDimensionGoesThroughTheSettingsPath();
+  TestFileSettingsStartAsTheMenusDo();
   TestPowerWaitsForTheFilesToSynchronize();
   TestEveryPiPowerResetsTheStartsFirst();
   TestPowerUnderWayIsAnnounced();

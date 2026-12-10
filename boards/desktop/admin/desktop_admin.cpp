@@ -20,7 +20,7 @@ DesktopAdmin::DesktopAdmin(std::string config_path, admin::LogSink &log, admin::
       m_FolderParts{&m_Disks},
       m_Software(m_SoftwareStore, m_DiscStore, &m_Disks, {.log = &log}),
       m_AfterParts{&m_Software},
-      m_Configuration(m_MachineStore, m_FolderParts, &m_Disks, m_AfterParts),
+      m_Configuration(m_MachineStore, m_FolderParts, &m_Disks, m_AfterParts, &m_Emulator),
       m_StatusParts{&m_EmulatorRoutes, &m_Configuration, &m_Capabilities},
       m_Machine(m_Platform, m_StatusParts),
       m_EmulatorRoutes(m_Emulator, m_Pictures, m_Machine, nullptr),

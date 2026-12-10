@@ -67,6 +67,8 @@ public:
   /** @return As the inner one. */
   bool SwitchOn() override { return m_pInner->SwitchOn(); }
   /** @return As the inner one. */
+  bool StartWithFileSettings() override { return m_pInner->StartWithFileSettings(); }
+  /** @return As the inner one. */
   [[nodiscard]] std::optional<prvsly::png::RgbImage> Screen() override { return m_pInner->Screen(); }
   /** @brief As the inner one, where somebody may switch the NeXT on meanwhile, or NeXTSTEP reach its Workspace. @param seconds How long. */
   void Wait(double seconds) override {

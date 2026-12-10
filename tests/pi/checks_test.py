@@ -6297,8 +6297,8 @@ class ListedFilesCheckTest(unittest.TestCase):
 
 
 class MachineRomsCheckTest(unittest.TestCase):
-    """The machine-roms check changes the machine through the admin, finds the ROM keys gone, and puts the Pi's own
-    previous.cfg back."""
+    """The machine-roms check changes the machine through the admin, finds the ROM keys gone and the NeXT started again
+    as the new machine, puts the Pi's own previous.cfg back and starts the Pi with it."""
 
     # A previous.cfg with the ROM keys Previous writes, a key that only begins like one in another section, and a
     # Dimension key that is no ROM.
@@ -6310,14 +6310,25 @@ class MachineRomsCheckTest(unittest.TestCase):
                  b"[Dimension]\r\nbEnabled0 = TRUE\r\n")
 
     def setUp(self):
-        """Stands in for the admin: self.file is previous.cfg on the card, self.changed what a machine change makes of
-        it, self.reason what the change answers, and self.failing whether it gets no answer. Every machine change
-        is recorded in self.changes."""
+        """Stands in for the admin and the NeXT: self.file is previous.cfg on the card, self.changed what a machine
+        change makes of it, self.reason what the change answers, self.failing whether it gets no answer, and
+        self.shown whether the NeXT shows its Workspace before the check. Every machine change is recorded in
+        self.changes, and every wait, shutdown and restart, with the file on the card at the time, in self.steps."""
         self.file = self.ORIGINAL
         self.changed = self.FORGOTTEN
-        self.reason = checks.REASON_MACHINE_SET
+        self.reason = checks.REASON_MACHINE_RUNNING
         self.failing = False
+        self.shown = True
         self.changes = []
+        self.steps = []
+
+        def stream(host, who, holds, seconds, failure):
+            self.steps.append(("left", self.file))
+            return {}
+
+        def step(name):
+            """A stand-in that records the step NAME with the file on the card at the time."""
+            return lambda *arguments: self.steps.append((name, self.file))
 
         def request(host, path, data=None, method="GET", **options):
             self.changes.append((path, json.loads(data)))
@@ -6331,6 +6342,9 @@ class MachineRomsCheckTest(unittest.TestCase):
 
         for module, name, value in (
                 (testloop, "request", request), (testloop, "status", lambda host: {}),
+                (testloop, "system_state", lambda host: {}), (checks, "workspace_shown", lambda state: self.shown),
+                (checks, "wait_on_state_stream", stream), (checks, "wait_for_workspace", step("workspace")),
+                (checks, "power_off", step("power-off")), (testloop, "restart", step("restart")),
                 (checks, "listed_download", lambda host, name: None if self.file is None else (self.file, "previous.cfg")),
                 (checks, "upload", upload)):
             patched = unittest.mock.patch.object(module, name, value)
@@ -6340,7 +6354,7 @@ class MachineRomsCheckTest(unittest.TestCase):
     def failure(self):
         """The message of the check's CheckFailed."""
         with self.assertRaises(checks.CheckFailed) as raised:
-            checks.check_machine_roms(PI)
+            checks.check_machine_roms(PI, SESSION)
         return str(raised.exception)
 
     def test_the_rom_keys_are_those_of_their_sections(self):
@@ -6348,27 +6362,45 @@ class MachineRomsCheckTest(unittest.TestCase):
                                                           "[Dimension] szRomFileName0"])
         self.assertEqual(checks.rom_keys(self.FORGOTTEN), [])
 
-    def test_a_change_that_takes_the_rom_keys_out_holds_and_the_file_goes_back(self):
-        self.assertEqual(checks.check_machine_roms(PI), "3 ROM keys before the change to nextcube, none after it, "
-                                                        "and previous.cfg put back byte for byte")
+    def test_a_change_that_takes_the_rom_keys_out_starts_the_next_and_the_original_starts_again(self):
+        with unittest.mock.patch.object(checks.time, "monotonic", side_effect=[100.0, 160.0]):
+            self.assertEqual(checks.check_machine_roms(PI, SESSION),
+                             "3 ROM keys before the change to nextcube, none after it, its Workspace 60 s after the "
+                             "change, and previous.cfg put back byte for byte and started again")
         self.assertEqual(self.changes, [(checks.MACHINE_ROUTE, {"machine": checks.MACHINE_CHANGE_TARGET})])
+        self.assertEqual(self.steps, [("left", self.FORGOTTEN), ("workspace", self.FORGOTTEN),
+                                      ("power-off", self.ORIGINAL), ("restart", self.ORIGINAL),
+                                      ("workspace", self.ORIGINAL)])
         self.assertEqual(self.file, self.ORIGINAL)
 
-    def test_a_change_that_keeps_a_rom_key_fails_and_the_file_goes_back(self):
+    def test_a_change_that_keeps_a_rom_key_fails_and_the_original_starts_again(self):
         self.changed = self.FORGOTTEN + b"szRomFileName1 = /ND_step1_v43.BIN\r\n"
         self.assertEqual(self.failure(), "previous.cfg still holds [Dimension] szRomFileName1 after the machine change")
         self.assertEqual(self.file, self.ORIGINAL)
+        self.assertEqual(self.steps[-2:], [("restart", self.ORIGINAL), ("workspace", self.ORIGINAL)])
 
     def test_another_answer_fails(self):
         self.reason = "machine.was-already-set"
-        self.assertIn("answered machine.was-already-set, not machine.set-for-next-start", self.failure())
+        self.assertIn("answered machine.was-already-set, not machine.running", self.failure())
 
     def test_the_file_goes_back_where_the_change_gets_no_answer(self):
         self.failing = True
         self.changed = None
         with self.assertRaises(testloop.NoAnswer):
-            checks.check_machine_roms(PI)
+            checks.check_machine_roms(PI, SESSION)
         self.assertEqual(self.file, self.ORIGINAL)
+        self.assertEqual(self.steps, [])
+
+    def test_the_file_goes_back_where_the_next_does_not_start_again(self):
+        with unittest.mock.patch.object(checks, "wait_for_workspace", side_effect=checks.CheckFailed("no Workspace")), \
+                self.assertRaises(checks.CheckFailed):
+            checks.check_machine_roms(PI, SESSION)
+        self.assertEqual(self.file, self.ORIGINAL)
+
+    def test_a_next_away_from_its_workspace_changes_nothing(self):
+        self.shown = False
+        self.assertEqual(self.failure(), "the Workspace is not on the screen")
+        self.assertEqual(self.changes, [])
 
     def test_a_file_without_rom_keys_changes_nothing(self):
         self.file = self.FORGOTTEN
@@ -6607,7 +6639,8 @@ class CommandTest(unittest.TestCase):
     def test_the_machine_roms_check_runs_only_where_it_is_named_and_after_the_listed_files_check(self):
         self.assertNotIn("machine-roms", checks.chosen_checks([]))
         self.assertEqual(checks.chosen_checks(["machine-roms", "listed-files"]), ["listed-files", "machine-roms"])
-        self.assertIs(checks.CHECKS["machine-roms"], checks.check_machine_roms)
+        self.assertIs(checks.SESSION_CHECKS["machine-roms"], checks.check_machine_roms)
+        self.assertNotIn("machine-roms", checks.CHECKS)
 
     def test_the_admin_password_check_runs_only_where_it_is_named_and_needs_no_quiet_nextstep(self):
         self.assertNotIn("admin-password", checks.chosen_checks([]))

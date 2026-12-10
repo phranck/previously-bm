@@ -63,6 +63,12 @@ public:
   bool SwitchOn() override;
 
   /**
+   * @brief Asks for the NeXT to start with the settings in `previous.cfg` (`prvsly_next_request_file_settings()`), which a wait takes up too, so it reaches a Previous that stopped for good.
+   * @return `true`, once asked.
+   */
+  bool StartWithFileSettings() override;
+
+  /**
    * @brief A picture of the display, taken at its next frame.
    * @return The capture's pixels (`ScreenCapture::Take()`), valid until the next picture taken; none if no frame came within `kCaptureWaitMs`.
    */

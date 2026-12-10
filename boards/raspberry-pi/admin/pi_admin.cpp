@@ -60,7 +60,7 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
       m_Software(m_SoftwareStore, m_DiscStore, &m_Disks,
                  {.lookup_transport = &m_LookupTransport, .download_transport = &m_DownloadTransport, .lookup_runner = m_pLookups, .download_runner = m_pDownloads, .log = &m_Log}),
       m_AfterParts{&m_Software},
-      m_Configuration(m_MachineStore, m_FolderParts, &m_Disks, m_AfterParts),
+      m_Configuration(m_MachineStore, m_FolderParts, &m_Disks, m_AfterParts, &m_Emulator),
       m_StatusParts{&m_EmulatorRoutes, &m_Configuration, &m_Capabilities},
       m_Machine(m_Platform, m_StatusParts),
       m_pJobs(new (std::nothrow) JobTask(kJobTaskName)),  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on

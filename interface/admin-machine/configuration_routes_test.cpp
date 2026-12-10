@@ -13,6 +13,7 @@
  */
 
 #include "core/testing/check.hpp"
+#include "interface/admin-emulator/fixed_emulator.hpp"
 #include "interface/admin-frame/connection.hpp"
 #include "interface/admin-frame/fixed_systems.hpp"
 #include "interface/admin-frame/reasons.hpp"
@@ -113,8 +114,9 @@ struct Served {
 
 /** @brief The routes and their store. */
 struct Rig {
-  MemoryMachineStore store;             ///< Where both files are.
-  ConfigurationRoutes routes{store};    ///< The routes.
+  MemoryMachineStore store;                                  ///< Where both files are.
+  prvsly::admin::FixedEmulator emulator;                     ///< What a machine written starts.
+  ConfigurationRoutes routes{store, {}, nullptr, {}, &emulator};  ///< The routes.
 };
 
 /**
@@ -373,8 +375,9 @@ void TestChoosingAMachine() {
   Served chosen;
   Post(rig, "/api/machine", R"({"machine":"nextcube-turbo"})", chosen);
   Check(chosen.answer.Status() == 200 &&
-            chosen.json.starts_with(R"({"ok":true,"reason":"machine.set-for-next-start","machine":"NeXTcube Turbo","lines":)" + std::to_string(expected.changed) + ",\"configuration\":{"),
-        kName, "a machine of the catalogue is set for the next start, by its name and the lines that changed");
+            chosen.json.starts_with(R"({"ok":true,"reason":"machine.running","machine":"NeXTcube Turbo","lines":)" + std::to_string(expected.changed) + ",\"configuration\":{"),
+        kName, "a machine of the catalogue is running, by its name and the lines that changed");
+  Check(rig.emulator.TimesAsked(prvsly::admin::kAskedFileSettings) == 1, kName, "the NeXT is asked to start with the file the machine was written into");
   Check(rig.store.Text(StoredFile::kEmulatorConfig) == expected.text && expected.changed > 0, kName, "previous.cfg holds what ApplySettled wrote");
   const prvsly::Settings written = prvsly::admin::WrittenFor(prvsly::admin::Settle(prvsly::admin::FindMachine("nextcube-turbo")->machine));
   bool every = true;
@@ -389,12 +392,12 @@ void TestChoosingAMachine() {
   Post(rig, "/api/machine", R"({"machine":"nextcube-turbo"})", again);
   Check(again.answer.Status() == 200 && again.json.starts_with(R"({"ok":true,"reason":"machine.was-already-set","machine":"NeXTcube Turbo","configuration":)"), kName,
         "the machine the file holds already is said to be set");
-  Check(rig.store.Replaces() == 1, kName, "and the file is not written again");
+  Check(rig.store.Replaces() == 1 && rig.emulator.TimesAsked(prvsly::admin::kAskedFileSettings) == 1, kName, "and the file is not written again, nor the NeXT started");
 
   rig.store.Put(StoredFile::kSavedMachines, kPythonSavedFile);
   Served saved;
   Post(rig, "/api/machine", R"({"machine":"My Cube"})", saved);
-  Check(saved.answer.Status() == 200 && saved.json.starts_with(R"({"ok":true,"reason":"machine.set-for-next-start","machine":"My Cube","lines":)") &&
+  Check(saved.answer.Status() == 200 && saved.json.starts_with(R"({"ok":true,"reason":"machine.running","machine":"My Cube","lines":)") &&
             saved.Has(R"("catalogue":"My Cube"})"),
         kName, "a saved configuration is set by its name, and the status names it");
 }
@@ -436,6 +439,7 @@ void TestChoosingAMachineThatCannotBe() {
   Check(unwritten.answer.Status() == 409 && unwritten.json.starts_with(R"({"ok":false,"reason":"file.not-readable","detail":"cannot write",)") &&
             rig.store.Text(StoredFile::kEmulatorConfig) == "[System]\n",
         kName, "a previous.cfg that cannot be written is said so, and holds what it held");
+  Check(rig.emulator.AskedFor().empty(), kName, "and no machine that was not written starts the NeXT");
   rig.store.MakeUnreadable(StoredFile::kSavedMachines);
   Served unread;
   Post(rig, "/api/machine", R"({"machine":"Mine"})", unread);

@@ -274,7 +274,7 @@ constexpr std::array kTests{
     Control{.kind = Kind::Switch, .label = "Sound Out Test", .setting = Setting::SoundOutTest, .effect = Effect::RestartsNext},
     Control{.kind = Kind::Switch, .label = "Loop Until a Key", .setting = Setting::LoopUntilKey, .effect = Effect::RestartsNext},
     Control{.kind = Kind::Switch, .label = "SCSI Tests", .setting = Setting::ScsiTests, .effect = Effect::RestartsNext},
-    Control{.kind = Kind::Switch, .label = "Verbose", .setting = Setting::Verbose, .effect = Effect::RestartsNext},
+    Control{.kind = Kind::Switch, .label = "Show ROM Monitor", .setting = Setting::Verbose, .effect = Effect::RestartsNext},
 };
 /// How long the boot screen's photo stands, as the slider's figure says it:
 /// `PRVSLY_BOOT_SCREEN_SECONDS_MIN` to `PRVSLY_BOOT_SCREEN_SECONDS_MAX`

@@ -3693,7 +3693,7 @@
       16
      ],
      "key": "Verbose",
-     "text": "Verbose"
+     "text": "Show ROM Monitor"
     },
     {
      "kind": "group",

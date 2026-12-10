@@ -2622,7 +2622,7 @@ class MenuKeysTest(unittest.TestCase):
 
     def test_a_switch_is_turned_twice_and_what_the_save_also_wrote_is_named(self):
         files = self.stand_in(switch_turn)
-        self.assertEqual(checks.check_value(PI, SWAP), "Machine: [Keyboard] bSwapCmdAlt FALSE to TRUE and back, "
+        self.assertEqual(checks.check_value(PI, SWAP), "Keyboard & Mouse: [Keyboard] bSwapCmdAlt FALSE to TRUE and back, "
                                                        "the save also wrote [Dimension] bI860Thread")
         self.assertEqual(files.turns, [None, None])
 
@@ -2651,7 +2651,7 @@ class MenuKeysTest(unittest.TestCase):
             switch_turn(files, value, arrow, number)
             files.parts.append(CONFIG_TEXT[:len(CONFIG_TEXT) // 2])
         self.stand_in(turn)
-        self.assertEqual(checks.check_value(PI, SWAP), "Machine: [Keyboard] bSwapCmdAlt FALSE to TRUE and back, "
+        self.assertEqual(checks.check_value(PI, SWAP), "Keyboard & Mouse: [Keyboard] bSwapCmdAlt FALSE to TRUE and back, "
                                                        "the save also wrote [Dimension] bI860Thread")
 
     def test_the_file_is_first_read_once_the_save_is_done(self):
@@ -2703,16 +2703,9 @@ class MenuKeysTest(unittest.TestCase):
             self.assertEqual(checks.check_menu_value(PI, floppy, {checks.FLOPPY_CONNECTED: "FALSE"}), "picture")
             self.assertEqual(checks.check_menu_value(PI, floppy, {}), "picture")
             self.assertEqual(checks.check_menu_value(PI, floppy, {checks.FLOPPY_CONNECTED: checks.CONFIG_TRUE}), "file")
-            self.assertEqual(checks.check_menu_value(PI, SWAP, {checks.VARIABLE_SPEED: checks.CONFIG_TRUE}), "file")
+            self.assertEqual(checks.check_menu_value(PI, SWAP, {}), "file")
         by_picture.assert_called_with(PI, floppy)
         by_file.assert_called_with(PI, SWAP)
-
-    def test_the_machine_panel_s_keys_pass_the_cpu_clock_only_at_a_fixed_speed(self):
-        fixed = checks.with_cpu_clock(SWAP, {checks.VARIABLE_SPEED: "FALSE"})
-        self.assertEqual(fixed.keys, (checks.SHIFT_TAB,) + SWAP.keys)
-        self.assertEqual(checks.with_cpu_clock(SWAP, {}).keys, fixed.keys)
-        self.assertEqual(checks.with_cpu_clock(SWAP, {checks.VARIABLE_SPEED: checks.CONFIG_TRUE}), SWAP)
-        self.assertEqual(checks.with_cpu_clock(VOLUME, {checks.VARIABLE_SPEED: "FALSE"}), VOLUME)
 
     def switch_in_picture(self, shots):
         """checks.check_switch_shows() on the floppy's MenuValue, with SHOTS as the screenshots in turn and the menu's

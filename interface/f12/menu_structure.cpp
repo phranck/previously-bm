@@ -13,6 +13,7 @@
 #include "interface/f12/menu_structure.hpp"
 
 #include "core/cooling/fan_policy.hpp"
+#include "core/input/keyboard_layout_table.hpp"
 #include "core/memory/span_at.hpp"
 #include "core/network/named_zone.hpp"
 #include "core/network/time_zone_table.hpp"
@@ -171,10 +172,6 @@ constexpr std::array kMemoryTicks = Words(next::kMemorySizes, &next::MemorySize:
 constexpr std::array<std::string_view, 4> kDimensionMemory{"4 MB", "16 MB", "32 MB", "64 MB"};
 /// The NeXTdimension memory slider's tick marks, in megabytes.
 constexpr std::array<std::string_view, 4> kDimensionMemoryTicks{"4", "16", "32", "64"};
-/// The mouse speeds, slowest to fastest.
-constexpr std::array kMouseSpeeds = Words(next::kMouseSpeeds, &next::MouseSpeed::name);
-/// Five unmarked ticks, for the mouse speed's slider.
-constexpr std::array<std::string_view, 5> kUnmarked{"", "", "", "", ""};
 
 /// The boards as a shelf of things, and beside it the models the chosen one
 /// comes in as radio buttons, those it doesn't come in disabled
@@ -221,19 +218,6 @@ constexpr std::array kRomAndMemory{
             .ticks = kMemoryTicks,
             .unit = "MB"},
 };
-/// The keys and the mouse.
-constexpr std::array kKeyboardAndMouse{
-    Control{.kind = Kind::Switch,
-            .label = "Swap Command and Alternate",
-            .setting = Setting::SwapCommandAlternate,
-            .effect = Effect::AtOnce},
-    Control{.kind = Kind::Slider,
-            .setting = Setting::MouseSpeed,
-            .effect = Effect::AtOnce,
-            .options = kMouseSpeeds,
-            .ticks = kUnmarked,
-            .unit = "Mouse"},
-};
 /// The CPU clocks, as the slider's figure says them.
 constexpr std::array kCpuClocks = Words(next::kCpuClocks, &next::CpuClock::name);
 /// Their tick marks.
@@ -266,7 +250,6 @@ constexpr std::array kMachineGroups{
     Group{.legend = "Machine", .controls = kMachineChoice},
     Group{.legend = "NeXTdimension", .controls = kDimension},
     Group{.legend = "ROM and Memory", .controls = kRomAndMemory},
-    Group{.legend = "Keyboard and Mouse", .controls = kKeyboardAndMouse},
     Group{.legend = "Running", .controls = kRunning},
 };
 
@@ -317,7 +300,7 @@ constexpr std::array kBootScreen{
             .enabled = Enabled::BootScreenOn},
 };
 /// The Startup panel's groups: what the NeXT starts from and its tests side
-/// by side, the boot screen under them.
+/// by side, and the boot screen under them.
 constexpr std::array kStartupGroups{
     Group{.legend = "Start From", .controls = kStartFrom},
     Group{.legend = "Tests at Power-On", .controls = kTests},
@@ -396,6 +379,45 @@ constexpr std::array kSoundGroups{
 constexpr std::array kSoundButtons{
     Control{.kind = Kind::Button, .label = "Play NeXT Tone", .effect = Effect::Action, .action = Action::PlayNextTone},
     Control{.kind = Kind::Button, .label = "Play Test Tone", .effect = Effect::Action, .action = Action::PlayTestTone},
+};
+
+// --- Keyboard & Mouse -------------------------------------------------------
+
+/// The keyboard layouts the pop-up list offers, each by the name the menu
+/// shows, in `input::kLayoutNames`'s order.
+constexpr std::array kKeyboardLayouts = Words(input::kLayoutNames, &input::LayoutName::shown);
+/// The mouse speeds, slowest to fastest.
+constexpr std::array kMouseSpeeds = Words(next::kMouseSpeeds, &next::MouseSpeed::name);
+/// Five unmarked ticks, for the mouse speed's slider.
+constexpr std::array<std::string_view, 5> kUnmarked{"", "", "", "", ""};
+
+/// The keyboard: the layout every text entry of the menu types with
+/// (`PRVSLY_SETTING_KEYBOARD`), and the NeXT's Command and Alternate swapped
+/// or not; both take effect at once.
+constexpr std::array kKeyboard{
+    Control{.kind = Kind::PopUp,
+            .label = "Layout",
+            .setting = Setting::Keyboard,
+            .effect = Effect::AtOnce,
+            .options = kKeyboardLayouts},
+    Control{.kind = Kind::Switch,
+            .label = "Swap Command and Alternate",
+            .setting = Setting::SwapCommandAlternate,
+            .effect = Effect::AtOnce},
+};
+/// The mouse's speed, which takes effect at once.
+constexpr std::array kMouse{
+    Control{.kind = Kind::Slider,
+            .setting = Setting::MouseSpeed,
+            .effect = Effect::AtOnce,
+            .options = kMouseSpeeds,
+            .ticks = kUnmarked,
+            .unit = "Mouse"},
+};
+/// The Keyboard & Mouse panel's groups, side by side as the mockup has them.
+constexpr std::array kKeyboardMouseGroups{
+    Group{.legend = "Keyboard", .controls = kKeyboard},
+    Group{.legend = "Mouse", .controls = kMouse},
 };
 
 // --- Network ----------------------------------------------------------------
@@ -558,6 +580,7 @@ constexpr std::array kPanels{
     Panel{.id = PanelId::Startup, .title = "Startup", .groups = kStartupGroups},
     Panel{.id = PanelId::Display, .title = "Display", .groups = kDisplayGroups},
     Panel{.id = PanelId::Sound, .title = "Sound", .groups = kSoundGroups, .buttons = kSoundButtons},
+    Panel{.id = PanelId::KeyboardMouse, .title = "Keyboard & Mouse", .groups = kKeyboardMouseGroups},
     Panel{.id = PanelId::Network, .title = "Network", .groups = kNetworkGroups},
     Panel{.id = PanelId::Administration, .title = "Administration", .groups = kAdministrationGroups},
     Panel{.id = PanelId::Cooling, .title = "Cooling", .groups = kCoolingGroups},
@@ -572,6 +595,7 @@ constexpr std::array kEntries{
     Entry{.label = "Startup...", .opens = PanelId::Startup},
     Entry{.label = "Display...", .opens = PanelId::Display},
     Entry{.label = "Sound...", .opens = PanelId::Sound},
+    Entry{.label = "Keyboard & Mouse...", .opens = PanelId::KeyboardMouse},
     Entry{.label = "Network...", .opens = PanelId::Network},
     Entry{.label = "Administration...", .opens = PanelId::Administration},
     Entry{.label = "Cooling...", .opens = PanelId::Cooling, .shown = Shown::FanConnector},

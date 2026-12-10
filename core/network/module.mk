@@ -12,5 +12,5 @@ core/network/qualified_name_test.sources := core/network/qualified_name_test.cpp
 core/network/time_zone_test.sources := core/network/time_zone_test.cpp core/network/time_zone.cpp core/text/text_line.cpp
 core/network/wifi_config_test.sources := core/network/wifi_config_test.cpp core/network/wifi_config.cpp core/text/span_writer.cpp
 core/network/wifi_scan_test.sources := core/network/wifi_scan_test.cpp core/network/wifi_scan.cpp
-core/network/imager_network_test.sources := core/network/imager_network_test.cpp core/network/imager_network.cpp core/network/wifi_config.cpp core/text/utf8.cpp core/text/span_writer.cpp
-core/network/first_start_network_test.sources := core/network/first_start_network_test.cpp core/network/first_start_network.cpp core/network/imager_network.cpp core/network/wifi_config.cpp core/text/utf8.cpp core/text/span_writer.cpp
+core/network/imager_network_test.sources := core/network/imager_network_test.cpp core/network/imager_network.cpp core/network/wifi_config.cpp core/text/utf8.cpp core/text/span_writer.cpp core/text/yaml_line.cpp
+core/network/first_start_network_test.sources := core/network/first_start_network_test.cpp core/network/first_start_network.cpp core/network/imager_network.cpp core/network/wifi_config.cpp core/text/utf8.cpp core/text/span_writer.cpp core/text/yaml_line.cpp

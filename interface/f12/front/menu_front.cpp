@@ -13,7 +13,8 @@
 
 #include "core/cooling/fan_policy.hpp"
 #include "core/cooling/fan_settings.hpp"
-#include "core/input/us_layout.hpp"
+#include "core/input/keyboard_layout.hpp"
+#include "core/input/keyboard_layout_table.hpp"
 #include "core/input/usages.h"
 #include "core/memory/span_at.hpp"
 #include "core/network/time_zone_table.hpp"
@@ -69,11 +70,6 @@ namespace prvsly::f12 {
 
 namespace {
 
-/// Either Shift, which types a key's upper half.
-constexpr unsigned kShift = PRVSLY_MODIFIER_LEFT_SHIFT | PRVSLY_MODIFIER_RIGHT_SHIFT;
-/// Either Control, with which a key types nothing, so a Control chord never
-/// lands in an entry as a letter.
-constexpr unsigned kControl = PRVSLY_MODIFIER_LEFT_CONTROL | PRVSLY_MODIFIER_RIGHT_CONTROL;
 /// The network's state as text, with its NUL: `64` bytes, more than any of
 /// the states `prvsly_network_status()` writes (`host/networking.h`), which
 /// it cuts to fit.
@@ -167,6 +163,10 @@ struct Menu {
   /// and the pointer stood as the button was pressed; none at the start and
   /// once the button is let go (`EndPanelDrag()`).
   std::optional<PanelDrag> panel_drag{};
+  /// The keyboard layout every text entry types with, the Keyboard & Mouse
+  /// panel's Layout as the menu opened or as it was chosen since, and the dead key
+  /// that waits for the next key; U.S. with none waiting at the start.
+  input::KeyboardTyping typing{};
 };
 
 /// The menu.
@@ -616,6 +616,17 @@ void ApplyChange(Setting changed) {
       SetSetting(PRVSLY_SETTING_BOOT_SCREEN_SECONDS, seconds.CString());
       break;
     }
+    case Setting::Keyboard: {
+      // The next key an entry takes types through the layout chosen.
+      const int choice = values.Choice(changed);
+      if (choice != kNoChoice && static_cast<std::size_t>(choice) < input::kLayoutNames.size()) {
+        TextLine name;
+        name << At(std::span{input::kLayoutNames}, static_cast<std::size_t>(choice)).xkb;
+        SetSetting(PRVSLY_SETTING_KEYBOARD, name.CString());
+        s_Menu.typing.Use(static_cast<std::size_t>(choice));
+      }
+      break;
+    }
     case Setting::AdminPassword:
     case Setting::AdminPasswordAgain:
       // An entry is no setting: it is kept nowhere.
@@ -626,11 +637,23 @@ void ApplyChange(Setting changed) {
   }
 }
 
-/** @brief Fills where each panel was left (`panel_place.hpp`), the Startup
- *         panel's boot screen and the Display, Sound, Network, Administration
- *         and Cooling panels' values from Previously's own settings, the
- *         emulator's volume, the Wi-Fi file and the HTTP admin's start
- *         counter, as the menu opens (`NetworkPanel::Show()`,
+/** @brief Fills the Keyboard & Mouse panel's Layout from the `keyboard`
+ *         setting as the menu opens, and types through that layout from
+ *         there, no dead key waiting. A name that is none of the layouts types
+ *         as U.S. */
+void ShowKeyboard() {
+  const std::size_t layout =
+      input::LayoutNamed(prvsly_setting_text(PRVSLY_SETTING_KEYBOARD, PRVSLY_SETTING_KEYBOARD_DEFAULT)).value_or(input::kUsLayout);
+  s_Menu.values.SetChoice(Setting::Keyboard, static_cast<int>(layout));
+  s_Menu.typing.Use(layout);
+}
+
+/** @brief Fills where each panel was left (`panel_place.hpp`), the
+ *         Keyboard & Mouse panel's layout (`ShowKeyboard()`), the Startup
+ *         panel's boot screen, and the Display, Sound, Network,
+ *         Administration and Cooling panels' values from Previously's own
+ *         settings, the emulator's volume, the Wi-Fi file and the HTTP
+ *         admin's start counter, as the menu opens (`NetworkPanel::Show()`,
  *         `AdministrationPanel::Show()`). */
 void ShowPreviouslySettings() {
   MenuValues &values = s_Menu.values;
@@ -641,6 +664,7 @@ void ShowPreviouslySettings() {
   s_Menu.network.Show(values);
   s_Menu.administration.Show(values);
   values.SetOn(Setting::BootScreen, boot::BootScreenOn());
+  ShowKeyboard();
   values.SetChoice(Setting::BootScreenSeconds, BootScreenSecondsChoice(boot::BootScreenSeconds()));
   values.SetChoice(Setting::PictureSize,
                    PictureSizeChoice(prvsly_setting_real(PRVSLY_SETTING_SCALE, PRVSLY_SETTING_SCALE_DEFAULT)));
@@ -716,19 +740,26 @@ Next NextOf(const Outcome &outcome) {
 }
 
 /**
- * @brief Gives a pressed key to the menu.
+ * @brief Gives a pressed key to the menu, with what it types through the
+ *        Keyboard & Mouse panel's layout (`input::KeyboardTyping`).
+ *
+ * A key that types two characters, a dead key's own and one it does not
+ * compose with, gives the first to the menu as a character without a key
+ * (usage `0`), so only the second press is the key itself.
+ *
  * @param usage The key's USB HID usage.
- * @return What the menu asks for after it.
+ * @return The strongest of what the menu asks for after it.
  */
 Next Take(int usage) {
   const unsigned modifiers = prvsly_key_modifiers();
-  char32_t typed = 0;
-  if ((modifiers & kControl) == 0) {
-    if (const std::optional<char> character = input::UsCharacter(static_cast<unsigned>(usage), (modifiers & kShift) != 0)) {
-      typed = static_cast<unsigned char>(*character);
-    }
+  const auto key = static_cast<unsigned>(usage);
+  const input::TypedCharacters typed = s_Menu.typing.Type(key, modifiers);
+  Next next = Next::Stay;
+  for (std::size_t index = 0; index + 1 < typed.count; ++index) {
+    next = std::max(next, NextOf(s_Menu.input.Key({.modifiers = modifiers, .typed = At(std::span{typed.code_points}, index)})));
   }
-  return NextOf(s_Menu.input.Key({.usage = static_cast<unsigned>(usage), .modifiers = modifiers, .typed = typed}));
+  const char32_t last = typed.count == 0 ? char32_t{0} : At(std::span{typed.code_points}, typed.count - 1);
+  return std::max(next, NextOf(s_Menu.input.Key({.usage = key, .modifiers = modifiers, .typed = last})));
 }
 
 /**

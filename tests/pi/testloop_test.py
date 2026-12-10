@@ -117,7 +117,7 @@ LAYOUT_SYMBOL_DEFINITION = r"\{\.plain = '(\\?.)', \.shifted = '(\\?.)', \.usage
 ESCAPE = "\\"
 # Each of testloop's first keys of a run of typed characters, by its name, with the name us_layout.cpp gives it.
 LAYOUT_USAGES = (("USAGE_A", "kUsageA"), ("USAGE_ONE", "kUsageOne"))
-# The letters a US keyboard types without Shift, in the order of their keys: `26`, as kLetters in us_layout.cpp.
+# The letters a US keyboard types without Shift, in the order of their keys: `26`, a to z.
 LETTER_KEYS = 26
 # Text typed without Shift, and the usages of its keys: the first and the last letter, and the first and the last digit
 # of the digits' row, whose last is 0.
@@ -140,6 +140,7 @@ ENTRY_LABEL = r'Entry\{\.label = "([^"]+)"'
 # Each of testloop's entries by its name, with the label the menu shows for it.
 ENTRY_LABELS = (("ENTRY_INFO", "Info..."), ("ENTRY_DISKS", "Disks..."), ("ENTRY_MACHINE", "Machine..."),
                 ("ENTRY_STARTUP", "Startup..."), ("ENTRY_DISPLAY", "Display..."), ("ENTRY_SOUND", "Sound..."),
+                ("ENTRY_KEYBOARD_MOUSE", "Keyboard & Mouse..."),
                 ("ENTRY_NETWORK", "Network..."), ("ENTRY_ADMINISTRATION", "Administration..."),
                 ("ENTRY_COOLING", "Cooling..."), ("ENTRY_RESTART_NEXT", "Restart NeXT"),
                 ("ENTRY_RESTART_PREVIOUSLY", "Restart Previously"), ("ENTRY_POWER_OFF", "Power Off"), ("ENTRY_HIDE", "Hide"))

@@ -935,15 +935,11 @@ DOWNS_TO_FLOPPY_DRIVE = 9
 # The Tabs from the Disks panel's list to Write Protected with Floppy Drive chosen: past Drive Connected, `2`. The
 # drive's Disk is a reading, and its kind's radio buttons show for a SCSI drive alone (kDriveControls there).
 TABS_TO_WRITE_PROTECTED = 2
-# The Shift-Tabs from the Machine panel's first control back to Swap Command and Alternate where the switch ARM at 1800
-# MHz shows, and to the memory slider before it where the switch does not: `5`, past the ARM's switch where it shows,
-# Variable Speed, Ethernet Connected and the mouse's speed (kMachineGroups there). Space, Tab, Space then turns Swap
-# Command and Alternate on either board: Space turns it and lands its Tab on the mouse's slider, where Space does
-# nothing; or Space does nothing on the memory slider and Tab and Space turn it. The CPU Clock slider between Variable
-# Speed and the ARM's switch takes one more where Variable Speed is off (with_cpu_clock()).
-SHIFT_TABS_TO_SWAP = 5
+# The Tabs from the Keyboard & Mouse panel's first control, the keyboard's Layout, to Swap Command and Alternate: `1`
+# (kKeyboard in interface/f12/menu_structure.cpp).
+TABS_TO_SWAP = 1
 # previous.cfg's Variable Speed. Off, it enables the Machine panel's CPU Clock slider (Enabled::FixedSpeed in
-# interface/f12/menu_structure.hpp), which then takes the focus on the way back to Swap Command and Alternate.
+# interface/f12/menu_structure.hpp).
 VARIABLE_SPEED = ("System", "bRealtime")
 # Variable Speed's line in previous.cfg, as Previous writes it: `bRealtime = TRUE`. Group 1 is what comes before the
 # value, group 2 the value. The cpu-clock check writes CONFIG_FALSE there (with_fixed_speed()).
@@ -975,12 +971,12 @@ MENU_VALUES = (
     MenuValue("Disks", testloop.ENTRY_DISKS,
               (testloop.USAGE_DOWN,) * DOWNS_TO_FLOPPY_DRIVE + (testloop.USAGE_TAB,) * TABS_TO_WRITE_PROTECTED
               + (testloop.USAGE_SPACE,), EMULATOR_CONFIG_ROUTE, "Floppy", "bWriteProtected0", False, FLOPPY_CONNECTED),
-    MenuValue("Machine", testloop.ENTRY_MACHINE,
-              (SHIFT_TAB,) * SHIFT_TABS_TO_SWAP + (testloop.USAGE_SPACE, testloop.USAGE_TAB, testloop.USAGE_SPACE),
-              EMULATOR_CONFIG_ROUTE, "Keyboard", "bSwapCmdAlt", False),
     MenuValue("Startup", testloop.ENTRY_STARTUP, (SHIFT_TAB,), SETTINGS_ROUTE, None, "boot_screen_seconds", True),
     MenuValue("Display", testloop.ENTRY_DISPLAY, (), SETTINGS_ROUTE, None, "scale", True),
     MenuValue("Sound", testloop.ENTRY_SOUND, (), SETTINGS_ROUTE, None, "volume", True),
+    MenuValue("Keyboard & Mouse", testloop.ENTRY_KEYBOARD_MOUSE,
+              (testloop.USAGE_TAB,) * TABS_TO_SWAP + (testloop.USAGE_SPACE,),
+              EMULATOR_CONFIG_ROUTE, "Keyboard", "bSwapCmdAlt", False),
     MenuValue("Network", testloop.ENTRY_NETWORK, (SHIFT_TAB,) * SHIFT_TABS_TO_TIME_ZONE + (testloop.USAGE_SPACE,),
               SETTINGS_ROUTE, None, "timezone", True, after_arrow=(testloop.USAGE_RETURN,)),
     MenuValue("Administration", testloop.ENTRY_ADMINISTRATION,
@@ -3221,21 +3217,11 @@ def check_switch_shows(host, value):
         value.panel, value_name(value.section, value.key), value_name(*value.kept_with), CONFIG_TRUE)
 
 
-def with_cpu_clock(value, config):
-    """VALUE, a MenuValue, with one more Shift-Tab before its keys where it is the Machine panel's and CONFIG, the
-    values of previous.cfg (file_values()), leaves VARIABLE_SPEED off, as the CPU Clock slider then lies on the way back
-    to Swap Command and Alternate (SHIFT_TABS_TO_SWAP); VALUE as it is otherwise."""
-    if value.entry != testloop.ENTRY_MACHINE or config.get(VARIABLE_SPEED) == CONFIG_TRUE:
-        return value
-    return value._replace(keys=(SHIFT_TAB,) + value.keys)
-
-
 def check_menu_value(host, value, config):
     """VALUE, a MenuValue, changed and turned back with the keyboard alone on HOST: read back from its file
     (check_value()) where CONFIG, the values of previous.cfg before (file_values()), keeps it, and in the picture
-    (check_switch_shows()) where its MenuValue.kept_with is not CONFIG_TRUE there. The Machine panel's keys pass the CPU
-    Clock slider where it is enabled (with_cpu_clock()). Returns that part of the menu-keys line."""
-    value = with_cpu_clock(value, config)
+    (check_switch_shows()) where its MenuValue.kept_with is not CONFIG_TRUE there. Returns that part of the menu-keys
+    line."""
     if value.kept_with is not None and config.get(value.kept_with) != CONFIG_TRUE:
         return check_switch_shows(host, value)
     return check_value(host, value)

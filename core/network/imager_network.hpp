@@ -19,9 +19,8 @@
  *
  * The file is read a line at a time, as the Imager writes it, without a YAML
  * library: the first access point's name and password and the first
- * `regulatory-domain` count, wherever the lines stand. A double-quoted value
- * takes YAML's escapes; `\xHH` gives the byte, as the Imager writes a name
- * that is not UTF-8 one byte at a time. Pure computation, so
+ * `regulatory-domain` count, wherever the lines stand, a double-quoted value
+ * with YAML's escapes (`core/text/yaml_line.hpp`). Pure computation, so
  * `core/network/imager_network_test.cpp` tests it on the host.
  *
  * This file is part of Previously. See LICENSE for licensing details.

@@ -110,6 +110,7 @@
   <nx-menu-item opens="f12-startup">Startup...</nx-menu-item>
   <nx-menu-item opens="f12-display">Display...</nx-menu-item>
   <nx-menu-item opens="f12-sound">Sound...</nx-menu-item>
+  <nx-menu-item opens="f12-keyboardmouse">Keyboard &amp; Mouse...</nx-menu-item>
   <nx-menu-item opens="f12-network">Network...</nx-menu-item>
   <nx-menu-item opens="f12-administration">Administration...</nx-menu-item>
   <!-- Only on a board with a fan connector, a Pi 5 and a CM5
@@ -224,22 +225,14 @@
         <div class="pair"><button id="choose-dimension-rom" data-f12="ChooseDimensionRom">Choose ROM...</button><nx-field data-f12="DimensionRom">ND_step1_v43.BIN</nx-field></div>
       </div>
     </fieldset>
-    <div class="columns">
-      <fieldset class="group">
-        <legend>ROM and Memory</legend>
-        <div class="stack">
-          <div class="pair"><button id="choose-rom" data-f12="ChooseRom">Choose ROM...</button><nx-field id="rom" data-f12="Rom">Rev_3.3_v74.BIN</nx-field></div>
-          <div class="slid"><nx-slider id="memory" data-f12="Memory"></nx-slider><span class="figure" id="memory-figure" data-f12="Memory">32 MB</span></div>
-        </div>
-      </fieldset>
-      <fieldset class="group">
-        <legend>Keyboard and Mouse</legend>
-        <div class="stack">
-          <label class="two-state"><input type="checkbox" class="switch" data-f12="SwapCommandAlternate"><span>Swap Command and Alternate</span></label>
-          <div class="slid"><nx-slider id="mouse" data-f12="MouseSpeed"></nx-slider><span class="figure" id="mouse-figure" data-f12="MouseSpeed">Normal</span></div>
-        </div>
-      </fieldset>
-    </div>
+    <!-- The ROM beside the memory, as the NeXTdimension's group above stands. -->
+    <fieldset class="group">
+      <legend>ROM and Memory</legend>
+      <div class="columns">
+        <div class="pair"><button id="choose-rom" data-f12="ChooseRom">Choose ROM...</button><nx-field id="rom" data-f12="Rom">Rev_3.3_v74.BIN</nx-field></div>
+        <div class="slid"><nx-slider id="memory" data-f12="Memory"></nx-slider><span class="figure" id="memory-figure" data-f12="Memory">32 MB</span></div>
+      </div>
+    </fieldset>
     <fieldset class="group">
       <legend>Running</legend>
       <!-- Each switch says under it what it does as it stands, in the kit's
@@ -375,6 +368,29 @@
     <button data-f12="PlayNextTone">Play NeXT Tone</button>
     <button data-f12="PlayTestTone">Play Test Tone</button>
   </div>
+</nx-window>
+
+<!-- Keyboard & Mouse: the layout every text entry of this menu types with,
+     the admin and Wi-Fi passwords among them (#800), and the NeXT's Command
+     and Alternate, beside the mouse's speed. Raspberry Pi Imager's layout sets
+     the menu's on a card's first start; NeXTSTEP keeps its own. -->
+<nx-window data-f12="KeyboardMouse" name="f12-keyboardmouse" title="Keyboard &amp; Mouse" fixed y="8" w="628" closed>
+  <div class="stack">
+    <div class="columns">
+      <fieldset class="group">
+        <legend>Keyboard</legend>
+        <div class="stack">
+          <div class="pair"><b>Layout</b><nx-popup id="keyboard-layout" data-f12="Keyboard"></nx-popup></div>
+          <label class="two-state"><input type="checkbox" class="switch" data-f12="SwapCommandAlternate"><span>Swap Command and Alternate</span></label>
+        </div>
+      </fieldset>
+      <fieldset class="group">
+        <legend>Mouse</legend>
+        <div class="slid"><nx-slider id="mouse" data-f12="MouseSpeed"></nx-slider><span class="figure" id="mouse-figure" data-f12="MouseSpeed">Normal</span></div>
+      </fieldset>
+    </div>
+  </div>
+  <p class="note">The layout is the one this menu types with, its passwords among them. NeXTSTEP sets its own in its Preferences.</p>
 </nx-window>
 
 <!-- Network: how the Pi is connected, Wi-Fi, the time zone. -->
@@ -582,6 +598,35 @@ fill(byId("networks"), [["Brandstätter", "secure, strong"], ["Bodensee-Gast", "
    chooses the city nearest to it, the map's ends meeting at the date line, and
    a city chosen from the list moves the band. Both read interface/f12/map/,
    which tools/time-zones/generate.py writes. */
+/* Makes a pop-up list's button as wide as it is with its longest choice, as
+   NeXTSTEP gives a pop-up list a frame of its own, so the choice never
+   changes its width. A hidden panel lays nothing out, so every hidden element
+   around the button is shown while it is measured and hidden again before the
+   page paints. */
+function widenToLongest(popup) {
+  const button = popup.querySelector(".popup-button");
+  const hiddenAround = [];
+  for (let element = button; element; element = element.parentElement) {
+    if (element.hidden) hiddenAround.push(element);
+  }
+  hiddenAround.forEach((element) => { element.hidden = false; });
+  const widest = Math.max(...popup.choices.map((choice) => {
+    popup.label.textContent = choice.label;
+    return button.getBoundingClientRect().width;
+  }));
+  hiddenAround.forEach((element) => { element.hidden = true; });
+  button.style.minWidth = `${Math.ceil(widest)}px`;
+  popup.drawLabel();
+}
+
+/* The keyboard layouts, by XKB's name and the name the menu shows
+   (kLayoutNames in core/input/keyboard_layout_table.hpp), U.S. chosen. */
+const keyboardLayout = byId("keyboard-layout");
+keyboardLayout.offer([["us", "U.S."], ["gb", "U.K."], ["de", "German"], ["ch", "Swiss German"], ["fr", "French"],
+                      ["it", "Italian"], ["es", "Spanish"], ["se", "Swedish"]]
+  .map(([value, label]) => ({ value, label })), "us");
+widenToLongest(keyboardLayout);
+
 const ZONE_CHOSEN = "Europe/Berlin";
 const zoneMap = byId("world-map");
 const zoneCity = byId("zone-city");
@@ -598,24 +643,7 @@ fetch("map/zones.json").then((response) => response.json()).then(({ width, zones
     wrapped.style.width = `${past}px`;
   };
   zoneCity.offer(zones.map((zone) => ({ value: zone.name, label: zone.city })), ZONE_CHOSEN);
-  /* The button is as wide as it is with its longest city, as NeXTSTEP gives
-     a pop-up list a frame of its own, so the choice never changes its width.
-     A hidden panel lays nothing out, so every hidden element around the
-     button is shown while it is measured and hidden again before the page
-     paints. */
-  const button = zoneCity.querySelector(".popup-button");
-  const hiddenAround = [];
-  for (let element = button; element; element = element.parentElement) {
-    if (element.hidden) hiddenAround.push(element);
-  }
-  hiddenAround.forEach((element) => { element.hidden = false; });
-  const widest = Math.max(...zones.map((zone) => {
-    zoneCity.label.textContent = zone.city;
-    return button.getBoundingClientRect().width;
-  }));
-  hiddenAround.forEach((element) => { element.hidden = true; });
-  button.style.minWidth = `${Math.ceil(widest)}px`;
-  zoneCity.drawLabel();
+  widenToLongest(zoneCity);
   showZone(ZONE_CHOSEN);
   zoneCity.addEventListener("nx-pick", (event) => showZone(event.detail.value));
   zoneMap.querySelector("img").addEventListener("click", (event) => {

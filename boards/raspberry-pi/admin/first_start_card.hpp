@@ -1,7 +1,8 @@
 /**
  * @file first_start_card.hpp
  * @brief The start of a card Raspberry Pi Imager wrote from a release: the
- *        system it names, and the network that fetches it.
+ *        system it names, the network that fetches it, and the keyboard
+ *        layout the F12 menu types with.
  *
  * Such a card holds `kFirstSystemFile` (`interface/admin-disks/known_systems.hpp`),
  * which names the system the person chose in the Imager. Until the system is
@@ -44,6 +45,20 @@ namespace prvsly {
  * @param settings The Pi's settings, loaded.
  */
 void PrepareFirstStartNetwork(CardSettings &settings);
+
+/**
+ * @brief Keeps the keyboard layout the Imager wrote as the `keyboard`
+ *        setting (`PRVSLY_SETTING_KEYBOARD`), where the settings have none,
+ *        so a layout chosen in the F12 menu since stays.
+ *
+ * The Imager's `user-data` in the card's root is read
+ * (`input::ImagerKeyboard`). A layout the F12 menu has is kept; one it does
+ * not have is kept as U.S., and the log names it. Without one in the file
+ * nothing is kept, and the menu types as U.S., the default.
+ *
+ * @param settings The Pi's settings, loaded.
+ */
+void PrepareFirstStartKeyboard(CardSettings &settings);
 
 /**
  * @brief Puts the first start's system and network for the screen

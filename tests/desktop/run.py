@@ -47,7 +47,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts", "gates"))
 import evidence  # noqa: E402  (scripts/gates: what a run proves for the coverage gate)
 import screens  # noqa: E402  (tests/pi, shared with the Pi's test loop)
 from testloop import (  # noqa: E402  (the keys tests/pi presses too, and the F12 menu's entries and Tabs it walks)
-    ENTRY_DISKS, ENTRY_MACHINE, ENTRY_RESTART_NEXT, ENTRY_SOUND, ENTRY_STARTUP, TABS_TO_NEXT_TONE, USAGE_A, USAGE_ESCAPE,
+    ENTRY_DISKS, ENTRY_KEYBOARD_MOUSE, ENTRY_MACHINE, ENTRY_RESTART_NEXT, ENTRY_SOUND, ENTRY_STARTUP, TABS_TO_NEXT_TONE, USAGE_A, USAGE_ESCAPE,
     USAGE_F10, USAGE_F12, USAGE_RETURN, USAGE_RIGHT, USAGE_SPACE, USAGE_TAB, USAGE_UP, downs_to, keys_to_open)
 import version  # noqa: E402,I100  (scripts/build, on the path testloop.py gives it: the commit a build is made from)
 import make_environment  # noqa: E402,I100  (scripts/build likewise: a make started without the outer make's variables)
@@ -64,16 +64,17 @@ USAGE_Y = 0x1C  # the answer to the ROM monitor's "really power down?"
 KEY_HELD_FRAMES = 2
 MENU_KEY_FRAMES = 10  # from one key the menu is given to the next, as the menu tests press them
 # The Tabs from a panel's first control to one of its own, in the order Tab
-# walks them (FocusableOf() in interface/f12/menu_input.hpp): in the Machine
-# panel from the shelf of boards past the models and NeXTdimension, Choose
-# ROM..., the memory and Swap Command and Alternate to the mouse's speed, and
-# one more to Ethernet Connected; in the Disks panel, for a SCSI target with
-# no disk in it, from the list of drives past the kinds and Write Protected
-# to New Blank Disk..., as the disabled Eject takes no focus.
-TABS_TO_MOUSE_SPEED = 6
-TABS_TO_ETHERNET = 7
+# walks them (FocusableOf() in interface/f12/menu_input.hpp): in the Keyboard
+# & Mouse panel from the keyboard's Layout past Swap Command and Alternate to
+# the mouse's speed; in the Machine panel from the shelf of boards past the
+# models and NeXTdimension, Choose ROM... and the memory to Ethernet
+# Connected; in the Disks panel, for a SCSI target with no disk in it, from
+# the list of drives past the kinds and Write Protected to New Blank Disk...,
+# as the disabled Eject takes no focus.
+TABS_TO_MOUSE_SPEED = 2
+TABS_TO_ETHERNET = 5
 TABS_TO_NEW_BLANK_DISK = 3
-MOUSE_SPEEDS = 5  # the Machine panel's mouse speeds: the right arrow this often reaches the fastest from any
+MOUSE_SPEEDS = 5  # the Keyboard & Mouse panel's mouse speeds: the right arrow this often reaches the fastest from any
 # The Up presses that take New Blank Disk...'s list from its default, 660 MB
 # (kDefaultHardDiskBlank in core/next/next_blanks.hpp), to its first, 105 MB.
 UPS_TO_SMALLEST_BLANK = 5
@@ -600,11 +601,11 @@ def test_menu(simulator, results):
                   "the menu's Restart NeXT asks for a start, and the NeXT starts once for it")
 
     results.say("The F12 menu's settings")
-    # The Machine panel's mouse speed, the right arrow to its last: Fastest.
-    mouse = simulator.run("mouse", menu_keys(600, ENTRY_MACHINE, [USAGE_TAB] * TABS_TO_MOUSE_SPEED +
+    # The Keyboard & Mouse panel's mouse speed, the right arrow to its last: Fastest.
+    mouse = simulator.run("mouse", menu_keys(600, ENTRY_KEYBOARD_MOUSE, [USAGE_TAB] * TABS_TO_MOUSE_SPEED +
                                              [USAGE_RIGHT] * MOUSE_SPEEDS) + "800 quit\n")
     results.check(mouse.configured("previous.cfg", r"^fLinScale = 2"), "mouse",
-                  "the Machine panel's mouse speed saved in previous.cfg")
+                  "the Keyboard & Mouse panel's mouse speed saved in previous.cfg")
     # The Startup panel's Start From: SCSI Disk.
     boot_menu = simulator.run("boot_menu", boot_from_scsi_keys(600) + "800 quit\n")
     results.check(boot_menu.configured("previous.cfg", r"^nBootDevice = 1"), "boot_menu",

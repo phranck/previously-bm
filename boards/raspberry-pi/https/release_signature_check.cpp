@@ -42,6 +42,7 @@ private:
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the signature is admin::ReleaseSignature::Verifies()'s.
 bool ReleaseSignatureCheck::Verifies(std::span<const std::uint8_t> sums, std::span<const std::uint8_t> signature) {
   PkContext key;
   if (mbedtls_pk_parse_public_key(key.Get(), admin::kReleaseKey.data(), admin::kReleaseKey.size()) != 0) {

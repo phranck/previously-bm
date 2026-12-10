@@ -148,7 +148,7 @@ void UpdateRoutes::AnswerChoice(std::string_view body, Answer &answer) {
   }
   const bool kept = m_pChoice->Keep(*chosen);
   if (kept) {
-    m_Automatic = *chosen;
+    m_Automatic = chosen;
   }
   answer.SetStatus(kept ? http::kStatusOk : http::kStatusConflict);
   WriteChosen(kept, answer.Body());

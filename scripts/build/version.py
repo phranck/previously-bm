@@ -16,7 +16,7 @@ import os
 import subprocess
 import sys
 
-RELEASE = "0.2.0"
+RELEASE = "0.2.1"
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 # What commit() gives outside a git checkout.

@@ -130,9 +130,9 @@ class AlertSignTest(unittest.TestCase):
 
     def test_the_kits_own_png(self):
         """The alert sign is the kit's own PNG file in this tree, which
-        design/signs.py paints and the mockup shows, read as it is rather
+        previously-admin/design/signs.py paints and the mockup shows, read as it is rather
         than drawn from the kit's SVG or kept as a copy here."""
-        name = "admin/web/parts/sign-alert.png"
+        name = "previously-admin/web/parts/sign-alert.png"
         self.assertIn(("sign-alert.png", 1), kit_pictures.PICTURES)
         self.assertNotIn(("sign-alert.svg", 1), kit_pictures.PICTURES)
         with open(interface_kit.kit_file(name), "rb") as picture:

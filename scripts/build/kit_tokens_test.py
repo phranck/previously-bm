@@ -188,19 +188,19 @@ class KitTest(unittest.TestCase):
 
     def test_a_file_of_the_tree(self):
         """A file of the tree is found by its path from the root."""
-        self.assertTrue(interface_kit.kit_file("admin/web/index.html").endswith("admin/web/index.html"))
+        self.assertTrue(interface_kit.kit_file("previously-admin/web/index.html").endswith("previously-admin/web/index.html"))
 
     def test_a_file_the_tree_lacks(self):
         """A file the tree doesn't hold is refused with a message."""
         with self.assertRaises(interface_kit.KitError):
-            interface_kit.kit_file("admin/web/no-such-file.css")
+            interface_kit.kit_file("previously-admin/web/no-such-file.css")
 
     def test_files_of_a_folder(self):
         """Every file below a folder is listed, sorted, by its path from the
         root."""
-        files = interface_kit.kit_files("admin/web")
+        files = interface_kit.kit_files("previously-admin/web")
         self.assertEqual(files, sorted(files))
-        self.assertIn("admin/web/index.html", files)
+        self.assertIn("previously-admin/web/index.html", files)
 
 
 class StylesheetTest(unittest.TestCase):

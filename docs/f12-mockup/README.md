@@ -17,7 +17,7 @@ The pages read the admin's kit beside them, so they are served from a folder tha
 ```bash
 folder=$(mktemp -d)
 cp docs/f12-mockup/*.html "$folder"
-for name in admin/interface/app.css admin/interface/nextstep.css admin/interface/nextstep.js admin/web/parts admin/web/fonts design/grabs interface/boot/photos interface/f12/map; do
+for name in previously-admin/interface/app.css previously-admin/interface/nextstep.css previously-admin/interface/nextstep.js previously-admin/web/parts previously-admin/web/fonts previously-admin/design/grabs interface/boot/photos interface/f12/map; do
   ln -s "$PWD/$name" "$folder/$(basename "$name")"
 done
 python3 -m http.server 8765 --directory "$folder"

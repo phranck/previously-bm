@@ -5,9 +5,9 @@ Activity window without a number copied by hand.
 
     python3 scripts/build/kit_meters.py OUT
 
-reads the kit's script (admin/interface/nextstep.js) for how many lamps a row
+reads the kit's script (previously-admin/interface/nextstep.js) for how many lamps a row
 and a chart have and from which share a row's lamp is warm or hot, and the
-Activity window's (admin/interface/app/activity.js) for the share of the
+Activity window's (previously-admin/interface/app/activity.js) for the share of the
 cores' count from which the load's chart is warm. It writes OUT, the
 constants as prvsly::kit's, each named after the script's name
 (LEDS_IN_A_ROW is kLedsInARow), only when it would change.
@@ -26,8 +26,8 @@ HEADER_GUARD = "PRVSLY_KIT_METERS_HPP_"
 # The scripts read, by their path from the tree's root, and the names each
 # declares that the kernel needs.
 SCRIPTS = {
-    "admin/interface/nextstep.js": ["LEDS_IN_A_ROW", "LEDS_WARM_FROM", "LEDS_HOT_FROM", "CHART_COLUMNS", "CHART_LAMPS"],
-    "admin/interface/app/activity.js": ["LOAD_WARM_SHARE"],
+    "previously-admin/interface/nextstep.js": ["LEDS_IN_A_ROW", "LEDS_WARM_FROM", "LEDS_HOT_FROM", "CHART_COLUMNS", "CHART_LAMPS"],
+    "previously-admin/interface/app/activity.js": ["LOAD_WARM_SHARE"],
 }
 # A declaration of a number at the start of a line: its name and its value.
 DECLARATION = re.compile(r"^const ([A-Z][A-Z0-9_]*) = ([0-9]+(?:\.[0-9]+)?);", re.MULTILINE)

@@ -8,8 +8,8 @@ kit_pictures.py reads each SVG file it names through this.
 
 draws the drawing at its own size, or SCALE pixels to each of its own, a
 whole number from 1 up, as WebKit draws it at that size. It reads the part
-of SVG the kit's drawings are written in, which design/boards.py,
-design/wordmark.py and design/signs.py write:
+of SVG the kit's drawings are written in, which previously-admin/design/boards.py,
+previously-admin/design/wordmark.py and previously-admin/design/signs.py write:
 
 - an svg element whose viewBox is 0 0 WIDTH HEIGHT, as wide and as tall as
   its width and height say in whole pixels, and which names its

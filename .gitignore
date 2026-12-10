@@ -26,11 +26,6 @@ admin/display/pixel-exact.so
 # source on demand and says nothing about the project.
 .serena/
 
-# What the linter is installed from. Nothing here is deployed either: the Pi
-# runs the built interface, and esbuild and Oxlint are what a person building
-# it needs on their own machine.
-admin/node_modules/
-
 # What npm installs for the mockup's measuring tool.
 /tools/f12-mockup/node_modules/
 

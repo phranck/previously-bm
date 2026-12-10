@@ -4,9 +4,9 @@ pixel for pixel as the admin does, without a pattern copied.
 
     python3 scripts/build/kit_edges.py OUT
 
-reads every edge-NAME.svg out of admin/web/parts/ of this tree
+reads every edge-NAME.svg out of previously-admin/web/parts/ of this tree
 (interface_kit.py), which holds edge-sunken.svg, edge-raised.svg,
-edge-groove.svg and edge-slot.svg. design/edges.py draws each from a pattern of five by
+edge-groove.svg and edge-slot.svg. previously-admin/design/edges.py draws each from a pattern of five by
 five pixels, two lines on every side round a middle row and column, and
 widens that middle for the browser to stretch. This takes the pattern back
 out of the drawing: its first two rows and columns, the first of the
@@ -23,8 +23,8 @@ import sys
 import interface_kit
 import kit_tokens
 
-# The folder design/edges.py draws the edges' pictures into.
-PARTS = "admin/web/parts"
+# The folder previously-admin/design/edges.py draws the edges' pictures into.
+PARTS = "previously-admin/web/parts"
 # Where an edge's picture is, by its name.
 PICTURE = PARTS + "/edge-%s.svg"
 # An edge's picture among the parts, the edge's name its group.
@@ -52,7 +52,7 @@ class EdgeError(Exception):
 def edge_names(files):
     """The edges among FILES, paths from the root of the tree as
     interface_kit.kit_files() gives them: the name of each picture
-    design/edges.py draws, in the order FILES has them. So the edges are
+    previously-admin/design/edges.py draws, in the order FILES has them. So the edges are
     the ones the drawer holds, and no list here has to follow it."""
     return [match.group(1) for match in map(EDGE_PICTURE.match, files) if match]
 
@@ -124,7 +124,7 @@ def main(arguments):
     except (interface_kit.KitError, EdgeError) as error:
         print("kit_edges: %s" % error, file=sys.stderr)
         return 1
-    kit_tokens.write_if_changed(arguments[0], header(patterns, "admin/web/parts of this tree"))
+    kit_tokens.write_if_changed(arguments[0], header(patterns, "previously-admin/web/parts of this tree"))
     return 0
 
 

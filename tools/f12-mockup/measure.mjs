@@ -153,7 +153,7 @@ const parts = (selector) => page.evaluate((selector) => {
 
 const open = (name) => page.evaluate((name) => window.postMessage({ open: name }, '*'), name);
 
-const layout = { kit: 'this repository, admin/interface as served', view: [800, 600], panels: {} };
+const layout = { kit: 'previously-admin/interface as served', view: [800, 600], panels: {} };
 layout.menu = await page.evaluate(() => {
   const box = (element) => {
     const rect = element.getBoundingClientRect();

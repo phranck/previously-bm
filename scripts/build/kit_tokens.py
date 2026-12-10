@@ -4,7 +4,7 @@ grays and to its sizes without a value copied.
 
     python3 scripts/build/kit_tokens.py OUT
 
-reads the custom properties in the :root rules of admin/interface/nextstep.css
+reads the custom properties in the :root rules of previously-admin/interface/nextstep.css
 of this tree (interface_kit.py) and writes every color, every length and every vertical gradient of
 hard color stops into OUT as prvsly::kit's constants, named after the
 property: --white becomes kWhite, an std::uint32_t of 0xRRGGBB, --text-size
@@ -26,7 +26,7 @@ import tempfile
 import interface_kit
 
 # The kit's stylesheet, by its path in this tree.
-STYLESHEET = "admin/interface/nextstep.css"
+STYLESHEET = "previously-admin/interface/nextstep.css"
 # The header's include guard.
 HEADER_GUARD = "PRVSLY_KIT_TOKENS_HPP_"
 # A comment in the stylesheet.

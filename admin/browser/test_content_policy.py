@@ -15,7 +15,7 @@ import re
 from conftest import ADMIN
 
 #: What the notifications play, named once in `notifications.js`.
-NOTIFICATIONS = ADMIN / "interface" / "app" / "notifications.js"
+NOTIFICATIONS = ADMIN.parent / "previously-admin" / "interface" / "app" / "notifications.js"
 
 #: The chime's address in `NOTIFICATIONS`.
 CHIME_DECLARATION = re.compile(r'const CHIME = "([^"]+)";')

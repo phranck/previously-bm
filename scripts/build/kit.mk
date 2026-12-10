@@ -1,5 +1,5 @@
 #
-# The menu's kit, generated out of the files of admin/web as four headers in
+# The menu's kit, generated out of the files of previously-admin/web as four headers in
 # build/generated/: its values (kit_tokens.py), its edges (kit_edges.py),
 # its pictures (kit_pictures.py) and its face (kit_faces.py), and the numbers
 # its lamps are drawn by (kit_meters.py). With them
@@ -40,7 +40,7 @@ PRVSLY_KIT_HEADERS := $(PRVSLY_KIT_TOKENS) $(PRVSLY_KIT_EDGES) $(PRVSLY_KIT_PICT
                       $(PRVSLY_SCREEN_PARTS) $(PRVSLY_DIMENSION_ROM) $(PRVSLY_BOOT_PHOTOS) $(PRVSLY_WORLD_MAP)
 # What each header is made from besides its own script: the files of the
 # interface it reads, so a change to one makes the headers again.
-PRVSLY_KIT_INPUTS := scripts/build/interface_kit.py $(shell find admin/web -type f)
+PRVSLY_KIT_INPUTS := scripts/build/interface_kit.py $(shell find previously-admin/web -type f)
 
 $(PRVSLY_KIT_TOKENS): scripts/build/kit_tokens.py $(PRVSLY_KIT_INPUTS)
 	@echo "  GEN   $@"
@@ -59,7 +59,7 @@ $(PRVSLY_KIT_FACES): scripts/build/kit_faces.py scripts/build/kit_tokens.py $(PR
 	@python3 $< $@
 
 $(PRVSLY_KIT_METERS): scripts/build/kit_meters.py scripts/build/kit_tokens.py scripts/build/interface_kit.py \
-                      admin/interface/nextstep.js admin/interface/app/activity.js
+                      previously-admin/interface/nextstep.js previously-admin/interface/app/activity.js
 	@echo "  GEN   $@"
 	@python3 $< $@
 

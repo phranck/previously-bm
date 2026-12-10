@@ -4,41 +4,15 @@ This directory contains the browser interface used by Previously's bare-metal Ra
 
 The interface runs in the user's browser. Its backend is C++ code in `interface/admin-*`, compiled into the kernel. The backend serves the interface, the HTTP API, authentication, machine and disk operations, screenshots, and kernel installation. JavaScript does not run inside the kernel.
 
-## Source and generated files
+## Where the interface is
 
-The interface, its kit and their tests are developed in [phranck/previously](https://github.com/phranck/previously). This tree holds a copy that `make sync-interface` takes from previously's newest `main`, and `interface-source.txt` records its commit and the digest of every copied file. A copied file is never edited here, because the host test fails on it. `docs/building-and-testing.md` describes the sync.
-
-`interface/` holds the handwritten JavaScript, HTML, CSS, type declarations, and language catalogs. `design/kit/` holds the source of the shared NeXTSTEP elements. The kit and the interface must be built in this order:
-
-1. `make kit` generates `interface/nextstep.js`, `interface/nextstep.css`, and `interface/elements.d.ts` from `design/kit/`.
-2. `make web` generates the browser files in `web/` from `interface/`.
-3. `scripts/build/admin_files.py` converts the files in `web/` into a C++ source for the kernel build.
-
-The generated files are committed. `make kit-test` rebuilds them and fails if they differ from their sources. It also runs the element and page tests in Node against happy-dom. `make kit-lint` runs Oxlint and the JavaScript type check. `make test` and `make check` include these checks alongside the native host tests and quality gates.
+The interface, its kit and their tests are developed in [phranck/previously-admin](https://github.com/phranck/previously-admin), which this tree mounts as the submodule `previously-admin/` at its root, pinned to a tag. That repository builds the files a browser is given, checks them, and says in its README how each is made. `scripts/build/admin_files.py` converts the files in `previously-admin/web/` into a C++ source for the kernel build, and `docs/building-and-testing.md` says how the pin moves.
 
 `make -C admin browser PYTHON=.venv/bin/python3` runs the tests in `browser/` in headless WebKit, for what only a browser that lays the page out can show. `docs/building-and-testing.md` says what they need.
 
-Node's required version is recorded in `.nvmrc`. Development packages are pinned in `package-lock.json` and installed with `npm ci`.
-
-The important paths are:
-
-| Path | Purpose |
-|---|---|
-| `interface/app.js` | Starts the page after loading its language catalog. |
-| `interface/app/` | One JavaScript module per part of the interface. |
-| `interface/lang/` | The language catalogs. |
-| `interface/index.html` | The page markup with translation keys. |
-| `interface/answers.d.ts` | The API response types shared with the type checker. |
-| `web/` | The generated files served by the kernel. |
-| `tests/kit/` | Tests of the shared elements. |
-| `tests/page/` | Tests of the page modules against mocked API responses. |
-| `build_web.py` | Bundles and minifies the browser files. |
-| `tsconfig.json` | Strict checking of JavaScript and its documentation comments. |
-| `.oxlintrc.json` | The interface lint rules. |
-
 ## Software
 
-The Software folder in the File Viewer lists what the catalog offers for the system that boots. Double clicking an entry opens an Info window that says what it is. The Software module of Preferences adds, edits, removes, and restores entries, and an archive.org address dropped on its package list fills in a new entry. `interface/app/software.js` holds all of it, and `interface/app/covers.js` cuts each entry's cover in the page, once, from the thumbnail the backend hands out.
+The Software folder in the File Viewer lists what the catalog offers for the system that boots. Double clicking an entry opens an Info window that says what it is. The Software module of Preferences adds, edits, removes, and restores entries, and an archive.org address dropped on its package list fills in a new entry. `previously-admin/interface/app/software.js` holds all of it, and `previously-admin/interface/app/covers.js` cuts each entry's cover in the page, once, from the thumbnail the backend hands out.
 
 The backend in `interface/admin-software` answers these routes, and adds the `/Software` folder to `GET /api/files` after Machines. Every one of them needs the password. On the Pi the changes to the catalog are kept in `previously-software.json` and the covers in `previously-covers`, both at the card's root. The fetching of covers is not answered yet, so a cover shows only once the card keeps it.
 
@@ -81,6 +55,6 @@ Every page the admin serves carries a `Content-Security-Policy` that the browser
 
 ## Files from the Linux-based sibling project
 
-`admin/previously/`, `admin/packaging/`, `admin/display/`, `image/`, and the top-level `install.sh` belong to the separate Linux-based Previously project. They are not part of the bare-metal product and must not be used as installation instructions for this repository.
+`admin/previously/`, `admin/packaging/`, `admin/display/`, `admin/tests/`, `image/`, and the top-level `install.sh` belong to the separate Linux-based Previously project. They read the interface from `previously-admin/` as that project does. They are not part of the bare-metal product and must not be used as installation instructions for this repository.
 
 The authoritative build and usage documentation for this repository is in `docs/building-and-testing.md`, `docs/getting-started.md`, and `docs/guide.md`.

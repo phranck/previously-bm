@@ -1013,7 +1013,7 @@ QUESTION_ENTRIES = (testloop.ENTRY_RESTART_NEXT, testloop.ENTRY_RESTART_PREVIOUS
 PICTURE_WAIT_SECONDS = 60
 # How far the pointer may lie off what the menu-keys check clicks in a panel, its close button or a part of it another
 # panel leaves uncovered, in pixels, across and down: `4`, inside the button's 15 pixels (--window-button in
-# design/kit/base.css) from its middle.
+# previously-admin/design/kit/base.css) from its middle.
 CLICK_SLACK = (4, 4)
 
 # The measured mockup the F12 menu is drawn after, whose Info panel's rows of lamps and load chart the info-lamps check
@@ -1028,10 +1028,10 @@ CORE_ROW_KEYS = ("Core0", "Core1", "Core2", "Core3")
 LOAD_CHART_KEY = "LoadAverage"
 # The kit's script that says how many lamps a chart's column has, by the name it declares it under
 # (scripts/build/kit_meters.py), so the check splits the chart's lamps into columns as the kernel does.
-KIT_SCRIPT = "admin/interface/nextstep.js"
+KIT_SCRIPT = "previously-admin/interface/nextstep.js"
 CHART_LAMPS_NAME = "CHART_LAMPS"
 # The least any channel of a lit lamp's middle pixel holds: `0x60`. A dark lamp is `--lamp-dark`, `#262626`, and
-# every color a lit lamp takes has a channel of `0x78` or more (design/kit/leds.css).
+# every color a lit lamp takes has a channel of `0x78` or more (previously-admin/design/kit/leds.css).
 LIT_CHANNEL_MIN = 0x60
 # How many lamps a core's row may light off the share the activity stream measured over the seconds before: `4`, a
 # fifth of the row, as the row shows one half-second interval and the stream gives a mean over several.

@@ -40,7 +40,7 @@ import sys
 import zlib
 import zoneinfo
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "design"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "previously-admin", "design"))
 import ufs  # noqa: E402
 
 # The commit of Natural Earth's land the map is drawn from.

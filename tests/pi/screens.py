@@ -40,7 +40,7 @@ CONSTANT = re.compile(r"constexpr int (k\w+) = (\d+);")
 LAYOUT_FILE = os.path.join(REPOSITORY, "docs", "f12-mockup", "layout.json")
 # The kit's measures, which the kernel's tokens are made from (prvsly_kit_tokens.hpp), and one of them in whole pixels
 # there, such as `--window-button: 15px;`: group 1 its name, group 2 its pixels.
-KIT_TOKENS_FILE = os.path.join(REPOSITORY, "design", "kit", "base.css")
+KIT_TOKENS_FILE = os.path.join(REPOSITORY, "previously-admin", "design", "kit", "base.css")
 KIT_TOKEN = re.compile(r"--([\w-]+):\s*(\d+)px;")
 # What a fraction of exactly one half is rounded away from, as std::lround() rounds it.
 HALF = 0.5

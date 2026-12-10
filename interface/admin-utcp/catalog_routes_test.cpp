@@ -108,12 +108,14 @@ struct ExpectedTool {
 };
 
 /// Every approved read, native control and existing power operation, of both builds.
-constexpr std::array<ExpectedTool, 36> kExpected{{
+constexpr std::array<ExpectedTool, 38> kExpected{{
     {"get_health", Method::kGet, "/api/health", RouteAccess::kPublic, Owner::kFrame},
     {"get_status", Method::kGet, "/api/status", RouteAccess::kSession, Owner::kMachine},
     {"get_session", Method::kGet, "/api/session", RouteAccess::kPublic, Owner::kFrame},
     {"get_update", Method::kGet, "/api/update", RouteAccess::kSession},
     {"get_updates", Method::kGet, "/api/updates", RouteAccess::kSession},
+    {"set_updates", Method::kPost, "/api/updates", RouteAccess::kSession},
+    {"look_for_updates", Method::kPost, "/api/updates/look", RouteAccess::kSession},
     {"get_update_notes", Method::kGet, "/api/update/notes", RouteAccess::kSession},
     {"install_update", Method::kPost, "/api/update", RouteAccess::kSession},
     {"get_pi", Method::kGet, "/api/pi", RouteAccess::kPublic},
@@ -701,6 +703,11 @@ void TestInputSchemas() {
   const std::optional<prvsly::json::Value> update_properties = Member(Member(update, "inputs"), "properties");
   Check(Contains(Member(Member(update_properties, "check"), "enum"), "1") && !Contains(Member(Member(update, "inputs"), "required"), "check"), kName,
         "the update check is an optional constrained query argument");
+  const std::optional<prvsly::json::Value> choice = tools ? FindTool(*tools, "set_updates") : std::nullopt;
+  const std::optional<prvsly::json::Value> choice_body = Member(Member(choice, "inputs"), "properties").value_or(prvsly::json::Value(document, 0)).Member("body");
+  const std::optional<prvsly::json::Value> choice_properties = Member(choice_body, "properties");
+  Check(choice_properties && choice_properties->Size() == 1 && TextOf(Member(Member(choice_properties, "automatic"), "type")) == "boolean" && Contains(Member(choice_body, "required"), "automatic"),
+        kName, "the choice to look on its own is one required boolean, as the route reads it");
   const std::optional<prvsly::json::Value> settled = tools ? FindTool(*tools, "get_settled_machine") : std::nullopt;
   const std::optional<prvsly::json::Value> settled_properties = Member(Member(settled, "inputs"), "properties");
   for (const std::string_view parameter : {"kind", "turbo", "colour", "dimensions", "mhz", "memory", "banks", "dsp", "dsp_memory", "floppy", "optical", "ethernet", "socket", "printer"}) {

@@ -30,7 +30,8 @@
  * and so do the routes of the update, which download the newest release's
  * kernel from GitHub in a task and over a connection of their own, check it
  * against the release's signed digests (`ReleaseSignatureCheck`), and restart
- * into it (`admin::UpdateRoutes`).
+ * into it (`admin::UpdateRoutes`); whether the Pi looks for a release on its
+ * own is kept on the card (`CardUpdateChoice`).
  * Every build has the discovery documents (`admin::CatalogRoutes`) and the
  * structured UTCP endpoint (`admin::SystemRoutes`), unless the user switches
  * UTCP off. The Terminal's route opens a WebSocket to the NeXT's Telnet
@@ -53,6 +54,7 @@
 #include "boards/raspberry-pi/admin/card_kernel_store.hpp"
 #include "boards/raspberry-pi/admin/card_listed_file_store.hpp"
 #include "boards/raspberry-pi/admin/card_password_file.hpp"
+#include "boards/raspberry-pi/admin/card_update_choice.hpp"
 #include "boards/raspberry-pi/admin/circle_peer.hpp"
 #include "boards/raspberry-pi/admin/hash_workspace.hpp"
 #include "boards/raspberry-pi/admin/job_task.hpp"
@@ -264,7 +266,8 @@ private:
   /// The task the lookups and installs of a release run in, which the scheduler owns from its constructor on; `nullptr` if the heap had no room for it, and then each runs in the admin's next step.
   JobTask *m_pUpdates = nullptr;
   ReleaseSignatureCheck m_ReleaseSignature;    ///< The check of a release's signature with the release key.
-  admin::UpdateRoutes m_Update;                ///< The release that runs, the newer ones on GitHub, their notes, and the install of the newest into `m_KernelBlocks`.
+  CardUpdateChoice m_UpdateChoice;             ///< Whether the Pi looks for releases on its own, kept on the card.
+  admin::UpdateRoutes m_Update;                ///< The release that runs, the newer ones on GitHub, their notes, the hourly lookup while `m_UpdateChoice` says to look, and the install of the newest into `m_KernelBlocks`.
   admin::CatalogRoutes m_Catalog;              ///< The OpenAPI and UTCP discovery documents, in every build, which list what `m_Frame` serves, so a release lists none of the test loop's operations.
   admin::SystemRoutes m_System;                ///< The structured UTCP state and control endpoint, in every build.
   admin::EmulatorTerminalLink m_TerminalLink;  ///< The emulator's connection to the NeXT's Telnet, which `m_Terminal` opens.

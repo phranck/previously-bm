@@ -468,6 +468,8 @@ def test_machines(simulator, results):
                   "a new card's previous.cfg names the ROM")
     results.check(boot.configured("previous.cfg", r"^bEthernetConnected = TRUE"), "boot",
                   "a new card's NeXT has its Ethernet plugged in")
+    results.check(boot.configured("previous.cfg", section_line("Boot", "bVerbose = FALSE")), "boot",
+                  "a new card's NeXT starts without its ROM monitor's window")
     results.check(white_pixels(boot.read("b.ppm")) > MONITOR_WHITE_PIXELS, "boot", "the ROM monitor's window")
     results.check(boot.read("a.ppm") != b"" and boot.read("a.ppm") == boot.read("b.ppm"), "boot", "a and b are the same")
     # The same card again: the start changes nothing in previous.cfg, which it
@@ -487,6 +489,8 @@ def test_machines(simulator, results):
                   "settings saved over an existing previous.cfg")
     results.check(station.configured("previous.cfg", r"^szRom040FileName = .*roms/"), "station",
                   "the ROM saved over an existing previous.cfg")
+    results.check(station.configured("previous.cfg", section_line("Boot", "bVerbose = TRUE")), "station",
+                  "a card that has previous.cfg keeps the ROM monitor's window it starts with")
     results.check(white_pixels(station.read("a.ppm")) > MONITOR_WHITE_PIXELS, "station", "the ROM monitor's window")
     turbo_color = simulator.run("turbocolor", "1800 shot a.ppm\n1801 quit\n", TURBO_COLOR)
     results.check(turbo_color.logged(r"Loading ROM from .*roms/.*3"), "turbocolor", "the 3.x ROM")

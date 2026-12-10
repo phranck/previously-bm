@@ -33,7 +33,10 @@ namespace prvsly::machine {
  *        when they change, and runs the NeXT, switched off and on as it asks.
  *
  * `prvsly_next_main` calls it once the display and the sound are open
- * (`front_end.cpp`).
+ * (`front_end.cpp`). A card without the file gets one with Previous's
+ * defaults, but with the NeXT's Ethernet plugged in (`bEthernetConnected`)
+ * and without the ROM monitor's window through the start (`bVerbose`, the
+ * Startup panel's Show ROM Monitor); a file that is there keeps its values.
  *
  * @param config_file `previous.cfg`'s path, in the card's root folder.
  * @return Only when Previous can't go on: why, the first reason `Stop()`

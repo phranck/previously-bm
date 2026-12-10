@@ -278,6 +278,10 @@ const char *RunPrevious(const char *config_file) {
     // Previous's time server is (`StartupSettings()`); Previous has it
     // unplugged until the menu's Machine panel plugs it in.
     ConfigureParams.Ethernet.bEthernetConnected = true;
+    // Previous's verbose test mode has the ROM show its monitor's window
+    // through the whole start (`VERBOSE_POT` in `rtcnvram.c`); the Startup
+    // panel's Show ROM Monitor turns it on.
+    ConfigureParams.Boot.bVerbose = false;
   }
   // A card's first start puts the NeXT's system and its ROM on the card, which Previous checks for below.
   RunFirstStart();

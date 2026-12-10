@@ -11,7 +11,8 @@
  * which the store knows (`CardKernelStore` in
  * `boards/raspberry-pi/admin/card_kernel_store.hpp`). Once the body is whole,
  * the kernel is put in place (`PutKernelInPlace()`), and it starts at the next
- * restart. The admin takes one kernel at a time.
+ * restart. The admin takes one kernel at a time, whether it is sent here or
+ * downloaded from a release (`KernelBlocks`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -20,7 +21,7 @@
 #define PRVSLY_INTERFACE_ADMIN_KERNEL_KERNEL_ROUTES_HPP_
 
 #include "interface/admin-frame/routes.hpp"
-#include "interface/admin-kernel/kernel_store.hpp"
+#include "interface/admin-kernel/kernel_blocks.hpp"
 #include "interface/admin-kernel/kernel_upload.hpp"
 
 #include <string_view>
@@ -34,10 +35,10 @@ inline constexpr std::string_view kKernelRoute = "/api/kernel";
 class KernelRoutes final : public Routes {
 public:
   /**
-   * @brief The route over a place to keep a kernel.
-   * @param store Where an uploaded kernel is kept; it outlives the set.
+   * @brief The route over the kernel on its way to the card.
+   * @param blocks The kernel on its way, which the download of a release shares, so the store takes one kernel at a time; it outlives the set.
    */
-  explicit KernelRoutes(KernelStore &store) : m_Upload(store) {}
+  explicit KernelRoutes(KernelBlocks &blocks) : m_Upload(blocks) {}
 
   /**
    * @brief Which routes the set has.
@@ -58,7 +59,7 @@ public:
   /**
    * @brief Takes a kernel.
    * @param request The request: its body is the kernel, from `1` to `kKernelBytesMax` bytes as its `Content-Length` says, which the connection gives the upload whether it has read it already or it follows the head (`BodyFollows()`).
-   * @param answer Where the answer goes: left to the upload (`Answer::TakeBody()`), which answers as `KernelUpload::Finish()` says once the body is whole; `400` with `request.unreadable` for a kernel of no bytes; `413` with `request.too-large` for one above `kKernelBytesMax`; `503` with `server.busy` while another kernel is on its way; `503` with `kReasonKernelNotKept` if the store cannot begin one.
+   * @param answer Where the answer goes: left to the upload (`Answer::TakeBody()`), which answers as `KernelUpload::Finish()` says once the body is whole; `400` with `request.unreadable` for a kernel of no bytes; `413` with `request.too-large` for one above `kKernelBytesMax`; `503` with `server.busy` while another kernel is on its way, sent this way or downloaded from a release; `503` with `kReasonKernelNotKept` if the store cannot begin one.
    */
   void Handle(const Request &request, Answer &answer) override;
 

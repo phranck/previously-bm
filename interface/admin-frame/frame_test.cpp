@@ -610,32 +610,6 @@ void TestTheRebootAsksForARestartAfterItsAnswer() {
   Check(Send(rig, get).status == 404, kName, "a reboot is not a GET");
 }
 
-void TestTheUpdateHasNoSource() {
-  Rig rig;
-  rig.Claim(kThePassword);
-  RigRequest update;
-  update.target = "/api/update";
-  RigRequest updates;
-  updates.target = "/api/updates";
-  for (const RigRequest &get : {update, updates}) {
-    const Reply refused = Send(rig, get);
-    Check(refused.status == 403 && TextOf(refused.body, "reason") == prvsly::admin::kReasonPasswordRequired, kName, "what the update says needs a session, as the status does");
-  }
-  const std::string cookie = CookieOf(rig.OpenSession());
-  update.cookie = cookie;
-  updates.cookie = cookie;
-  const Reply told = Send(rig, update);
-  Check(told.status == 200 && TextOf(told.body, "reason") == prvsly::admin::kReasonUpdateNoSource, kName, "the update says it has no source");
-  Check(TextOf(told.body, "installed") == "abc1234" && told.body.find("\"published\":null") != std::string::npos && !TrueIn(told.body, "newer") &&
-            told.body.find("\"progress\":null") != std::string::npos,
-        kName, "with the build that runs, no release, nothing newer and no run, the members the page reads");
-  update.target = "/api/update?check=1";
-  Check(Send(rig, update).body == told.body, kName, "asking it to look again changes nothing, since there is nowhere to look");
-  const Reply mode = Send(rig, updates);
-  Check(mode.status == 200 && TextOf(mode.body, "reason") == prvsly::admin::kReasonUpdateNoSource && mode.body.find("\"automatic\":false") != std::string::npos, kName,
-        "and it does not look on its own");
-}
-
 void TestTheChecksComeBeforeTheRoutes() {
   Rig rig;
   RigRequest foreign_host;
@@ -713,7 +687,6 @@ int main() {
   TestTheStatusOfTheMachine();
   TestTheStatusCarriesItsParts();
   TestTheRebootAsksForARestartAfterItsAnswer();
-  TestTheUpdateHasNoSource();
   TestTheChecksComeBeforeTheRoutes();
   TestEverySetIsToldTheTime();
   TestAHeadThatWasRefused();

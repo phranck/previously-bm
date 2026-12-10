@@ -15,7 +15,8 @@
  * catalog's changes and covers are kept in memory as well
  * (`admin::MemorySoftwareStore`), and so are the CD images it downloads
  * (`admin::MemoryDiscStore`). The desktop reaches no network, so a lookup
- * answers `lookup.unreachable` and a download ends `download.failed`.
+ * answers `lookup.unreachable` and a download ends `download.failed`, and
+ * the update knows of no release.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -53,6 +54,7 @@
 #include "interface/admin-software/memory_disc_store.hpp"
 #include "interface/admin-software/memory_software_store.hpp"
 #include "interface/admin-software/software_routes.hpp"
+#include "interface/admin-update/update_routes.hpp"
 
 #include <array>
 #include <atomic>
@@ -124,8 +126,8 @@ private:
   admin::ConfigurationRoutes m_Configuration;  ///< The routes of the machine's configuration, the tree of files, and what the status says the machine is set to, its file and whether it is set up, which asks the disks whether a system is on the card.
   /// How many parts the status adds to the machine's facts: `3`, the emulator's, the configuration's and the capabilities.
   static constexpr std::size_t kStatusPartCount = 3;
-  /// How many sets of routes the frame is asked after its own: `9`, including the software catalog, the listed files and the dimension ROM.
-  static constexpr std::size_t kRouteSetCount = 9;
+  /// How many sets of routes the frame is asked after its own: `10`, including the software catalog, the listed files, the dimension ROM and the update.
+  static constexpr std::size_t kRouteSetCount = 10;
   std::array<const admin::StatusPart *, kStatusPartCount> m_StatusParts;  ///< What the status adds to the machine's facts: the emulator's, the configuration's, then what the routes offer.
   admin::MachineRoutes m_Machine;           ///< The status and the reboot.
   admin::EmulatorRoutes m_EmulatorRoutes;   ///< Starting and stopping the NeXT, and the pictures of its screen.
@@ -138,7 +140,8 @@ private:
   admin::ListedFileRoutes m_Listed;         ///< The listed files' download and upload.
   admin::JsonBodies m_RomBodies;                     ///< The NeXTdimension ROM's metadata responses.
   admin::DimensionRomRoutes m_DimensionRom; ///< The NeXTdimension ROM's provenance and installation.
-  std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the machine's, the configuration's, the software catalog's, the NeXT's, the board's, the activity's, the disks', the list's and the dimension ROM's.
+  admin::UpdateRoutes m_Update;             ///< The update, which reaches no network and has no kernel to write here, so it knows of no release and an install ends `setup.cannot-ask-about-releases`.
+  std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the machine's, the configuration's, the software catalog's, the NeXT's, the board's, the activity's, the disks', the list's, the dimension ROM's and the update's.
   /// What the sets offer the page, the status's last part and a member of the setup: made after the sets, so its span is of an array that is there, while the status's parts and the disks hold its address from before and read it only at a request.
   admin::Capabilities m_Capabilities;
   admin::Frame m_Frame;                     ///< Decides about the requests.

@@ -14,8 +14,6 @@ namespace prvsly::admin {
 
 namespace {
 
-constexpr std::int64_t kSteps = 1;  ///< How many steps every job takes: one.
-
 constexpr std::string_view kKeyDo = "do";                   ///< The record's job.
 constexpr std::string_view kKeySystem = "system";           ///< Its system's identifier, or `null`.
 constexpr std::string_view kKeyMachine = "machine";         ///< The machine a fresh configuration describes, which no job here has: `null`.
@@ -115,9 +113,9 @@ void WriteJobRecord(json::Writer &out, const JobRecord &record) {
   out.Key(kKeyStep);
   out.String(record.step);
   out.Key(kKeyDone);
-  out.Integer(kSteps);
+  out.Integer(record.step_number);
   out.Key(kKeyOf);
-  out.Integer(kSteps);
+  out.Integer(record.step_count);
   out.Key(kKeyPart);
   if (running) {
     out.BeginObject();
@@ -144,6 +142,10 @@ void WriteJobRecord(json::Writer &out, const JobRecord &record) {
     if (failure.with_name && record.system != nullptr) {
       out.Key(kKeyName);
       out.String(record.system->name);
+    }
+    if (!failure.value_key.empty()) {
+      out.Key(failure.value_key);
+      out.String(failure.value);
     }
     if (failure.with_room) {
       out.Key(kKeyFree);

@@ -84,6 +84,18 @@ void TestEnded() {
         "a record of no system names none");
 }
 
+/** @brief A job of several steps says which it is at, and a failure names a value of its own. */
+void TestStepsAndValues() {
+  JobRecord update = JobRecord::Begun("update-tool", nullptr, "tool-package", 1000);
+  update.step_count = 2;
+  Check(Has(Written(update), R"("step":"tool-package","done":1,"of":2,)"), kName, "the first of two steps is done 1 of 2");
+  update.step = "newest-tool";
+  update.step_number = 2;
+  update.Fail(JobFailure::OfValue("setup.not-what-was-expected", "name", "SHA256SUMS"), kNow);
+  Check(Has(Written(update), R"("done":2,"of":2,"part":null,"failed":{"step":"newest-tool","reason":"setup.not-what-was-expected","name":"SHA256SUMS"})"), kName,
+        "a failure with a value of its own writes it under its member");
+}
+
 /** @brief Each job starts later than the last, whichever job it is. */
 void TestStarts() {
   JobStarts starts;
@@ -97,6 +109,7 @@ void TestStarts() {
 int main() {
   TestRunning();
   TestEnded();
+  TestStepsAndValues();
   TestStarts();
   return prvsly::test::Finish();
 }

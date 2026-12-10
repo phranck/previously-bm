@@ -45,4 +45,20 @@ python3 scripts/build/release.py --publish
 
 downloads the draft's files once more, checks them the same way, and publishes the release only where every check passes and the draft's commit is on `main` of `origin`. Publishing creates the tag. Nothing else publishes a release.
 
+## A prerelease for the test Pis
+
+A test build of the kernel also takes prereleases when it looks for a new release, so the update through the admin can be tried on the test Pis without a release. On the Mac that holds the key,
+
+```bash
+python3 scripts/build/release.py --prerelease 0.2.1-test --notes-file NOTES.md
+```
+
+builds both kernels as test builds that report `0.2.1-test`, writes and signs `SHA256SUMS` over them, and publishes them at once as the prerelease `v0.2.1-test` at the checked-out commit. A prerelease carries only the two kernels, `SHA256SUMS` and `SHA256SUMS.sig`. Its version needs a suffix after the number, so it never takes the tag of a release. The script checks the four files it downloads again as it checks a draft.
+
+```bash
+python3 scripts/build/release.py --delete-prerelease 0.2.1-test
+```
+
+deletes the prerelease and its tag, and refuses a release that is not a prerelease. A release build never sees a prerelease, so one left behind changes nothing for a Pi that runs a release, but every test Pi would find it.
+
 `scripts/build/release_test.py` tests on the host what needs neither the Keychain nor GitHub: the tag, the lines of `SHA256SUMS` and the files they leave out or add, the signature with a key of the test's own, a changed `SHA256SUMS` that no longer verifies, a manifest that does not name the image beside it, and `kReleaseKey` read from the header. `scripts/build/card_image_test.py` tests the image's MBR, its FAT32 partition, the FAT that reaches past it and the files in it, and `scripts/build/imager_manifest_test.py` the manifest's entries. `scripts/build/host_tests.mk` runs all three.

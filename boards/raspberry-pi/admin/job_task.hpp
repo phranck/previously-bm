@@ -46,12 +46,15 @@ inline constexpr const char *kDownloadTaskName = "admin-download";
 /// The name of the task the fetches of a disk system's archive run in: `"admin-systems"`.
 inline constexpr const char *kSystemFetchTaskName = "admin-systems";
 
+/// The name of the task the lookups and installs of a release run in: `"admin-update"`.
+inline constexpr const char *kUpdateTaskName = "admin-update";
+
 /** @brief Runs the admin's long jobs of one kind, one at a time, for as long as the Pi runs. */
 class JobTask final : public CTask, public admin::JobRunner {
 public:
   /**
    * @brief A task that registers itself with the scheduler, which runs it from then on; it has no job yet.
-   * @param name Its name in Circle's list of tasks: `kJobTaskName`, `kLookupTaskName`, `kDownloadTaskName` or `kSystemFetchTaskName`; it lives as long as the Pi runs.
+   * @param name Its name in Circle's list of tasks: `kJobTaskName`, `kLookupTaskName`, `kDownloadTaskName`, `kSystemFetchTaskName` or `kUpdateTaskName`; it lives as long as the Pi runs.
    */
   explicit JobTask(const char *name);
 

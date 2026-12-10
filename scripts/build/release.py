@@ -4,6 +4,8 @@ known system and the Imager manifest that lists them.
 
     python3 scripts/build/release.py --notes-file FILE
     python3 scripts/build/release.py --publish
+    python3 scripts/build/release.py --prerelease VERSION --notes-file FILE
+    python3 scripts/build/release.py --delete-prerelease VERSION
     python3 scripts/build/release.py --create-key
 
 With --notes-file it makes the card with "make card", which runs every test and ends with
@@ -20,6 +22,14 @@ out.
 
 --publish checks the draft v<RELEASE> the same way, from a fresh download, and publishes it only when every
 check passes and its commit is on main. Nothing else publishes a release.
+
+--prerelease VERSION publishes the test release vVERSION as a prerelease, which only a Pi running a test build
+reads (#648): VERSION is a release number with a suffix, such as 0.2.1-test, so it never takes the tag of a
+release. It builds both kernels as test builds that report VERSION (make pi4 pi5 PRVSLY_TEST_API=1
+PRVSLY_VERSION=VERSION), signs SHA256SUMS over them with the release key, and publishes them with FILE as the body
+(PRERELEASE_ASSET_NAMES; no card image, since a card never has a test build). It then downloads them again and
+checks them as a draft is checked. --delete-prerelease VERSION deletes that prerelease and its tag; it refuses a
+VERSION without a suffix, so it never deletes a release.
 
 --create-key makes the release key pair once: an ECDSA key on the curve P-256, whose private half goes into the
 login Keychain as the generic password KEYCHAIN_SERVICE and nowhere else, and whose public half it prints as the
@@ -61,6 +71,14 @@ KERNEL_NAMES = sorted(check_card.KERNELS)
 # Imager writes a new card from (#558, #778).
 IMAGE_NAMES = [card_image.image_name(system) for system, _ in known_systems.systems()]
 ASSET_NAMES = sorted(KERNEL_NAMES + IMAGE_NAMES + [SUMS_NAME, SIGNATURE_NAME, imager_manifest.MANIFEST_NAME])
+# Every file a test prerelease carries: the kernels, SUMS_NAME and SIGNATURE_NAME, which a test Pi updates itself
+# from; no card image and no manifest, since a card never has a test build.
+PRERELEASE_ASSET_NAMES = sorted(KERNEL_NAMES + [SUMS_NAME, SIGNATURE_NAME])
+# A test prerelease's version: a release number and a suffix of 1 to 32 letters, digits, dots or hyphens, such as
+# 0.2.1-test, as the kernel reads a version (interface/admin-update/release_version.hpp), so it never names a release.
+PRERELEASE_VERSION_PATTERN = re.compile(r"^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})-[A-Za-z0-9.-]{1,32}$")
+# Where make leaves a board's kernel: build/<board>/<the kernel's name> (scripts/build/kernel.mk).
+BUILD_FOLDER = os.path.join(check_card.ROOT, "build")
 # A line of SUMS_NAME, as sha256sum writes it in text mode: the digest as hex, two spaces, the file's name.
 SUMS_LINE = "%s  %s\n"
 # A line of SUMS_NAME, read: 64 lowercase hex digits, two spaces, a name without a slash or a space.
@@ -97,6 +115,10 @@ NOTES_OPTION = "--notes-file"
 PUBLISH_OPTION = "--publish"
 # The option that makes the key pair.
 CREATE_KEY_OPTION = "--create-key"
+# The option that publishes a test prerelease, with its version.
+PRERELEASE_OPTION = "--prerelease"
+# The option that deletes a test prerelease and its tag, with its version.
+DELETE_PRERELEASE_OPTION = "--delete-prerelease"
 # The remote and the branch a published release's commit must be on.
 REMOTE = "origin"
 MAIN_BRANCH = "main"
@@ -291,19 +313,21 @@ def stage(folder, private_der):
     imager_manifest.write_manifest(folder, os.path.join(folder, imager_manifest.MANIFEST_NAME))
 
 
-def folder_problems(folder, public_der):
+def folder_problems(folder, public_der, names=ASSET_NAMES):
     """Every way the release's files in FOLDER fail: SUMS_NAME not matching the kernels, a signature that
-    PUBLIC_DER doesn't verify, a manifest that doesn't name the images as they are, or a file missing or added."""
+    PUBLIC_DER doesn't verify, a manifest that doesn't name the images as they are, or a file missing or added.
+    NAMES are the files the release carries: ASSET_NAMES, or PRERELEASE_ASSET_NAMES, which has no manifest."""
     present = sorted(os.listdir(folder))
-    if present != ASSET_NAMES:
-        return ["The release carries %s, not %s" % (", ".join(present), ", ".join(ASSET_NAMES))]
+    if present != names:
+        return ["The release carries %s, not %s" % (", ".join(present), ", ".join(names))]
     sums = os.path.join(folder, SUMS_NAME)
     with open(sums, encoding="ascii") as file:
         problems = sums_problems(folder, file.read(), KERNEL_NAMES)
     if not verifies(sums, os.path.join(folder, SIGNATURE_NAME), public_der):
         problems.append("%s is no signature of %s by kReleaseKey (%s)"
                         % (SIGNATURE_NAME, SUMS_NAME, os.path.relpath(RELEASE_KEY_SOURCE, check_card.ROOT)))
-    problems.extend(imager_manifest.problems(os.path.join(folder, imager_manifest.MANIFEST_NAME), folder))
+    if imager_manifest.MANIFEST_NAME in names:
+        problems.extend(imager_manifest.problems(os.path.join(folder, imager_manifest.MANIFEST_NAME), folder))
     return problems
 
 
@@ -313,12 +337,12 @@ def kernel_source_key():
         return release_key(source.read())
 
 
-def check_draft(name):
+def check_draft(name, names=ASSET_NAMES):
     """Downloads the files of the release NAME into a folder of their own and raises ReleaseError with every
-    problem folder_problems() finds there."""
+    problem folder_problems() finds there, for a release that carries NAMES."""
     with tempfile.TemporaryDirectory() as folder:
         gh(["release", "download", name, "--dir", folder])
-        problems = folder_problems(folder, kernel_source_key())
+        problems = folder_problems(folder, kernel_source_key(), names)
     if problems:
         raise ReleaseError("The release %s does not read back:\n%s" % (name, "\n".join(problems)))
 
@@ -329,10 +353,8 @@ def draft(notes_file):
     name = tag()
     if release_exists(name):
         raise ReleaseError("A release %s exists already" % name)
-    private_der = keychain_key()
+    private_der = signing_key()
     public_der = kernel_source_key()
-    if public_key_of(private_der) != public_der:
-        raise ReleaseError("The Keychain's key is not the one kReleaseKey holds")
     make_card()
     commit = run(["git", "-C", check_card.ROOT, "rev-parse", "HEAD"]).strip()
     with tempfile.TemporaryDirectory() as folder:
@@ -344,6 +366,65 @@ def draft(notes_file):
                       "--notes-file", notes_file] + [os.path.join(folder, asset) for asset in ASSET_NAMES]).strip()
     check_draft(name)
     return address
+
+
+def prerelease_version(text):
+    """TEXT, where it is a test prerelease's version (PRERELEASE_VERSION_PATTERN). Raises ReleaseError otherwise."""
+    if not PRERELEASE_VERSION_PATTERN.match(text):
+        raise ReleaseError("%r is no test prerelease's version, such as 0.2.1-test: a release number with a suffix"
+                           % text)
+    return text
+
+
+def signing_key():
+    """The release key's private half from the Keychain, once it is the half of kReleaseKey."""
+    private_der = keychain_key()
+    if public_key_of(private_der) != kernel_source_key():
+        raise ReleaseError("The Keychain's key is not the one kReleaseKey holds")
+    return private_der
+
+
+def prerelease(release, notes_file):
+    """Builds both kernels as test builds reporting RELEASE, a test prerelease's version, signs their digests,
+    publishes them as the prerelease tag(RELEASE) with NOTES_FILE as its body, and checks they read back. Returns
+    its address."""
+    name = tag(prerelease_version(release))
+    if release_exists(name):
+        raise ReleaseError("A release %s exists already" % name)
+    private_der = signing_key()
+    boards = [check_card.KERNELS[kernel] for kernel in KERNEL_NAMES]
+    built = subprocess.run(["make", "-C", check_card.ROOT] + boards + ["PRVSLY_TEST_API=1", "PRVSLY_VERSION=" + release],
+                           check=False)
+    if built.returncode != 0:
+        raise ReleaseError("make %s failed" % " ".join(boards))
+    commit = run(["git", "-C", check_card.ROOT, "rev-parse", "HEAD"]).strip()
+    with tempfile.TemporaryDirectory() as folder:
+        for kernel in KERNEL_NAMES:
+            with open(os.path.join(BUILD_FOLDER, check_card.KERNELS[kernel], kernel), "rb") as source, \
+                    open(os.path.join(folder, kernel), "wb") as copy:
+                copy.write(source.read())
+        sums = os.path.join(folder, SUMS_NAME)
+        with open(sums, "w", encoding="ascii", newline="") as file:
+            file.write(sums_text(folder, KERNEL_NAMES))
+        with open(os.path.join(folder, SIGNATURE_NAME), "wb") as file:
+            file.write(sign(sums, private_der))
+        problems = folder_problems(folder, kernel_source_key(), PRERELEASE_ASSET_NAMES)
+        if problems:
+            raise ReleaseError("The staged prerelease fails its own check:\n" + "\n".join(problems))
+        address = gh(["release", "create", name, "--prerelease", "--target", commit, "--title", TITLE % release,
+                      "--notes-file", notes_file] + [os.path.join(folder, asset) for asset in PRERELEASE_ASSET_NAMES]).strip()
+    check_draft(name, PRERELEASE_ASSET_NAMES)
+    return address
+
+
+def delete_prerelease(release):
+    """Deletes the test prerelease tag(RELEASE) and its tag. Raises ReleaseError for a RELEASE that is no test
+    prerelease's version, and for a release by that tag that is no prerelease."""
+    name = tag(prerelease_version(release))
+    if gh(["release", "view", name, "--json", "isPrerelease", "--jq", ".isPrerelease"]).strip() != "true":
+        raise ReleaseError("%s is no prerelease" % name)
+    gh(["release", "delete", name, "--cleanup-tag", "--yes"])
+    return name
 
 
 def publish():
@@ -371,6 +452,10 @@ def main(arguments):
             print(release_key_lines(create_key()))
         elif arguments == [PUBLISH_OPTION]:
             print("Published: " + publish())
+        elif len(arguments) == 4 and arguments[0] == PRERELEASE_OPTION and arguments[2] == NOTES_OPTION:
+            print("Prerelease, read back and verified: " + prerelease(arguments[1], arguments[3]))
+        elif len(arguments) == 2 and arguments[0] == DELETE_PRERELEASE_OPTION:
+            print("Deleted with its tag: " + delete_prerelease(arguments[1]))
         elif len(arguments) == 2 and arguments[0] == NOTES_OPTION:
             print("Draft, read back and verified: " + draft(arguments[1]))
         else:

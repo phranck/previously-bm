@@ -108,12 +108,14 @@ struct ExpectedTool {
 };
 
 /// Every approved read, native control and existing power operation, of both builds.
-constexpr std::array<ExpectedTool, 34> kExpected{{
+constexpr std::array<ExpectedTool, 36> kExpected{{
     {"get_health", Method::kGet, "/api/health", RouteAccess::kPublic, Owner::kFrame},
     {"get_status", Method::kGet, "/api/status", RouteAccess::kSession, Owner::kMachine},
     {"get_session", Method::kGet, "/api/session", RouteAccess::kPublic, Owner::kFrame},
-    {"get_update", Method::kGet, "/api/update", RouteAccess::kSession, Owner::kMachine},
-    {"get_updates", Method::kGet, "/api/updates", RouteAccess::kSession, Owner::kMachine},
+    {"get_update", Method::kGet, "/api/update", RouteAccess::kSession},
+    {"get_updates", Method::kGet, "/api/updates", RouteAccess::kSession},
+    {"get_update_notes", Method::kGet, "/api/update/notes", RouteAccess::kSession},
+    {"install_update", Method::kPost, "/api/update", RouteAccess::kSession},
     {"get_pi", Method::kGet, "/api/pi", RouteAccess::kPublic},
     {"get_activity", Method::kGet, "/api/activity", RouteAccess::kPublic},
     {"get_notifications", Method::kGet, "/api/notifications", RouteAccess::kPublic},

@@ -63,6 +63,7 @@ include scripts/build/previous_patches.mk
 MAME_I860_PATCHED_DIR := $(OUT)/mame-i860-patched
 include scripts/build/mame_i860.mk
 include scripts/build/lzma_sdk.mk
+include scripts/build/mbedtls.mk
 include scripts/build/modules.mk
 include scripts/build/compiler_cache.mk
 # The kit's headers, which interface/nextstep/'s tests include.
@@ -118,11 +119,13 @@ $(foreach test,$(TESTS),$(eval $(call test_rule,$(test))))
 
 # A vendored C source, kept as its project has it, so compiled without the
 # bar's warnings (LZMA_SDK_CFLAGS, scripts/build/lzma_sdk.mk) and with the
-# sanitizers every test has unless it names others.
+# sanitizers every test has unless it names others. VENDORED_CFLAGS adds what
+# a project's sources need, for mbed TLS its headers and configuration.
 $(OUT)/third_party/%.o: third_party/%.c
 	@mkdir -p $(dir $@)
 	@echo "  CC    $@"
-	@$(CC) -O1 -g $(LZMA_SDK_CFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $<
+	@$(CC) -O1 -g $(LZMA_SDK_CFLAGS) $(VENDORED_CFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $<
+$(OUT)/third_party/circle-stdlib/libs/mbedtls/%.o: VENDORED_CFLAGS = $(PRVSLY_MBEDTLS_VERIFY_FLAGS)
 
 # The standalone core builds MAME's decoder in, from this build's patched
 # copy (scripts/build/mame_i860.mk), which its test's module.mk gives the
@@ -136,7 +139,7 @@ PYTHON_TESTS := tests/pi/testloop_test.py tests/pi/pilock_test.py tests/pi/dialo
 	tests/pi/reboot_response_test.py tests/pi/screens_test.py tests/pi/checks_test.py tests/pi/profiler_recording_test.py \
 	tests/pi/profiler_symbols_test.py tests/pi/profiler_stacks_test.py tests/pi/perfetto_trace_test.py \
 	tests/pi/profiler_trace_test.py tests/pi/profiler_steps_test.py tests/pi/profiler_summary_test.py tests/pi/profiler_test.py \
-	tests/pi/nextagent_test.py tests/pi/terminal_client_test.py tests/desktop/run_test.py tests/admin/client_test_test.py scripts/gates/depends_test.py scripts/gates/evidence_test.py \
+	tests/pi/nextagent_test.py tests/pi/terminal_client_test.py tests/pi/update_check_test.py tests/desktop/run_test.py tests/admin/client_test_test.py scripts/gates/depends_test.py scripts/gates/evidence_test.py \
 	scripts/gates/circle_options_test.py scripts/gates/scheduler_callers_test.py scripts/gates/undocumented_values_test.py \
 	tests/circle/irq_stub_test.py tests/circle/red_run_test.py scripts/build/pinned_test.py scripts/build/fetch_firmware_test.py \
 	scripts/build/fetch_previous_test.py scripts/build/fetch_mame_i860_test.py scripts/build/docs_logo_test.py scripts/build/docs_icons_test.py \

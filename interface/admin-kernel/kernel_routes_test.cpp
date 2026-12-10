@@ -33,6 +33,7 @@ using prvsly::admin::kAnswerBodyBytesMax;
 using prvsly::admin::kBodyBytesMax;
 using prvsly::admin::kKernelBytesMax;
 using prvsly::admin::KernelRoutes;
+using prvsly::admin::KernelBlocks;
 using prvsly::admin::MemoryKernelStore;
 using prvsly::admin::Request;
 using prvsly::admin::RouteAccess;
@@ -69,7 +70,8 @@ std::string LargeKernel() {
 struct Framed {
   prvsly::admin::Rig rig;      ///< The frame and what it stands on.
   MemoryKernelStore store;     ///< Where the kernel is kept.
-  KernelRoutes routes{store};  ///< The route.
+  KernelBlocks blocks{store};  ///< The kernel on its way.
+  KernelRoutes routes{blocks}; ///< The route.
 
   /** @brief The rig with the kernel's route in place of its own first set. */
   Framed() { rig.route_sets.at(0) = &routes; }
@@ -90,7 +92,8 @@ void HandleDeclaring(KernelRoutes &routes, const std::string &declared, Answer &
 
 void TestWhichRoutesExist() {
   MemoryKernelStore store;
-  KernelRoutes routes{store};
+  KernelBlocks blocks{store};
+  KernelRoutes routes{blocks};
   Check(routes.AccessOf(Method::kPost, kRoute) == RouteAccess::kSession && routes.TakesBody(Method::kPost, kRoute), kName,
         "a kernel is for a session, with POST, and its body is taken as it arrives");
   Check(routes.AccessOf(Method::kGet, kRoute) == RouteAccess::kNone && routes.AccessOf(Method::kPost, "/api/kernels") == RouteAccess::kNone &&
@@ -120,7 +123,8 @@ void TestAKernelWithoutASessionIsRefused() {
 
 void TestAKernelThatIsRefused() {
   MemoryKernelStore store;
-  KernelRoutes routes{store};
+  KernelBlocks blocks{store};
+  KernelRoutes routes{blocks};
   std::array<char, kAnswerBodyBytesMax> empty_body{};
   Answer empty(empty_body);
   HandleDeclaring(routes, "0", empty);
@@ -139,7 +143,8 @@ void TestAKernelThatIsRefused() {
 
 void TestOneKernelAtATime() {
   MemoryKernelStore store;
-  KernelRoutes routes{store};
+  KernelBlocks blocks{store};
+  KernelRoutes routes{blocks};
   std::array<char, kAnswerBodyBytesMax> first_body{};
   Answer first(first_body);
   HandleDeclaring(routes, std::to_string(kLargeKernelBytes), first);

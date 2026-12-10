@@ -79,6 +79,22 @@ class TagTest(unittest.TestCase):
                           "previously-pi4.img", "previously-pi5.img"])
 
 
+class PrereleaseTest(unittest.TestCase):
+    def test_a_prerelease_carries_the_kernels_and_their_signed_sums_alone(self):
+        self.assertEqual(release.PRERELEASE_ASSET_NAMES, ["SHA256SUMS", "SHA256SUMS.sig", "previously-pi4.img", "previously-pi5.img"])
+
+    def test_a_prerelease_version_has_a_suffix(self):
+        for text in ["0.2.1-test", "1.0.0-rc.1", "10.20.30-a-b"]:
+            self.assertEqual(release.prerelease_version(text), text)
+            self.assertEqual(release.tag(text), "v" + text)
+
+    def test_a_release_number_and_other_texts_are_no_prerelease_version(self):
+        for text in [version.RELEASE, "0.2.1", "v0.2.1-test", "0.2.1-", "0.2.1-te st", "01.2.3-test", "0.2-test",
+                     "0.2.1-" + "a" * 33, ""]:
+            with self.assertRaises(release.ReleaseError):
+                release.prerelease_version(text)
+
+
 class SumsTest(ReleaseFolder):
     def test_each_kernel_has_a_line_as_sha256sum_writes_it(self):
         text = release.sums_text(self.folder, release.KERNEL_NAMES)
@@ -164,6 +180,13 @@ class SignatureTest(ReleaseFolder):
         problems = release.folder_problems(self.folder, self.public_der)
         self.assertTrue(problems)
         self.assertTrue(all(line.startswith(imager_manifest.MANIFEST_NAME) for line in problems))
+
+    def test_a_prerelease_folder_is_checked_without_a_manifest(self):
+        for name in release.ASSET_NAMES:
+            if name not in release.PRERELEASE_ASSET_NAMES:
+                os.remove(os.path.join(self.folder, name))
+        self.assertEqual(release.folder_problems(self.folder, self.public_der, release.PRERELEASE_ASSET_NAMES), [])
+        self.assertEqual(len(release.folder_problems(self.folder, self.public_der)), 1)
 
     def test_a_file_more_or_less_is_refused(self):
         self.write("nextagent", b"agent\n")

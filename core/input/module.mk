@@ -3,7 +3,7 @@
 MODULES += core/input
 core/input.interface := core/input/usages.h core/input/held_keys.hpp core/input/key_change_queue.hpp core/input/key_state.hpp core/input/mouse_motion.hpp core/input/mouse_sums.hpp core/input/us_layout.hpp core/input/keyboard_layout.hpp core/input/keyboard_layout_table.hpp core/input/imager_keyboard.hpp
 core/input.sources := core/input/key_state.cpp core/input/us_layout.cpp core/input/keyboard_layout.cpp core/input/imager_keyboard.cpp
-core/input.depends := core/concurrency core/text
+core/input.depends := core/concurrency core/memory core/text
 core/input.test_depends := core/testing
 core/input.tests := core/input/input_test core/input/mouse_sums_test core/input/mouse_sums_threads_test core/input/us_layout_test core/input/keyboard_layout_test core/input/imager_keyboard_test
 core/input/input_test.sources := core/input/input_test.cpp core/input/key_state.cpp

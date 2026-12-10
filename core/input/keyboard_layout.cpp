@@ -11,8 +11,10 @@
 #include "core/input/held_keys.hpp"
 #include "core/input/keyboard_layout_table.hpp"
 #include "core/input/usages.h"
+#include "core/memory/span_at.hpp"
 
 #include <algorithm>
+#include <span>
 #include <tuple>
 
 namespace prvsly::input {
@@ -40,11 +42,12 @@ constexpr char32_t kSpace = U' ';
  * @param level The level, below `kLayoutLevels`.
  * @return The key's symbol there; none for a usage outside the table.
  */
-KeySymbol SymbolOf(std::size_t layout, unsigned usage, std::size_t level) {
+KeySymbol SymbolOf(std::size_t layout, unsigned usage, std::size_t level) {  // NOLINT(bugprone-easily-swappable-parameters): the table's order, layout, key, level, as `kLayoutKeys` holds them
   if (usage < kLayoutFirstUsage || usage - kLayoutFirstUsage >= kLayoutUsages) {
     return {};
   }
-  return kLayoutKeys[layout][usage - kLayoutFirstUsage][level];
+  const auto &keys = At(std::span{kLayoutKeys}, layout);
+  return At(std::span{At(std::span{keys}, usage - kLayoutFirstUsage)}, level);
 }
 
 /**
@@ -84,9 +87,9 @@ bool IsModifier(unsigned usage) {
  */
 TypedCharacters Typed(char32_t first, char32_t second = 0) {
   TypedCharacters typed;
-  typed.code_points[typed.count++] = first;
+  At(std::span{typed.code_points}, typed.count++) = first;
   if (second != 0) {
-    typed.code_points[typed.count++] = second;
+    At(std::span{typed.code_points}, typed.count++) = second;
   }
   return typed;
 }
@@ -102,14 +105,14 @@ std::optional<std::size_t> LayoutNamed(std::string_view xkb) {
   return static_cast<std::size_t>(found - kLayoutNames.begin());
 }
 
-KeyboardTyping::KeyboardTyping(std::size_t layout) { Use(layout); }
+KeyboardTyping::KeyboardTyping(std::size_t layout) noexcept { Use(layout); }
 
-void KeyboardTyping::Use(std::size_t layout) {
+void KeyboardTyping::Use(std::size_t layout) noexcept {
   m_Layout = layout < kLayoutKeys.size() ? layout : kUsLayout;
   m_Waiting = 0;
 }
 
-TypedCharacters KeyboardTyping::Type(unsigned usage, unsigned modifiers) {
+TypedCharacters KeyboardTyping::Type(unsigned usage, unsigned modifiers) {  // NOLINT(bugprone-easily-swappable-parameters): the key, then the modifiers held, as USB HID reports them and `keyboard_layout.hpp` documents
   if (IsModifier(usage)) {
     return {};
   }

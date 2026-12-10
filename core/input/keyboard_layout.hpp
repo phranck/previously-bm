@@ -71,14 +71,14 @@ class KeyboardTyping {
    * @param layout The layout's index in `kLayoutNames`; one past its end
    *        types as `kUsLayout`. `kUsLayout` by default.
    */
-  explicit KeyboardTyping(std::size_t layout = kUsLayout);
+  explicit KeyboardTyping(std::size_t layout = kUsLayout) noexcept;
 
   /**
    * @brief Switches to a layout and drops a dead key that waits.
    * @param layout The layout's index in `kLayoutNames`; one past its end
    *        types as `kUsLayout`.
    */
-  void Use(std::size_t layout);
+  void Use(std::size_t layout) noexcept;
 
   /**
    * @brief The layout it types through.

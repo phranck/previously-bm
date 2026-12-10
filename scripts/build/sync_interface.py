@@ -17,7 +17,7 @@ the newest one. With `--offline` nothing is fetched, and REF is read as the
 clone itself has it.
 
 CLONE is the folder after `--from`, else the one `PRVSLY_INTERFACE_CLONE` names,
-else `previously` beside this tree. REF is `main` unless `--ref` names another.
+else SOURCE_CLONE_FOLDER beside this tree. REF is `main` unless `--ref` names another.
 A file is written only when it would change. A file the earlier manifest listed
 and the source no longer has is removed, and nothing else is.
 
@@ -55,6 +55,9 @@ MIRRORED_FILES = (
 MANIFEST = "admin/interface-source.txt"
 # The repository the files come from, as the manifest names it.
 SOURCE_REPOSITORY = "phranck/previously"
+# The folder beside this tree that holds the clone of SOURCE_REPOSITORY, where neither `--from` nor
+# PRVSLY_INTERFACE_CLONE names one. The Previously folder on the Mac holds it under this name.
+SOURCE_CLONE_FOLDER = "previously-linux"
 # The branch taken when `--ref` is not given.
 DEFAULT_REF = "main"
 # The remote of the clone REF is fetched from, which is phranck/previously.
@@ -220,7 +223,7 @@ def parse_arguments(arguments):
     """The command line described in the module's docstring."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--from", dest="clone", default=os.environ.get("PRVSLY_INTERFACE_CLONE")
-                        or os.path.join(interface_kit.ROOT, "..", SOURCE_REPOSITORY.split("/")[1]))
+                        or os.path.join(interface_kit.ROOT, "..", SOURCE_CLONE_FOLDER))
     parser.add_argument("--ref", default=DEFAULT_REF)
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--check", action="store_true")

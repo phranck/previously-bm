@@ -86,9 +86,6 @@ class KeyboardTyping {
    */
   [[nodiscard]] std::size_t Layout() const { return m_Layout; }
 
-  /** @brief Drops a dead key that waits, as an entry losing the keyboard does. */
-  void Forget() { m_Waiting = 0; }
-
   /**
    * @brief Types a pressed key.
    * @param usage The key's USB HID usage, any.

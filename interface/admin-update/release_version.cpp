@@ -77,9 +77,9 @@ std::optional<ReleaseVersion> ReadReleaseVersion(std::string_view text) {
     numbers.at(index) = *number;
     text = last ? std::string_view{} : text.substr(end + 1);
   }
-  version.major = numbers[0];
-  version.minor = numbers[1];
-  version.patch = numbers[2];
+  version.major = std::get<0>(numbers);
+  version.minor = std::get<1>(numbers);
+  version.patch = std::get<2>(numbers);
   return version;
 }
 

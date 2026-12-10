@@ -6,8 +6,8 @@
  * `release.py` does, so the page draws the same notes from either admin:
  * `NotesIn()` is `notes_in()`, `WithoutUpdating()` is `without_updating()`,
  * `CombinedNotes()` is `combined()` and `NotesRuns()` is `runs()`. A release
- * carries its notes in another language after the English ones, one
- * `<details lang="xx">` block per language with a `<summary>` first, which
+ * carries its notes in another language after the English ones, one HTML
+ * `details` block per language, whose `lang` names it, with a `summary` first, which
  * GitHub shows collapsed. Pure, so `release_notes_test.cpp` tests it on the
  * host.
  *
@@ -34,7 +34,7 @@ inline constexpr std::array<std::string_view, 6> kUpdatingHeadings{"Updating", "
  * @brief A release's notes in one language.
  * @param notes The release's whole notes.
  * @param language The page's code for the language, such as `de`; empty for English.
- * @return The first `<details lang="...">` block in @p language without its summary, white space stripped at both ends; where there is none, the notes with every such block taken out, stripped the same way.
+ * @return The first `details` block whose `lang` is @p language, without its `summary`, white space stripped at both ends; where there is none, the notes with every such block taken out, stripped the same way.
  */
 [[nodiscard]] std::string NotesIn(std::string_view notes, std::string_view language);
 

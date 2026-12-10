@@ -53,17 +53,13 @@ constexpr std::string_view kBlankLine = "\n\n";
 /** @brief One translation block in a release's notes. */
 struct Translation {
   std::size_t begin = 0;              ///< Where the block starts; `0` by default.
-  std::size_t end = 0;                ///< Where it ends, after `</details>`; `0` by default.
+  std::size_t end = 0;                ///< Where it ends, after `kDetailsClose`; `0` by default.
   std::string_view language{};        ///< Its language's code; empty by default.
-  std::string_view text{};            ///< What stands between `</summary>` and `</details>`; empty by default.
+  std::string_view text{};            ///< What stands between `kSummaryClose` and `kDetailsClose`; empty by default.
 };
 
-/**
- * @brief Whether a byte is a blank or a tab.
- * @param byte Any byte.
- * @return `true` for `' '` and `'\t'`, as the Python admin's `[ \t]`.
- */
-bool BlankOrTab(char byte) { return byte == ' ' || byte == '\t'; }
+/// The blanks and tabs that may follow a heading and stand on a line counted as empty, as the Python admin's `[ \t]`.
+constexpr std::string_view kBlanksAndTabs = " \t";
 
 /**
  * @brief Text with white space taken off both ends, as `str.strip()` takes it off.
@@ -89,9 +85,7 @@ std::optional<Translation> TranslationAt(std::string_view notes, std::size_t beg
     return std::nullopt;
   }
   place += kDetailsOpenEnd.size();
-  while (place < notes.size() && kBlanks.find(notes[place]) != std::string_view::npos) {
-    ++place;
-  }
+  place = std::min(notes.find_first_not_of(kBlanks, place), notes.size());
   if (notes.substr(place, kSummaryOpen.size()) != kSummaryOpen) {
     return std::nullopt;
   }
@@ -141,11 +135,8 @@ std::optional<std::size_t> UpdatingHeadingEnd(std::string_view notes, std::size_
     if (!rest.substr(kSectionHeading.size()).starts_with(heading)) {
       continue;
     }
-    std::size_t place = line + kSectionHeading.size() + heading.size();
-    while (place < notes.size() && BlankOrTab(notes[place])) {
-      ++place;
-    }
-    if (place < notes.size() && notes[place] == kLineEnd) {
+    const std::size_t place = notes.find_first_not_of(kBlanksAndTabs, line + kSectionHeading.size() + heading.size());
+    if (place != std::string_view::npos && notes.substr(place).starts_with(kLineEnd)) {
       return place + 1;
     }
   }
@@ -182,11 +173,8 @@ std::string Opening(std::string_view notes) {
   const std::string english = NotesIn(notes, {});
   std::size_t place = english.find(kLineEnd);
   while (place != std::string::npos) {
-    std::size_t after = place + 1;
-    while (after < english.size() && BlankOrTab(english[after])) {
-      ++after;
-    }
-    if (after < english.size() && english[after] == kLineEnd) {
+    const std::size_t after = english.find_first_not_of(kBlanksAndTabs, place + 1);
+    if (after != std::string::npos && std::string_view{english}.substr(after).starts_with(kLineEnd)) {
       return Stripped(std::string_view{english}.substr(0, place));
     }
     place = english.find(kLineEnd, place + 1);
@@ -196,6 +184,7 @@ std::string Opening(std::string_view notes) {
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the notes, then the language, as the Python admin's notes_in() takes them.
 std::string NotesIn(std::string_view notes, std::string_view language) {
   const std::vector<Translation> translations = TranslationsIn(notes);
   for (const Translation &translation : translations) {

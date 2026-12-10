@@ -45,7 +45,7 @@ constexpr std::string_view kQueryYes = "1";              ///< The value of `chec
 /// What the updates answer as `automatic`: `false`, since the machine looks only when the page asks.
 constexpr bool kLooksOnItsOwn = false;
 
-/// The letters of a language's code: `2`, as a release's `<details lang="xx">` names them.
+/// The letters of a language's code: `2`, as the `lang` of a release's `details` blocks names them.
 constexpr std::size_t kLanguageLetters = 2;
 
 /**

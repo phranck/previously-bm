@@ -212,11 +212,11 @@ JobFailure ReleaseUpdate::ChooseRelease(Release &chosen, crypto::Sha256Digest &d
     return FailureNaming(kReasonCannotFetch, kFailureKeyName, std::string{MissingFile(chosen, m_Updating.kernel_name)});
   }
   std::vector<std::uint8_t> sums{};
-  if (!FetchSmall(*chosen.sums, kReleaseSumsBytesMax, sums)) {
+  if (!FetchSmall(chosen.sums.value(), kReleaseSumsBytesMax, sums)) {
     return FailureNaming(kReasonCannotFetch, kFailureKeyName, std::string{kReleaseSumsName});
   }
   std::vector<std::uint8_t> signature{};
-  if (!FetchSmall(*chosen.signature, kReleaseSignatureBytesMax, signature)) {
+  if (!FetchSmall(chosen.signature.value(), kReleaseSignatureBytesMax, signature)) {
     return FailureNaming(kReasonCannotFetch, kFailureKeyName, std::string{kReleaseSignatureName});
   }
   m_Record.doing = kDoingChecking;
@@ -267,7 +267,7 @@ void ReleaseUpdate::Install() {
   crypto::Sha256Digest digest{};
   JobFailure failure = ChooseRelease(chosen, digest);
   if (failure.reason.empty()) {
-    failure = PlaceKernel(*chosen.kernel, digest);
+    failure = PlaceKernel(chosen.kernel.value(), digest);
   }
   TextLine line;
   line << "Release install of " << (chosen.kernel ? VersionText(chosen.version) : std::string{"no release"}) << ": ";
@@ -283,7 +283,7 @@ void ReleaseUpdate::Install() {
   // The record runs on until the restart, so the page shows the install until the machine goes away.
   m_Record.changed = true;
   m_bRestartDue = true;
-  line << chosen.kernel->size << " bytes in place";
+  line << chosen.kernel.value().size << " bytes in place";
   Log(line.View());
 }
 

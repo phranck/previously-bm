@@ -41,6 +41,7 @@ bool ListableName(std::string_view name) {
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the file's text, then the name it is searched for, as the declaration in release_sums.hpp names them.
 std::optional<crypto::Sha256Digest> ListedDigest(std::string_view sums, std::string_view name) {
   std::optional<crypto::Sha256Digest> found{};
   std::set<std::string, std::less<>> names{};

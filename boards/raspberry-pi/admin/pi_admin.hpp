@@ -26,7 +26,11 @@
  * disk is on the card, which the kernel read as it started (`first_start_card.hpp`). The routes
  * that download and upload the files of the list keep them on the card
  * (`CardListedFileStore`). The route that installs a new kernel keeps it on
- * the card where the firmware of this board loads it from (`CardKernelStore`).
+ * the card where the firmware of this board loads it from (`CardKernelStore`),
+ * and so do the routes of the update, which download the newest release's
+ * kernel from GitHub in a task and over a connection of their own, check it
+ * against the release's signed digests (`ReleaseSignatureCheck`), and restart
+ * into it (`admin::UpdateRoutes`).
  * Every build has the discovery documents (`admin::CatalogRoutes`) and the
  * structured UTCP endpoint (`admin::SystemRoutes`), unless the user switches
  * UTCP off. The Terminal's route opens a WebSocket to the NeXT's Telnet
@@ -59,6 +63,7 @@
 #include "boards/raspberry-pi/circle/headers.hpp"
 #include "boards/raspberry-pi/circle/pi_cores.hpp"
 #include "boards/raspberry-pi/https/pi_transport.hpp"
+#include "boards/raspberry-pi/https/release_signature_check.hpp"
 #include "prvsly_test_api.h"
 #include "interface/admin-access/attempts.hpp"
 #include "interface/admin-access/password.hpp"
@@ -83,6 +88,7 @@
 #include "interface/admin-software/software_routes.hpp"
 #include "interface/admin-terminal/terminal_link_port.hpp"
 #include "interface/admin-terminal/terminal_routes.hpp"
+#include "interface/admin-update/update_routes.hpp"
 
 #include "interface/admin-utcp/catalog_routes.hpp"
 #include "interface/admin-utcp/system_routes.hpp"
@@ -254,6 +260,11 @@ private:
   CardKernelStore m_KernelStore;               ///< This board's kernel on the card, `kBoardKernelName` in the root and in `kKernelPrefixFolder`; the frame asks it before a restart whether the next start finds a kernel.
   admin::KernelBlocks m_KernelBlocks{m_KernelStore};  ///< The one kernel on its way to `m_KernelStore`, which the upload and a release's download share, so one is written at a time.
   admin::KernelRoutes m_Kernel;                ///< The route that installs a new kernel.
+  PiTransport m_UpdateTransport;               ///< The connection a release's list and files are fetched over, one of its own.
+  /// The task the lookups and installs of a release run in, which the scheduler owns from its constructor on; `nullptr` if the heap had no room for it, and then each runs in the admin's next step.
+  JobTask *m_pUpdates = nullptr;
+  ReleaseSignatureCheck m_ReleaseSignature;    ///< The check of a release's signature with the release key.
+  admin::UpdateRoutes m_Update;                ///< The release that runs, the newer ones on GitHub, their notes, and the install of the newest into `m_KernelBlocks`.
   admin::CatalogRoutes m_Catalog;              ///< The OpenAPI and UTCP discovery documents, in every build, which list what `m_Frame` serves, so a release lists none of the test loop's operations.
   admin::SystemRoutes m_System;                ///< The structured UTCP state and control endpoint, in every build.
   admin::EmulatorTerminalLink m_TerminalLink;  ///< The emulator's connection to the NeXT's Telnet, which `m_Terminal` opens.
@@ -261,9 +272,9 @@ private:
 #if PRVSLY_TEST_API
   PiTestRoutes m_Test;                         ///< The test loop's routes: the screen, the keys, the mouse, the test card, the log and the removal of a downloaded CD image from `m_DiscStore`; only a test build has them.
 #endif
-  /// How many sets of routes the frame is asked after its own: `15` in a test build, `14` in a release, which leaves out only the test loop's.
-  static constexpr std::size_t kRouteSetCount = PRVSLY_TEST_API ? 15 : 14;
-  std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the files, the machine's, the configuration's, the software catalog's, the NeXT's, the board's, the activity's, the disks', the list's, the dimension ROM's, the kernel's, discovery, UTCP, the Terminal's, the test loop's.
+  /// How many sets of routes the frame is asked after its own: `16` in a test build, `15` in a release, which leaves out only the test loop's.
+  static constexpr std::size_t kRouteSetCount = PRVSLY_TEST_API ? 16 : 15;
+  std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the files, the machine's, the configuration's, the software catalog's, the NeXT's, the board's, the activity's, the disks', the list's, the dimension ROM's, the kernel's, the update's, discovery, UTCP, the Terminal's, the test loop's.
   /// What the sets offer the page, the status's last part and a member of the setup: made after the sets, so its span is of an array that is there, while the status's parts and the disks hold its address from before and read it only at a request.
   admin::Capabilities m_Capabilities;
   CardStartsFile m_StartsFile;                 ///< The start counter on the card, which `m_Proof` writes.

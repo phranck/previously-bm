@@ -13,14 +13,8 @@
  * restarts the machine after its answer is out, once the NeXT has switched
  * itself off (`Answer::RequestPower()` with `PowerAction::kRestart`). The
  * Pi's own restart at once and its switching off are `EmulatorRoutes`'s.
- * `GET /api/update` and `GET /api/updates` say that the machine has nowhere
- * to look for a newer build: the first gives the build that runs as
- * `installed`, `published` and `progress` as `null` and `newer` as `false`,
- * the second `automatic` as `false`, and both `kReasonUpdateNoSource` as
- * their `reason`. Those are the members the Python admin answers where no
- * release is known, so the page draws them as it does there. P063 (the HTTPS
- * client, which reads the releases on GitHub) replaces both answers. All four
- * need a session. The set is a part of the status itself, the whole of it,
+ * The update's routes are `UpdateRoutes`'s
+ * (`interface/admin-update/update_routes.hpp`). Both need a session. The set is a part of the status itself, the whole of it,
  * which an answer to a change of the machine carries.
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -52,14 +46,14 @@ public:
    * @brief Which routes the set has.
    * @param method The method.
    * @param path The path.
-   * @return `kSession` for `GET /api/status`, `GET /api/update`, `GET /api/updates` and `POST /api/reboot`; `kNone` otherwise.
+   * @return `kSession` for `GET /api/status` and `POST /api/reboot`; `kNone` otherwise.
    */
   [[nodiscard]] RouteAccess AccessOf(http::Method method, std::string_view path) const override;
 
   /**
    * @brief Answers a route of the set.
    * @param request The request.
-   * @param answer Where the answer goes: the status, the update or whether updates are looked for as JSON, or `{"ok":true}` with the restart asked for.
+   * @param answer Where the answer goes: the status as JSON, or `{"ok":true}` with the restart asked for.
    */
   void Handle(const Request &request, Answer &answer) override;
 
@@ -70,12 +64,6 @@ public:
   void WriteStatus(json::Writer &body) const override;
 
 private:
-  /**
-   * @brief Writes the update's members: `installed`, the commit of the build that runs or `null` where the platform names none; `published` and `progress`, `null`; `newer`, `false`; and `reason`, `kReasonUpdateNoSource`.
-   * @param body The writer, inside an object that is open; it is left there.
-   */
-  void WriteUpdate(json::Writer &body) const;
-
   const Platform *m_pPlatform;              ///< The machine; never null.
   std::span<const StatusPart *const> m_Parts;  ///< The parts after the machine's facts; none by default.
 };

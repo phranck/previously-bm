@@ -63,6 +63,7 @@ include scripts/build/previous_patches.mk
 MAME_I860_PATCHED_DIR := $(OUT)/mame-i860-patched
 include scripts/build/mame_i860.mk
 include scripts/build/lzma_sdk.mk
+include scripts/build/mbedtls.mk
 include scripts/build/modules.mk
 include scripts/build/compiler_cache.mk
 # The kit's headers, which interface/nextstep/'s tests include.
@@ -118,11 +119,13 @@ $(foreach test,$(TESTS),$(eval $(call test_rule,$(test))))
 
 # A vendored C source, kept as its project has it, so compiled without the
 # bar's warnings (LZMA_SDK_CFLAGS, scripts/build/lzma_sdk.mk) and with the
-# sanitizers every test has unless it names others.
+# sanitizers every test has unless it names others. VENDORED_CFLAGS adds what
+# a project's sources need, for mbed TLS its headers and configuration.
 $(OUT)/third_party/%.o: third_party/%.c
 	@mkdir -p $(dir $@)
 	@echo "  CC    $@"
-	@$(CC) -O1 -g $(LZMA_SDK_CFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $<
+	@$(CC) -O1 -g $(LZMA_SDK_CFLAGS) $(VENDORED_CFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $<
+$(OUT)/third_party/circle-stdlib/libs/mbedtls/%.o: VENDORED_CFLAGS = $(PRVSLY_MBEDTLS_VERIFY_FLAGS)
 
 # The standalone core builds MAME's decoder in, from this build's patched
 # copy (scripts/build/mame_i860.mk), which its test's module.mk gives the

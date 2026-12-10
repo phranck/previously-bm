@@ -179,6 +179,19 @@ private:
   std::array<Level, kWriteDepthMax> m_Levels{};  ///< What each open level holds.
 };
 
+/**
+ * @brief Writes a text, or `null` where it is empty, as the admin answers a fact the machine may not name.
+ * @param writer A writer at a value's place.
+ * @param text The text; empty for `null`.
+ */
+inline void WriteTextOrNull(Writer &writer, std::string_view text) {
+  if (text.empty()) {
+    writer.Null();
+  } else {
+    writer.String(text);
+  }
+}
+
 }  // namespace prvsly::json
 
 #endif  // PRVSLY_INTERFACE_ADMIN_JSON_JSON_WRITER_HPP_

@@ -41,7 +41,14 @@ constexpr std::array<std::string_view, 1> kUpdateChoices{"1"};
 
 /// The optional update-check query argument.
 constexpr std::array<InputSpec, 1> kUpdateInputs{{
-    {.name = "check", .description = "Check the current build again without changing it.", .choices = kUpdateChoices, .max_length = 1},
+    {.name = "check", .description = "Ask GitHub for the list of releases behind the answer, at most once every 20 seconds; the answer carries what was known before.", .choices = kUpdateChoices, .max_length = 1},
+}};
+
+/// The optional query arguments of the releases' notes, as `UpdateRoutes` reads them (`interface/admin-update/update_routes.hpp`).
+constexpr std::array<InputSpec, 3> kUpdateNotesInputs{{
+    {.name = "language", .description = "The two lowercase letters of the notes' language; English for any other.", .max_length = 2, .pattern = "^[a-z]{2}$"},
+    {.name = "since", .description = "1 for the notes of every release newer than the one that runs, as one document.", .choices = kUpdateChoices, .max_length = 1},
+    {.name = "version", .description = "The release whose notes are read, such as 0.2.1; the newest where it names none that is known.", .max_length = 64, .pattern = "^[0-9A-Za-z.-]{1,64}$"},
 }};
 
 /// The optional draft fields of the existing settled-machine route.
@@ -115,12 +122,14 @@ constexpr std::array<InputSpec, 1> kAdminHoldInputs{{
 }};
 
 /// Every approved operation of every build, with no raw screenshots or credential-bearing files; the documents list the ones the frame serves, so those of `TestRoutes` only in a test build. The one stream is the NeXT's run state; Activity Monitor's is left out.
-constexpr std::array<ToolSpec, 34> kTools{{
+constexpr std::array<ToolSpec, 36> kTools{{
     {.name = "get_health", .description = "Read the admin installation and configuration health.", .path = "/api/health", .access = RouteAccess::kPublic},
     {.name = "get_status", .description = "Read the machine, build, emulator and configuration status.", .path = "/api/status"},
     {.name = "get_session", .description = "Read whether the current caller has an admin session.", .path = "/api/session", .access = RouteAccess::kPublic},
-    {.name = "get_update", .description = "Read the installed and published update state.", .path = "/api/update", .input_location = InputLocation::kQuery, .inputs = kUpdateInputs},
+    {.name = "get_update", .description = "Read the installed release, the newest published one and whether it is newer, and the progress of an install.", .path = "/api/update", .input_location = InputLocation::kQuery, .inputs = kUpdateInputs},
     {.name = "get_updates", .description = "Read whether automatic updates are enabled.", .path = "/api/updates"},
+    {.name = "get_update_notes", .description = "Read a release's notes, or those of every newer release, and the runs of releases that share their notes.", .path = "/api/update/notes", .input_location = InputLocation::kQuery, .inputs = kUpdateNotesInputs},
+    {.name = "install_update", .description = "Install the newest release: download this board's kernel, check it against the release's signed digests, and restart into it.", .method = http::Method::kPost, .path = "/api/update"},
     {.name = "get_pi", .description = "Read the Raspberry Pi sensors, memory, card, cores and sound.", .path = "/api/pi", .access = RouteAccess::kPublic},
     {.name = "get_activity", .description = "Read one Activity Monitor snapshot without opening a stream.", .path = "/api/activity", .access = RouteAccess::kPublic},
     {.name = "get_notifications", .description = "Read the host's current notifications.", .path = "/api/notifications", .access = RouteAccess::kPublic},

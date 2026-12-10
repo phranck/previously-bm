@@ -75,6 +75,14 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
       m_Listed(m_ListedStore),
       m_DimensionRom(m_ListedStore, m_RomBodies),
       m_Kernel(m_KernelBlocks),
+      m_pUpdates(new (std::nothrow) JobTask(kUpdateTaskName)),  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
+      m_Update(m_Platform, {.transport = &m_UpdateTransport,
+                            .runner = m_pUpdates,
+                            .signature = &m_ReleaseSignature,
+                            .kernel = &m_KernelBlocks,
+                            .start_check = &m_KernelStore,
+                            .log = &m_Log,
+                            .kernel_name = kBoardKernelName}),
       m_Catalog(m_Frame),
       m_System(m_Platform, m_Emulator),
       m_Terminal(m_TerminalLink, m_Sessions, m_Log),
@@ -82,9 +90,9 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
       m_Test(PublishedClaimCode, KeepAdminStartsAtNextReset, m_DiscStore, m_DiskStore, kCardPasswordPath),
 #endif
 #if PRVSLY_TEST_API
-      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_Software, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Catalog, &m_System, &m_Terminal, &m_Test.Routes()},
+      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_Software, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Update, &m_Catalog, &m_System, &m_Terminal, &m_Test.Routes()},
 #else
-      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_Software, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Catalog, &m_System, &m_Terminal},
+      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_Software, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Update, &m_Catalog, &m_System, &m_Terminal},
 #endif
       m_Capabilities(m_RouteSets),
       m_Proof(m_StartsFile, starts_read),
@@ -99,6 +107,9 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
   }
   if (m_pLookups == nullptr || m_pDownloads == nullptr) {
     LogLine(kAdminLogSource, LogWarning) << "No memory for the tasks of the software lookups and downloads: each holds every other request until it ends";
+  }
+  if (m_pUpdates == nullptr) {
+    LogLine(kAdminLogSource, LogWarning) << "No memory for the task of the update: a lookup or an install of a release holds every other request until it ends";
   }
   if (m_pSystemFetches == nullptr) {
     LogLine(kAdminLogSource, LogWarning) << "No memory for the task of the system fetches: a fetch holds every other request until its archive is on the card";

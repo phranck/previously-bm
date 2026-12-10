@@ -121,13 +121,6 @@ inline constexpr std::string_view kDetailCannotRead = "cannot read";
 /// The `detail` of an answer about a file the admin keeps that could not be written: `"cannot write"`, as the Python admin's begins. Answered by the same routes as `kDetailCannotRead`.
 inline constexpr std::string_view kDetailCannotWrite = "cannot write";
 
-/**
- * The machine has nowhere to look for a newer build, so no release is known and none can be installed: answered `200` by `GET /api/update` and `GET /api/updates` (`MachineRoutes`), beside the members the page reads, so the page says it once instead of asking again.
- *
- * P063 (the HTTPS client, which reads the releases on GitHub) replaces this answer with the release it finds.
- */
-inline constexpr std::string_view kReasonUpdateNoSource = "update.no-source";
-
 }  // namespace prvsly::admin
 
 #endif  // PRVSLY_INTERFACE_ADMIN_FRAME_REASONS_HPP_

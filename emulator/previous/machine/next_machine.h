@@ -243,14 +243,16 @@ void prvsly_next_request_file_settings(void);
  * @brief Asks for the NeXT to start again from a disk image, as its first
  *        SCSI hard disk; one at a time.
  *
- * The desktop simulator's script asks; the next tick takes it
- * up, and then Previous's first SCSI target is the image and the NeXT boots
- * from SCSI.
+ * The admin's `/api/test/start-from-disk` and the desktop simulator's script
+ * ask. The next tick takes it up the way the F12 menu does it with its Disks
+ * panel, Start From SCSI Disk and Restart NeXT
+ * (`prvsly::machine::CloseWithSettings()`): Previous's first SCSI target is
+ * the image, the NeXT boots from SCSI, and it starts again at once in one
+ * reset, without NeXTSTEP shutting down.
  *
- * @param path The image's path on the card, kept whole up to the length
- *        Previous's disk settings hold (`kPathBytes` in `requests.cpp`,
- *        `FILENAME_MAX` less its NUL); `NULL`, or a request while one waits,
- *        is dropped.
+ * @param path The image's path on the card, up to `next::kCardPathBytes` less
+ *        one characters; a longer one is logged and dropped as the tick takes
+ *        it up. `NULL`, or a request while one waits, is dropped.
  */
 void prvsly_next_request_start_from(const char *path);
 
@@ -264,24 +266,25 @@ void prvsly_next_request_start_from(const char *path);
 #define PRVSLY_DRIVE_KEEP_PROTECTION (-1)
 
 /**
- * @brief Asks for one of the NeXT's SCSI drives to be set in Previous's
- *        settings and `previous.cfg`; one at a time.
+ * @brief Asks for one of the NeXT's SCSI drives to be set as the F12 menu's
+ *        Disks panel sets it; one at a time.
  *
- * The admin asks (`boards/raspberry-pi/admin-disks`): the disk the machine
- * boots, a disc put into a drive, a disc taken out. The next tick takes it
- * up and saves the settings, and nothing is reset: Previous changes a
- * drive's kind or its disk only by resetting the NeXT (`Change_DoNeedReset`
- * in its `change.c`), so the NeXT takes the drive as it is set when it next
- * starts, its SCSI disks opened from the settings again (`SCSI_Reset` in
- * `reset.c`). The log hears `"the NeXT's SCSI drive "`, the drive and
- * `" is set for its next start"`.
+ * The admin asks (`boards/raspberry-pi/admin-disks`, `/api/test/drive`): the
+ * disk the machine boots, a disc put into a drive, a disc taken out. The next
+ * tick takes it up through the menu's settings path
+ * (`prvsly::machine::CloseWithSettings()`). Previous changes a hard disk or a
+ * drive's kind only by starting the NeXT again (`Change_DoNeedReset` in its
+ * `change.c`), so a NeXT that runs is then asked to switch itself off,
+ * NeXTSTEP shuts down, and the NeXT starts again with the drive. A disc
+ * changed in a drive that is a CD-ROM already goes into the running NeXT at
+ * once. The log hears `"the NeXT's SCSI drive "`, the drive and `" is set"`.
  *
  * @param slot The drive, from `0` to `6`; a higher one is dropped.
  * @param device `PRVSLY_DRIVE_NONE`, `PRVSLY_DRIVE_HARD_DISK` or
  *        `PRVSLY_DRIVE_CD_ROM`; another value is dropped.
- * @param path The image's path on the card, kept whole up to the length
- *        Previous's disk settings hold; `NULL` or `""` leaves the drive with
- *        no disk.
+ * @param path The image's path on the card, up to `next::kCardPathBytes` less
+ *        one characters; a longer one is logged and dropped as the tick takes
+ *        it up. `NULL` or `""` leaves the drive with no disk.
  * @param write_protected `1` to write protect the disk, `0` not to,
  *        `PRVSLY_DRIVE_KEEP_PROTECTION` to leave it as it is.
  * @return `1` once it is asked; `0` while an earlier one waits, and for a

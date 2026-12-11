@@ -61,9 +61,6 @@ unsigned s_BlankCalls = 0;
 std::uint64_t s_BlankBytes = 0;
 prvsly::machine::BlankOutcome s_BlankOutcome = prvsly::machine::BlankOutcome::Made;
 std::vector<int> s_Keys;
-/// The SCSI drives set (`NoteSettingsChanged()`, which only a drive request
-/// calls); `0` at the start.
-unsigned s_DrivesSet = 0;
 /// How often the admin's start count was reset (`prvsly_admin_reset_starts()`);
 /// `0` at the start.
 unsigned s_StartResets = 0;
@@ -183,18 +180,23 @@ void TestRequestedRestartAnswersAndWaits() {
 }
 
 void TestOtherRequestsKeepTheirOrder() {
+  using prvsly::machine::AfterSettings;
+  using prvsly::next::ScsiDevice;
+  s_Closes = 0;
+  s_Settings = prvsly::machine::NextSettings{};
   prvsly_next_request_start_from(nullptr);
   prvsly::test::Check(prvsly_next_pending_requests() == 0, kName, "a null start path queues nothing");
-  ConfigureParams.SCSI.target[0] = SCSIDISK{.nDeviceType = SD_CD, .bDiskInserted = false, .bWriteProtected = true};
+  s_Settings.drives.at(0) = {.device = ScsiDevice::CdRom, .write_protected = true};
   prvsly_next_request_start_from("first.img");
   prvsly_next_request_start_from("ignored.img");
   prvsly::test::Check(prvsly_next_pending_requests() != 0, kName, "a start from an image is pending");
   prvsly::machine::HandleRequests();
-  prvsly::test::Check(std::string_view(ConfigureParams.SCSI.target[0].szImageName) == "first.img", kName,
-                      "the first queued disk starts the NeXT");
-  prvsly::test::Check(ConfigureParams.SCSI.target[0].nDeviceType == SD_HARDDISK && ConfigureParams.SCSI.target[0].bDiskInserted &&
-                          ConfigureParams.SCSI.target[0].bWriteProtected && ConfigureParams.Boot.nBootDevice == BOOT_SCSI,
-                      kName, "it goes in as an inserted hard disk that keeps its protection, and the NeXT boots from SCSI");
+  const prvsly::machine::DriveSettings &started = s_Chosen.drives.at(0);
+  prvsly::test::Check(s_Closes == 1 && started.image.View() == "first.img", kName, "the first queued disk starts the NeXT");
+  prvsly::test::Check(started.device == ScsiDevice::HardDisk && started.inserted && started.write_protected &&
+                          s_Chosen.start_from == prvsly::next::StartDeviceOf(prvsly::next::BootDevice::ScsiDisk) &&
+                          s_After == AfterSettings::RestartNext && s_Shown.drives.at(0).device == ScsiDevice::CdRom,
+                      kName, "it goes in as an inserted hard disk that keeps its protection, and the NeXT starts from SCSI at once, as Restart NeXT starts it");
   prvsly::test::Check(prvsly_next_request_drive(7, PRVSLY_DRIVE_HARD_DISK, "bad.img", 1) == 0 &&
                       prvsly_next_request_drive(0, 99, "bad.img", 1) == 0, kName, "invalid drives are refused");
   prvsly::test::Check(prvsly_next_request_drive(0, PRVSLY_DRIVE_HARD_DISK, nullptr, 1) == 1 &&
@@ -203,12 +205,19 @@ void TestOtherRequestsKeepTheirOrder() {
   prvsly::test::Check(prvsly_next_pending_requests() != 0, kName, "a queued drive request is visible as pending");
   prvsly::machine::HandleRequests();
   prvsly::test::Check(prvsly_next_pending_requests() == 0, kName, "taking up the drive request clears its pending state");
-  prvsly::test::Check(!ConfigureParams.SCSI.target[0].bDiskInserted && ConfigureParams.SCSI.target[0].bWriteProtected,
-                      kName, "an empty protected drive is applied");
+  prvsly::test::Check(s_Closes == 2 && s_After == AfterSettings::Nothing && !s_Chosen.drives.at(0).inserted &&
+                          s_Chosen.drives.at(0).image.View().empty() && s_Chosen.drives.at(0).write_protected,
+                      kName, "an empty protected drive goes through the F12 settings path");
   static_cast<void>(prvsly_next_request_drive(0, PRVSLY_DRIVE_CD_ROM, "disc.iso", PRVSLY_DRIVE_KEEP_PROTECTION));
   prvsly::machine::HandleRequests();
-  prvsly::test::Check(ConfigureParams.SCSI.target[0].bDiskInserted && ConfigureParams.SCSI.target[0].bWriteProtected,
+  prvsly::test::Check(s_Closes == 3 && s_Chosen.drives.at(0).device == ScsiDevice::CdRom && s_Chosen.drives.at(0).inserted &&
+                          s_Chosen.drives.at(0).image.View() == "disc.iso" && s_Chosen.drives.at(0).write_protected,
                       kName, "a later disc keeps the drive's protection");
+  const std::string too_long(prvsly::next::kCardPathBytes, 'a');
+  static_cast<void>(prvsly_next_request_drive(1, PRVSLY_DRIVE_CD_ROM, too_long.c_str(), 1));
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_Closes == 3 && s_LastLog.starts_with("the image for a SCSI drive does not fit a drive: "), kName,
+                      "an image whose path does not fit a drive changes nothing, and the log says so");
   s_Running = true;
   prvsly_next_request_switch_off();
   prvsly::test::Check(prvsly_next_pending_requests() != 0, kName, "switching a running NeXT off is pending");
@@ -393,7 +402,8 @@ void TestKioskPowerKeyWaitsForTheTick() {
 
 /**
  * @brief A NeXTdimension change goes through the F12 menu's settings path at
- *        the emulator's next tick: a running NeXT starts again with it, and
+ *        the emulator's next tick: a running NeXT is asked to switch itself
+ *        off and starts again with it, as the Machine panel starts it, and
  *        without one the Pi restarts with it.
  */
 void TestDimensionGoesThroughTheSettingsPath() {
@@ -410,8 +420,8 @@ void TestDimensionGoesThroughTheSettingsPath() {
   prvsly::machine::HandleRequests();
   prvsly::test::Check(s_Closes == 1 && s_Chosen.dimension && s_Chosen.dimension_memory == kLargestDimensionMemory &&
                           s_Chosen.dimension_rom.View() == kDimensionRom && !s_Shown.dimension &&
-                          s_After == prvsly::machine::AfterSettings::RestartNext && prvsly_next_pending_requests() == 0,
-                      kName, "a running NeXT starts again with the board, its memory and its ROM, as the F12 menu sets them");
+                          s_After == prvsly::machine::AfterSettings::Nothing && prvsly_next_pending_requests() == 0,
+                      kName, "a running NeXT shuts down and starts again with the board, its memory and its ROM, as the F12 menu sets them");
   s_Running = false;
   prvsly::test::Check(prvsly::machine::RequestDimension({.enabled = false}), kName, "the next change is taken");
   prvsly::machine::HandleRequests();
@@ -649,20 +659,20 @@ std::string PathOf(unsigned number) {
  */
 void TestRequestsAcrossThreads() {
   s_Running = false;
-  s_DrivesSet = 0;
+  s_Closes = 0;
   const unsigned starts = s_Starts;
   bool every_drive_whole = true;
   std::thread emulator([&every_drive_whole] {
     unsigned taken = 0;
     while (taken < kDrivesAcrossThreads) {
       prvsly::machine::HandleRequests();
-      if (s_DrivesSet == taken) {
+      if (s_Closes == taken) {
         continue;
       }
-      const SCSIDISK &disk = ConfigureParams.SCSI.target[0];
-      every_drive_whole = every_drive_whole && s_DrivesSet == taken + 1 && PathOf(taken) == disk.szImageName &&
-                          disk.bWriteProtected == (taken % kProtectedEvery != 0);
-      taken = s_DrivesSet;
+      const prvsly::machine::DriveSettings &disk = s_Chosen.drives.at(0);
+      every_drive_whole = every_drive_whole && s_Closes == taken + 1 && disk.image.View() == PathOf(taken) &&
+                          disk.write_protected == (taken % kProtectedEvery != 0);
+      taken = s_Closes;
     }
   });
   for (unsigned number = 0; number < kDrivesAcrossThreads; ++number) {
@@ -677,7 +687,7 @@ void TestRequestsAcrossThreads() {
   }
   emulator.join();
   const unsigned restarts = s_Starts - starts;
-  prvsly::test::Check(every_drive_whole && s_DrivesSet == kDrivesAcrossThreads, kName,
+  prvsly::test::Check(every_drive_whole && s_Closes == kDrivesAcrossThreads, kName,
                       "drive requests posted on another thread arrive whole and in order");
   prvsly::test::Check(restarts > 0 && restarts <= kDrivesAcrossThreads / kRestartEvery && prvsly_next_pending_requests() == 0, kName,
                       "restarts asked on another thread are taken up, and nothing stays pending");
@@ -693,7 +703,6 @@ bool NextRuns() { return s_Running; }
 /** @brief The run as published: running as `s_Running` says, every other part as at the start. @return The run. */
 NextRun LatestRun() { return {.progress = {.running = s_Running}}; }
 bool PowerPanelShown() { return s_Panel; }
-bool TakeHeldSettings() { return false; }
 void HoldFileSettings() { ++s_FileHolds; }
 NextSettings ReadNextSettings() { return s_Settings; }
 void CloseWithSettings(const NextSettings &chosen, const NextSettings &shown, AfterSettings after) {
@@ -710,8 +719,6 @@ BlankOutcome MakeBlankDisk(const next::BlankDisk &blank, std::span<char> path, B
   prvsly::CopyText("/disks/blank1440.fd", path);
   return s_BlankOutcome;
 }
-void NoteSettingsChanged() { ++s_DrivesSet; }
-void SaveSettingsIfChanged() {}
 bool WriteFilesOut() {
   ++s_SyncCalls;
   return s_SyncSucceeds;
@@ -749,8 +756,6 @@ int prvsly_admin_reset_starts() {
 }
 void prvsly_next_press_power_key() { ++s_PowerKeys; }
 void prvsly_next_tap_key(int usage) { s_Keys.push_back(usage); }
-void prvsly_next_settings_begin() {}
-void prvsly_next_settings_apply(int) {}
 
 }  // extern "C"
 

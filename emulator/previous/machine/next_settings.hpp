@@ -187,7 +187,8 @@ enum class AfterSettings : std::uint8_t {
  * Previous's own dialog does: a CD-ROM, an optical disk or a floppy taken out
  * and put in, the mouse and the keys. Where the NeXT doesn't run, every
  * change is put into effect at once, and one that needs the NeXT started
- * starts it.
+ * starts it. With `AfterSettings::RestartNext` such a change waits for the
+ * restart instead, so the NeXT starts once, with it, whether it ran or not.
  *
  * @param chosen The settings the menu chose; a memory or a machine out of
  *        range leaves that setting as it is. A disk is taken out where
@@ -217,8 +218,9 @@ struct DimensionChange {
  *        (`CloseWithSettings()`); any core may ask.
  *
  * The admin asks (`POST /api/test/dimension`). The emulator's next tick takes
- * it up, and the NeXT starts again with the board at once, without NeXTSTEP
- * shutting down (`AfterSettings::RestartNext`). While the NeXT doesn't run,
+ * it up as the menu's Machine panel changes the board: a NeXT that runs is
+ * asked to switch itself off, NeXTSTEP shuts down, and the NeXT starts again
+ * with the board (`AfterSettings::Nothing`). While the NeXT doesn't run,
  * the next round of a wait takes it up and the Pi restarts with it
  * (`AfterSettings::RestartPi`), so a board that keeps Previous from running
  * can be switched off. `previous.cfg` gets the board as asked, even where

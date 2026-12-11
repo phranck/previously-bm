@@ -81,10 +81,11 @@ constexpr const char *kRestartAtOnceLine = "the Pi restarts at once, without the
 constexpr const char *kStartsKeptLine = "the admin's start count could not be reset, so the admin may stay off at the next start";
 /// What the log hears where the card refuses the admin's sessions before a restart.
 constexpr const char *kSessionsLostLine = "the admin's sessions could not be kept, so the restart signs every browser out";
-/// A disk image's path, with its NUL: as many bytes as the SCSI disk's
-/// `szImageName` it is copied into, Previous's `FILENAME_MAX` (`1024` on
-/// the Pi's newlib and on the desktop), which holds every path on the card
-/// (`640` bytes, `card::kPathBytes`).
+/// A disk image's path in a request, with its NUL: as many bytes as a SCSI
+/// disk's `szImageName`, Previous's `FILENAME_MAX` (`1024` on the Pi's newlib
+/// and on the desktop). A drive takes up to `next::kCardPathBytes` less one
+/// of them (`PutImage()`), which holds every path on the card (`640` bytes,
+/// `card::kPathBytes`).
 constexpr std::size_t kPathBytes = sizeof(SCSIDISK::szImageName);
 /// A disk image's path, up to `kPathBytes` less one characters and its NUL.
 using ImagePath = std::array<char, kPathBytes>;
@@ -140,9 +141,12 @@ constexpr const char *kFileSettingsLine = "the NeXT is to start with previous.cf
 /// The SCSI drives a drive request may set: `ESP_MAX_DEVS`, `7`, numbered from `0`.
 constexpr unsigned kScsiDrives = ESP_MAX_DEVS;
 
-// A drive request's kinds are Previous's own.
+// A drive request's kinds are Previous's own, and the Disks panel's.
 static_assert(PRVSLY_DRIVE_NONE == SD_NONE && PRVSLY_DRIVE_HARD_DISK == SD_HARDDISK && PRVSLY_DRIVE_CD_ROM == SD_CD,
               "PRVSLY_DRIVE_* follow Previous's SCSI_DEVTYPE");
+static_assert(static_cast<int>(prvsly::next::ScsiDevice::None) == SD_NONE && static_cast<int>(prvsly::next::ScsiDevice::HardDisk) == SD_HARDDISK &&
+                  static_cast<int>(prvsly::next::ScsiDevice::CdRom) == SD_CD,
+              "next::ScsiDevice follows Previous's SCSI_DEVTYPE");
 
 /** @brief One SCSI drive to be set (`prvsly_next_request_drive()`). */
 struct DriveRequest {
@@ -352,35 +356,44 @@ bool TakeRaised(std::atomic<bool> &flag) { return flag.exchange(false, std::memo
 bool Raised(const std::atomic<bool> &flag) { return flag.load(std::memory_order_acquire); }
 
 /**
- * @brief Writes one SCSI drive: its image, its kind, whether a disk is in it,
- *        and its write protection. Every drive request and the start from a
- *        disk image write a drive here.
+ * @brief Puts a disk image into a drive of the NeXT's settings as the F12
+ *        menu's Disks panel holds them.
  *
- * @param disk The drive, in the settings the request changes.
- * @param path Its image, up to `kPathBytes` less one characters; empty for
- *        no disk, which leaves the drive without one.
- * @param device What it is to be, Previous's `SCSI_DEVTYPE`.
- * @param write_protected `PRVSLY_DRIVE_KEEP_PROTECTION` keeps the drive's
- *        protection as it is, `0` makes it writable, and `1` write protects it.
+ * The log hears @p subject, `" does not fit a drive: "` and the path for one
+ * longer than the settings' paths take (`next::kCardPathBytes` less one).
+ *
+ * @param drive The drive.
+ * @param path The image; empty for none, which leaves the drive without a disk.
+ * @param subject What the log names for a path that does not fit.
+ * @return `false` for a path that does not fit, and the drive is then as it
+ *         was; `true` otherwise.
  */
-void WriteDrive(SCSIDISK &disk, const char *path, SCSI_DEVTYPE device, int write_protected) {  // NOLINT(bugprone-easily-swappable-parameters): the drive's kind, then its protection
-  prvsly::CopyText(path, disk.szImageName);
-  disk.nDeviceType = device;
-  disk.bDiskInserted = *path != '\0';
-  if (write_protected != PRVSLY_DRIVE_KEEP_PROTECTION) {
-    disk.bWriteProtected = write_protected != 0;
+bool PutImage(prvsly::machine::DriveSettings &drive, std::string_view path, std::string_view subject) {
+  if (path.empty()) {
+    drive.inserted = false;
+    drive.image.Clear();
+    return true;
   }
+  if (!drive.image.Set(path)) {
+    prvsly::TextLine line;
+    line << subject << " does not fit a drive: " << path;
+    prvsly_log(line.CString());
+    return false;
+  }
+  drive.inserted = true;
+  return true;
 }
 
 /**
- * @brief Starts the NeXT again from a disk image, as its first SCSI hard disk.
+ * @brief Starts the NeXT again from a disk image, as its first SCSI hard disk,
+ *        the way the F12 menu does it with its Disks panel, Start From SCSI
+ *        Disk and Restart NeXT (`prvsly::machine::CloseWithSettings()`).
  *
- * Previous's first SCSI target becomes a hard disk with the image inserted
- * and its write protection kept (`WriteDrive()`). The NeXT boots from SCSI,
- * and the settings, those held for the NeXT's next start where there are any
- * (`prvsly::machine::TakeHeldSettings()`), are applied with a restart and
- * saved in `previous.cfg`. The log hears `"the NeXT starts again from "` and
- * the path.
+ * SCSI target `next::kStartTarget` becomes a hard disk with the image in it
+ * and its write protection kept, the NeXT starts from SCSI, and it starts
+ * again with them at once in one reset, NeXTSTEP not shut down, since this is
+ * the way back into a system that no longer starts. The log hears
+ * `"the NeXT starts again from "` and the path.
  *
  * @param path The image, as the request gave it.
  */
@@ -388,31 +401,44 @@ void StartFrom(const char *path) {
   prvsly::TextLine line;
   line << "the NeXT starts again from " << path;
   prvsly_log(line.CString());
-  prvsly_next_settings_begin();
-  static_cast<void>(prvsly::machine::TakeHeldSettings());  // this start is the one they wait for
-  WriteDrive(ConfigureParams.SCSI.target[prvsly::next::kStartTarget], path, SD_HARDDISK, PRVSLY_DRIVE_KEEP_PROTECTION);  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): Previous's array, the first disk
-  ConfigureParams.Boot.nBootDevice = BOOT_SCSI;
-  prvsly_next_settings_apply(1);
+  const prvsly::machine::NextSettings shown = prvsly::machine::ReadNextSettings();
+  prvsly::machine::NextSettings chosen = shown;
+  prvsly::machine::DriveSettings &disk = chosen.drives.at(prvsly::next::kStartTarget);
+  if (!PutImage(disk, path, "the image to start from")) {
+    return;
+  }
+  disk.device = prvsly::next::ScsiDevice::HardDisk;
+  chosen.start_from = prvsly::next::StartDeviceOf(prvsly::next::BootDevice::ScsiDisk);
+  prvsly::machine::CloseWithSettings(chosen, shown, prvsly::machine::AfterSettings::RestartNext);
 }
 
 /**
- * @brief Sets one SCSI drive in the settings the NeXT starts with next
- *        (`prvsly::machine::NextStartSettings()`) and saves them; nothing is
- *        reset.
+ * @brief Sets one SCSI drive the way the F12 menu's Disks panel sets it
+ *        (`prvsly::machine::CloseWithSettings()`).
  *
- * The log hears `"the NeXT's SCSI drive "`, the drive and
- * `" is set for its next start"`.
+ * A hard disk changed, or a drive of another kind, needs the NeXT started
+ * again: a NeXT that runs is asked to switch itself off and starts again with
+ * the drive. A CD-ROM changed in a drive that is a CD-ROM already goes into
+ * the running NeXT at once. The log hears `"the NeXT's SCSI drive "`, the
+ * drive and `" is set"`.
  *
  * @param request The drive and what it is to be.
  */
 void SetDrive(const DriveRequest &request) {
   prvsly::TextLine line;
-  line << "the NeXT's SCSI drive " << request.slot << " is set for its next start";
+  line << "the NeXT's SCSI drive " << request.slot << " is set";
   prvsly_log(line.CString());
-  WriteDrive(prvsly::machine::NextStartSettings().SCSI.target[request.slot], request.path.data(), request.device,  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): Previous's array, the slot checked as it was asked
-             request.write_protected);
-  prvsly::machine::NoteSettingsChanged();
-  prvsly::machine::SaveSettingsIfChanged();
+  const prvsly::machine::NextSettings shown = prvsly::machine::ReadNextSettings();
+  prvsly::machine::NextSettings chosen = shown;
+  prvsly::machine::DriveSettings &drive = chosen.drives.at(request.slot);
+  if (!PutImage(drive, request.path.data(), "the image for a SCSI drive")) {
+    return;
+  }
+  drive.device = static_cast<prvsly::next::ScsiDevice>(request.device);
+  if (request.write_protected != PRVSLY_DRIVE_KEEP_PROTECTION) {
+    drive.write_protected = request.write_protected != 0;
+  }
+  prvsly::machine::CloseWithSettings(chosen, shown, prvsly::machine::AfterSettings::Nothing);
 }
 
 /**
@@ -507,9 +533,9 @@ void MakeBlankFloppy(const BlankFloppyRequest &request) {
  * @brief Switches the NeXTdimension on or off, with its memory and ROM, as the
  *        F12 menu's settings do (`prvsly::machine::CloseWithSettings()`).
  *
- * A NeXT that runs starts again with it at once, without NeXTSTEP shutting
- * down; while the NeXT doesn't run, the Pi restarts with it. The log hears
- * `kDimensionOnLine` or `kDimensionOffLine`.
+ * A NeXT that runs is asked to switch itself off and starts again with it, as
+ * the F12 menu's Machine panel starts it; while the NeXT doesn't run, the Pi
+ * restarts with it. The log hears `kDimensionOnLine` or `kDimensionOffLine`.
  *
  * @param change The board's state, memory and ROM.
  */
@@ -527,7 +553,7 @@ void SetDimension(const prvsly::machine::DimensionChange &change) {
   prvsly::machine::NextSettings opened = shown;
   opened.dimension = !change.enabled;
   prvsly::machine::CloseWithSettings(chosen, opened,
-                                     prvsly::machine::NextRuns() ? prvsly::machine::AfterSettings::RestartNext
+                                     prvsly::machine::NextRuns() ? prvsly::machine::AfterSettings::Nothing
                                                                  : prvsly::machine::AfterSettings::RestartPi);
 }
 

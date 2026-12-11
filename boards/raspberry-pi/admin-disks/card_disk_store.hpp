@@ -7,8 +7,10 @@
  * The drives are read from the settings the emulator last published
  * (`machine::LatestSettings()`), and a change of one is asked of the
  * emulator (`prvsly_next_request_drive()`), which takes it up at its next
- * tick and saves `previous.cfg`; the NeXT takes the drive as it is set when
- * it next starts. A path here is one from the card's root, such as
+ * tick as the F12 menu's Disks panel sets a drive: a new hard disk, or a
+ * drive's new kind, starts the NeXT again once NeXTSTEP has shut down, and a
+ * disc changed in a CD-ROM drive goes into the running NeXT at once. A path
+ * here is one from the card's root, such as
  * `/disks/nextstep-3.3.dd`; Previous's settings hold it after the `root`
  * setting (`prvsly_next_card_root()`), and an image outside that root is
  * none the admin lists.
@@ -148,10 +150,11 @@ public:
   [[nodiscard]] bool RequestBoot(std::string_view path) override;
 
   /**
-   * @brief Asks the emulator for a drive to hold a disc as a write protected CD-ROM, or nothing.
+   * @brief Asks the emulator for a drive to hold a disc as a write protected CD-ROM, or to take its disk out as the F12
+   *        menu's Eject does (`prvsly_next_request_eject()`), the drive keeping its kind.
    * @param slot The drive.
    * @param path The disc's path; empty for nothing.
-   * @return `false` while a drive request waits.
+   * @return `false` while a drive request or an eject waits.
    */
   [[nodiscard]] bool RequestDisc(std::size_t slot, std::string_view path) override;
 

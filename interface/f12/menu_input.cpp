@@ -10,6 +10,7 @@
 #include "core/cooling/fan_policy.hpp"
 #include "core/input/usages.h"
 #include "core/memory/span_at.hpp"
+#include "interface/f12/admin_password.hpp"
 #include "interface/f12/menu_layout.hpp"
 
 #include <algorithm>
@@ -164,6 +165,28 @@ std::optional<next::BlankKind> BlankKindShown(const MenuValues &values) {
  */
 constexpr std::size_t RowOf(PanelId panel) { return static_cast<std::size_t>(panel); }
 
+/**
+ * @brief Whether the question an action asks is an alert, its acting button
+ *        alone (`Question::safe` empty).
+ * @param action The action, any.
+ * @return `true` for an alert; `false` for a question with Cancel and for an
+ *         action that asks nothing.
+ */
+bool IsAlert(Action action) {
+  const std::optional<Question> question = QuestionFor(action);
+  return question && question->safe.empty();
+}
+
+/**
+ * @brief The entry an alert gives the keyboard back to once it is closed.
+ * @param action The alert's action.
+ * @return New Password for `Action::AdminPasswordsDiffer`; none for any
+ *         other action, whose panel keeps its focus where it was.
+ */
+constexpr Setting FocusAfter(Action action) {
+  return action == Action::AdminPasswordsDiffer ? Setting::AdminPassword : Setting::None;
+}
+
 }  // namespace
 
 bool IsShown(const Control &control, const MenuValues &values) {
@@ -235,6 +258,8 @@ bool IsEnabled(const Control &control, const MenuValues &values) {
       return values.Choice(Setting::Fan) == static_cast<int>(FanMode::Hold);
     case Enabled::FanOnOff:
       return values.Choice(Setting::Fan) == static_cast<int>(FanMode::OnOff);
+    case Enabled::AdminPasswordLength:
+      return AdminPasswordsLongEnough(values.Text(Setting::AdminPassword), values.Text(Setting::AdminPasswordAgain));
     case Enabled::Always:
       break;
   }
@@ -423,6 +448,11 @@ void MenuInput::FollowKey() {
 }
 
 Outcome MenuInput::Press(Action action) {
+  if (action == Action::SetAdminPassword &&
+      ValidateAdminPassword(m_pValues->Text(Setting::AdminPassword), m_pValues->Text(Setting::AdminPasswordAgain)) ==
+          AdminPasswordProblem::kMismatch) {
+    return Ask(Action::AdminPasswordsDiffer);
+  }
   if (QuestionFor(action)) {
     return Ask(action);
   }
@@ -434,7 +464,8 @@ Outcome MenuInput::Press(Action action) {
 
 Outcome MenuInput::Ask(Action action) {
   m_Asking = action;
-  m_bActingFocused = false;
+  // A question's Cancel has the focus first, an alert's only button has it.
+  m_bActingFocused = IsAlert(action);
   m_Place = Place::Question;
   return kMoved;
 }
@@ -563,15 +594,20 @@ Outcome MenuInput::QuestionKey(unsigned usage) {
   if (usage == PRVSLY_USAGE_ESCAPE) {
     return Answer(false);
   }
-  if (usage == PRVSLY_USAGE_TAB || usage == PRVSLY_USAGE_LEFT || usage == PRVSLY_USAGE_RIGHT) {
+  const bool alert = IsAlert(m_Asking.value_or(Action::None));
+  if (!alert && (usage == PRVSLY_USAGE_TAB || usage == PRVSLY_USAGE_LEFT || usage == PRVSLY_USAGE_RIGHT)) {
     m_bActingFocused = !m_bActingFocused;
     return kMoved;
   }
   if (usage == PRVSLY_USAGE_SPACE) {
     return Answer(m_bActingFocused);
   }
-  // Return presses nothing: every question the menu asks costs something
-  // that does not come back, and the kit lets such a button take no Return.
+  // Return presses an alert's OK, which costs nothing, and nothing in a
+  // question: every question the menu asks costs something that does not
+  // come back, and the kit lets such a button take no Return.
+  if (alert && IsReturn(usage)) {
+    return Answer(true);
+  }
   return {};
 }
 
@@ -741,7 +777,25 @@ Outcome MenuInput::Answer(bool acting) {
   const Action action = m_Asking.value_or(Action::None);
   m_Asking.reset();
   FollowKey();
+  if (IsAlert(action)) {
+    // An alert only says something: closing it acts on nothing.
+    FocusOn(FocusAfter(action));
+    return kMoved;
+  }
   return acting ? Outcome{.kind = Outcome::Kind::Act, .action = action} : kMoved;
+}
+
+void MenuInput::FocusOn(Setting setting) {
+  const std::optional<PanelId> key = m_Panels.Key();
+  if (!key || setting == Setting::None) {
+    return;
+  }
+  const Focusable focusable = FocusableOf(PanelOf(*key), *m_pValues);
+  const std::span<const Control *const> controls = std::span{focusable.controls}.first(focusable.count);
+  const auto found = std::ranges::find_if(controls, [setting](const Control *control) { return control->setting == setting; });
+  if (found != controls.end()) {
+    At(std::span{m_Focus}, RowOf(*key)) = static_cast<std::size_t>(found - controls.begin());
+  }
 }
 
 Outcome MenuInput::Click(const Target &target) {

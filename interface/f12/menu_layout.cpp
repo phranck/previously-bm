@@ -32,6 +32,9 @@ constexpr float kPixelMiddle = 0.5F;
 /// The layout of an action that asks no question and offers nothing to
 /// choose: no parts.
 constexpr PanelLayout kNoQuestion{};
+/// The buttons of an attention panel that has a safe one beside the acting
+/// one: `2`. One with fewer is an alert, its acting button alone.
+constexpr std::size_t kQuestionButtons = 2;
 
 }  // namespace
 
@@ -85,7 +88,8 @@ const PanelLayout &QuestionLayout(Action action) {
   // Restart Previously and Power Off ask too, as NeXTSTEP shuts down before
   // Previously restarts or the Pi switches off
   // (emulator/previous/machine/requests.cpp). Set Password... asks, as the
-  // old password stops working and every browser signs in again.
+  // old password stops working and every browser signs in again; where its
+  // two entries differ, it says so in an alert instead (#819).
   switch (action) {
     case Action::RestartNext:
       return generated::kQuestionRestartNext;
@@ -97,6 +101,8 @@ const PanelLayout &QuestionLayout(Action action) {
       return generated::kQuestionEject;
     case Action::SetAdminPassword:
       return generated::kQuestionSetAdminPassword;
+    case Action::AdminPasswordsDiffer:
+      return generated::kQuestionAdminPasswordsDiffer;
     default:
       return kNoQuestion;
   }
@@ -129,7 +135,7 @@ bool ChoosesFromList(Action action) {
 Question WordsOf(const PanelLayout &layout) {
   Question words;
   bool first_line = true;
-  bool first_button = true;
+  std::size_t buttons = 0;
   for (const Part &part : layout.parts) {
     if (part.kind == PartKind::Name) {
       words.name = part.text;
@@ -137,9 +143,15 @@ Question WordsOf(const PanelLayout &layout) {
       (first_line ? words.text : words.warning) = part.text;
       first_line = false;
     } else if (part.kind == PartKind::Button) {
-      (first_button ? words.safe : words.confirm) = part.text;
-      first_button = false;
+      // Each button moves the one before it to the safe side, so the last is
+      // the acting one and an alert's only button is too.
+      words.safe = words.confirm;
+      words.confirm = part.text;
+      ++buttons;
     }
+  }
+  if (buttons < kQuestionButtons) {
+    words.safe = {};
   }
   return words;
 }
@@ -162,6 +174,9 @@ std::optional<Question> QuestionFor(Action action) {
   }
   Question question = WordsOf(layout);
   question.action = action;
+  // An alert's OK costs nothing, so Return presses it, as the kit's panel
+  // that is not `dangerous` takes Return.
+  question.returns = question.safe.empty();
   return question;
 }
 

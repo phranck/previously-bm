@@ -1089,20 +1089,10 @@ TEMPORARY_PASSWORD_LONGEST = 20
 # The passwords the admin-password check draws (temporary_passwords()): two that differ, for the mismatch, and the one
 # it sets, `3`.
 TEMPORARY_PASSWORDS = 3
-# The screens.json entries of the note under New Password once Set Password... has been answered yes: "Passwords do
-# not match." where the two entries differ, and "Password changed." once the admin has set the new password
-# (kAdminPasswordMismatch and kAdminPasswordChanged in interface/f12/admin_password.hpp).
-MISMATCH_NOTE = "admin_password_mismatch"
-CHANGED_NOTE = "admin_password_changed"
-# How long the admin-password check waits for a note, in seconds: `60`. The admin task takes the request in its own
-# loop (interface/admin-access/password_request.hpp) and hashes the password with scrypt
-# (interface/admin-access/password.hpp), and a screenshot of a slow NeXT takes up to a minute (#205).
-NOTE_WAIT_SECONDS = 60
-# The file in the admin-password check's folder that keeps the screen where a note did not show.
-NOTE_PICTURE_FILE = "note.ppm"
-# The name of the admin-password check, as the folder that keeps its picture names it (FOLDER_PREFIX_FORMAT):
-# `admin-password`.
-ADMIN_PASSWORD_STEP = "admin-password"
+# How long the admin-password check waits for the password the Cockpit set to end the session from before, in seconds:
+# `60`. The admin task takes the request in its own loop (interface/admin-access/password_request.hpp) and hashes the
+# password with scrypt (interface/admin-access/password.hpp) before it ends every session.
+PASSWORD_WAIT_SECONDS = 60
 
 # How long the network check waits for the log since the Pi's start to hold the line of the name's answer and the line
 # of the clock, in seconds: `120`. The network brings both up some seconds after the start, before the Workspace.
@@ -2053,16 +2043,14 @@ def keys_to_new_password():
     return testloop.keys_to_open(testloop.ENTRY_ADMINISTRATION) + [testloop.USAGE_TAB] * testloop.TABS_TO_NEW_PASSWORD
 
 
-def keys_to_set_password(typed, repeated):
-    """The keys, as USB HID usages in the order they are pressed, that set the admin password from the Administration
-    panel with the focus on New Password (keys_to_new_password()): TYPED typed into New Password
-    (testloop.typing_usages()), Return, which goes on to Repeat Password (MenuInput::ControlKey() in
-    interface/f12/menu_input.cpp), REPEATED typed into it, Tab to Set Password..., Space, which asks first with Cancel
-    focused, Tab to the button that sets it, and Space, which answers yes (MenuInput::QuestionKey() there). Return
-    presses nothing in the question. Raises testloop.TestLoopError where either text holds a character no key types
-    alone."""
-    return (testloop.typing_usages(typed) + [testloop.USAGE_RETURN] + testloop.typing_usages(repeated)
-            + [testloop.USAGE_TAB, testloop.USAGE_SPACE, testloop.USAGE_TAB, testloop.USAGE_SPACE])
+def keys_to_fill_passwords(typed, repeated):
+    """The keys, as USB HID usages in the order they are pressed, that fill both entries of the Administration panel
+    with the focus on New Password (keys_to_new_password()) and give the focus to Set Password...: TYPED typed into New
+    Password (testloop.typing_usages()), Return, which goes on to Repeat Password (MenuInput::ControlKey() in
+    interface/f12/menu_input.cpp), REPEATED typed into it, and Tab, which reaches Set Password... once both entries
+    hold the shortest password the admin takes (Enabled::AdminPasswordLength in interface/f12/menu_structure.hpp).
+    Raises testloop.TestLoopError where either text holds a character no key types alone."""
+    return testloop.typing_usages(typed) + [testloop.USAGE_RETURN] + testloop.typing_usages(repeated) + [testloop.USAGE_TAB]
 
 
 def press_keys(host, usages):
@@ -2608,16 +2596,14 @@ def temporary_passwords(count, original):
     return drawn
 
 
-def wait_for_note(host, note, folder):
-    """Waits until HOST's screen shows NOTE, the screens.json entry of a note under New Password, MISMATCH_NOTE or
-    CHANGED_NOTE (testloop.wait_for_screen()), for NOTE_WAIT_SECONDS. Raises CheckFailed after them with the screen
-    kept in NOTE_PICTURE_FILE of FOLDER, which the failure names."""
-    try:
-        testloop.wait_for_screen(host, note, NOTE_WAIT_SECONDS)
-    except testloop.TestLoopError as failure:
-        path = os.path.join(folder, NOTE_PICTURE_FILE)
-        testloop.save(path, testloop.screenshot(host))
-        raise CheckFailed("%s; the screen in %s" % (failure, path)) from failure
+def wait_for_session_end(host, kept):
+    """Waits until HOST's admin has ended KEPT, the session from before the new password, a Cookie header
+    (testloop.signed_in()), as it ends every session once it has set a new password. Raises CheckFailed where the
+    session still holds after PASSWORD_WAIT_SECONDS."""
+    deadline = time.monotonic() + PASSWORD_WAIT_SECONDS
+    while testloop.signed_in(host, kept):
+        if time.monotonic() >= deadline:
+            raise CheckFailed("the session from before the new password still holds after %d s" % PASSWORD_WAIT_SECONDS)
 
 
 def require_password_unchanged(host, original, kept):
@@ -2629,12 +2615,10 @@ def require_password_unchanged(host, original, kept):
     testloop.sign_in(host, original)
 
 
-def require_password_changed(host, original, temporary, kept):
-    """Raises CheckFailed where the admin on HOST still holds KEPT, the session from before the new password, a Cookie
-    header (testloop.signed_in()), still signs in with ORIGINAL, the Pi's own password (testloop.password_refused()), or
-    does not sign in with TEMPORARY, the new one (testloop.sign_in()). A new session is not kept."""
-    if testloop.signed_in(host, kept):
-        raise CheckFailed("the session from before the new password still holds")
+def require_password_changed(host, original, temporary):
+    """Raises CheckFailed where the admin on HOST still signs in with ORIGINAL, the Pi's own password
+    (testloop.password_refused()), or does not sign in with TEMPORARY, the new one (testloop.sign_in()). A new session
+    is not kept."""
     if not testloop.password_refused(host, original):
         raise CheckFailed("the admin still signs in with the original password")
     testloop.sign_in(host, temporary)
@@ -2982,41 +2966,47 @@ def check_tone(host):
 
 
 def check_admin_password(host):
-    """The Cockpit's Administration panel sets the admin password, and refuses two entries that differ.
+    """The Cockpit's Administration panel sets the admin password, and refuses two entries that differ with an alert.
 
     The Pi's own password (testloop.admin_password()) signs in first, and its session is kept. Three passwords are
     drawn in memory (temporary_passwords()), and none of them is printed or written anywhere. The NeXT has to run in
     NeXTSTEP with no dialog of Previous's and no menu showing (require_nextstep_without_menu()). Each time the menu is
     opened alone with its pointer in its corner (open_menu_with_pointer_home()), and the keys go to New Password
-    (keys_to_new_password()) and then set the password (keys_to_set_password()).
+    (keys_to_new_password()) and fill both entries up to Set Password... (keys_to_fill_passwords()).
 
-    First two passwords that differ are typed into the two entries: the note has to say "Passwords do not match."
-    (wait_for_note(), MISMATCH_NOTE), and the session and the password have to stay
-    (require_password_unchanged()). The menu is closed (close_menu()), which empties the entries, and opened again.
-    Then the third password is typed into both: the note has to say "Password changed." (CHANGED_NOTE), the session
-    from before has to have ended, the Pi's own password has to be refused, and the new one has to sign in
-    (require_password_changed()). The requests in between sign in with the new password (testloop.PASSWORDS). F12
-    closes the menu, and the Pi's own password is set back over HTTP and has to sign in (restore_admin_password()).
+    First two passwords that differ are typed into the two entries. Space on Set Password... has to change the picture
+    (changed_steady_picture()), as the alert Passwords Differ shows, and Return has to change it again, as OK closes the
+    alert; a question would take no Return (MenuInput::QuestionKey() in interface/f12/menu_input.cpp). The session and
+    the password have to stay (require_password_unchanged()). The menu is closed (close_menu()), which empties the
+    entries, and opened again. Then the third password is typed into both, Space asks first with Cancel focused, and
+    Tab and Space answer yes. The session from before has to end (wait_for_session_end()), the Pi's own password has to
+    be refused, and the new one has to sign in (require_password_changed()). The requests in between sign in with the
+    new password (testloop.PASSWORDS). F12 closes the menu, and the Pi's own password is set back over HTTP and has to
+    sign in (restore_admin_password()).
 
     Where a step from the first F12 on fails, the menu is closed (menu_closed()) and the Pi's own password set back
-    (admin_password_restored()) before the failure is raised, which says how both went and names the screen kept where
-    a note did not show (wait_for_note()). An error of any other kind is raised as it is once both are done."""
+    (admin_password_restored()) before the failure is raised, which says how both went. An error of any other kind is
+    raised as it is once both are done."""
     original = testloop.admin_password()
     first, second, temporary = temporary_passwords(TEMPORARY_PASSWORDS, original)
     require_nextstep_without_menu(host)
     kept = testloop.session(host)
-    folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % ADMIN_PASSWORD_STEP)
     try:
         open_menu_with_pointer_home(host)
-        press_keys(host, keys_to_new_password() + keys_to_set_password(first, second))
-        wait_for_note(host, MISMATCH_NOTE, folder)
+        press_keys(host, keys_to_new_password() + keys_to_fill_passwords(first, second))
+        filled = steady_picture(host)
+        testloop.key(host, testloop.USAGE_SPACE)
+        alert = changed_steady_picture(host, filled, "the alert Passwords Differ")
+        testloop.key(host, testloop.USAGE_RETURN)
+        changed_picture(host, alert, "New Password after Return on the alert")
         require_password_unchanged(host, original, kept)
         close_menu(host)
         open_menu_with_pointer_home(host)
         testloop.PASSWORDS[host] = temporary
-        press_keys(host, keys_to_new_password() + keys_to_set_password(temporary, temporary))
-        wait_for_note(host, CHANGED_NOTE, folder)
-        require_password_changed(host, original, temporary, kept)
+        press_keys(host, keys_to_new_password() + keys_to_fill_passwords(temporary, temporary)
+                   + [testloop.USAGE_SPACE, testloop.USAGE_TAB, testloop.USAGE_SPACE])
+        wait_for_session_end(host, kept)
+        require_password_changed(host, original, temporary)
         close_menu(host)
         restored = restore_admin_password(host, original, temporary)
     except testloop.TestLoopError as failure:
@@ -3027,10 +3017,9 @@ def check_admin_password(host):
         menu_closed(host)
         admin_password_restored(host, original, temporary)
         raise
-    shutil.rmtree(folder)
-    return ("two entries that differ showed \"Passwords do not match.\" and kept the password and its session; a new "
-            "password showed \"Password changed.\", ended the session from before, refused the original password and "
-            "signed in; %s" % restored)
+    return ("two entries that differ showed the alert Passwords Differ, which Return closed, and kept the password and "
+            "its session; a new password ended the session from before, refused the original password and signed in; "
+            "%s" % restored)
 
 
 def file_values(text):

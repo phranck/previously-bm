@@ -153,8 +153,8 @@ void TestAdminPassword() {
             again.code_points_max == prvsly::admin::kPasswordLongest,
         kName, "Repeat Password takes the same");
   Check(set.kind == f12::Kind::Button && set.label == "Set Password..." && set.action == f12::Action::SetAdminPassword &&
-            set.effect == f12::Effect::Action,
-        kName, "and Set Password... does it");
+            set.effect == f12::Effect::Action && set.enabled == f12::Enabled::AdminPasswordLength,
+        kName, "and Set Password... does it once both entries are long enough");
   Check(f12::kTextMax == prvsly::admin::kPasswordBytesMax, kName, "an entry's text holds the longest admin password");
 }
 
@@ -351,12 +351,13 @@ void TestEnabled() {
     const bool fan_temps = control.setting == f12::Setting::FanTarget || control.setting == f12::Setting::FanOnTemp ||
                            control.setting == f12::Setting::FanOffTemp;
     const bool cpu_clock = control.setting == f12::Setting::CpuClock;
-    only_the_expected = only_the_expected &&
-                        (control.enabled == f12::Enabled::Always) != (disk_buttons || protection || boot_seconds || fan_temps || cpu_clock);
+    const bool set_password = control.kind == f12::Kind::Button && control.action == f12::Action::SetAdminPassword;
+    only_the_expected = only_the_expected && (control.enabled == f12::Enabled::Always) !=
+                                                 (disk_buttons || protection || boot_seconds || fan_temps || cpu_clock || set_password);
   });
   Check(only_the_expected, kName,
-        "only Eject, New Blank Disk..., Write Protected, the boot screen's Duration, the fan's temperatures and the CPU clock name a "
-        "condition; UTCP is available in every build");
+        "only Eject, New Blank Disk..., Write Protected, the boot screen's Duration, the fan's temperatures, the CPU clock and Set "
+        "Password... name a condition; UTCP is available in every build");
   const std::optional<f12::Control> clock = Changing(f12::Setting::CpuClock);
   Check(clock && clock->enabled == f12::Enabled::FixedSpeed && clock->effect == f12::Effect::RestartsNext, kName,
         "the CPU clock wants a fixed speed and restarts the NeXT");

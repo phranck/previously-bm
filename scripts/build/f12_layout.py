@@ -12,7 +12,8 @@ of a row or a chart of lamps among them,
 the Disks panel as it stands for an optical or floppy drive, the Machine
 panel for a station and for a cube holding a NeXTdimension, each of the three Machine
 panels again with the ARM switch of a board that boosts, the questions Restart
-NeXT, Restart Previously, Power Off, Eject and Set Password... ask, Insert
+NeXT, Restart Previously, Power Off, Eject and Set Password... ask, the
+alert Set Password... shows where its two entries differ, Insert
 Disk...'s, New Blank Disk...'s and Choose ROM...'s panels, the three messages
 why the NeXT stopped, the three before it starts from a disk no drive
 holds and the six of a card's first start, all with their words and the
@@ -44,7 +45,7 @@ PANELS = ["Info", "Disks", "Machine", "Startup", "Display", "Sound", "KeyboardMo
 # The questions, by their key in LAYOUT, and the C++ name of each one's table,
 # which is the Action it asks for.
 QUESTIONS = {"restart-next": "RestartNext", "restart-previously": "RestartPreviously", "power-off": "PowerOff",
-             "eject": "Eject", "set-admin-password": "SetAdminPassword"}
+             "eject": "Eject", "set-admin-password": "SetAdminPassword", "admin-passwords-differ": "AdminPasswordsDiffer"}
 # The panels that offer something to choose before they act, by their key in
 # LAYOUT, and the C++ name of each one's table, which is the Action it does.
 CHOOSERS = {"insert-disk": "InsertDisk", "new-blank-disk": "NewBlankDisk", "choose-rom": "ChooseRom"}

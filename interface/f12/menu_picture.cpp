@@ -851,7 +851,9 @@ void DrawQuestion(Canvas &canvas, const PanelLayout &layout, const Question &que
   if (placed.acting.width == 0) {
     return;
   }
-  nextstep::DrawButton(canvas, {.column = placed.safe.left, .row = placed.safe.top}, {.label = question.safe});
+  if (placed.safe.width != 0) {
+    nextstep::DrawButton(canvas, {.column = placed.safe.left, .row = placed.safe.top}, {.label = question.safe});
+  }
   nextstep::DrawButton(canvas, {.column = placed.acting.left, .row = placed.acting.top},
                        {.label = question.confirm, .returns = question.returns});
   nextstep::DrawFocusRing(canvas, acting_focused ? placed.acting : placed.safe);
@@ -1023,9 +1025,14 @@ QuestionButtons QuestionButtonsOf(const PanelLayout &layout, const Question &que
   const int right = static_cast<int>(std::lround(last->box.left + last->box.width));
   const int top = static_cast<int>(std::lround(last->box.top));
   const int acting = nextstep::ButtonWidth({.label = question.confirm, .returns = question.returns});
+  const QuestionButtons placed{.acting = {.left = right - acting, .top = top, .width = acting, .height = nextstep::ButtonHeight()}};
+  if (question.safe.empty()) {
+    // An alert: its acting button alone.
+    return placed;
+  }
   const int safe = nextstep::ButtonWidth({.label = question.safe});
   return {.safe = {.left = right - acting - kit::kButtonsGap - safe, .top = top, .width = safe, .height = nextstep::ButtonHeight()},
-          .acting = {.left = right - acting, .top = top, .width = acting, .height = nextstep::ButtonHeight()}};
+          .acting = placed.acting};
 }
 
 namespace {

@@ -229,8 +229,6 @@ ORIGINAL_PASSWORD = "The Pi's own password!"
 FIRST_PASSWORD = "first12345678"
 SECOND_PASSWORD = "second12345678"
 TEMPORARY_PASSWORD = "temporary12345678"
-# What a picture of the screen is in AdminPasswordCheckTest, as its stand-in for testloop.screenshot() gives it.
-SCREEN_PICTURE = b"P6\n1 1\n255\n\x00\x00\x00"
 # What an error of the admin-password check itself names in AdminPasswordCheckTest.
 CHECK_FAULT = "a fault of the check"
 # The passwords TemporaryPasswordTest draws, as the check draws them, and the characters its stand-in for
@@ -2251,22 +2249,21 @@ class HeldRestoreCheckTest(unittest.TestCase):
 
 class AdminPasswordKeysTest(unittest.TestCase):
     """The admin-password check goes from the Cockpit shown alone down to Administration..., opens it and tabs to New
-    Password, types both entries, asks with Set Password... and answers yes with the button that is not Cancel."""
+    Password, and types both entries up to Set Password..."""
 
     def test_from_the_menu_alone_the_keys_go_down_to_administration_open_it_and_tab_to_new_password(self):
         self.assertEqual(checks.keys_to_new_password(),
                          [testloop.USAGE_DOWN] * testloop.downs_to(testloop.ENTRY_ADMINISTRATION)
                          + [testloop.USAGE_RETURN] + [testloop.USAGE_TAB] * testloop.TABS_TO_NEW_PASSWORD)
 
-    def test_both_entries_are_typed_then_the_question_is_asked_and_answered_yes(self):
-        self.assertEqual(checks.keys_to_set_password(FIRST_PASSWORD, SECOND_PASSWORD),
+    def test_both_entries_are_typed_and_tab_goes_on_to_set_password(self):
+        self.assertEqual(checks.keys_to_fill_passwords(FIRST_PASSWORD, SECOND_PASSWORD),
                          testloop.typing_usages(FIRST_PASSWORD) + [testloop.USAGE_RETURN]
-                         + testloop.typing_usages(SECOND_PASSWORD)
-                         + [testloop.USAGE_TAB, testloop.USAGE_SPACE, testloop.USAGE_TAB, testloop.USAGE_SPACE])
+                         + testloop.typing_usages(SECOND_PASSWORD) + [testloop.USAGE_TAB])
 
     def test_a_password_no_key_types_alone_is_refused(self):
         with self.assertRaises(testloop.TestLoopError):
-            checks.keys_to_set_password(ORIGINAL_PASSWORD, ORIGINAL_PASSWORD)
+            checks.keys_to_fill_passwords(ORIGINAL_PASSWORD, ORIGINAL_PASSWORD)
 
 
 class TemporaryPasswordTest(unittest.TestCase):
@@ -2299,11 +2296,12 @@ class TemporaryPasswordTest(unittest.TestCase):
 
 
 class AdminPasswordCheckTest(MenuWaits):
-    """The admin-password check refuses two entries that differ, sets a new password through the Cockpit, checks the
-    sessions and the passwords over HTTP, and sets the Pi's own password back, also where a step fails. The admin's
-    password and sessions are played by stand-ins for testloop's sign_in(), signed_in() and choose_password(), and the
-    Cockpit by stand-ins for the keys, the mouse and the wait for a note. The menu sets the password typed into New
-    Password once the check waits for CHANGED_NOTE, where CHANGES, and shows each note where its NOTE_SHOWS says so."""
+    """The admin-password check refuses two entries that differ with an alert, sets a new password through the Cockpit,
+    checks the sessions and the passwords over HTTP, and sets the Pi's own password back, also where a step fails. The
+    admin's password and sessions are played by stand-ins for testloop's sign_in(), signed_in() and choose_password(),
+    and the Cockpit by stand-ins for the keys, the mouse and the screen. Each key changes the picture, except Space where
+    ALERT_SHOWS is false and Return after Space where ALERT_CLOSES is false. The menu sets the password typed into New
+    Password once Space, Tab and Space answered its question, where CHANGES."""
 
     # The states the menu goes through: no menu before, then twice shown after F12, closed after the Escapes and shown
     # alone after F12, each time closed after it.
@@ -2314,6 +2312,9 @@ class AdminPasswordCheckTest(MenuWaits):
     # The states read up to the failure of a step in the first opening of the menu, and of one in the second.
     FIRST_OPENING = 4
     SECOND_OPENING = 8
+    # The keys that answer the question of Set Password... yes, and those that show the alert and close it.
+    ANSWERED_YES = [testloop.USAGE_SPACE, testloop.USAGE_TAB, testloop.USAGE_SPACE]
+    ALERT_CLOSED = [testloop.USAGE_SPACE, testloop.USAGE_RETURN]
 
     def setUp(self):
         super().setUp()
@@ -2323,21 +2324,24 @@ class AdminPasswordCheckTest(MenuWaits):
         self.password = ORIGINAL_PASSWORD
         self.sessions = set()
         self.issued = 0
+        self.drawn = 0
         self.changes = True
+        self.alert_shows = True
+        self.alert_closes = True
         self.mismatch_ends_sessions = False
         self.keeps_sessions = False
-        self.note_shows = {checks.MISMATCH_NOTE: True, checks.CHANGED_NOTE: True}
         self.sent = self.admin(self.STATES).sent
-        for module, name, value in ((testloop, "key", self.stand_in_admin.key),
+        for module, name, value in ((testloop, "key", self.press),
                                     (testloop, "mouse", lambda host, dx, dy, buttons: self.sent.append((dx, dy))),
-                                    (testloop, "wait_for_screen", self.wait_for_screen),
-                                    (testloop, "screenshot", lambda host: SCREEN_PICTURE),
+                                    (testloop, "screenshot", lambda host: b"%d" % self.drawn),
                                     (testloop, "admin_password", lambda: ORIGINAL_PASSWORD),
                                     (testloop, "sign_in", self.sign_in),
-                                    (testloop, "signed_in", lambda host, cookie: cookie in self.sessions),
+                                    (testloop, "signed_in", self.signed_in),
                                     (testloop, "choose_password", self.choose_password),
                                     (checks, "temporary_passwords",
                                      lambda count, original: [FIRST_PASSWORD, SECOND_PASSWORD, TEMPORARY_PASSWORD]),
+                                    (checks, "PICTURE_WAIT_SECONDS", QUICK_SECONDS),
+                                    (checks, "PASSWORD_WAIT_SECONDS", QUICK_SECONDS),
                                     (tempfile, "tempdir", self.folder)):
             patched = unittest.mock.patch.object(module, name, value)
             patched.start()
@@ -2346,6 +2350,16 @@ class AdminPasswordCheckTest(MenuWaits):
             emptied = unittest.mock.patch.dict(kept, clear=True)
             emptied.start()
             self.addCleanup(emptied.stop)
+
+    def press(self, host, usage):
+        """testloop.key() as the Cockpit takes it: the StandInAdmin's SENT gets the key, and the picture changes, except
+        for Space where the alert does not show and for Return after Space where the alert does not close."""
+        previous = self.sent[-1] if self.sent else None
+        self.stand_in_admin.key(host, usage)
+        hidden = usage == testloop.USAGE_SPACE and not self.alert_shows
+        kept_open = usage == testloop.USAGE_RETURN and previous == testloop.USAGE_SPACE and not self.alert_closes
+        if not hidden and not kept_open:
+            self.drawn += 1
 
     def open_session(self):
         """A new session of the stand-in admin, as a Cookie header."""
@@ -2360,6 +2374,16 @@ class AdminPasswordCheckTest(MenuWaits):
             raise testloop.Refused("POST", testloop.SESSION_ROUTE, 403,
                                    json.dumps({"ok": False, "reason": testloop.REASON_PASSWORD_REFUSED}))
         return self.open_session()
+
+    def signed_in(self, host, cookie):
+        """testloop.signed_in() as the admin answers it once the Cockpit's last keys have reached it: the password typed
+        into New Password set where those keys answered yes and CHANGES, and every session ended where they closed the
+        alert and MISMATCH_ENDS_SESSIONS."""
+        if self.changes and self.sent[-len(self.ANSWERED_YES):] == self.ANSWERED_YES and self.password == ORIGINAL_PASSWORD:
+            self.change(self.typed())
+        if self.mismatch_ends_sessions and self.sent[-len(self.ALERT_CLOSED):] == self.ALERT_CLOSED:
+            self.sessions.clear()
+        return cookie in self.sessions
 
     def choose_password(self, host, cookie, password):
         """testloop.choose_password() as the admin answers it: PASSWORD for a session that holds, every session ended
@@ -2386,19 +2410,6 @@ class AdminPasswordCheckTest(MenuWaits):
         typed = itertools.takewhile(lambda usage: usage != testloop.USAGE_RETURN, self.sent[start + len(prefix):])
         return "".join(by_usage[usage] for usage in typed)
 
-    def wait_for_screen(self, host, name, seconds):
-        """testloop.wait_for_screen() for a note: the menu changes the password once CHANGED_NOTE is waited for, where
-        CHANGES, a mismatch ends every session where MISMATCH_ENDS_SESSIONS, and the note shows where NOTE_SHOWS says
-        so."""
-        self.sent.append(name)
-        if name == checks.CHANGED_NOTE and self.changes:
-            self.change(self.typed())
-        if name == checks.MISMATCH_NOTE and self.mismatch_ends_sessions:
-            self.sessions.clear()
-        if not self.note_shows[name]:
-            raise testloop.TestLoopError("%s did not show %s within %d s" % (host, name, seconds))
-        return SCREEN_PICTURE
-
     def opened(self):
         """What open_menu_with_pointer_home() asks for, in order: the keys, a wait on the state events after each F12,
         and the state read after the one Escape that closes the menu standing alone."""
@@ -2406,17 +2417,17 @@ class AdminPasswordCheckTest(MenuWaits):
         return [testloop.USAGE_F12, waited, testloop.USAGE_ESCAPE, testloop.SYSTEM_STATE_ROUTE, testloop.USAGE_F12, waited,
                 (-checks.HOME_DISTANCE, -checks.HOME_DISTANCE)]
 
-    def test_a_mismatch_is_refused_a_new_password_is_set_and_the_pis_own_is_set_back(self):
+    def test_a_mismatch_shows_the_alert_a_new_password_is_set_and_the_pis_own_is_set_back(self):
         text = checks.check_admin_password(PI)
         state = testloop.SYSTEM_STATE_ROUTE
         waited = events.EVENTS_ROUTE
         self.assertEqual(self.sent, [state] + self.opened() + checks.keys_to_new_password()
-                         + checks.keys_to_set_password(FIRST_PASSWORD, SECOND_PASSWORD) + [checks.MISMATCH_NOTE]
+                         + checks.keys_to_fill_passwords(FIRST_PASSWORD, SECOND_PASSWORD) + self.ALERT_CLOSED
                          + [testloop.USAGE_F12, waited] + self.opened() + checks.keys_to_new_password()
-                         + checks.keys_to_set_password(TEMPORARY_PASSWORD, TEMPORARY_PASSWORD) + [checks.CHANGED_NOTE]
+                         + checks.keys_to_fill_passwords(TEMPORARY_PASSWORD, TEMPORARY_PASSWORD) + self.ANSWERED_YES
                          + [testloop.USAGE_F12, waited])
-        self.assertIn('"Passwords do not match."', text)
-        self.assertIn('"Password changed."', text)
+        self.assertIn("the alert Passwords Differ, which Return closed", text)
+        self.assertIn("ended the session from before", text)
         self.assertTrue(text.endswith("the original password is set back and signs in"), text)
         self.assertEqual((self.password, testloop.PASSWORDS, testloop.SESSIONS), (ORIGINAL_PASSWORD, {}, {}))
         self.assertEqual(os.listdir(self.folder), [])
@@ -2425,12 +2436,9 @@ class AdminPasswordCheckTest(MenuWaits):
 
     def shown_until_failure(self, states_before):
         """Has the menu show after the STATES_BEFORE first states until the F12 after a failure closes it: a new
-        StandInAdmin, whose SENT the keys, the mouse and the notes go to for the rest of the test."""
+        StandInAdmin, whose SENT the keys, the mouse and the screen go to for the rest of the test."""
         self.admin(self.STATES[:states_before] + self.CLOSED_AFTER_FAILURE)
         self.sent = self.stand_in_admin.sent
-        patched = unittest.mock.patch.object(testloop, "key", self.stand_in_admin.key)
-        patched.start()
-        self.addCleanup(patched.stop)
 
     def failure(self, states_before):
         """The message check_admin_password() fails with where the menu shows after the STATES_BEFORE first states until
@@ -2445,32 +2453,28 @@ class AdminPasswordCheckTest(MenuWaits):
         self.assertEqual((self.password, testloop.PASSWORDS, testloop.SESSIONS), (ORIGINAL_PASSWORD, {}, {}))
         return message
 
-    def test_a_mismatch_note_that_does_not_show_fails_with_its_screen_kept_and_the_password_unchanged(self):
-        self.note_shows[checks.MISMATCH_NOTE] = False
+    def test_an_alert_that_does_not_show_fails_and_leaves_the_password_unchanged(self):
+        self.alert_shows = False
         message = self.failure(self.FIRST_OPENING)
-        self.assertIn("did not show %s" % checks.MISMATCH_NOTE, message)
+        self.assertIn("the alert Passwords Differ did not show", message)
         self.assertTrue(message.endswith("the original password was never changed and signs in"), message)
-        (kept,) = os.listdir(self.folder)
-        picture = os.path.join(self.folder, kept, checks.NOTE_PICTURE_FILE)
-        self.assertIn(picture, message)
-        with open(picture, "rb") as picture_file:
-            self.assertEqual(picture_file.read(), SCREEN_PICTURE)
-        self.assertNotIn(checks.CHANGED_NOTE, self.sent)
+        self.assertEqual(self.sent.count(testloop.USAGE_SPACE), 1)
+
+    def test_a_question_in_place_of_the_alert_that_return_does_not_close_fails(self):
+        self.alert_closes = False
+        message = self.failure(self.FIRST_OPENING)
+        self.assertIn("New Password after Return on the alert did not show", message)
+        self.assertTrue(message.endswith("the original password was never changed and signs in"), message)
 
     def test_a_mismatch_that_ends_the_session_fails(self):
         self.mismatch_ends_sessions = True
         self.assertIn("the session from before the mismatch ended", self.failure(self.FIRST_OPENING))
 
-    def test_a_changed_note_that_does_not_show_fails_and_the_pis_own_password_is_set_back(self):
-        self.note_shows[checks.CHANGED_NOTE] = False
-        message = self.failure(self.SECOND_OPENING)
-        self.assertIn("did not show %s" % checks.CHANGED_NOTE, message)
-        self.assertTrue(message.endswith("the original password is set back and signs in"), message)
-
     def test_a_password_the_menu_did_not_change_fails_and_is_left_as_it_is(self):
         self.changes = False
-        self.note_shows[checks.CHANGED_NOTE] = False
-        self.assertTrue(self.failure(self.SECOND_OPENING).endswith("the original password was never changed and signs in"))
+        message = self.failure(self.SECOND_OPENING)
+        self.assertIn("the session from before the new password still holds", message)
+        self.assertTrue(message.endswith("the original password was never changed and signs in"), message)
 
     def test_a_session_from_before_that_still_holds_fails_and_the_pis_own_password_is_set_back(self):
         self.keeps_sessions = True
@@ -2479,7 +2483,7 @@ class AdminPasswordCheckTest(MenuWaits):
         self.assertTrue(message.endswith("the original password is set back and signs in"), message)
 
     def test_a_password_that_cannot_be_set_back_says_so(self):
-        self.note_shows[checks.CHANGED_NOTE] = False
+        self.keeps_sessions = True
         refusal = testloop.Refused("POST", testloop.PASSWORD_ROUTE, 503, json.dumps({"reason": "password.cannot-be-kept"}))
         self.shown_until_failure(self.SECOND_OPENING)
         with unittest.mock.patch.object(testloop, "choose_password", side_effect=refusal), \

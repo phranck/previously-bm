@@ -221,6 +221,9 @@ enum class Action : std::uint8_t {
   PowerOff,           ///< The Pi shut down for the power to go, once the NeXT has asked itself and shut down.
   Hide,               ///< The menu closed, as F12 or Escape close it.
   SetAdminPassword,   ///< The admin password replaced by the two entries' text, after a question.
+  /// The alert Set Password... shows in place of its question where the two
+  /// entries differ; its OK closes it and does nothing more.
+  AdminPasswordsDiffer,
 };
 
 /**
@@ -274,6 +277,10 @@ enum class Enabled : std::uint8_t {
   /// While the Cooling panel's fan switches on and off (`FanMode::OnOff`):
   /// the On and Off sliders.
   FanOnOff,
+  /// While both admin password entries hold at least
+  /// `admin::kPasswordShortest` code points (`AdminPasswordsLongEnough()` in
+  /// `admin_password.hpp`): Set Password....
+  AdminPasswordLength,
 };
 
 /** @brief One control: a reading, a switch, a choice, an entry or a button. */
@@ -383,11 +390,13 @@ struct Question {
   std::string_view text{};         ///< Its first paragraph, what happens; empty by default.
   std::string_view warning{};      ///< Its second paragraph, what is lost or a message's way on; empty by default.
   std::string_view confirm{};      ///< Its acting button's text, at the right; empty by default.
-  std::string_view safe = kCancel; ///< The other button's text, left of it; `kCancel` by default.
+  /// The other button's text, left of it; `kCancel` by default, and empty for
+  /// an alert, which has the acting button alone.
+  std::string_view safe = kCancel;
   /// Whether Return presses the acting button, which then carries the
   /// Return-key symbol: `false`, the default, for the menu's questions, whose
   /// actions cost something that does not come back, as the kit's
-  /// `dangerous` has it; `true` for a message.
+  /// `dangerous` has it; `true` for a message and an alert.
   bool returns = false;
 };
 

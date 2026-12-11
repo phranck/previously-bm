@@ -8,7 +8,8 @@
 // URL serves desk.html beside the admin's kit, as docs/f12-mockup/README.md
 // says. The Playwright it runs in is the one package.json pins, the version
 // the kit's parts were measured with. The menu, every panel, the five
-// questions, Insert Disk...'s, New Blank Disk...'s and Choose ROM...'s panels,
+// questions, the alert Set Password... shows where its two entries differ,
+// Insert Disk...'s, New Blank Disk...'s and Choose ROM...'s panels,
 // the three messages why the NeXT stopped, the three before it starts from a
 // disk no drive holds and the six of a card's first start are measured, the
 // attention panels with their words and a first start's progress bar.
@@ -232,6 +233,17 @@ await page.waitForTimeout(150);
 await page.evaluate(() => document.getElementById('set-admin-password').click());
 await page.waitForTimeout(250);
 layout.questions['set-admin-password'] = await parts('nx-ask .panel');
+// The alert Set Password... shows in place of its question where Repeat
+// Password differs from New Password, with OK alone.
+await reload();
+await open('f12-administration');
+await page.waitForTimeout(150);
+await page.evaluate(() => {
+  document.querySelector('[data-f12="AdminPasswordAgain"]').value = 'other password';
+  document.getElementById('set-admin-password').click();
+});
+await page.waitForTimeout(250);
+layout.questions['admin-passwords-differ'] = await parts('nx-ask .panel');
 // The panels that offer something to choose before they act, with their
 // words: Insert Disk...'s browser, New Blank Disk...'s list of sizes and
 // Choose ROM...'s list of the card's ROMs.

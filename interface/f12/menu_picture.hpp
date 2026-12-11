@@ -96,7 +96,7 @@ constexpr std::string_view kNoDisk = "empty";
 
 /** @brief Where the picture draws an attention panel's two buttons. */
 struct QuestionButtons {
-  nextstep::Rect safe{};    ///< The safe one's, Cancel for a question, left of the acting one; nothing by default.
+  nextstep::Rect safe{};    ///< The safe one's, Cancel for a question, left of the acting one; nothing by default and for an alert.
   nextstep::Rect acting{};  ///< The acting button's, at the row's right; nothing by default.
 };
 

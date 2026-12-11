@@ -1,6 +1,6 @@
 /**
  * @file test_tone.cpp
- * @brief The Control Board's test tone, made a piece at a time: see
+ * @brief The Cockpit's test tone, made a piece at a time: see
  *        `test_tone.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.

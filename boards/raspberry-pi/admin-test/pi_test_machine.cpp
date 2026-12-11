@@ -89,7 +89,7 @@ TestApiReply PiTestMachine::Card(std::string_view query) { return TestApiCard(qu
 TestApiReply PiTestMachine::RemoveWifi() {
   card::Result removed = card::Result::Ok;
   {
-    // The Control Board writes the file in place, holding the turn the whole time.
+    // The Cockpit writes the file in place, holding the turn the whole time.
     const Turn turn = Turn::Take(SharedFilesTurn());
     removed = card::Remove(PRVSLY_WIFI_CONFIG_PATH);
   }

@@ -1,7 +1,7 @@
 //
 // menu_picture_test.cpp
 //
-// Tests the Control Board's picture (interface/f12/menu_picture.hpp): the desk
+// Tests the Cockpit's picture (interface/f12/menu_picture.hpp): the desk
 // round the menu, the lit entry, a panel opened beside it, the Cooling entry
 // only with a fan connector, a radio group's
 // choice, the controls left out for the drive chosen and without the
@@ -70,7 +70,7 @@ namespace kit = prvsly::kit;
 using f12::testing::BoxOf;
 using prvsly::test::Check;
 
-constexpr const char *kName = "control board picture";
+constexpr const char *kName = "cockpit picture";
 /// The entries' places, as `f12::Entries()` lists them.
 constexpr int kDisks = 1;
 constexpr int kMachine = 2;       ///< As `kDisks`.

@@ -11,7 +11,7 @@
  * not answered at all, the request lapses after `kWaitSeconds`. A request to
  * switch the Pi off is then dropped, so a NeXT used on doesn't switch the Pi
  * off much later. A request to restart the Pi, and one to start the NeXT again
- * with the Control Board's settings, keep waiting: the Pi restarts, or the NeXT
+ * with the Cockpit's settings, keep waiting: the Pi restarts, or the NeXT
  * starts with those settings, once the NeXT has switched itself off
  * (`emulator/previous/machine/requests.cpp`).
  *
@@ -33,7 +33,7 @@ enum class PiPower : std::uint8_t {
   Off,      ///< It switches off; the default.
   Restart,  ///< It restarts.
   /// It stays on, and the NeXT starts again at once, with the settings the
-  /// Control Board changed while it ran (`emulator/previous/machine/requests.cpp`).
+  /// Cockpit changed while it ran (`emulator/previous/machine/requests.cpp`).
   StaysOn,
 };
 

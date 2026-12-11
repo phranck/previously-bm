@@ -21,7 +21,7 @@ namespace prvsly::admin {
 inline constexpr std::string_view kReasonDiskNoSuch = "disk.no-such";
 /// The system's disk is not on the card: `disk.not-here`, with its `name`. Answered `409`.
 inline constexpr std::string_view kReasonDiskNotHere = "disk.not-here";
-/// The machine boots the disk, as the Control Board's Disks panel sets it: `disk.booting`, with the system's name as `machine` and the settings changed as `lines`.
+/// The machine boots the disk, as the Cockpit's Disks panel sets it: `disk.booting`, with the system's name as `machine` and the settings changed as `lines`.
 inline constexpr std::string_view kReasonDiskBooting = "disk.booting";
 /// The machine booted that disk already: `disk.was-already-set`, with `machine`.
 inline constexpr std::string_view kReasonDiskWasAlreadySet = "disk.was-already-set";
@@ -35,11 +35,11 @@ inline constexpr std::string_view kReasonDiscNoSuchSlot = "disc.no-such-slot";
 inline constexpr std::string_view kReasonDiscThatIsTheDisk = "disc.that-is-the-disk";
 /// The drive asked for holds nothing: `disc.nothing-there`. Answered `409`.
 inline constexpr std::string_view kReasonDiscNothingThere = "disc.nothing-there";
-/// The disc is in a drive, as the Control Board's Disks panel puts it in: `disc.inserted`, with its name as `machine` and the settings changed as `lines`.
+/// The disc is in a drive, as the Cockpit's Disks panel puts it in: `disc.inserted`, with its name as `machine` and the settings changed as `lines`.
 inline constexpr std::string_view kReasonDiscInserted = "disc.inserted";
 /// The drive held that disc already: `disc.was-already-in`, with `machine`.
 inline constexpr std::string_view kReasonDiscWasAlreadyIn = "disc.was-already-in";
-/// The disc is out, as the Control Board's Disks panel takes it out: `disc.ejected`, with its name as `machine` and the settings changed as `lines`.
+/// The disc is out, as the Cockpit's Disks panel takes it out: `disc.ejected`, with its name as `machine` and the settings changed as `lines`.
 inline constexpr std::string_view kReasonDiscEjected = "disc.ejected";
 /// The drive held nothing already: `disc.was-already-out`, with `machine`.
 inline constexpr std::string_view kReasonDiscWasAlreadyOut = "disc.was-already-out";

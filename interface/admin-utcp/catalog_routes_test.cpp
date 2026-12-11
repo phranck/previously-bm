@@ -818,7 +818,7 @@ void TestOpenApiCatalog() {
 }  // namespace
 
 /**
- * @brief Stands in for the settings the Control Board rewrites on the emulator's
+ * @brief Stands in for the settings the Cockpit rewrites on the emulator's
  *        core: `utcp` stays on whatever the switch says, so a route that read
  *        the setting instead of `prvsly::UtcpOpen()` would answer while the
  *        switch is closed.

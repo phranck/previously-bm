@@ -1,7 +1,7 @@
 //
 // menu_settings_test.cpp
 //
-// Tests the Control Board's values filled from the NeXT's settings and the
+// Tests the Cockpit's values filled from the NeXT's settings and the
 // settings they choose (interface/f12/menu_settings.hpp): every choice and
 // switch shown and taken back, the memory a machine takes, banks laid out
 // otherwise kept, a new machine's memory standing on its largest, the drive
@@ -50,7 +50,7 @@ namespace f12 = prvsly::f12;
 using prvsly::machine::NextSettings;
 using prvsly::test::Check;
 
-constexpr const char *kName = "control board settings";
+constexpr const char *kName = "cockpit settings";
 /// The machines' places in `next::kMachines`.
 constexpr std::size_t kCube = 1;
 constexpr std::size_t kCubeTurbo = 2;      ///< As `kCube`.

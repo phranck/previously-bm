@@ -64,7 +64,7 @@ public:
  * power plug does. The reset it skips is the one `Power()` in
  * `emulator/previous/machine/requests.cpp` makes before the restart. Where no
  * reset follows, the next one is skipped all the same, whichever asks for it:
- * a later restart or switching off, or the Control Board as it turns the web UI on.
+ * a later restart or switching off, or the Cockpit as it turns the web UI on.
  *
  * @return The count the card holds now (`ReadAdminStarts()`), which the next boot reads.
  */

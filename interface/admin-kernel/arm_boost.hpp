@@ -17,7 +17,7 @@
  * line, and the file keeps its length.
  *
  * `ArmBoostSwitch` reads and turns the line on a card through `ConfigFiles`,
- * as `PrefixSwitch` does the prefix line, so the Pi's Control Board
+ * as `PrefixSwitch` does the prefix line, so the Pi's Cockpit
  * (`prvsly_arm_boost()` in `host/system.h`) and the host tests run the same
  * switch. `arm_boost_test.cpp` covers everything here on the host.
  *

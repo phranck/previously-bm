@@ -73,7 +73,7 @@ struct CoreTasks {
   CoreTask *card = nullptr;   ///< The card call core 0 gives the card's core, `kCardCore` (`Kernel::RunCardCall()`); `nullptr` by default, which `EmulatorCores` never takes.
 };
 
-/** @brief The cores besides core 0: core 1 runs the emulator, core 2 the function the emulator gives the spare core, core 3 core 0's card calls, the Control Board's slow readings and the log file, and the others take jobs from the work queue. */
+/** @brief The cores besides core 0: core 1 runs the emulator, core 2 the function the emulator gives the spare core, core 3 core 0's card calls, the Cockpit's slow readings and the log file, and the others take jobs from the work queue. */
 class EmulatorCores : public CMultiCoreSupport {
 public:
   /**
@@ -84,7 +84,7 @@ public:
    * @param workers The work queue the other cores take jobs from.
    * @param tasks The spare core's and the card's core's tasks, neither `nullptr`; both live as long as the cores.
    * @param log The log, whose file core 3 writes once the emulator runs; it lives as long as the cores.
-   * @param live_board The board the Control Board reads, whose slow readings core 3 takes once the emulator runs; it
+   * @param live_board The board the Cockpit reads, whose slow readings core 3 takes once the emulator runs; it
    *        lives as long as the cores.
    */
   EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers, const CoreTasks &tasks,
@@ -102,7 +102,7 @@ public:
    *        the function the emulator gave it, if any, until that returns,
    *        while `3`, `kCardCore`, first runs core 0's card call, if any, and
    *        wakes core 0 with an IPI once it returned, and once core 1 runs
-   *        the emulator, after the jobs, takes the Control Board's slow readings
+   *        the emulator, after the jobs, takes the Cockpit's slow readings
    *        while they are due (`admin::CachedBoard::Take()`), so core 1
    *        never waits for the firmware or the card for them, and writes the
    *        log file, a piece at a time with a look for a card call between
@@ -138,9 +138,9 @@ private:
   Workers *m_pWorkers;                 ///< The work queue, from the constructor; never null.
   CoreTasks m_Tasks;                   ///< The spare core's function and core 0's card call, from the constructor; neither null.
   LogDevice *m_pLog;                   ///< The log, from the constructor; never null.
-  admin::CachedBoard *m_pLiveBoard;    ///< The Control Board's board, whose slow readings core 3 takes, from the constructor; never null.
+  admin::CachedBoard *m_pLiveBoard;    ///< The Cockpit's board, whose slow readings core 3 takes, from the constructor; never null.
   /// Whether core 1 may start: `false` at the start, `true` from `Launch()`
-  /// on, and from then on core 3 takes the Control Board's slow readings and
+  /// on, and from then on core 3 takes the Cockpit's slow readings and
   /// writes the log file.
   std::atomic<bool> m_bLaunch{false};
 };
@@ -197,7 +197,7 @@ public:
    * from then on gives core 0's card calls to core 3 (`RunCardCall()`).
    * Then, between interrupts, it takes new USB devices, updates the SCSI
    * activity LED, wakes core 3 while the log has text or a due sync for the
-   * file (`LogDevice::HasWork()`) and while the Control Board's slow readings are
+   * file (`LogDevice::HasWork()`) and while the Cockpit's slow readings are
    * due (`admin::CachedBoard::Due()`), watches core 1's beat, moves the sound off HDMI once its display is gone
    * (`Pi4Sound::FollowDisplay()`), hangs the picture onto a display plugged into an HDMI port
    * (`HostAv::WatchDisplays()`) and, on the Pi 5, watches the power button, whose press of 50 ms or more
@@ -292,7 +292,7 @@ public:
   PiCoreMeters &GetMeters() { return m_Meters; }
 
   /**
-   * @brief The board the Control Board reads.
+   * @brief The board the Cockpit reads.
    * @return It; its ARM clock, temperature, power bits and card are those
    *         core 3 took last (`EmulatorCores::Run()`), so any core reads them
    *         without waiting, as `prvsly_cpu_status()` and the F12 live
@@ -565,7 +565,7 @@ private:
   PiBoardSource m_BoardSource;
   /// The board the F12 live readings read, registered before the emulator
   /// starts: `m_BoardSource` with its slow readings taken on core 3 every
-  /// `f12::kLiveReadingSeconds`, which is how often the Control Board reads them.
+  /// `f12::kLiveReadingSeconds`, which is how often the Cockpit reads them.
   admin::CachedBoard m_LiveBoard;
   input::Keyboards m_Keyboards;             ///< The USB keyboards.
   input::Mouse m_Mouse;                     ///< The USB mouse.

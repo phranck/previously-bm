@@ -45,7 +45,7 @@ void NetworkPanel::Scan(MenuValues &values) {
   std::array<prvsly_wifi_network, kNetworksMax> found{};
   const int count = prvsly_wifi_scan(found.data(), static_cast<int>(found.size()));
   if (count < 0) {
-    prvsly_log("Control Board: Wi-Fi is not running, so the scan finds no networks");
+    prvsly_log("Cockpit: Wi-Fi is not running, so the scan finds no networks");
   }
   const auto heard_count = static_cast<std::size_t>(std::clamp(count, 0, static_cast<int>(found.size())));
   const std::span<prvsly_wifi_network> heard = std::span{found}.first(heard_count);
@@ -81,10 +81,10 @@ const char *NetworkPanel::Write(const MenuValues &values) {
     m_bWifiChanged = false;
     TextLine line;
     if (!fault.empty()) {
-      line << "Control Board: " << m_pWifiPath << " is not written: " << fault;
+      line << "Cockpit: " << m_pWifiPath << " is not written: " << fault;
       prvsly_log(line.CString());
     } else if (!WriteWifiFile(m_pWifiPath, ChosenWifiConfig(values))) {
-      line << "Control Board: " << m_pWifiPath << " could not be written";
+      line << "Cockpit: " << m_pWifiPath << " could not be written";
       prvsly_log(line.CString());
       // The card holds the old file, another network or none, so the
       // connection must not turn to Wi-Fi on it.
@@ -100,7 +100,7 @@ const char *NetworkPanel::Write(const MenuValues &values) {
     return connection;
   }
   TextLine line;
-  line << "Control Board: the connection stays as it was, as Wi-Fi could not join: " << fault;
+  line << "Cockpit: the connection stays as it was, as Wi-Fi could not join: " << fault;
   prvsly_log(line.CString());
   return nullptr;
 }

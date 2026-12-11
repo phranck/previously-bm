@@ -7,7 +7,7 @@
  * The drives are read from the settings the emulator last published
  * (`machine::LatestSettings()`), and a change of one is asked of the
  * emulator (`prvsly_next_request_drive()`), which takes it up at its next
- * tick as the Control Board's Disks panel sets a drive: a new hard disk, or a
+ * tick as the Cockpit's Disks panel sets a drive: a new hard disk, or a
  * drive's new kind, starts the NeXT again once NeXTSTEP has shut down, and a
  * disc changed in a CD-ROM drive goes into the running NeXT at once. A path
  * here is one from the card's root, such as

@@ -5,7 +5,7 @@
  * A Pi without a display has no vertical blank to wait for, so its picture
  * waits for refreshes on a grid of the clock instead
  * (`Pi4Video::Present()` in `boards/raspberry-pi/picture/video_output.cpp`).
- * The refresh measurement, the Control Board and its messages then keep the pace
+ * The refresh measurement, the Cockpit and its messages then keep the pace
  * they have with a display.
  *
  * Pure computation, the host tests (`scripts/build/host_tests.mk`) cover it.

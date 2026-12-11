@@ -34,7 +34,7 @@
  * The loop waits on its core (`Core::Wait()`) and never sleeps for a time, as
  * the Pi's spare core has no clock to wake it (`host/spare_core.h`). And
  * `Pause(true)` returns only once the loop has answered that it is parked, so
- * whoever paused it, the Control Board or a restart of the NeXT, reads a board
+ * whoever paused it, the Cockpit or a restart of the NeXT, reads a board
  * that no longer changes.
  *
  * Where the machine has no core for the loop, the emulator's thread runs the

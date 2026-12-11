@@ -42,7 +42,7 @@ inline constexpr std::size_t kWifiCountryBytes = 2;
 /// The country without a file or without a `country` line: `"US"`, as the
 /// card's template (`card/wpa_supplicant.conf.example`) has it.
 inline constexpr std::string_view kWifiCountryDefault = "US";
-/// The most bytes of the file the Control Board reads and writes: `1024`, several
+/// The most bytes of the file the Cockpit reads and writes: `1024`, several
 /// times what the longest file it writes takes, its longest name, password
 /// and country (`wifi_config_test.cpp` writes it). A longer file, one edited
 /// by hand with more networks, is read as far as this.

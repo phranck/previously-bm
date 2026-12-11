@@ -1,4 +1,4 @@
-# interface/f12/disks: What the Control Board's Insert Disk... and New Blank Disk... do with the card: a disk image the browser chose, or a blank disk made in the card's disks folder, put into the drive the Disks panel shows.
+# interface/f12/disks: What the Cockpit's Insert Disk... and New Blank Disk... do with the card: a disk image the browser chose, or a blank disk made in the card's disks folder, put into the drive the Disks panel shows.
 
 MODULES += interface/f12/disks
 interface/f12/disks.interface := interface/f12/disks/disk_actions.hpp

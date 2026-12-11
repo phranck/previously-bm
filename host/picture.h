@@ -58,7 +58,7 @@ int prvsly_picture_open(int width, int height, uint16_t **pixels, int *pitch);
  * @brief The part of the frame buffer that is shown.
  *
  * The emulator shows the NeXT's whole screen, at `0`, `0`, `1120` by `832`
- * (`ApplyView` in `emulator/previous/machine/front_end.cpp`); the Control Board
+ * (`ApplyView` in `emulator/previous/machine/front_end.cpp`); the Cockpit
  * shows its own picture in place of it (`prvsly_picture_replace()`). On the
  * Pi the display places
  * the part at its aspect, as large as the `scale` setting allows, read anew
@@ -84,7 +84,7 @@ void prvsly_picture_view(int x, int y, int w, int h, double aspect);
  * @brief Shows a picture in place of the emulator's, or the emulator's
  *        again.
  *
- * The Control Board shows its picture this way, so that nothing of NeXTSTEP shows
+ * The Cockpit shows its picture this way, so that nothing of NeXTSTEP shows
  * beside a menu that looks like it. The emulator's frame buffer and view stay
  * as they are, and come back as they were. On the Pi the picture stands in
  * the middle of the screen, sharp at the largest whole multiple of its size
@@ -104,7 +104,7 @@ void prvsly_picture_view(int x, int y, int w, int h, double aspect);
  *        shown, as with `NULL`.
  * @param height Its rows, likewise.
  * @param border The color around it, RGB565 as `core/picture/rgb565.h` lays
- *        it out: any, the Control Board's desk purple for its picture, `0` for
+ *        it out: any, the Cockpit's desk purple for its picture, `0` for
  *        black; nothing with the emulator's picture.
  */
 void prvsly_picture_replace(const uint16_t *pixels, int width, int height, uint16_t border);
@@ -173,7 +173,7 @@ int prvsly_picture_second_shown(void);
  *        0.1 ms.
  *        The front end passes `0` for each of the NeXT's frames and `1`
  *        while it measures the refresh rate or waits
- *        (`emulator/previous/machine/front_end.cpp`), and the Control Board and
+ *        (`emulator/previous/machine/front_end.cpp`), and the Cockpit and
  *        its messages pass `1` (`FrontPicture::Present()` in
  *        `interface/f12/front/front_picture.hpp`).
  */
@@ -259,7 +259,7 @@ void prvsly_picture_times(struct prvsly_show_times *times);
 /**
  * @brief The display's size.
  *
- * The Control Board's Info panel shows it (`interface/f12/front/menu_front.cpp`), and
+ * The Cockpit's Info panel shows it (`interface/f12/front/menu_front.cpp`), and
  * the boot screen is laid out for it (`interface/boot/boot_front.cpp`).
  *
  * @param width Where its pixels a row go: on the Pi the video mode's with
@@ -284,7 +284,7 @@ void prvsly_display_size(int *width, int *height);
  * @param fps Frames a second, more than `0`. The emulator asks for the
  *        NeXT's `60` (`PRVSLY_NEXT_DISPLAY_HZ` in
  *        `emulator/previous/machine/next_machine.h`) as it starts, and after
- *        the Control Board changes the resolution
+ *        the Cockpit changes the resolution
  *        (`prvsly_next_display_mode_changed` in
  *        `emulator/previous/machine/front_end.cpp`).
  * @return `1` if the mode changed, and after a change in the menu the
@@ -297,7 +297,7 @@ int prvsly_display_match_rate(double fps);
 /**
  * @brief Whether the resolution setting applies.
  *
- * The Control Board's Display panel offers its Resolution only then
+ * The Cockpit's Display panel offers its Resolution only then
  * (`Shown::ResolutionChoice` in `interface/f12/menu_structure.hpp`).
  *
  * @return `1` on the Pi 4 and 5 with `video_driver=kms` while the kernel's

@@ -1,6 +1,6 @@
 /**
  * @file menu_picture.hpp
- * @brief The Control Board drawn into its picture, from 800 by 600 to 1120 by
+ * @brief The Cockpit drawn into its picture, from 800 by 600 to 1120 by
  *        832 (`menu_area.hpp`).
  *
  * The kit's desk, the menu at the upper left with its lit entry, the panels
@@ -77,7 +77,7 @@ struct MenuTexts {
   /// row past these, or an empty one, shows none. None by default.
   std::span<const std::string_view> network_notes{};
   /// What the Info panel's portrait says under the drawing, a line each from
-  /// the top: the product, its release and the Control Board's release, as
+  /// the top: the product, its release and the Cockpit's release, as
   /// `"Previously BM"`, `"0.2.1"` and `"F12 Menu 1.0.0"`. An empty one draws
   /// nothing on its line, and all are empty by default.
   std::array<std::string_view, kPortraitLines> portrait{};

@@ -22,7 +22,7 @@ namespace prvsly::admin {
 
 /** @brief What the machine says about itself and its build. */
 struct MachineFacts {
-  std::string_view model{};        ///< What the machine is, as the Control Board names it (`prvsly_board_name()` on a Pi), such as `Raspberry Pi 5` or `Raspberry Pi CM4`; empty if it does not say. Empty by default.
+  std::string_view model{};        ///< What the machine is, as the Cockpit names it (`prvsly_board_name()` on a Pi), such as `Raspberry Pi 5` or `Raspberry Pi CM4`; empty if it does not say. Empty by default.
   std::string_view commit{};       ///< The commit the build was made from, such as `3332c42` or `3332c42-dirty`; empty if unknown. Empty by default.
   std::uint32_t uptime_seconds = 0;  ///< The seconds since the machine started, which `GET /api/pi` answers; `0` by default.
   bool test_build = false;         ///< Whether the build answers the test endpoints; `false` by default.

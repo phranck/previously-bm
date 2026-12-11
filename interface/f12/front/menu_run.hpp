@@ -1,6 +1,6 @@
 /**
  * @file menu_run.hpp
- * @brief The Control Board's turn, for the menu key (`prvsly_front_menu()` in
+ * @brief The Cockpit's turn, for the menu key (`prvsly_front_menu()` in
  *        `emulator/previous/machine/front_calls.h`, which `menu_front.cpp`
  *        answers) and for a message that opens it (`message_front.cpp`).
  *
@@ -17,7 +17,7 @@
 namespace prvsly::f12 {
 
 /**
- * @brief Runs the Control Board, the NeXT paused, until it closes.
+ * @brief Runs the Cockpit, the NeXT paused, until it closes.
  *
  * The Machine and Startup panels show and change Previous's settings, the
  * Display and Sound panels Previously's own and the volume, the Disks panel

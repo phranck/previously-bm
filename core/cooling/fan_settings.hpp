@@ -2,12 +2,12 @@
  * @file fan_settings.hpp
  * @brief The fan's settings (`FanSetting`), as values any core reads.
  *
- * The kernel drives the fan on core 0 while the Control Board, on the emulator's
+ * The kernel drives the fan on core 0 while the Cockpit, on the emulator's
  * core, rewrites the settings, so the kernel never reads the settings
  * themselves once the emulator runs. The board stores them here once its
  * settings are read and before the emulator's core starts
  * (`Kernel::StartCard()` in `boards/raspberry-pi/kernel/pi_kernel.cpp`), and
- * the Control Board stores them again whenever its Cooling panel changes one. The
+ * the Cockpit stores them again whenever its Cooling panel changes one. The
  * kernel reads them at each look at the SoC's temperature, every `2` s
  * (`Pi5Fan::Update()` in `boards/raspberry-pi/kernel/pi5_fan.cpp`), so a
  * change takes effect at the next look.

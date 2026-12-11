@@ -41,7 +41,7 @@ inline constexpr const char *kShownNameCm5 = "Raspberry Pi CM5";
 inline constexpr const char *kShownNameCm5Lite = "Raspberry Pi CM5 Lite";
 
 /**
- * @brief The board's name as the Control Board and the web UI show it.
+ * @brief The board's name as the Cockpit and the web UI show it.
  *
  * Circle names the Compute Modules "Compute Module 4" and so on
  * (`s_MachineName` in Circle's `lib/machineinfo.cpp`), while it names the

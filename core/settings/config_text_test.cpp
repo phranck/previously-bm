@@ -142,7 +142,7 @@ constexpr std::string_view kMachineA =
     "[System]\nnMachineType = 2\nbTurbo = FALSE\nbColor = TRUE\nnCpuFreq = 25\n\n"
     "[Memory]\nnMemoryBankSize0 = 16\nnMemoryBankSize1 = 16\n\n"
     "[ROM]\nszRomTurboFileName = roms/Rev_3.3_v74.BIN\n\n[HardDisk]\nbDiskInserted0 = FALSE\n";
-/// Machine B, which the Control Board then saves from Previous's memory: a plain
+/// Machine B, which the Cockpit then saves from Previous's memory: a plain
 /// NeXTcube with 8 MB banks and the 68040 ROM, its disk inserted.
 constexpr std::string_view kMachineB =
     "[System]\nnMachineType = 1\nbTurbo = FALSE\nbColor = FALSE\nnCpuFreq = 25\n\n"

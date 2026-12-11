@@ -1,7 +1,7 @@
 //
 // menu_target_test.cpp
 //
-// Tests what a click on the Control Board's picture lands on
+// Tests what a click on the Cockpit's picture lands on
 // (interface/f12/menu_target.hpp): an entry in the row it is shown in, the
 // Cooling entry only with a fan connector, a radio button with its
 // option, a thing on a shelf, a slider's step, a list's row, a button,
@@ -47,7 +47,7 @@ using f12::testing::Middle;
 namespace kit = prvsly::kit;
 using prvsly::test::Check;
 
-constexpr const char *kName = "control board target";
+constexpr const char *kName = "cockpit target";
 /// The entries' places, as `f12::Entries()` lists them.
 constexpr int kDisks = 1;
 constexpr int kMachine = 2;      ///< As `kDisks`.

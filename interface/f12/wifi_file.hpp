@@ -1,6 +1,6 @@
 /**
  * @file wifi_file.hpp
- * @brief The Wi-Fi file on the card, as the Control Board's Network panel reads
+ * @brief The Wi-Fi file on the card, as the Cockpit's Network panel reads
  *        it and writes it back.
  *
  * The menu passes `PRVSLY_WIFI_CONFIG_PATH` (`core/settings/settings.h`), the

@@ -1,6 +1,6 @@
 /**
  * @file menu_message.hpp
- * @brief The Control Board's messages as attention panels: why the NeXT stopped,
+ * @brief The Cockpit's messages as attention panels: why the NeXT stopped,
  *        that no drive holds the disk it is to start from, and how a card's
  *        first start fetches its system; what each says and offers, and what
  *        keys and clicks answer.

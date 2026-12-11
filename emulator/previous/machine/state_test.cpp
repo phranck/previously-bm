@@ -134,7 +134,7 @@ void TestSettingsPublication() {
   Check(LatestSettings() == shown, "state", "a publication is read back whole, its drives and its display with it");
 }
 
-/** @brief The Control Board shows only between the two notes of its turn. */
+/** @brief The Cockpit shows only between the two notes of its turn. */
 void TestMenuShown() {
   Check(!MenuShown(), "state", "no menu shows at the start");
   SetMenuShown(true);

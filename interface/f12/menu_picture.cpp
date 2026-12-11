@@ -1,6 +1,6 @@
 /**
  * @file menu_picture.cpp
- * @brief The Control Board drawn into its picture: see `menu_picture.hpp`.
+ * @brief The Cockpit drawn into its picture: see `menu_picture.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

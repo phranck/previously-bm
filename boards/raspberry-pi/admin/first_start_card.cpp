@@ -137,20 +137,20 @@ void PrepareFirstStartKeyboard(CardSettings &settings) {
   std::array<char, input::kImagerUserDataBytesMax> text{};
   const std::optional<input::ImagerKeyboard> imager = input::ImagerKeyboard::Read(ReadSmallFile(kImagerUserDataFile, text));
   if (!imager) {
-    LogLine(kAdminLogSource, LogNotice) << "First start: the card names no keyboard layout, the Control Board types as U.S.";
+    LogLine(kAdminLogSource, LogNotice) << "First start: the card names no keyboard layout, the Cockpit types as U.S.";
     return;
   }
   const std::optional<std::size_t> layout = imager->Layout();
   if (!layout) {
     LogLine(kAdminLogSource, LogWarning) << "First start: the keyboard layout " << imager->Name()
-                                         << " is none of the Control Board's, it types as U.S.";
+                                         << " is none of the Cockpit's, it types as U.S.";
   }
   const input::LayoutName &chosen = At(std::span{input::kLayoutNames}, layout.value_or(input::kUsLayout));
   if (!settings.Set(PRVSLY_SETTING_KEYBOARD, chosen.xkb) || !settings.Save()) {
     LogLine(kAdminLogSource, LogError) << "First start: cannot keep the keyboard layout in the settings file";
     return;
   }
-  LogLine(kAdminLogSource, LogNotice) << "First start: the Control Board types as " << chosen.shown;
+  LogLine(kAdminLogSource, LogNotice) << "First start: the Cockpit types as " << chosen.shown;
 }
 
 void ShowFirstStartSetting(const admin::KnownSystem &system, CardSettings &settings) {

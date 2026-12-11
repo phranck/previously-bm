@@ -35,7 +35,7 @@ public:
 
   /**
    * @brief The ARM's clock.
-   * @return What `SetArmMegahertz()` set; none by default, so the desktop simulator's Control Board shows `n/a` for it.
+   * @return What `SetArmMegahertz()` set; none by default, so the desktop simulator's Cockpit shows `n/a` for it.
    */
   [[nodiscard]] std::optional<std::uint32_t> ArmMegahertz() const override { return m_ArmMegahertz; }
 

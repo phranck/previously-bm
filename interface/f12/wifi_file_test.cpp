@@ -1,7 +1,7 @@
 //
 // wifi_file_test.cpp
 //
-// Tests the Wi-Fi file on the card as the Control Board reads and writes it
+// Tests the Wi-Fi file on the card as the Cockpit reads and writes it
 // (interface/f12/wifi_file.hpp), in a folder the test makes and removes
 // again: no file read as none, a file written and read back, a file longer
 // than the menu's buffer read as far as it reaches, and a file in a folder

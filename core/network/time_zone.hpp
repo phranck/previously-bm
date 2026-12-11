@@ -5,7 +5,7 @@
  *
  * The settings keep the time zone as the name of a zone in tzdata, as
  * `"Europe/Berlin"` (`PRVSLY_SETTING_TIMEZONE` in `core/settings/settings.h`),
- * one of the cities the Control Board offers (`kNamedZones` in
+ * one of the cities the Cockpit offers (`kNamedZones` in
  * `time_zone_table.hpp`). A whole number of minutes east of UTC, which the
  * setting held before, still reads as a fixed zone of that offset
  * (`ReadTimeZone()`). The C library's `localtime()` reads the zone from `TZ`,

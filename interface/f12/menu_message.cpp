@@ -1,6 +1,6 @@
 /**
  * @file menu_message.cpp
- * @brief The Control Board's messages: see `menu_message.hpp`.
+ * @brief The Cockpit's messages: see `menu_message.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

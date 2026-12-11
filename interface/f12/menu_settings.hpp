@@ -1,6 +1,6 @@
 /**
  * @file menu_settings.hpp
- * @brief The Control Board's values filled from the NeXT's settings, and the
+ * @brief The Cockpit's values filled from the NeXT's settings, and the
  *        settings the values choose.
  *
  * The Machine, Startup and Disks panels show Previous's settings

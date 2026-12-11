@@ -178,7 +178,7 @@ void SetLiveBoardSource(const admin::BoardSource &board);
  * @brief Updates the global F12 readings if they are due.
  *
  * The emulator's core calls it, once a second from `machine::Tick()` and
- * every round of the Control Board's loop, so the board registered with
+ * every round of the Cockpit's loop, so the board registered with
  * `SetLiveBoardSource()` answers without waiting: on the Pi an
  * `admin::CachedBoard` that the card core keeps current.
  *

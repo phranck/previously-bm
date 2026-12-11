@@ -70,7 +70,7 @@ void TestDrafts() {
   const admin::SettledMachine plain_at_nitro = admin::Drafted({.kind = "1", .mhz = "40", .memory = "16"});
   Check(plain_at_nitro.Get().mhz == admin::kNitroMhz && prvsly::ValueOf(admin::SettingsOf(plain_at_nitro), "System", "nCpuFreq") == "40" &&
             !admin::Describe(admin::SettingsOf(plain_at_nitro)).nitro,
-        kName, "the Control Board's 40 MHz without a turbo board stays, and is no Nitro");
+        kName, "the Cockpit's 40 MHz without a turbo board stays, and is no Nitro");
   const Machine cube = Drafted({.kind = "1", .colour = true, .memory = "64"});
   const Machine computer = Drafted({.kind = "0", .turbo = true, .memory = "16"});
   Check(!cube.colour && cube.banks == Banks{16, 16, 16, 16} && computer.banks == Banks{16, 0, 0, 0}, kName,

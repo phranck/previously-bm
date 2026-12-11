@@ -1,4 +1,4 @@
-# core/input: What the keyboards hold, the queue that passes their changes on without losing a release, what the mouse did and the movement it adds up across cores, the USB usages code names, the US keyboard's layout, the keyboard layouts the Control Board types through, and the layout Raspberry Pi Imager wrote onto the card.
+# core/input: What the keyboards hold, the queue that passes their changes on without losing a release, what the mouse did and the movement it adds up across cores, the USB usages code names, the US keyboard's layout, the keyboard layouts the Cockpit types through, and the layout Raspberry Pi Imager wrote onto the card.
 
 MODULES += core/input
 core/input.interface := core/input/usages.h core/input/held_keys.hpp core/input/key_change_queue.hpp core/input/key_state.hpp core/input/mouse_motion.hpp core/input/mouse_sums.hpp core/input/us_layout.hpp core/input/keyboard_layout.hpp core/input/keyboard_layout_table.hpp core/input/imager_keyboard.hpp

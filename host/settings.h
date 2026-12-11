@@ -10,7 +10,7 @@
  * `prvsly::CardSettings` (`boards/raspberry-pi/settings/card_settings.hpp`),
  * the desktop simulator in `DesktopSettings`
  * (`boards/desktop/settings/desktop_settings.hpp`). The emulator reads them
- * on core 1 and the Control Board changes them there, so the admin on core 0
+ * on core 1 and the Cockpit changes them there, so the admin on core 0
  * calls none of these; what it needs the board took before core 1 started
  * (`CardSettings`' header says what). Nothing here waits for anything but
  * the card, and only `prvsly_settings_save()` goes to the card.
@@ -64,7 +64,7 @@ double prvsly_setting_real(const char *name, double fallback);
  *
  * The next read of the setting gives the new value; when each reader reads
  * it, and so when a change takes effect, is in `core/settings/settings.h`.
- * The Control Board changes settings through it and saves them once as it closes
+ * The Cockpit changes settings through it and saves them once as it closes
  * (`interface/f12/front/menu_front.cpp`), and the emulator's volume
  * (`prvsly_next_set_volume` in `emulator/previous/sound/sound_calls.cpp`)
  * changes and saves it at once.
@@ -88,7 +88,7 @@ int prvsly_setting_set(const char *name, const char *value);
  * the same way in its working folder (`DesktopSettings::Save`).
  *
  * @return `1` once the file is in place; `0` if the card refused a step,
- *         which the Control Board and the emulator's volume log.
+ *         which the Cockpit and the emulator's volume log.
  */
 int prvsly_settings_save(void);
 

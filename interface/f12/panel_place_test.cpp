@@ -1,7 +1,7 @@
 //
 // panel_place_test.cpp
 //
-// Tests where a panel of the Control Board stands (interface/f12/panel_place.hpp):
+// Tests where a panel of the Cockpit stands (interface/f12/panel_place.hpp):
 // at its layout's place until it is moved, at a stored place while it lies
 // wholly inside the picture there and at its layout's place again once it
 // does not, dragged by as much as the pointer moved and kept inside the

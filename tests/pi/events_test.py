@@ -22,9 +22,9 @@ import testloop
 
 # A stream as the admin sends it (http::WriteEventRetry() and
 # http::WriteEvent()): the wait before a reconnect, then two state events,
-# the first with a display on HDMI1, the Workspace shown, no Control Board and
+# the first with a display on HDMI1, the Workspace shown, no Cockpit and
 # without a NeXTdimension, and the second without a display, with the NeXT
-# switched off, the Control Board shown and a halted i860 that has taken faults.
+# switched off, the Cockpit shown and a halted i860 that has taken faults.
 RECORDED_STREAM = (
     b"retry: 2000\n\n"
     b'event: state\ndata: {"kernel":{"commit":"abc1234","test_build":true,"boot":"00112233445566778899aabbccddeeff",'

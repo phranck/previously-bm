@@ -7,7 +7,7 @@
 // tests/test_config.py about write(), and every expected text is what the
 // Python admin's config.write() made of the same text, run with python3 -I in
 // an empty folder on 2 November 2026. And how the emulator's save after the
-// Control Board closes keeps a machine the admin wrote meanwhile whole
+// Cockpit closes keeps a machine the admin wrote meanwhile whole
 // (KeptText() in core/settings/config_text.hpp).
 //
 //   make -f scripts/build/host_tests.mk test
@@ -352,10 +352,10 @@ std::string MachineKeys(std::string_view text) {
   return machine;
 }
 
-/** @brief The Control Board's close saves Previous's machine over the file, and the admin's machine written meanwhile stays whole. */
+/** @brief The Cockpit's close saves Previous's machine over the file, and the admin's machine written meanwhile stays whole. */
 void TestCloseAfterAdmin() {
   // Previous runs a NeXTcube and saved it, its ROMs named; the admin then
-  // chooses the NeXTstation Turbo Color; the Control Board closes on a NeXT
+  // chooses the NeXTstation Turbo Color; the Cockpit closes on a NeXT
   // Computer and Previous saves that, its ROMs named again.
   const std::string read = Written("", "nextcube").text + std::string(kSavedRoms);
   const std::string current = Written(read, "nextstation-turbo-color").text;

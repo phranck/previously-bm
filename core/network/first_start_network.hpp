@@ -9,7 +9,7 @@
  * them in `network-config` (`imager_network.hpp`); they become the Wi-Fi file
  * and the network setting `wifi`. Without them, a card whose network is off
  * gets Ethernet. A card that holds its Wi-Fi file already keeps it and its
- * network setting, so a network chosen in the Control Board during a first start
+ * network setting, so a network chosen in the Cockpit during a first start
  * that has to begin again stays chosen. Pure computation, so
  * `core/network/first_start_network_test.cpp` tests it on the host.
  *

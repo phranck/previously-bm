@@ -1,6 +1,6 @@
 /**
  * @file test_tone.hpp
- * @brief The Control Board's test tone, made a piece at a time.
+ * @brief The Cockpit's test tone, made a piece at a time.
  *
  * The tone is two seconds of 440 Hz, the A above middle C. It is made as the
  * output has room for it, a piece at a time, and never waits for that room,

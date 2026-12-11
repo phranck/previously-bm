@@ -2,7 +2,7 @@
  * @file replacement.h
  * @brief A picture shown in place of the emulator's, for C and C++.
  *
- * The Control Board shows its picture this way (`prvsly_picture_replace()` in
+ * The Cockpit shows its picture this way (`prvsly_picture_replace()` in
  * `host/picture.h`): in the middle of the screen, its border color around it,
  * so that nothing of NeXTSTEP shows beside a menu that looks like it. Each
  * board shows it on its
@@ -44,7 +44,7 @@ struct prvsly_replacement {
 	int height;
 	/** The color around it, RGB565, wherever the screen is larger than the
 	    picture at the whole multiple of its size it is shown at; `0`, black,
-	    in a zeroed one. The Control Board gives its desk's purple, so the screen
+	    in a zeroed one. The Cockpit gives its desk's purple, so the screen
 	    shows no black beside the desk. Screenshots show the picture alone. */
 	uint16_t border;
 };

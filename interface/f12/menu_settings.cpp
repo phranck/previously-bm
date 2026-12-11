@@ -1,6 +1,6 @@
 /**
  * @file menu_settings.cpp
- * @brief The Control Board's values and the NeXT's settings: see
+ * @brief The Cockpit's values and the NeXT's settings: see
  *        `menu_settings.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.

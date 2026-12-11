@@ -9,7 +9,7 @@ and picture, the HDMI port the picture goes to and its mode's size, with
 the port of the cube's second display while it is open,
 Previous's running, ready, starts, pending_requests, dialog and screen, what
 NeXTSTEP shows (testloop.SCREEN_MEMBER: workspace, power_panel or other),
-without the clocks, whether the Control Board shows (MENU_MEMBER), and the
+without the clocks, whether the Cockpit shows (MENU_MEMBER), and the
 NeXTdimension's i860: whether it is halted, how many traps it has taken for
 each kind of fault, and where the last one happened, or null while no board
 is active.
@@ -124,7 +124,7 @@ FIRMWARE_PICTURE_FORMAT = "firmware:%dx%d"
 # no port.
 SECOND_FORMAT = ",second=HDMI%d"
 SECOND_NOWHERE = ",second=none"
-# The member of a state that says whether the Control Board shows, true or false, at
+# The member of a state that says whether the Cockpit shows, true or false, at
 # the state's top level (WriteRunStateWithoutClocks() in
 # interface/admin-utcp/system_state.hpp), and its name on a line, which names
 # it after LINE_MEMBERS. tests/pi/checks.py waits for it to open and close.

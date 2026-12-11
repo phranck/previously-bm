@@ -1,6 +1,6 @@
 /**
  * @file test_card.hpp
- * @brief A test card the size of the Control Board's picture, which a test build
+ * @brief A test card the size of the Cockpit's picture, which a test build
  *        shows in place of the NeXT's (`TestApiCard()` in
  *        `testapi.hpp`).
  *
@@ -23,9 +23,9 @@
 
 namespace prvsly {
 
-/// The test card's width: `800` pixels, the Control Board's picture's.
+/// The test card's width: `800` pixels, the Cockpit's picture's.
 constexpr int kTestCardWidth = 800;
-/// The test card's height: `600` rows, the Control Board's picture's.
+/// The test card's height: `600` rows, the Cockpit's picture's.
 constexpr int kTestCardHeight = 600;
 
 /**

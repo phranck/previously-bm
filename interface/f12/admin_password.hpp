@@ -1,6 +1,6 @@
 /**
  * @file admin_password.hpp
- * @brief What the Control Board's Administration panel makes of its two admin
+ * @brief What the Cockpit's Administration panel makes of its two admin
  *        password entries before it hands a new password to the admin.
  *
  * The rule is the admin's own (`admin::Acceptable()` in

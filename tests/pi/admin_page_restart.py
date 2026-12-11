@@ -11,7 +11,7 @@ holds its lease, as pilock.py run gives it:
 
 WAY is how the Pi is restarted, one of WAYS:
 
-- `f12`: Restart Previously in the Control Board, which the kernel announces in the
+- `f12`: Restart Previously in the Cockpit, which the kernel announces in the
   status member `power`;
 - `workspace`: NeXTSTEP's Power panel, then Restart Previously in the Switched
   Off message, which takes the Pi away before any status can announce it.

@@ -1,7 +1,7 @@
 //
 // menu_input_test.cpp
 //
-// Tests the Control Board's keyboard (interface/f12/menu_input.hpp) and the
+// Tests the Cockpit's keyboard (interface/f12/menu_input.hpp) and the
 // values it changes (menu_values.hpp): walking the menu, opening a panel and
 // going back, Tab through a panel's controls, each kind of control's keys,
 // the controls left out for the drive chosen and without the resolution
@@ -47,7 +47,7 @@ namespace {
 namespace f12 = prvsly::f12;
 using prvsly::test::Check;
 
-constexpr const char *kName = "control board input";
+constexpr const char *kName = "cockpit input";
 /// The entries' places, as `f12::Entries()` lists them.
 constexpr int kDisks = 1;
 constexpr int kMachine = 2;          ///< As `kDisks`.

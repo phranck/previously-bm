@@ -1,7 +1,7 @@
 //
 // menu_area_test.cpp
 //
-// Tests how large the Control Board's picture is on a display
+// Tests how large the Cockpit's picture is on a display
 // (interface/f12/menu_area.hpp): the scale is the display's rows over 600,
 // at least 1, the picture's sides stay from 800 by 600 to 1120 by 832, the
 // Pi shows a picture of that size at exactly that scale, and the questions
@@ -25,7 +25,7 @@ namespace {
 namespace f12 = prvsly::f12;
 using prvsly::test::Check;
 
-constexpr const char *kName = "control board area";
+constexpr const char *kName = "cockpit area";
 
 /** @brief One row of issue #129's table: a display, its scale, its area. */
 struct Row {

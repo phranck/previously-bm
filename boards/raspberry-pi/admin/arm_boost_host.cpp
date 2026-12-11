@@ -4,7 +4,7 @@
  *        boost line on the card, read and turned by `admin::ArmBoostSwitch`
  *        for a board that can boost (`admin::BoardCanBoost()`).
  *
- * The Control Board calls both on core 1; `card::` waits while core 0 is in FatFs.
+ * The Cockpit calls both on core 1; `card::` waits while core 0 is in FatFs.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

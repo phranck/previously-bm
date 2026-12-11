@@ -15,7 +15,7 @@
  *   <frame> webui <reboot|reboot-at-once|coldstart>   a request from the admin
  *   <frame> run <path>                 the NeXT started from a disk image
  *   <frame> f12 <close|restart-next|restart-previously|power-off>
- *                                      the Control Board closed with another machine chosen
+ *                                      the Cockpit closed with another machine chosen
  *   <frame> quit                       the end of the test
  * @endverbatim
  *
@@ -68,7 +68,7 @@ enum class ScriptCommand : std::uint8_t {
   /// argument names (`prvsly_next_request_start_from()`), which is cut to
   /// 599 characters there.
   kRun,
-  /// `f12`: the Control Board closes with the machine after the one set chosen
+  /// `f12`: the Cockpit closes with the machine after the one set chosen
   /// in its Machine panel, the NeXTcube after the NeXT Computer, a change
   /// that needs the NeXT started again, and then does what the argument
   /// names (`ReadF12Closing()`, `machine::CloseWithSettings()`); another

@@ -125,7 +125,7 @@ constexpr unsigned kRestartEvery = 100;
 /// The NeXTdimension's largest memory, 64 MB: `3`, its place in the F12
 /// slider's 4, 16, 32 and 64 MB.
 constexpr std::size_t kLargestDimensionMemory = 3;
-/// The Pi restarts asked one after another from the Control Board: `3`, one more
+/// The Pi restarts asked one after another from the Cockpit: `3`, one more
 /// than the admin's starts without proof that hold it off
 /// (`admin::kStartsLimit`).
 constexpr unsigned kRestartsInARow = 3;
@@ -401,7 +401,7 @@ void TestKioskPowerKeyWaitsForTheTick() {
 }
 
 /**
- * @brief A NeXTdimension change goes through the Control Board's settings path at
+ * @brief A NeXTdimension change goes through the Cockpit's settings path at
  *        the emulator's next tick: a running NeXT is asked to switch itself
  *        off and starts again with it, as the Machine panel starts it, and
  *        without one the Pi restarts with it.
@@ -421,7 +421,7 @@ void TestDimensionGoesThroughTheSettingsPath() {
   prvsly::test::Check(s_Closes == 1 && s_Chosen.dimension && s_Chosen.dimension_memory == kLargestDimensionMemory &&
                           s_Chosen.dimension_rom.View() == kDimensionRom && !s_Shown.dimension &&
                           s_After == prvsly::machine::AfterSettings::Nothing && prvsly_next_pending_requests() == 0,
-                      kName, "a running NeXT shuts down and starts again with the board, its memory and its ROM, as the Control Board sets them");
+                      kName, "a running NeXT shuts down and starts again with the board, its memory and its ROM, as the Cockpit sets them");
   s_Running = false;
   prvsly::test::Check(prvsly::machine::RequestDimension({.enabled = false}), kName, "the next change is taken");
   prvsly::machine::HandleRequests();
@@ -432,7 +432,7 @@ void TestDimensionGoesThroughTheSettingsPath() {
 
 /**
  * @brief The machine the admin wrote into `previous.cfg` starts the way the
- *        Control Board's settings do: held for the next start, then a running
+ *        Cockpit's settings do: held for the next start, then a running
  *        NeXT is asked to switch itself off and starts again with them, and
  *        without one the Pi restarts.
  */
@@ -477,10 +477,10 @@ void TestPowerWaitsForTheFilesToSynchronize() {
 /**
  * @brief Every clean restart or switching off of the Pi resets the admin's
  *        start count first, whoever asked for it, so restarts in a row from
- *        the Control Board never hold the admin off; a card that refuses the reset
+ *        the Cockpit never hold the admin off; a card that refuses the reset
  *        does not keep the Pi on.
  *
- * The Control Board's Restart Previously and the admin's restart both ask with
+ * The Cockpit's Restart Previously and the admin's restart both ask with
  * `prvsly_next_request_power()`, and every test before this one has restarted
  * or switched off the Pi in every way the emulator does it.
  */
@@ -493,7 +493,7 @@ void TestEveryPiPowerResetsTheStartsFirst() {
     prvsly::machine::HandleRequests();
   }
   prvsly::test::Check(!s_PowerWithoutReset && s_StartResets == s_Reboots + s_PowerOffs, kName,
-                      "restarts in a row from the Control Board each reset the count");
+                      "restarts in a row from the Cockpit each reset the count");
   const unsigned reboots = s_Reboots;
   s_StartResetAnswer = 0;
   prvsly_next_request_power(PRVSLY_POWER_RESTART);
@@ -506,7 +506,7 @@ void TestEveryPiPowerResetsTheStartsFirst() {
  * @brief The Pi's restart or switching off is announced from the moment it is
  *        certain until it no longer is (`prvsly_next_power_under_way()`).
  *
- * A request from the Control Board or the admin is certain as it is asked. The
+ * A request from the Cockpit or the admin is certain as it is asked. The
  * power key's is certain only once the NeXT is off, since the person at the
  * Pi may still cancel NeXTSTEP's Power panel. A switching off that lapses and
  * a Pi that stays on because the NeXT's files could not be written are no

@@ -1,6 +1,6 @@
 /**
  * @file menu_layout.cpp
- * @brief Where every part of the Control Board stands: see `menu_layout.hpp`.
+ * @brief Where every part of the Cockpit stands: see `menu_layout.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

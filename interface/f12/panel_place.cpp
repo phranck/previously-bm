@@ -1,6 +1,6 @@
 /**
  * @file panel_place.cpp
- * @brief Where a panel of the Control Board stands: see `panel_place.hpp`.
+ * @brief Where a panel of the Cockpit stands: see `panel_place.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

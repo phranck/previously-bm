@@ -1,7 +1,7 @@
 #
 # The version a build shows, for the kernels (scripts/build/kernel.mk) and
 # the desktop simulator (scripts/build/desktop.mk): the product's name, its
-# release, the Control Board's release and the commit (scripts/build/version.py)
+# release, the Cockpit's release and the commit (scripts/build/version.py)
 # and Previous's revision, as the defines
 # the sources that show them read. The test loop gives the commit on the
 # command line, so that two builds of the same uncommitted changes can be
@@ -13,8 +13,8 @@
 ifeq ($(origin PRVSLY_VERSION),undefined)
 PRVSLY_VERSION := $(shell python3 scripts/build/version.py --release)
 endif
-ifeq ($(origin PRVSLY_CONTROL_BOARD_VERSION),undefined)
-PRVSLY_CONTROL_BOARD_VERSION := $(shell python3 scripts/build/version.py --control-board)
+ifeq ($(origin PRVSLY_COCKPIT_VERSION),undefined)
+PRVSLY_COCKPIT_VERSION := $(shell python3 scripts/build/version.py --cockpit)
 endif
 ifeq ($(origin PRVSLY_PRODUCT),undefined)
 PRVSLY_PRODUCT := $(shell python3 scripts/build/version.py --product)
@@ -33,5 +33,5 @@ PRVSLY_SPACE := $(subst ,, )
 PRVSLY_PRODUCT_C := $(subst $(PRVSLY_SPACE),\\040,$(PRVSLY_PRODUCT))
 
 VERSION_DEFINES = -DPRVSLY_VERSION=\"$(PRVSLY_VERSION)\" -DPRVSLY_COMMIT=\"$(PRVSLY_COMMIT)\" \
-                  -DPRVSLY_CONTROL_BOARD_VERSION=\"$(PRVSLY_CONTROL_BOARD_VERSION)\" -DPRVSLY_PRODUCT=\"$(PRVSLY_PRODUCT_C)\" \
+                  -DPRVSLY_COCKPIT_VERSION=\"$(PRVSLY_COCKPIT_VERSION)\" -DPRVSLY_PRODUCT=\"$(PRVSLY_PRODUCT_C)\" \
                   -DPRVSLY_PREVIOUS_REVISION=\"$(PRVSLY_PREVIOUS_REVISION)\"

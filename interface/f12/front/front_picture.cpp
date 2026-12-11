@@ -1,6 +1,6 @@
 /**
  * @file front_picture.cpp
- * @brief The picture the Control Board and its messages show: see
+ * @brief The picture the Cockpit and its messages show: see
  *        `front_picture.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -37,7 +37,7 @@ FrontPicture s_Picture;  // NOLINT(cppcoreguidelines-avoid-non-const-global-vari
 
 std::span<std::uint16_t> FrontPicture::Pixels() {
   if (m_Pixels.Empty() && !m_Pixels.Allocate(kPicturePixels)) {
-    prvsly_log("Control Board: no memory for its picture");
+    prvsly_log("Cockpit: no memory for its picture");
   }
   return m_Pixels.Span();
 }

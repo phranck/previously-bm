@@ -1,4 +1,4 @@
-# interface/f12/network: The Control Board's Network panel beyond its values: the Wi-Fi file as the menu opened, the networks a scan found, what the panel changed, and what it writes as the menu closes.
+# interface/f12/network: The Cockpit's Network panel beyond its values: the Wi-Fi file as the menu opened, the networks a scan found, what the panel changed, and what it writes as the menu closes.
 
 MODULES += interface/f12/network
 interface/f12/network.interface := interface/f12/network/network_panel.hpp

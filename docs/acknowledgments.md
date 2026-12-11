@@ -8,7 +8,7 @@ The original copyright, license, and attribution notices supplied with these com
 
 Previously incorporates [Previous](https://previous.nextcommunity.net/), the NeXT emulator by the Previous team (Andreas Grabher, Simon Schubiger and Gilles Fétis), based on the Atari ST emulator Hatari, under the GNU General Public License version 2 or (at your option) any later version. The version used is its Subversion trunk at the revision `scripts/build/previous.json` pins (r1864, after Previous 4.5), from `https://svn.code.sf.net/p/previous/code/trunk`; Previous has no official git repository, so it is kept in this repository as files, not as a submodule (`scripts/build/fetch_previous.py`).
 
-Previous's 68030 and 68040 CPU core comes from WinUAE and UAE; its DSP56001 emulation from ARAnyM and Hatari (GPL version 2 or later); its floating point emulation from QEMU and the SoftFloat package (under its own notice, in `src/softfloat/`). Previously's front end (`emulator/previous/` and the Control Board in `interface/`) has the same functions as Previous's SDL front end (`src/gui-sdl/`).
+Previous's 68030 and 68040 CPU core comes from WinUAE and UAE; its DSP56001 emulation from ARAnyM and Hatari (GPL version 2 or later); its floating point emulation from QEMU and the SoftFloat package (under its own notice, in `src/softfloat/`). Previously's front end (`emulator/previous/` and the Cockpit in `interface/`) has the same functions as Previous's SDL front end (`src/gui-sdl/`).
 
 Left out of `third_party/previous` (and so of Previously):
 

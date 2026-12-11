@@ -1,7 +1,7 @@
 //
 // next_settings_test.cpp
 //
-// Tests the NeXT's settings as the Control Board writes them as it closes
+// Tests the NeXT's settings as the Cockpit writes them as it closes
 // (emulator/previous/machine/next_settings.hpp), with the ROM rules of
 // rom_settings.cpp on a card the test makes in a folder of its own and
 // removes again: a machine chosen starts on the card's ROM of its kind, not
@@ -156,7 +156,7 @@ std::string FileNameOf(std::span<const char> setting) {
 }
 
 /**
- * @brief Closes the Control Board with the settings chosen, the menu having shown
+ * @brief Closes the Cockpit with the settings chosen, the menu having shown
  *        them as they stand now, and nothing more to do.
  * @param chosen The settings chosen.
  */
@@ -176,7 +176,7 @@ void RunMachine(std::size_t machine) {
 }
 
 /**
- * @brief Closes the Control Board with a machine chosen in its Machine panel, the
+ * @brief Closes the Cockpit with a machine chosen in its Machine panel, the
  *        rest as it showed them.
  * @param machine The machine's place in `kMachines`.
  */
@@ -331,7 +331,7 @@ void TestMachineAndMemory() {
 }
 
 /**
- * @brief Closes the Control Board with another machine chosen and the rest as it
+ * @brief Closes the Cockpit with another machine chosen and the rest as it
  *        showed them.
  * @param after What the menu closes with.
  */
@@ -398,7 +398,7 @@ void TestDrives() {
   s_Seen.floppy_refuses = true;
   WriteDrives([](prvsly::machine::Drives &drives) { drives.at(kFloppyDrive) = DriveWith(prvsly::next::ScsiDevice::None, "disks/big.fd"); });
   Check(!prvsly::machine::ReadNextSettings().drives.at(kFloppyDrive).inserted &&
-            s_Seen.log.find("Control Board: disks/big.fd is not a disk this drive takes") != std::string::npos,
+            s_Seen.log.find("Cockpit: disks/big.fd is not a disk this drive takes") != std::string::npos,
         kName, "a floppy the drive doesn't take is left out, and the log says so");
   s_Seen.floppy_refuses = false;
   WriteDrives([](prvsly::machine::Drives &drives) { drives.at(kFloppyDrive) = DriveWith(prvsly::next::ScsiDevice::None, "disks/blank1440.fd"); });

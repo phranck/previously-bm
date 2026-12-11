@@ -10,7 +10,7 @@
  * their first requests, and the kernel then starts without it, so the emulator
  * runs again. The admin is the Pi's only web server, so it is never off for good:
  * every restart and switching off of the Pi that Previously does itself, which
- * the admin, the Control Board, the kiosk or the power button asks for, clears the
+ * the admin, the Cockpit, the kiosk or the power button asks for, clears the
  * count first (`Power()` in `emulator/previous/machine/requests.cpp`), and a
  * boot with the admin left off clears it once it has run `kProofSeconds`
  * (`OffBootProven()`). The decision and the file's text are pure, so
@@ -57,7 +57,7 @@ inline constexpr std::string_view kStartsKey = "starts";
 /**
  * @brief Whether the count, and not the setting, keeps the admin off.
  *
- * The Control Board's Administration panel shows such an admin as its web UI switched off,
+ * The Cockpit's Administration panel shows such an admin as its web UI switched off,
  * which switching on sets free (`interface/f12/menu_settings.hpp`).
  *
  * @param setting_on The `admin` setting (`PRVSLY_SETTING_ADMIN`): `true` for on, `false` for off, which is its default.
@@ -135,7 +135,7 @@ public:
  * `boards/raspberry-pi/admin/starts_file.cpp`, the emulator before every
  * restart and switching off of the Pi (`Power()` in
  * `emulator/previous/machine/requests.cpp`), since that ends the boot cleanly,
- * and the Control Board as it closes after its Administration panel turned the web
+ * and the Cockpit as it closes after its Administration panel turned the web
  * UI on, so the next start brings an admin back that the counter kept off.
  *
  * @param file The count's file; on the Pi `CardStartsFile` in `boards/raspberry-pi/admin/starts_file.hpp`.

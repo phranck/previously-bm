@@ -488,7 +488,7 @@ void TestDimensionState() {
 }
 
 /**
- * @brief The state gives the latest speed reading, `null` for the i860 without a board, and whether the Control Board shows.
+ * @brief The state gives the latest speed reading, `null` for the i860 without a board, and whether the Cockpit shows.
  */
 void TestSpeedAndMenu() {
   SystemRig rig;
@@ -511,7 +511,7 @@ void TestSpeedAndMenu() {
             std::string::npos,
         kName, "a reading with one gives the i860's counter and clock as well");
   prvsly::machine::SetMenuShown(true);
-  Check(rig.Get(kStatePath).reply.body.find(R"("menu":true)") != std::string::npos, kName, "the Control Board that shows is structured");
+  Check(rig.Get(kStatePath).reply.body.find(R"("menu":true)") != std::string::npos, kName, "the Cockpit that shows is structured");
   prvsly::machine::SetMenuShown(false);
   Check(rig.Get(kStatePath).reply.body.find(R"("menu":false)") != std::string::npos, kName, "and so is the menu once it closed");
 }
@@ -974,7 +974,7 @@ void TestTheFirstStateIsSentAtOnce() {
   rig.Open();
   const std::string first = rig.Next();
   Check(first.starts_with(kStateEventStart) && first.ends_with(R"(,"menu":false})" "\n\n"), kStreamName,
-        "the first event is the state, sent at once, which ends with the Control Board that does not show");
+        "the first event is the state, sent at once, which ends with the Cockpit that does not show");
   Check(first.find(R"("test_build":true,"boot":"00112233445566778899aabbccddeeff")") != std::string::npos, kStreamName, "it names the kernel's build and its start");
   Check(first.find(R"("previous":{"running":true,"ready":true,"starts":1,"pending_requests":false,"dialog":"none","screen":"other"})") != std::string::npos, kStreamName,
         "it says what Previous is doing");
@@ -1032,13 +1032,13 @@ void TestTheI860SendsAnEventOnEachChange() {
         "the i860 halting is one event, which names its faults as the state does");
 }
 
-/** @brief The Control Board opening and closing are one event each, which says so in the same words as the state. */
+/** @brief The Cockpit opening and closing are one event each, which says so in the same words as the state. */
 void TestTheMenuSendsAnEventOnEachChange() {
   StreamRig rig;
   rig.Open();
   static_cast<void>(rig.Next());
   prvsly::machine::SetMenuShown(true);
-  Check(rig.NextLook().ends_with(R"("menu":true})" "\n\n") && rig.NextLook().empty(), kStreamName, "the Control Board that opens is one event");
+  Check(rig.NextLook().ends_with(R"("menu":true})" "\n\n") && rig.NextLook().empty(), kStreamName, "the Cockpit that opens is one event");
   prvsly::machine::SetMenuShown(false);
   Check(rig.NextLook().ends_with(R"("menu":false})" "\n\n") && rig.NextLook().empty(), kStreamName, "and the menu that closes is one event again");
 }
@@ -1184,7 +1184,7 @@ void TestTheLongestStateFitsOneEvent() {
   std::array<char, kEventBytesMax> out{};
   Check(!text.empty() && prvsly::http::WriteEvent(prvsly::admin::kEventState, text, out) != 0, kStreamName,
         "the longest commit, a start's name, every HDMI port a byte can name, the largest picture, the most starts, the longest dialog and screen and an i860 whose every count is the largest the writer's integers hold, "
-        "its last fault the longest kind at the highest address, fit one event, every flag written as `false`, the Control Board's as well");
+        "its last fault the longest kind at the highest address, fit one event, every flag written as `false`, the Cockpit's as well");
 }
 
 /** @brief A stream that ended is free, sends nothing and gave its place back once. */
@@ -1299,7 +1299,7 @@ void TestAThirdEventStreamIsRefused() {
 }  // namespace
 
 /**
- * @brief Stands in for the settings the Control Board rewrites on the emulator's
+ * @brief Stands in for the settings the Cockpit rewrites on the emulator's
  *        core: `utcp` stays on whatever the switch says, so a route that read
  *        the setting instead of `prvsly::UtcpOpen()` would answer while the
  *        switch is closed.

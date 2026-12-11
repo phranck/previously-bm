@@ -1,6 +1,6 @@
 /**
  * @file named_zone.hpp
- * @brief One time zone the Control Board offers, as `time_zone_table.hpp` lists
+ * @brief One time zone the Cockpit offers, as `time_zone_table.hpp` lists
  *        them: a city, the zone's name and POSIX rule, and NeXTSTEP 3.3's
  *        file that matches it best.
  *

@@ -4,7 +4,7 @@
 // Tests the Wi-Fi file's text (core/network/wifi_config.hpp): the name,
 // password and country read from the card's template and from a file with
 // blanks, Windows line ends, quotes inside a name and a second network; the
-// file written in the form of the card's template, as the Control Board writes
+// file written in the form of the card's template, as the Cockpit writes
 // it, for a secure and for an open network, and read back the same; and what
 // keeps a file from being written.
 //

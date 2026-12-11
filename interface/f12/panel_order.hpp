@@ -1,6 +1,6 @@
 /**
  * @file panel_order.hpp
- * @brief Which of the Control Board's panels are open, from the front one back,
+ * @brief Which of the Cockpit's panels are open, from the front one back,
  *        and which entry of the menu each one selects.
  *
  * Several panels stand open at once, as windows do on the NeXTSTEP Workspace,

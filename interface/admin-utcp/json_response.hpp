@@ -24,7 +24,7 @@ inline constexpr std::string_view kReasonUtcpUnavailable = "utcp.unavailable";
  * @brief Lets a UTCP route answer only while the `utcp` setting is on.
  *
  * Every route of the discovery and the native operations asks this first, so
- * switching the setting off in the Control Board closes all of them at once. It
+ * switching the setting off in the Cockpit closes all of them at once. It
  * reads the switch the board and the menu store (`UtcpOpen()` in
  * `core/settings/utcp_open.hpp`), never the settings the menu rewrites on the
  * emulator's core.

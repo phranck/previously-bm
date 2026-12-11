@@ -1,7 +1,7 @@
 /**
  * @file state.cpp
  * @brief Where the NeXT's run is, the dialog it waits in and what NeXTSTEP
- *        shows, its settings and display, whether the Control Board shows, the
+ *        shows, its settings and display, whether the Cockpit shows, the
  *        notifications posted, and the latest reading of the speed's counters: see `state.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -26,9 +26,9 @@ Seqlock<NextRun> s_PublishedRun;  // NOLINT(cppcoreguidelines-avoid-non-const-gl
 /// The NeXT's settings and display as the emulator's thread last published
 /// them, which the admin reads.
 Seqlock<SettingsReading> s_Settings;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one NeXT's, see above
-/// Whether the Control Board shows; the emulator's thread writes it and the admin
+/// Whether the Cockpit shows; the emulator's thread writes it and the admin
 /// reads it. `false` at the start.
-std::atomic<bool> s_MenuShown{false};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one Control Board's, see above
+std::atomic<bool> s_MenuShown{false};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one Cockpit's, see above
 /// The admin's notifications posted (`NotificationCounts::admin`); the
 /// emulator's thread counts them and the admin reads them. `0` at the start.
 std::atomic<unsigned> s_AdminNotifications{0};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one front end's, see above

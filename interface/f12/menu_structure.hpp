@@ -1,6 +1,6 @@
 /**
  * @file menu_structure.hpp
- * @brief The Control Board as data: its entries, its panels, their groups and
+ * @brief The Cockpit as data: its entries, its panels, their groups and
  *        controls, and the questions it asks.
  *
  * The structure is the menu phranck approved on October 30, 2026, with the
@@ -111,7 +111,7 @@ enum class Kind : std::uint8_t {
  */
 enum class Setting : std::uint8_t {
   None,                  ///< No value: a button. The default.
-  Version,               ///< The portrait's caption, a reading: the product, its release and the Control Board's release.
+  Version,               ///< The portrait's caption, a reading: the product, its release and the Cockpit's release.
   Machine,               ///< Which of the seven NeXTs runs, its place in `next::kMachines`, as `Model` and `Variant` choose it.
   Model,                 ///< Which board, its place in `next::kModels`: the NeXT Computer, the NeXTcube or the NeXTstation.
   Variant,               ///< Which of the board's models, its place in `next::kVariants`: Standard, Turbo, Color or Turbo Color.

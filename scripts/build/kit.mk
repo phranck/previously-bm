@@ -3,7 +3,7 @@
 # build/generated/: its values (kit_tokens.py), its edges (kit_edges.py),
 # its pictures (kit_pictures.py) and its face (kit_faces.py), and the numbers
 # its lamps are drawn by (kit_meters.py). With them
-# come the Control Board's layout (f12_layout.py), out of the approved mockup as
+# come the Cockpit's layout (f12_layout.py), out of the approved mockup as
 # WebKit lays it out (docs/f12-mockup/layout.json), the parts of NeXTSTEP's
 # screen the kernel looks for (screen_parts.py), the NeXTdimension's ROM
 # (dimension_rom.py), the boot screen's photos of the NeXT
@@ -24,7 +24,7 @@ PRVSLY_KIT_EDGES := $(PRVSLY_GENERATED)/prvsly_kit_edges.hpp
 PRVSLY_KIT_PICTURES := $(PRVSLY_GENERATED)/prvsly_kit_pictures.hpp
 PRVSLY_KIT_FACES := $(PRVSLY_GENERATED)/prvsly_kit_faces.hpp
 # The numbers the admin's lamps are drawn by (kit_meters.py), out of the
-# kit's script and the Activity window's, so the Control Board's rows and chart of
+# kit's script and the Activity window's, so the Cockpit's rows and chart of
 # lamps light by the same rules.
 PRVSLY_KIT_METERS := $(PRVSLY_GENERATED)/prvsly_kit_meters.hpp
 PRVSLY_F12_LAYOUT := $(PRVSLY_GENERATED)/prvsly_f12_layout.hpp

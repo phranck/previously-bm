@@ -1,7 +1,7 @@
 //
 // menu_layout_test.cpp
 //
-// Tests where the Control Board's parts stand (interface/f12/menu_layout.hpp)
+// Tests where the Cockpit's parts stand (interface/f12/menu_layout.hpp)
 // against its structure (interface/f12/menu_structure.hpp): every panel laid
 // out under its own title inside the picture, the Info panel's portrait with
 // its caption's three lines under the drawing, and every control of the
@@ -49,7 +49,7 @@ namespace {
 namespace f12 = prvsly::f12;
 using prvsly::test::Check;
 
-constexpr const char *kName = "control board layout";
+constexpr const char *kName = "cockpit layout";
 
 /**
  * @brief Whether a box lies inside the menu's picture.

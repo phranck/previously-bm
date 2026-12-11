@@ -3,7 +3,7 @@
  * @brief Native HTTP endpoints for structured machine state and Previous control.
  *
  * Exposes the current platform, emulator and Next settings directly as JSON,
- * with the counters the NeXT's speed is measured by and whether the Control Board
+ * with the counters the NeXT's speed is measured by and whether the Cockpit
  * shows (`emulator/previous/machine/state.hpp`), never screenshot bytes or a
  * second protocol envelope. It streams the NeXT's run state as it changes
  * (`state_stream.hpp`). Every build offers these routes while the `utcp`

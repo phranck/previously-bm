@@ -1,6 +1,6 @@
 /**
  * @file menu_input.cpp
- * @brief The Control Board's keyboard: see `menu_input.hpp`.
+ * @brief The Cockpit's keyboard: see `menu_input.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

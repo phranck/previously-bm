@@ -80,7 +80,7 @@ bool PiPlatform::ConfigReadable() const {
 }
 
 admin::MachineFacts PiPlatform::Facts() const {
-  // The name the Control Board shows too, so the status, UTCP and the web UI name
+  // The name the Cockpit shows too, so the status, UTCP and the web UI name
   // a Compute Module as `Raspberry Pi CM4` rather than Circle's name.
   return {.model = prvsly_board_name(),
           .commit = PRVSLY_COMMIT,

@@ -415,7 +415,7 @@ def case_the_pi_says_how_the_board_is_doing(machine):
     expect(answer.status == 200, "status %d" % answer.status)
     expect(answer.field("cache-control") == "no-store", "cache control %r" % answer.field("cache-control"))
     pi = answer.json()
-    expect_members(pi, (("version", text), ("model", lambda v: null_or(text, v)), ("board", lambda v: v is None or v in BOARDS), ("uptime_seconds", whole),
+    expect_members(pi, (("product", text), ("version", text), ("model", lambda v: null_or(text, v)), ("board", lambda v: v is None or v in BOARDS), ("uptime_seconds", whole),
                         ("temperature_c", lambda v: null_or(number, v)), ("temperature_limit_c", whole), ("throttling", lambda v: True),
                         ("supply_v", lambda v: null_or(number, v)), ("emulator", lambda v: True), ("crashes", lambda v: v is None), ("sound", lambda v: True), ("disk", lambda v: True),
                         ("memory", lambda v: True)), "the board")

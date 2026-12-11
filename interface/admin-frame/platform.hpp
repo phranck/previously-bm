@@ -71,7 +71,7 @@ public:
 
   /**
    * @brief The name of the product the build is, which the admin's About panel shows as its title.
-   * @return The name, such as `Previously bm`; it stays valid as long as the platform.
+   * @return The name, such as `Previously BM`; it stays valid as long as the platform.
    */
   [[nodiscard]] virtual std::string_view Product() const = 0;
 

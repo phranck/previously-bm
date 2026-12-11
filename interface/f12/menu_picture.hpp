@@ -78,7 +78,7 @@ struct MenuTexts {
   std::span<const std::string_view> network_notes{};
   /// What the Info panel's portrait says under the drawing, a line each from
   /// the top: the product, its release and the F12 menu's release, as
-  /// `"Previously bm"`, `"0.2.1"` and `"F12 Menu 1.0.0"`. An empty one draws
+  /// `"Previously BM"`, `"0.2.1"` and `"F12 Menu 1.0.0"`. An empty one draws
   /// nothing on its line, and all are empty by default.
   std::array<std::string_view, kPortraitLines> portrait{};
   /// The board Previously runs on, whose drawing the Info panel's portrait

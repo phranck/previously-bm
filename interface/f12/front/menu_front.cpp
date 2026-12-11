@@ -283,7 +283,7 @@ void Draw(std::string_view writing = {}) {
     At(std::span{network_notes}, row) = NetworkNote(network);
   }
   TextLine menu_release;
-  menu_release << kMenuName << PRVSLY_MENU_VERSION;
+  menu_release << kMenuName << PRVSLY_CONTROL_BOARD_VERSION;
   TextLine speed;
   speed << prvsly_next_speed_percent() << " % of the real NeXT";
   int width = 0;

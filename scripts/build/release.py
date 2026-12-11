@@ -14,8 +14,8 @@ the NeXT agent of the test Pis (#587). It writes SHA256SUMS over the two kernels
 from the Mac's Keychain as SHA256SUMS.sig, makes the card's image for Raspberry Pi Imager once for each known system
 (card_image.py, known_systems.py) and the manifest that lists them (imager_manifest.py), and creates the draft
 release v<RELEASE> (version.py) on phranck/previously-bm at the checked-out commit, with those files (ASSET_NAMES)
-and FILE as its body, followed by a table of the release's parts (parts_table()): the product, the F12 menu and
-the admin interface, each with its number and whether it changed since the release before. It then downloads them
+and FILE as its body, followed by a table of the release's parts (parts_table()): the product, the Control Board
+and the Web Admin, each with its number and whether it changed since the release before. It then downloads them
 again, compares the kernels with SHA256SUMS, checks the signature with
 the public key in the kernel's source (RELEASE_KEY_SOURCE), and checks that the manifest names each image with its
 sizes and digest. The release
@@ -123,11 +123,11 @@ CREATE_KEY_OPTION = "--create-key"
 PRERELEASE_OPTION = "--prerelease"
 # The option that deletes a test prerelease and its tag, with its version.
 DELETE_PRERELEASE_OPTION = "--delete-prerelease"
-# The parts a release's notes list after the product (parts_table()), by the names a person reads on the F12 menu's
+# The parts a release's notes list after the product (parts_table()), by the names a person reads on the Control Board's
 # Info panel and in the admin's About panel.
-MENU_PART = "F12 Menu"
-INTERFACE_PART = "Admin Interface"
-# The admin interface's submodule, and the file in it that holds the interface's release (previously-admin's README).
+CONTROL_BOARD_PART = "Control Board"
+WEB_ADMIN_PART = "Web Admin"
+# The Web Admin's submodule, and the file in it that holds its release (previously-admin's README).
 ADMIN_SUBMODULE = "previously-admin"
 INTERFACE_VERSION_FILE = "interface/version.js"
 # The interface's release in INTERFACE_VERSION_FILE.
@@ -136,8 +136,8 @@ INTERFACE_VERSION_PATTERN = re.compile(r'^export const INTERFACE_VERSION = "([^"
 VERSION_FILE = "scripts/build/version.py"
 # A value of version.py, by its name: NAME = "value" at the start of a line.
 VERSION_VALUE = r'^%s = "([^"]*)"$'
-# The names in version.py of the product's release and of the F12 menu's.
-RELEASE_NAMES = ("RELEASE", "MENU_RELEASE")
+# The names in version.py of the product's release and of the Control Board's.
+RELEASE_NAMES = ("RELEASE", "CONTROL_BOARD_RELEASE")
 # A release's tag: TAG_PREFIX and three numbers, with no suffix.
 RELEASE_TAG_PATTERN = re.compile(r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 # The words of the parts table's last column (parts_table()).
@@ -165,13 +165,13 @@ def version_value(text, name):
 
 
 def version_numbers(text):
-    """The product's release and the F12 menu's release in TEXT, the content of version.py at some commit, each
+    """The product's release and the Control Board's release in TEXT, the content of version.py at some commit, each
     None where that version.py has none."""
     return tuple(version_value(text, name) for name in RELEASE_NAMES)
 
 
 def interface_number(text):
-    """The admin interface's release in TEXT, the content of INTERFACE_VERSION_FILE; None for no TEXT or one
+    """The Web Admin's release in TEXT, the content of INTERFACE_VERSION_FILE; None for no TEXT or one
     without it."""
     match = INTERFACE_VERSION_PATTERN.search(text) if text is not None else None
     return match.group(1) if match else None
@@ -190,16 +190,16 @@ def file_at(folder, commit, path):
 
 def parts(commit):
     """The release's parts at COMMIT, as pairs of a name and a number, the number None where COMMIT has none: the
-    product (version.PRODUCT's name, whatever COMMIT calls it), MENU_PART and INTERFACE_PART, the last read from
-    the admin interface's commit COMMIT pins, and None where COMMIT pins none."""
-    product_release, menu_release = version_numbers(file_at(check_card.ROOT, commit, VERSION_FILE) or "")
+    product (version.PRODUCT's name, whatever COMMIT calls it), CONTROL_BOARD_PART and WEB_ADMIN_PART, the last read from
+    the Web Admin's commit COMMIT pins, and None where COMMIT pins none."""
+    product_release, control_board_release = version_numbers(file_at(check_card.ROOT, commit, VERSION_FILE) or "")
     pinned = subprocess.run(["git", "-C", check_card.ROOT, "rev-parse", "--verify", "--quiet",
                              "%s:%s" % (commit, ADMIN_SUBMODULE)], capture_output=True, text=True, check=False)
     interface = None
     if pinned.returncode == 0:
         interface = interface_number(file_at(os.path.join(check_card.ROOT, ADMIN_SUBMODULE), pinned.stdout.strip(),
                                              INTERFACE_VERSION_FILE))
-    return [(version.PRODUCT, product_release), (MENU_PART, menu_release), (INTERFACE_PART, interface)]
+    return [(version.PRODUCT, product_release), (CONTROL_BOARD_PART, control_board_release), (WEB_ADMIN_PART, interface)]
 
 
 def previous_release(tags, release=version.RELEASE):

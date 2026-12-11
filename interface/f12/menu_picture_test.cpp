@@ -839,7 +839,7 @@ void TestPortraitLines() {
   const f12::Part &portrait = PartOf(f12::LayoutOf(f12::PanelId::Info), f12::PartKind::Portrait, f12::Action::None);
   const auto info = [&](std::string_view release) {
     f12::MenuTexts texts;
-    texts.portrait = {"Previously bm", release, "F12 Menu 1.0.0"};
+    texts.portrait = {"Previously BM", release, "F12 Menu 1.0.0"};
     return Draw(input, values, texts);
   };
   const Picture shown = info("0.2.1");

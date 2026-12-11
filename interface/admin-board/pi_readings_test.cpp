@@ -70,7 +70,7 @@ SoundState Playing(SoundPort port, std::string_view name) {
 
 /** @brief The readings of a Pi 5 with everything read, its sound on a USB sound box. @return Them. */
 PiReadings Everything() {
-  return {.product = "Previously bm",
+  return {.product = "Previously BM",
           .version = "1.4.0",
           .model = "Raspberry Pi 5 Model B Rev 1.0",
           .board = PRVSLY_BOARD_PI5,
@@ -97,7 +97,7 @@ bool Says(const PiReadings &readings, const std::string &piece) { return Answer(
 
 void TestTheWholeAnswer() {
   Check(Answer(Everything()) ==
-            R"({"product":"Previously bm","version":"1.4.0","model":"Raspberry Pi 5 Model B Rev 1.0","board":"pi5","uptime_seconds":3600,"temperature_c":52.1,"temperature_limit_c":80,)"
+            R"({"product":"Previously BM","version":"1.4.0","model":"Raspberry Pi 5 Model B Rev 1.0","board":"pi5","uptime_seconds":3600,"temperature_c":52.1,"temperature_limit_c":80,)"
             R"("throttling":{"raw":327685,"now":["under-voltage","throttled"],"since_boot":["under-voltage","throttled"]},"supply_v":5.065,)"
             R"("emulator":{"uptime_seconds":100,"cpu_percent":90.0,"memory_mb":null},"crashes":null,"sound":{"output":"usb","name":"USB Audio Device"},)"
             R"("disk":{"free_mb":20000,"total_mb":30000,"used_percent":33},"memory":{"total_mb":8192,"available_mb":7000}})",

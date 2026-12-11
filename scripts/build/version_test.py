@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of version.py: the release and the F12 menu's release are numbers
+"""Tests of version.py: the release and the Control Board's release are numbers
 of three parts, the product has a name, and the commit is the checkout's
 short hash, marked dirty once a tracked file changes and unknown outside
 git.
@@ -32,11 +32,11 @@ class ReleaseTest(unittest.TestCase):
     def test_the_release_has_three_numbers(self):
         self.assertRegex(version.RELEASE, RELEASE_PATTERN)
 
-    def test_the_menus_release_has_three_numbers(self):
-        self.assertRegex(version.MENU_RELEASE, RELEASE_PATTERN)
+    def test_the_control_boards_release_has_three_numbers(self):
+        self.assertRegex(version.CONTROL_BOARD_RELEASE, RELEASE_PATTERN)
 
     def test_the_product_is_named(self):
-        self.assertEqual(version.PRODUCT, "Previously bm")
+        self.assertEqual(version.PRODUCT, "Previously BM")
 
 
 class CommitTest(unittest.TestCase):
@@ -88,7 +88,7 @@ class OutputTest(unittest.TestCase):
 
     def test_each_option_gives_its_value_alone(self):
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "version.py")
-        for option, value in (("--release", version.RELEASE), ("--menu", version.MENU_RELEASE),
+        for option, value in (("--release", version.RELEASE), ("--control-board", version.CONTROL_BOARD_RELEASE),
                               ("--product", version.PRODUCT)):
             printed = subprocess.run(["python3", script, option], check=True, capture_output=True, text=True).stdout
             self.assertEqual(printed, value + "\n", option)

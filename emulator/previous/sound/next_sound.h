@@ -84,8 +84,8 @@ int prvsly_next_sound_test_tone_step(void);
  *
  * The `volume` setting, read once, at the first call; `100` without it,
  * and a number outside `0` to `PRVSLY_SETTING_VOLUME_MAX` counts as the
- * nearer end. Every write to the output is turned down to it, and the F12
- * menu's Sound panel shows it and offers it in steps of `10`
+ * nearer end. Every write to the output is turned down to it, and the Cockpit's
+ * Sound panel shows it and offers it in steps of `10`
  * (`interface/f12/menu_settings.hpp`).
  *
  * @return `0` (silent) to `PRVSLY_SETTING_VOLUME_MAX`, `100` (full).

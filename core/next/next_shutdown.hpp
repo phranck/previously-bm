@@ -42,8 +42,8 @@ enum class PanelAnswer : std::uint8_t {
   /// The person at the Pi, who pressed the power key or the Pi's power
   /// button and may still cancel; the default.
   Person,
-  /// The requests, with Return, since the person already chose in the F12
-  /// menu or the admin (`emulator/previous/machine/requests.cpp`).
+  /// The requests, with Return, since the person already chose in the Cockpit
+  /// or the admin (`emulator/previous/machine/requests.cpp`).
   Requests,
 };
 

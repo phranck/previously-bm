@@ -114,14 +114,14 @@ constexpr const char *kLapsedOffLine = "the NeXT did not switch itself off in ti
 /// (`NextShutdown::LapsedAt()`). Its start is `kLapsedOffLine`'s.
 constexpr const char *kLapsedRestartLine =
     "the NeXT did not switch itself off in time; the Pi still restarts once the NeXT is off";
-/// What the log says when a request to start the NeXT again with the F12
-/// menu's settings lapses: the request still waits, and the NeXT starts with
+/// What the log says when a request to start the NeXT again with the Cockpit's
+/// settings lapses: the request still waits, and the NeXT starts with
 /// them once it has switched itself off (`NextShutdown::LapsedAt()`). Its
 /// start is `kLapsedOffLine`'s.
 constexpr const char *kLapsedStartLine =
     "the NeXT did not switch itself off in time; it still starts with its new settings once it is off";
-/// What the log says as the NeXT is asked to switch itself off for the F12
-/// menu's settings (`prvsly::machine::RequestSettingsStart()`);
+/// What the log says as the NeXT is asked to switch itself off for the Cockpit's
+/// settings (`prvsly::machine::RequestSettingsStart()`);
 /// `tests/desktop/run.py` reads it.
 constexpr const char *kSettingsAskedLine =
     "the NeXT is asked to switch itself off, and then it starts again with its new settings";
@@ -356,8 +356,8 @@ bool TakeRaised(std::atomic<bool> &flag) { return flag.exchange(false, std::memo
 bool Raised(const std::atomic<bool> &flag) { return flag.load(std::memory_order_acquire); }
 
 /**
- * @brief Puts a disk image into a drive of the NeXT's settings as the F12
- *        menu's Disks panel holds them.
+ * @brief Puts a disk image into a drive of the NeXT's settings as the Cockpit's
+ *        Disks panel holds them.
  *
  * The log hears @p subject, `" does not fit a drive: "` and the path for one
  * longer than the settings' paths take (`next::kCardPathBytes` less one).

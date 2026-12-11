@@ -1,7 +1,7 @@
 /**
  * @file state_test.cpp
- * @brief Tests the published run with its dialog and its screen, the F12
- *        menu's state, the notifications posted and the latest speed reading
+ * @brief Tests the published run with its dialog and its screen, the Cockpit's
+ *        state, the notifications posted and the latest speed reading
  *        (`state.hpp`).
  *
  *   make -f scripts/build/host_tests.mk test

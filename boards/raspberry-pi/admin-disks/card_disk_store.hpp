@@ -150,8 +150,8 @@ public:
   [[nodiscard]] bool RequestBoot(std::string_view path) override;
 
   /**
-   * @brief Asks the emulator for a drive to hold a disc as a write protected CD-ROM, or to take its disk out as the F12
-   *        menu's Eject does (`prvsly_next_request_eject()`), the drive keeping its kind.
+   * @brief Asks the emulator for a drive to hold a disc as a write protected CD-ROM, or to take its disk out as the Cockpit's
+   *        Eject does (`prvsly_next_request_eject()`), the drive keeping its kind.
    * @param slot The drive.
    * @param path The disc's path; empty for nothing.
    * @return `false` while a drive request or an eject waits.

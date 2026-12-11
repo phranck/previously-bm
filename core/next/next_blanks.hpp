@@ -4,8 +4,8 @@
  *        menu shows it, the file it is written to and its size, for the hard
  *        disks of a SCSI target and the floppies of the floppy drive.
  *
- * One table for every place that offers or writes a blank disk: the F12
- * menu's New Blank Disk... lists the names (`interface/f12`) and writes the
+ * One table for every place that offers or writes a blank disk: the Cockpit's
+ * New Blank Disk... lists the names (`interface/f12`) and writes the
  * images (`emulator/previous/machine/blank_disks.hpp`). The sizes are those
  * of the empty disks Previous comes
  * with, the NeXT's own drives, which Previous recognises by their size; the

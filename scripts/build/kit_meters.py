@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The numbers the admin's lamps are drawn by, as a C++ header, so the F12
-menu lights its rows and its chart of lamps by the same rules as the admin's
+"""The numbers the admin's lamps are drawn by, as a C++ header, so the Cockpit
+lights its rows and its chart of lamps by the same rules as the admin's
 Activity window without a number copied by hand.
 
     python3 scripts/build/kit_meters.py OUT

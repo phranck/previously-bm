@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of checks.py's logic that needs no Pi: reading the stream, working
-out the speed from two readings of the structured state, waiting for the F12
-menu on the stream of state events, the tone check's keys, its count of each tone's lines in
+out the speed from two readings of the structured state, waiting for the Cockpit
+on the stream of state events, the tone check's keys, its count of each tone's lines in
 the log, its reading of the output in use from the log and of the tone's
 length from its header, and its decision whether a tone held, the
 admin-password check's keys, the passwords it draws, its steps through the

@@ -1,6 +1,6 @@
 # To join a Wi-Fi network, copy this file to wpa_supplicant.conf in the
-# card's root and fill in the network's name and password below. The F12
-# menu's Network... panel writes the same file when you pick a network
+# card's root and fill in the network's name and password below. The Cockpit's
+# Network... panel writes the same file when you pick a network
 # there. The Pi uses Wi-Fi when its network setting is wifi.
 
 # The country whose radio rules the Wi-Fi follows, as two capital letters,

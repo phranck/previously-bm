@@ -1159,8 +1159,8 @@ KERNEL_STARTS = 1
 NO_STARTS = 0
 # The checks that read NeXTSTEP's speed, the cores' load or its screen, which a NeXTSTEP still busy with its start
 # would change, so a start waits for NeXTSTEP to be quiet (wait_for_quiet()) where one of them follows it. network,
-# window, card-hold, log-hold and scheduler read the admin and the log rather than NeXTSTEP, tone and admin-password read the F12
-# menu's picture, which shows in place of NeXTSTEP's while the machine's tick is paused for the menu (RunMenu() in
+# window, card-hold, log-hold and scheduler read the admin and the log rather than NeXTSTEP, tone and admin-password read the Cockpit's
+# picture, which shows in place of NeXTSTEP's while the machine's tick is paused for the menu (RunMenu() in
 # interface/f12/front/menu_front.cpp), and restart shuts NeXTSTEP down, so none of them waits.
 QUIET_CHECKS = ("cores", "menu", "drag", "load", "boink")
 # How long NeXTSTEP has to have run at full speed to count as quiet, in seconds: `20`. After its Workspace showed,
@@ -5487,8 +5487,8 @@ def wait_for_utcp(host, wanted):
 
 
 def utcp_recovered(host):
-    """Turns UTCP on again on HOST after a step of the utcp check that failed, where its routes refuse and the F12
-    menu shows with the focus still on the switch, closes the menu where it shows (testloop.close_f12_menu(), which
+    """Turns UTCP on again on HOST after a step of the utcp check that failed, where its routes refuse and the Cockpit
+    shows with the focus still on the switch, closes the menu where it shows (testloop.close_f12_menu(), which
     looks at the screen, as the structured state may refuse), and says how that went, as a clause of the failure's
     message."""
     try:

@@ -5,8 +5,8 @@
  *
  * The Pi joins the network `wpa_supplicant.conf` names in the card's root
  * (`PRVSLY_WIFI_CONFIG_PATH` in `core/settings/settings.h`), which Circle's
- * WPA reads (`JoinWifi` in `boards/raspberry-pi/network/link.cpp`). The F12
- * menu's Network panel shows the name, the password and the country it reads
+ * WPA reads (`JoinWifi` in `boards/raspberry-pi/network/link.cpp`). The Cockpit's
+ * Network panel shows the name, the password and the country it reads
  * here and writes them back in the form of the card's template
  * (`card/wpa_supplicant.conf.example`). Pure computation, so
  * `core/network/wifi_config_test.cpp` tests it on the host.

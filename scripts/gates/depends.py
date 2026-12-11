@@ -48,8 +48,8 @@ LAYERS = {
     "tests": {"core"},
 }
 # The makefiles that write headers no tree holds: the test build's switch
-# (kernel.mk's prvsly_write_if_changed), and the kit's headers and the F12
-# menu's layout (kit.mk). The names are read out of them, so a header the
+# (kernel.mk's prvsly_write_if_changed), and the kit's headers and the Cockpit's
+# layout (kit.mk). The names are read out of them, so a header the
 # build begins to write needs no second entry here.
 GENERATING_MAKEFILES = (os.path.join("scripts", "build", "kernel.mk"), os.path.join("scripts", "build", "kit.mk"))
 # A header's name where a makefile writes it: after a folder's slash,

@@ -29,8 +29,8 @@
  *  and the key a line break is typed with on a US keyboard
  *  (`core/input/us_layout.hpp`). */
 #define PRVSLY_USAGE_RETURN       0x28
-/** Escape: `0x29`. Escape on both emulated keyboards, and back in the F12
- *  menu. */
+/** Escape: `0x29`. Escape on both emulated keyboards, and back in the
+ *  Cockpit. */
 #define PRVSLY_USAGE_ESCAPE       0x29
 /** Backspace, "Delete" on a Mac: `0x2A`. Delete on both emulated keyboards,
  *  and in an entry of the Cockpit the key that deletes the last
@@ -40,8 +40,8 @@
  *  control, or with Shift held the one before
  *  (`interface/f12/menu_input.hpp`). */
 #define PRVSLY_USAGE_TAB          0x2B
-/** The space bar: `0x2C`. Space on both emulated keyboards, and in the F12
- *  menu the key that turns a switch over or presses the button with the
+/** The space bar: `0x2C`. Space on both emulated keyboards, and in the Cockpit
+ *  the key that turns a switch over or presses the button with the
  *  focus. */
 #define PRVSLY_USAGE_SPACE        0x2C
 /** Caps Lock: `0x39`. The NeXT's own keyboard has none, so each press turns
@@ -71,8 +71,8 @@
 #define PRVSLY_USAGE_END          0x4D
 /** Page Down: `0x4E`. Brightness down on both emulated keyboards. */
 #define PRVSLY_USAGE_PAGE_DOWN    0x4E
-/** The right arrow: `0x4F`, on both emulated keyboards and in the F12
- *  menu. */
+/** The right arrow: `0x4F`, on both emulated keyboards and in the
+ *  Cockpit. */
 #define PRVSLY_USAGE_RIGHT        0x4F
 /** The left arrow: `0x50`, on both emulated keyboards and in the Cockpit. */
 #define PRVSLY_USAGE_LEFT         0x50

@@ -6,8 +6,8 @@
  * `interface/admin-frame/start_guard.hpp` for what the count decides). It is
  * replaced whole (`boards/raspberry-pi/storage/replaced_file.hpp`).
  * `admin::ResetAdminStarts()` over `CardStartsFile` is what writes `starts=0`,
- * which sets the admin free again, as switching the web UI on in the F12
- * menu's Administration panel does, and as the emulator does before every
+ * which sets the admin free again, as switching the web UI on in the Cockpit's
+ * Administration panel does, and as the emulator does before every
  * restart and switching off of the Pi. The menu reads it through
  * `prvsly_admin_starts()`, and both reset it through
  * `prvsly_admin_reset_starts()` (`host/admin.h`), which `starts_file.cpp`

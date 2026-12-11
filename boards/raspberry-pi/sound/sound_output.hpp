@@ -261,8 +261,8 @@ public:
    *        for it (`PiBoardSource::Sound()`), and the Cockpit's Sound panel
    *        between the emulator's frames (`prvsly_sound_playing()`).
    *
-   * The admin runs on core 0 and reads the output it owns directly. The F12
-   * menu uses `m_Handoff` on core 1, so it remains the handoff's only user.
+   * The admin runs on core 0 and reads the output it owns directly. The Cockpit
+   * uses `m_Handoff` on core 1, so it remains the handoff's only user.
    * Either call copies the state of the output it finds.
    * It never falls inside one of the emulator's uses, since neither yields
    * inside its use. It never waits for core 0, and core 0's switch waits

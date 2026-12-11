@@ -23,8 +23,8 @@
 /** The settings file: `"previously.cfg"`. The Pi reads it from the card's
  *  root as it starts (`kSettingsFile` in
  *  `boards/raspberry-pi/kernel/pi_kernel.cpp`), the desktop simulator from
- *  its working folder (`boards/desktop/simulator/simulator.cpp`). The F12
- *  menu and the emulator's volume write it, and the admin downloads and
+ *  its working folder (`boards/desktop/simulator/simulator.cpp`). The Cockpit
+ *  and the emulator's volume write it, and the admin downloads and
  *  replaces it (`interface/admin-listed-files/`). */
 #define PRVSLY_SETTINGS_FILE "previously.cfg"
 

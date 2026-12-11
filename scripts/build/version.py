@@ -11,9 +11,8 @@ own tracked files have uncommitted changes. Untracked files and the
 submodules don't count here. A release also wants every untracked file it
 is built from committed and every submodule at its pinned revision, which
 check_card.py --release checks (release_inputs.py). The kernels, the card's
-check and the test loop all take the version from here, and the Control
-Board and the admin's GET /api/pi the product's name and the Cockpit's
-release.
+check and the test loop all take the version from here, and the Cockpit
+and the admin's GET /api/pi the product's name and the Cockpit's release.
 """
 
 import os

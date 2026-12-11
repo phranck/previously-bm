@@ -209,8 +209,8 @@ bool WriteConfigText(std::string_view text) {
  * Previous reads the file only at its start, so its next save would write
  * the machine it runs over the one chosen. The machine's keys
  * (`prvsly::kMachineSections`) go together: once another writer changed one
- * of them, the file keeps that writer's whole machine, even over one the F12
- * menu applied since, and never a mix of two; the ROMs the admin took out
+ * of them, the file keeps that writer's whole machine, even over one the Cockpit
+ * applied since, and never a mix of two; the ROMs the admin took out
  * with its machine (`prvsly::ForgetRoms()`) stay out. The log hears
  * `"previous.cfg keeps "`, how many keys, and
  * `" another writer changed while Previous ran"`. Where a text does not read

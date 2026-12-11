@@ -7,8 +7,8 @@ in one request, of a kernel
 built from uncommitted changes or named for another Pi, which is never
 deployed, of the line a deploy without a shutdown prints only where NeXTSTEP
 is not shut down cleanly, of a native Previous action, of its power
-key, which is never pressed on a NeXT that is off or starting, of an open F12
-menu closed before the power key, of a NeXT that switches itself off while the
+key, which is never pressed on a NeXT that is off or starting, of an open Cockpit
+closed before the power key, of a NeXT that switches itself off while the
 Pi's log file starts anew, of a restart that comes without a reply to the
 reboot request, of restart() alone, which sends no kernel, of the log's text
 from the last start on, from the current log or the older one, of the older log

@@ -223,8 +223,8 @@ def keys(usages_and_frames):
 
 
 def menu_keys(frame, entry, panel_keys, close=True):
-    """The keys, from FRAME on and MENU_KEY_FRAMES apart, that open the F12
-    menu, which a run's first F12 opens with no entry lit, go down to its
+    """The keys, from FRAME on and MENU_KEY_FRAMES apart, that open the
+    Cockpit, which a run's first F12 opens with no entry lit, go down to its
     entry ENTRY (testloop's ENTRY_DISKS and the like) and open it with Return
     (keys_to_open()), press each usage of PANEL_KEYS in turn, and close the
     menu with F12, or leave it open where CLOSE is False."""

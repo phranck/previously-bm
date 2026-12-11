@@ -76,7 +76,7 @@ enum class MachineType : std::int64_t {
 /// The clock Previous takes for a Nitro, in megahertz: `next::kNitroMegahertz`,
 /// `40`. The admin offers it to a turbo board only, and a turbo board at it is
 /// a Nitro, as the file has no setting for a Nitro besides. A machine without
-/// one keeps it where the F12 menu chose it (`Settle()`), and is no Nitro.
+/// one keeps it where the Control Board chose it (`Settle()`), and is no Nitro.
 inline constexpr std::int64_t kNitroMhz = next::kNitroMegahertz;
 /// What a machine without a turbo board runs at where nothing else was
 /// chosen, in megahertz: `next::kPlainMegahertz`, `25`.
@@ -238,7 +238,7 @@ class SettledMachine;
  * (`Configuration_SetSystemDefaults`) and at every start
  * (`Configuration_Apply`). This applies both. The turbo board comes off the
  * 1988 machine and color off a cube; a clock the machine is not offered
- * becomes `DefaultClock()`, unless it is a step of the F12 menu's CPU clock
+ * becomes `DefaultClock()`, unless it is a step of the Control Board's CPU clock
  * (`next::IsCpuClockStep()`), 40 MHz without a turbo board included; a NeXTdimension comes off a station and a board's
  * memory becomes the largest of `kDimensionMemory` that is no bigger, or no
  * board; each bank is rounded up to a size it takes and capped at the largest,

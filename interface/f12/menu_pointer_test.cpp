@@ -1,7 +1,7 @@
 //
 // menu_pointer_test.cpp
 //
-// Tests the F12 menu's pointer (interface/f12/menu_pointer.hpp): NeXTSTEP's
+// Tests the Control Board's pointer (interface/f12/menu_pointer.hpp): NeXTSTEP's
 // arrow drawn with its tip's black pixel where a click counts and its yellow
 // edge round it, the picture under it put back when it is erased, and the
 // tip kept inside the picture however far the mouse moves, its arrow cut
@@ -31,7 +31,7 @@ namespace kit = prvsly::kit;
 using prvsly::nextstep::Color565;
 using prvsly::test::Check;
 
-constexpr const char *kName = "f12 menu pointer";
+constexpr const char *kName = "control board pointer";
 
 /** @brief A picture of the menu's size in the kit's gray. */
 struct Picture {

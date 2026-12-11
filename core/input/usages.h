@@ -5,13 +5,13 @@
  *
  * The usages are those of the HID Usage Tables' Keyboard/Keypad page
  * (`0x07`). Tables that turn every key into another machine's keep their
- * own rows; these are the keys something does by name: the F12 menu's keys,
+ * own rows; these are the keys something does by name: the Control Board's keys,
  * the power key, Caps Lock and the first modifier. Every usage is a fixed
  * value of that page, so another value names another key.
  *
  * Both emulated keyboards, the NeXT's own and Apple's ADB keyboard, take a
  * usage as the key in its place (`emulator/previous/input/key_codes.cpp`),
- * and the F12 menu and its messages as their own keys
+ * and the Control Board and its messages as their own keys
  * (`interface/f12/menu_input.hpp`, `interface/f12/menu_message.hpp`), which
  * say what each key does where the focus is.
  *
@@ -25,7 +25,7 @@
 
 /** @name Keys, by USB HID usage. */
 /** @{ */
-/** Return: `0x28`. Return on both emulated keyboards and in the F12 menu,
+/** Return: `0x28`. Return on both emulated keyboards and in the Control Board,
  *  and the key a line break is typed with on a US keyboard
  *  (`core/input/us_layout.hpp`). */
 #define PRVSLY_USAGE_RETURN       0x28
@@ -33,10 +33,10 @@
  *  menu. */
 #define PRVSLY_USAGE_ESCAPE       0x29
 /** Backspace, "Delete" on a Mac: `0x2A`. Delete on both emulated keyboards,
- *  and in an entry of the F12 menu the key that deletes the last
+ *  and in an entry of the Control Board the key that deletes the last
  *  character. */
 #define PRVSLY_USAGE_BACKSPACE    0x2A
-/** Tab: `0x2B`. Tab on both emulated keyboards, and in the F12 menu the next
+/** Tab: `0x2B`. Tab on both emulated keyboards, and in the Control Board the next
  *  control, or with Shift held the one before
  *  (`interface/f12/menu_input.hpp`). */
 #define PRVSLY_USAGE_TAB          0x2B
@@ -53,10 +53,10 @@
  *  NeXTSTEP to shut down (`emulator/previous/input/key_codes.cpp`); the
  *  machine presses it for the NeXT before the Pi switches off or restarts
  *  (`prvsly_next_press_power_key()` in `emulator/previous/input/next_input.h`).
- *  In the F12 menu it moves the focus between the key window and the menu
+ *  In the Control Board it moves the focus between the key window and the menu
  *  (`interface/f12/menu_input.hpp`), and the NeXT does not get it there. */
 #define PRVSLY_USAGE_F10          0x43
-/** F12: `0x45`. It opens the F12 menu (`PRVSLY_MENU_KEY` in
+/** F12: `0x45`. It opens the Control Board (`PRVSLY_MENU_KEY` in
  *  `emulator/previous/input/next_input.h`), also over a message, and closes
  *  the menu wherever its focus is; the NeXT never gets it. */
 #define PRVSLY_USAGE_F12          0x45
@@ -65,7 +65,7 @@
 /** Page Up: `0x4B`. Brightness up on both emulated keyboards. */
 #define PRVSLY_USAGE_PAGE_UP      0x4B
 /** Delete, which deletes forward: `0x4C`. The power key on both emulated
- *  keyboards, and in an entry of the F12 menu the key that empties it. */
+ *  keyboards, and in an entry of the Control Board the key that empties it. */
 #define PRVSLY_USAGE_DELETE       0x4C
 /** End: `0x4D`. Volume down on both emulated keyboards. */
 #define PRVSLY_USAGE_END          0x4D
@@ -74,18 +74,18 @@
 /** The right arrow: `0x4F`, on both emulated keyboards and in the F12
  *  menu. */
 #define PRVSLY_USAGE_RIGHT        0x4F
-/** The left arrow: `0x50`, on both emulated keyboards and in the F12 menu. */
+/** The left arrow: `0x50`, on both emulated keyboards and in the Control Board. */
 #define PRVSLY_USAGE_LEFT         0x50
-/** The down arrow: `0x51`, on both emulated keyboards and in the F12 menu. */
+/** The down arrow: `0x51`, on both emulated keyboards and in the Control Board. */
 #define PRVSLY_USAGE_DOWN         0x51
-/** The up arrow: `0x52`, on both emulated keyboards and in the F12 menu. */
+/** The up arrow: `0x52`, on both emulated keyboards and in the Control Board. */
 #define PRVSLY_USAGE_UP           0x52
 /** The keypad's Enter: `0x58`. The keypad's Enter on both emulated
- *  keyboards, and Return in the F12 menu. */
+ *  keyboards, and Return in the Control Board. */
 #define PRVSLY_USAGE_KEYPAD_ENTER 0x58
 /** Power: `0x66`; the Pi 400 sends it for Fn+F10. It asks for Shut Down,
  *  during play (`prvsly_next_input_poll` in
- *  `emulator/previous/input/input_calls.cpp`) and in the F12 menu, as its
+ *  `emulator/previous/input/input_calls.cpp`) and in the Control Board, as its
  *  Power Off does, and the NeXT never gets it. */
 #define PRVSLY_USAGE_POWER        0x66
 /** Left Control, the first modifier: `0xE0`. The other seven follow in the

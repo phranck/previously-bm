@@ -48,7 +48,7 @@ POWER_PANEL = "power_panel"
 WORKSPACE = "workspace"
 NO_START_DISK = "no_start_disk"
 WELCOME_PANEL = "welcome_panel"
-# The F12 menu's picture on next4's display of 1024 by 600, and how far it
+# The Control Board's picture on next4's display of 1024 by 600, and how far it
 # moves an attention panel from the mockup's place: half the 224 columns more,
 # and no rows, as it is no taller (AttentionOffset() in
 # interface/f12/menu_area.hpp).
@@ -130,7 +130,7 @@ class WelcomePanelTest(unittest.TestCase):
 
 
 class MenuTitleTest(unittest.TestCase):
-    """The F12 menu's title bar is found where the mockup's layout puts the menu, at its edges as the menu draws them."""
+    """The Control Board's title bar is found where the mockup's layout puts the menu, at its edges as the menu draws them."""
 
     def test_a_half_rounds_up_as_the_menu_rounds_it(self):
         self.assertEqual([screens.layout_pixel(value) for value in (0.5, 2.5, 118.188, 118.5)], [1, 3, 118, 119])

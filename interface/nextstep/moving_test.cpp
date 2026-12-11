@@ -34,7 +34,7 @@ using prvsly::test::Check;
 
 constexpr const char *kName = "nextstep slider and scroller";
 using Screen = prvsly::nextstep::testing::TestScreen<500, 220>;
-/// The memory slider of the F12 menu's mockup, on its third step.
+/// The memory slider of the Control Board's mockup, on its third step.
 constexpr std::array<std::string_view, 5> kTicks{"8", "16", "32", "64", "128"};
 /// A list in a scroller 120 tall: 200 of content in 117 of view.
 constexpr Rect kScroller{.left = 10, .top = 80, .width = 230, .height = 120};

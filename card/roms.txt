@@ -12,8 +12,8 @@ Which ROM a NeXT needs:
   Turbo and Color models          a 128K ROM of version 3, such as Rev_3.3_v74.BIN; a NeXTstation Color also starts from version 2.5
   NeXTdimension                   ND_step1_v43.BIN, which is already here
 
-Previously tells the ROMs apart by their size. Among the 128K ROMs, one whose name contains "3." or "3_" or "v74" counts as a Turbo's. To choose a different ROM, open Machine... in the F12 menu and then Choose ROM..., which lists the ROMs in this folder. With a NeXTdimension switched on, the NeXTdimension's own Choose ROM... lists only its ROMs.
+Previously tells the ROMs apart by their size. Among the 128K ROMs, one whose name contains "3." or "3_" or "v74" counts as a Turbo's. To choose a different ROM, open Machine... in the Control Board and then Choose ROM..., which lists the ROMs in this folder. With a NeXTdimension switched on, the NeXTdimension's own Choose ROM... lists only its ROMs.
 
 ND_step1_v43.BIN comes from Previous 4.5 (r1858), https://previous.nextcommunity.net/release/Previous_4.5-macOS-r1858.zip. It is 131072 bytes long, and its SHA-256 is 46dea61c6c5278ad324c7a804a792f163e79bdf5a2ecc3c02d058f2d1605cb92. The web admin shows where it comes from, offers it for download, and puts it back into this folder when it is missing.
 
-NeXTSTEP and OPENSTEP live on disk images in the disks folder, which the NeXT sees as SCSI hard disks. To use one, open Disks... in the F12 menu, choose SCSI Disk 0 and press Insert Disk....
+NeXTSTEP and OPENSTEP live on disk images in the disks folder, which the NeXT sees as SCSI hard disks. To use one, open Disks... in the Control Board, choose SCSI Disk 0 and press Insert Disk....

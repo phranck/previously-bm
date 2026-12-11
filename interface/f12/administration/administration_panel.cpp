@@ -32,7 +32,7 @@ void AdministrationPanel::Show(MenuValues &values) {
 
 void AdministrationPanel::Write(const MenuValues &values) const {
   if (AdminStartsToReset(m_bWebUiShown, values) && prvsly_admin_reset_starts() == 0) {
-    prvsly_log("F12 menu: " PRVSLY_ADMIN_STARTS_FILE " could not be written");
+    prvsly_log("Control Board: " PRVSLY_ADMIN_STARTS_FILE " could not be written");
   }
 }
 

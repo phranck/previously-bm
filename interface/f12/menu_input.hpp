@@ -1,6 +1,6 @@
 /**
  * @file menu_input.hpp
- * @brief The F12 menu's keyboard: where the focus is, and what each key does
+ * @brief The Control Board's keyboard: where the focus is, and what each key does
  *        there.
  *
  * The menu, a panel or an attention panel has the focus. Several panels stand
@@ -305,7 +305,7 @@ struct CardReaders {
 /// panel (`MenuInput::Open()`).
 inline constexpr int kNoEntry = -1;
 
-/** @brief The F12 menu's focus, moved by keys. */
+/** @brief The Control Board's focus, moved by keys. */
 class MenuInput {
 public:
   /**

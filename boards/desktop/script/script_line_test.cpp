@@ -62,7 +62,7 @@ void TestArguments() {
             ReadF12Closing("close") == F12Closing::kClose && ReadF12Closing("restart-next") == F12Closing::kRestartNext &&
             ReadF12Closing("restart-previously") == F12Closing::kRestartPreviously && !ReadF12Closing("restart") &&
             !ReadF12Closing(""),
-        kName, "what the F12 menu closes with");
+        kName, "what the Control Board closes with");
 }
 
 }  // namespace

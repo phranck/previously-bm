@@ -35,7 +35,7 @@ extern "C" {
  * it keeps the power key and F12, the menu key, for itself, and gives every
  * other key to the NeXT, one a tick. While the NeXT is stopped the front end
  * waits for a key through it (`WaitForKey` in
- * `emulator/previous/machine/front_end.cpp`), and the F12 menu and its
+ * `emulator/previous/machine/front_end.cpp`), and the Control Board and its
  * messages read their keys through it (`interface/f12/front/menu_front.cpp`,
  * `interface/f12/front/message_front.cpp`).
  *
@@ -60,7 +60,7 @@ int prvsly_key_down(int usage);
 /**
  * @brief The modifier keys held.
  *
- * The F12 menu reads Shift and Control from it
+ * The Control Board reads Shift and Control from it
  * (`interface/f12/front/menu_front.cpp`).
  *
  * @return The USB HID modifier byte, from `0x00` to `0xFF`: bit `0` left

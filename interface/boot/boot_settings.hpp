@@ -1,7 +1,7 @@
 /**
  * @file boot_settings.hpp
  * @brief The boot screen's switch and how long it stands, as the boot screen
- *        reads them and the F12 menu's Startup panel shows them.
+ *        reads them and the Control Board's Startup panel shows them.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

@@ -142,7 +142,7 @@ public:
   [[nodiscard]] Canvas Clipped(const Rect &clip) const;
 
   /**
-   * @brief The same picture seen from another corner, as the F12 menu draws a
+   * @brief The same picture seen from another corner, as the Control Board draws a
    *        question laid out in its mockup's picture into a larger one, or a
    *        panel moved away from where its layout puts it.
    * @param corner Where the new canvas's `0`, `0` lies in this one, any: a

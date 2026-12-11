@@ -15,7 +15,7 @@
 # The simulator runs the emulator's modules unchanged on the desktop board:
 # every module under core/, host and emulator/, boards/desktop/'s, the
 # admin's interface/admin-* but for the test build's routes
-# (interface/admin-test), and the front end every kernel has: the F12 menu
+# (interface/admin-test), and the front end every kernel has: the Control Board
 # with its messages and notifications (interface/f12 and the modules under
 # it, such as its turns on the emulator's thread in interface/f12/front), its drawing
 # (interface/nextstep) and the boot screen (interface/boot), with Previous and
@@ -25,7 +25,7 @@
 
 include scripts/build/modules.mk
 include scripts/gates/bar.mk
-# The kit's headers and the F12 menu's layout, which the front end's modules
+# The kit's headers and the Control Board's layout, which the front end's modules
 # include.
 include scripts/build/kit.mk
 include scripts/build/stamp.mk
@@ -112,7 +112,7 @@ $(OBJ)/interface/admin-setup/%.o: MODULE_FLAGS += $(LZMA_SDK_INCLUDE)
 # (boards/desktop/live/module.mk).
 $(OBJ)/boards/desktop/simulator/simulator.o: MODULE_FLAGS += $(boards/desktop/live.page_flag)
 
-# The version the simulator shows, in the F12 menu's Info panel and the
+# The version the simulator shows, in the Control Board's Info panel and the
 # admin, as a kernel shows it. The files that build it in are rebuilt when it
 # changes: make would not see a change of these defines on its own.
 PRVSLY_DESKTOP_VERSIONED := $(addprefix $(OBJ)/,interface/f12/front/menu_front.o boards/desktop/admin/host_platform.o)

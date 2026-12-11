@@ -3,7 +3,7 @@
  * @brief Previous's dialogs, answered without one.
  *
  * Previous's SDL front end has settings dialogs of its own
- * (`src/gui-sdl/dlg*.c`); here the F12 menu has what they do. What Previous asks
+ * (`src/gui-sdl/dlg*.c`); here the Control Board has what they do. What Previous asks
  * its dialogs while it runs is answered here:
  *
  *   a question             no; the question goes to the log
@@ -82,7 +82,7 @@ int DriveRow(std::string_view type, int number) {
 extern "C" {
 
 /**
- * @brief Previous's settings dialog, which is the F12 menu here: nothing changes.
+ * @brief Previous's settings dialog, which is the Control Board here: nothing changes.
  *
  * Only Previous's `Dialog_DoProperty` (`dialog.c`) calls it, which only
  * Previous's own main loop and shortcuts call, and neither runs here.

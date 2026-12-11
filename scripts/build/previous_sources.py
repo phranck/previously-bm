@@ -76,7 +76,7 @@ READ_FOLDERS = ("cpu", "softfloat", "dsp", "debug", "slirp", "dimension")
 
 # The folders it adds that no build here compiles, each with its reason.
 LEFT_OUT_FOLDERS = {
-    "gui-sdl": "the SDL front end, whose functions emulator/previous/ and the F12 menu in interface/f12/ have",
+    "gui-sdl": "the SDL front end, whose functions emulator/previous/ and the Control Board in interface/f12/ have",
     "ditool": "a separate disk image tool",
 }
 

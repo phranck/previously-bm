@@ -1,6 +1,6 @@
 /**
  * @file admin.h
- * @brief The HTTP admin's start counter, as the F12 menu's Administration
+ * @brief The HTTP admin's start counter, as the Control Board's Administration
  *        panel reads and resets it, the new admin password the panel hands to
  *        the running admin, and the admin's sessions a restart keeps.
  *
@@ -87,7 +87,7 @@ int prvsly_admin_reset_starts(void);
  */
 int prvsly_admin_keep_sessions(void);
 
-/** @brief How the F12 menu's request for a new admin password stands. */
+/** @brief How the Control Board's request for a new admin password stands. */
 enum prvsly_admin_password_status {
   PRVSLY_ADMIN_PASSWORD_IDLE = 0,    /**< No request waits or runs, as before the first. */
   PRVSLY_ADMIN_PASSWORD_BUSY,        /**< A request is copied, waits for the admin or runs. */

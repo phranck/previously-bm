@@ -307,7 +307,7 @@ void prvsly_front_boot_frame(double mode_changed) {
     DrawParts(*shown);
   }
   // Asked for again every frame, which changes nothing while it shows, so it
-  // shows again after the F12 menu took the display for a while.
+  // shows again after the Control Board took the display for a while.
   prvsly_picture_replace(s_Boot.pixels.Span().data(), s_Boot.width, s_Boot.height, kBlack);
 }
 

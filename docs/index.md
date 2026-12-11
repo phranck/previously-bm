@@ -5,7 +5,7 @@
 | Document | What it covers |
 |---|---|
 | [getting-started.md](getting-started.md) | What you need, writing the card with Raspberry Pi Imager, first start |
-| [guide.md](guide.md) | ROMs, disks and the SCSI activity LED, the F12 menu with its messages and notifications, keyboard and mouse, startup, machines and speed, the display and the boot screen, networking and the web UI, all `cmdline.txt` options, logging, troubleshooting |
+| [guide.md](guide.md) | ROMs, disks and the SCSI activity LED, the Control Board with its messages and notifications, keyboard and mouse, startup, machines and speed, the display and the boot screen, networking and the web UI, all `cmdline.txt` options, logging, troubleshooting |
 | [card/roms.txt](../card/roms.txt) | The NeXT ROMs Previously needs (your own) |
 | [raspberry-pi-4.md](raspberry-pi-4.md) | The Raspberry Pi 4 B and Pi 400 |
 | [raspberry-pi-5.md](raspberry-pi-5.md) | The Raspberry Pi 5, Pi 500 and Pi 500+ |

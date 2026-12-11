@@ -15,7 +15,7 @@ from the last start on, from the current log or the older one, of the older log
 the admin serves or does not have, of the card's config.txt read and replaced, of the lease of tests/pi/pilock.py that every command
 reaching a Pi, status aside, needs before it sends anything, of the names
 the other scripts take from testloop, which have to be defined in it, and of
-the keys' usages and the F12 menu's entries testloop names, which have to be
+the keys' usages and the Control Board's entries testloop names, which have to be
 the kernel's, of a key pressed with Shift held, which lets Shift go also
 where the key fails, and of the run's screenshot, which goes into build/ of
 the tree wherever the run starts and makes build/ where it is missing.
@@ -131,7 +131,7 @@ UNTYPED_CHARACTER = "é"
 # with Shift, and a symbol and a digit without.
 SHIFTED_TEXT = "Z !?-0"
 SHIFTED_KEYS = [(0x1D, True), (0x2C, False), (0x1E, True), (0x38, True), (0x2D, False), (0x27, False)]
-# The file that lists the F12 menu's entries, relative to the repository's root, what begins and ends its list
+# The file that lists the Control Board's entries, relative to the repository's root, what begins and ends its list
 # kEntries, and how the list names an entry: `Entry{.label = "LABEL"`.
 MENU_STRUCTURE_SOURCE = os.path.join("interface", "f12", "menu_structure.cpp")
 ENTRIES_START = "constexpr std::array kEntries{"
@@ -1319,7 +1319,7 @@ class PowerPanelTest(Quick):
         power key was pressed SHOWS_AFTER times (never for None), the screen
         shows the Workspace with nothing in front of it if WORKSPACE, the
         NeXT stops running once OFF_AFTER keys were pressed (never for None,
-        and from the start for 0), and the F12 menu shows if MENU_OPEN until
+        and from the start for 0), and the Control Board shows if MENU_OPEN until
         its key is pressed."""
         presses = []
 
@@ -1634,7 +1634,7 @@ class ImporterTest(unittest.TestCase):
 
 
 class KernelValuesTest(unittest.TestCase):
-    """The keys' usages and the F12 menu's entries testloop gives the tests are the kernel's, so a change of the header
+    """The keys' usages and the Control Board's entries testloop gives the tests are the kernel's, so a change of the header
     or of the menu fails here rather than on a Pi or in the desktop simulator's run."""
 
     def read(self, relative):

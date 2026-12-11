@@ -4,7 +4,7 @@
  *
  * `admin::PrefixSwitch` turns the prefix line through it for a kernel install
  * (`CardKernelFiles` in `card_kernel_store.hpp`), and `admin::ArmBoostSwitch`
- * the boost line for the F12 menu (`arm_boost_host.cpp`). `card::` is safe on
+ * the boost line for the Control Board (`arm_boost_host.cpp`). `card::` is safe on
  * either core, so both may use it from where they run.
  *
  * This file is part of Previously. See LICENSE for licensing details.

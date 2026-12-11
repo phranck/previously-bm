@@ -1,7 +1,7 @@
 //
 // panel_order_test.cpp
 //
-// Tests the order of the F12 menu's open panels
+// Tests the order of the Control Board's open panels
 // (interface/f12/panel_order.hpp): none open at the start, a panel opened in
 // front as the key window, an open one brought to the front with the others
 // keeping their order, the key window closed and the next one in front taking

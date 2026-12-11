@@ -1,6 +1,6 @@
 /**
  * @file password_host.cpp
- * @brief The Pi's answer to `host/admin.h`'s password calls: the F12 menu's
+ * @brief The Pi's answer to `host/admin.h`'s password calls: the Control Board's
  *        new admin password goes into the admin's request queue
  *        (`interface/admin-access/password_request.hpp`), which the admin's
  *        task works off in its own context (`AdminTask::Run()`).

@@ -1,6 +1,6 @@
 /**
  * @file disk_actions.hpp
- * @brief What the F12 menu's Insert Disk... and New Blank Disk... do with the
+ * @brief What the Control Board's Insert Disk... and New Blank Disk... do with the
  *        card: a disk image the browser chose, or a blank disk made in the
  *        card's disks folder, put into the drive the Disks panel shows.
  *

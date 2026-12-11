@@ -1,4 +1,4 @@
-// Measures the F12 menu's mockup (docs/f12-mockup/desk.html) in WebKit at
+// Measures the Control Board's mockup (docs/f12-mockup/desk.html) in WebKit at
 // 800 by 600 and writes where every part of it stands, which
 // scripts/build/f12_layout.py turns into the kernel's layout:
 //

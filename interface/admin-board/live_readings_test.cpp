@@ -152,7 +152,7 @@ void TestGlobalApi() {
   board.SetArmMegahertz(600);
   prvsly::f12::UpdateLiveReadings(100.0 + prvsly::f12::kLiveReadingSeconds / 2);
   Check(prvsly::f12::LiveReadingText(prvsly::f12::LiveId::ArmClock).View() == "1500 MHz", kName,
-        "no reading is taken while none is due, as in every round of the F12 menu");
+        "no reading is taken while none is due, as in every round of the Control Board");
   prvsly::f12::UpdateLiveReadings(100.0 + prvsly::f12::kLiveReadingSeconds);
   Check(prvsly::f12::LiveReadingText(prvsly::f12::LiveId::ArmClock).View() == "600 MHz", kName, "a due reading takes the board's clock again");
 }

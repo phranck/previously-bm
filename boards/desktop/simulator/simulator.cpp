@@ -66,7 +66,7 @@ TextLine FrameReport(long frame) {
 }
 
 /**
- * @brief What the F12 menu closes with, in the NeXT's settings' terms.
+ * @brief What the Control Board closes with, in the NeXT's settings' terms.
  * @param closing What an `f12` command names.
  * @return `Nothing` for `kClose`, `RestartNext`, `RestartPi` or
  *         `PowerOffPi` for the others.
@@ -86,7 +86,7 @@ machine::AfterSettings AfterSettingsOf(F12Closing closing) {
 }
 
 /**
- * @brief Closes the F12 menu as `ScriptCommand::kF12` says: the machine
+ * @brief Closes the Control Board as `ScriptCommand::kF12` says: the machine
  *        after the one set chosen in its Machine panel, its memory left to
  *        the new machine's, and then what @p closing names
  *        (`machine::CloseWithSettings()`).

@@ -413,7 +413,7 @@ RunState ReadRun(const Platform &platform, const EmulatorSource &emulator, const
 /**
  * @brief Writes the `menu` member, alike in the system state and in an event.
  * @param body The destination, inside the state's object.
- * @param shown Whether the F12 menu shows (`RunState::menu`).
+ * @param shown Whether the Control Board shows (`RunState::menu`).
  */
 void WriteMenuMember(json::Writer &body, bool shown) {
   body.Key("menu");

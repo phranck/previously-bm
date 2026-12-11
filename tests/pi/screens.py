@@ -31,12 +31,12 @@ RECORDINGS_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "re
 BYTES_PER_PIXEL = 3
 # The repository's root, two folders above this file.
 REPOSITORY = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# The headers that say where the F12 menu's attention panels stand in its picture.
+# The headers that say where the Control Board's attention panels stand in its picture.
 MENU_AREA_HEADER = os.path.join(REPOSITORY, "interface", "f12", "menu_area.hpp")
 MENU_LAYOUT_HEADER = os.path.join(REPOSITORY, "interface", "f12", "menu_layout.hpp")
 # A whole-number constant of a C++ header: its name and its value.
 CONSTANT = re.compile(r"constexpr int (k\w+) = (\d+);")
-# The approved mockup's layout, which scripts/build/f12_layout.py turns into the F12 menu's boxes.
+# The approved mockup's layout, which scripts/build/f12_layout.py turns into the Control Board's boxes.
 LAYOUT_FILE = os.path.join(REPOSITORY, "docs", "f12-mockup", "layout.json")
 # The kit's measures, which the kernel's tokens are made from (prvsly_kit_tokens.hpp), and one of them in whole pixels
 # there, such as `--window-button: 15px;`: group 1 its name, group 2 its pixels.
@@ -110,7 +110,7 @@ def header_constants(path):
 
 
 def attention_offset(width, height):
-    """How far the F12 menu's picture of WIDTH by HEIGHT moves an attention panel from where the mockup's picture
+    """How far the Control Board's picture of WIDTH by HEIGHT moves an attention panel from where the mockup's picture
     puts it, as (right, down): AttentionOffset() in interface/f12/menu_area.hpp, its constants read from there and
     from menu_layout.hpp, so the two cannot differ but in the formula, which is the header's."""
     constants = {**header_constants(MENU_LAYOUT_HEADER), **header_constants(MENU_AREA_HEADER)}
@@ -119,27 +119,27 @@ def attention_offset(width, height):
 
 
 def layout_pixel(value):
-    """The pixel edge the F12 menu draws the layout's coordinate VALUE, a number of at least `0`, at: the nearest whole
+    """The pixel edge the Control Board draws the layout's coordinate VALUE, a number of at least `0`, at: the nearest whole
     number, a half rounded up, as `std::lround()` rounds it in interface/f12/menu_layout.cpp. Python's round() rounds
     a half to the even neighbor instead, so it would put some edges one pixel off."""
     return math.floor(value + HALF)
 
 
 def layout_menu():
-    """The F12 menu's part of LAYOUT_FILE: its frame and its entries' boxes, (left, top, width, height) each."""
+    """The Control Board's part of LAYOUT_FILE: its frame and its entries' boxes, (left, top, width, height) each."""
     with open(LAYOUT_FILE, encoding="utf-8") as layout_file:
         return json.load(layout_file)["menu"]
 
 
 def menu_region():
-    """The F12 menu as a region (left, top, right, bottom, right and bottom excluded): its frame in LAYOUT_FILE, where
+    """The Control Board as a region (left, top, right, bottom, right and bottom excluded): its frame in LAYOUT_FILE, where
     the menu stands at every size of the picture."""
     left, top, width, height = layout_menu()["frame"]
     return (layout_pixel(left), layout_pixel(top), layout_pixel(left + width), layout_pixel(top + height))
 
 
 def menu_title_region():
-    """The F12 menu's title bar as a region (left, top, right, bottom, right and bottom excluded): the menu's frame in
+    """The Control Board's title bar as a region (left, top, right, bottom, right and bottom excluded): the menu's frame in
     LAYOUT_FILE from its top to the top of its first entry, so the region follows the menu's width wherever the
     mockup changes it."""
     left, top, right, _ = menu_region()
@@ -154,15 +154,15 @@ def kit_pixels(name):
 
 
 def menu_entry_middle(entry):
-    """The middle of the F12 menu's entry ENTRY, its row in LAYOUT_FILE, as (x, y) in the menu's picture, where the menu
+    """The middle of the Control Board's entry ENTRY, its row in LAYOUT_FILE, as (x, y) in the menu's picture, where the menu
     stands at every size of the picture. An entry above Cooling... stands in that row on every board."""
     left, top, width, height = layout_menu()["entries"][entry]
     return layout_pixel(left + width / 2), layout_pixel(top + height / 2)
 
 
 def shows(ppm, name):
-    """True if the screenshot PPM shows the screens.json entry NAME. An entry with menu_title true is the F12 menu's
-    title bar, its region menu_title_region(). An entry with attention true stands in the F12 menu's picture where an
+    """True if the screenshot PPM shows the screens.json entry NAME. An entry with menu_title true is the Control Board's
+    title bar, its region menu_title_region(). An entry with attention true stands in the Control Board's picture where an
     attention panel stands, its region measured in the mockup's 800 by 600 picture and moved by attention_offset()
     for the screenshot's size."""
     screen = load_screens()[name]

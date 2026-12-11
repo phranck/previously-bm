@@ -183,7 +183,7 @@ void TestClocks() {
   for (const prvsly::next::CpuClock &step : std::span{prvsly::next::kCpuClocks}.subspan(1)) {
     steps = steps && clock(false, step.megahertz) == step.megahertz && clock(true, step.megahertz) == step.megahertz;
   }
-  Check(steps, kName, "each faster step of the F12 menu's CPU clock stays, 40 MHz included, with a turbo board or without");
+  Check(steps, kName, "each faster step of the Control Board's CPU clock stays, 40 MHz included, with a turbo board or without");
   Check(clock(true, 0) == admin::kTurboMhz && clock(false, 0) == admin::kPlainMhz && clock(false, 99) == admin::kPlainMhz, kName,
         "a clock the machine cannot have becomes the one its boards give it");
   bool kept = true;

@@ -1,6 +1,6 @@
 /**
  * @file menu_front.cpp
- * @brief The F12 menu's turn on the emulator's thread, which every kernel
+ * @brief The Control Board's turn on the emulator's thread, which every kernel
  *        and the desktop simulator open for F12 (`prvsly_front_menu()` in
  *        `emulator/previous/machine/front_calls.h`), and a message for F12 and
  *        Previously Menu... (`message_front.cpp`): `RunMenu()` in
@@ -173,7 +173,7 @@ struct Menu {
 };
 
 /// The menu.
-Menu s_Menu;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one F12 menu, see above
+Menu s_Menu;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one Control Board, see above
 
 /**
  * @brief The ROM the Machine panel shows: the one Choose ROM... chose, or the
@@ -242,7 +242,7 @@ void TakeChosenRom() {
   next::ImagePath &chosen = s_Menu.values.On(Setting::Dimension) ? s_Menu.dimension_rom : s_Menu.rom;
   if (!chosen.Set(path.data())) {
     TextLine line;
-    line << "F12 menu: " << name << " could not be chosen: its path is too long";
+    line << "Control Board: " << name << " could not be chosen: its path is too long";
     prvsly_log(line.CString());
     return;
   }
@@ -507,7 +507,7 @@ Next Act(Action action) {
 bool SetSetting(const char *name, const char *value) {
   if (prvsly_setting_set(name, value) == 0) {
     TextLine line;
-    line << "F12 menu: " << name << " cannot be set";
+    line << "Control Board: " << name << " cannot be set";
     prvsly_log(line.CString());
     return false;
   }
@@ -878,7 +878,7 @@ void Finish() {
   if (s_Menu.settings_changed) {
     s_Menu.settings_changed = false;
     if (prvsly_settings_save() == 0) {
-      prvsly_log("F12 menu: " PRVSLY_SETTINGS_FILE " was not saved");
+      prvsly_log("Control Board: " PRVSLY_SETTINGS_FILE " was not saved");
     }
   }
   WriteArmBoost();

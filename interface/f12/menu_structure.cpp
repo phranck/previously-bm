@@ -1,6 +1,6 @@
 /**
  * @file menu_structure.cpp
- * @brief The F12 menu's structure: see `menu_structure.hpp`.
+ * @brief The Control Board's structure: see `menu_structure.hpp`.
  *
  * Every label and choice is the mockup's (`docs/f12-mockup/desk.html`), whose
  * notes the layout holds (`menu_layout.hpp`), and every effect Previous's own
@@ -65,7 +65,7 @@ constexpr std::array kInfoAround{
     Control{.kind = Kind::Reading, .label = "Board", .setting = Setting::Board},
 };
 /// The caption under the drawing of the board: the product, its release and
-/// the F12 menu's release (`MenuTexts::portrait`).
+/// the Control Board's release (`MenuTexts::portrait`).
 constexpr std::array kInfoPortrait{
     Control{.kind = Kind::Reading, .setting = Setting::Version},
 };

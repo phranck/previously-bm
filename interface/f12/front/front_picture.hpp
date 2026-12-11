@@ -1,6 +1,6 @@
 /**
  * @file front_picture.hpp
- * @brief The picture the F12 menu and its messages show in place of the
+ * @brief The picture the Control Board and its messages show in place of the
  *        NeXT's, with NeXTSTEP's arrow over it.
  *
  * The menu (`menu_run.hpp`) and the messages (`message_front.cpp`) draw into

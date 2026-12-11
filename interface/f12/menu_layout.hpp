@@ -1,6 +1,6 @@
 /**
  * @file menu_layout.hpp
- * @brief Where every part of the F12 menu stands in the mockup's 800 by 600
+ * @brief Where every part of the Control Board stands in the mockup's 800 by 600
  *        picture. A larger picture keeps the menu and its panels there and
  *        moves the attention panels (`AttentionOffset()` in `menu_area.hpp`).
  *
@@ -36,7 +36,7 @@ constexpr int kPictureWidth = 800;
 /// Its height: `600` rows.
 constexpr int kPictureHeight = 600;
 /// The lines of the Info panel's portrait's caption, from the top: the
-/// product, its release and the F12 menu's release, `3`.
+/// product, its release and the Control Board's release, `3`.
 constexpr std::size_t kPortraitLines = 3;
 
 /** @brief A box in the menu's picture, to the fraction of a pixel WebKit lays it out at. */

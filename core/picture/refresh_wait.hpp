@@ -2,7 +2,7 @@
  * @file refresh_wait.hpp
  * @brief When a frame handed to an HVS has had its refresh.
  *
- * The F12 menu, its messages and the refresh measurement show a frame and
+ * The Control Board, its messages and the refresh measurement show a frame and
  * wait for the display's next refresh before they go on. On the HVS the
  * picture's worker shows the frame and returns, and core 1 waits for the
  * refresh by this condition (`kms::Frames::WaitForRefresh()` in

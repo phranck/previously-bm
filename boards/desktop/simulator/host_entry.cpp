@@ -44,7 +44,7 @@ namespace {
 using prvsly::desktop::Simulator;
 
 /// The display's width, as a 720p screen's: `1280` pixels.
-/// `prvsly_display_size()` gives it, which the F12 menu's Info panel shows
+/// `prvsly_display_size()` gives it, which the Control Board's Info panel shows
 /// and the boot screen is laid out for. Nothing else is laid out by it: the
 /// simulator has no window.
 constexpr int kDisplayWidth = 1280;
@@ -55,7 +55,7 @@ constexpr int kDisplayHeight = 720;
 /// `prvsly_picture_open()` gives the emulator the pitch in bytes as
 /// `SimPicture::Pitch()` times it.
 constexpr int kBytesPerPixel = 2;
-/// The machine's name: `"Desktop simulator"`, which the F12 menu's Info
+/// The machine's name: `"Desktop simulator"`, which the Control Board's Info
 /// panel shows as the board.
 constexpr const char *kBoardName = "Desktop simulator";
 

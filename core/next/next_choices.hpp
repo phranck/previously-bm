@@ -3,7 +3,7 @@
  * @brief The choices a NeXT's settings offer: its seven machines, the
  *        memory each takes, the mouse's speeds and what it starts from.
  *
- * Each choice holds the words the F12 menu shows for it
+ * Each choice holds the words the Control Board shows for it
  * (`interface/f12/menu_structure.cpp`) and what it is in Previous's
  * settings, in terms of its own, which `emulator/previous/machine` turns
  * into Previous's types. The memory each machine takes, and how it lies in
@@ -330,7 +330,7 @@ inline constexpr std::array<StartDevice, 5> kStartDevices{{
 /**
  * @brief The menu's choice for a device.
  *
- * A constant expression, so a rule that compares the F12 menu's choices
+ * A constant expression, so a rule that compares the Control Board's choices
  * with it needs no compiled code of this module.
  *
  * @param device The device.

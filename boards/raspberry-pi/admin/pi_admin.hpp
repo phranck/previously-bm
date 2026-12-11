@@ -182,7 +182,7 @@ public:
   [[nodiscard]] bool HasPassword() const { return !m_Workspace.Bytes().empty(); }
 
   /**
-   * @brief Replaces the admin's password with a new one, as the F12 menu's
+   * @brief Replaces the admin's password with a new one, as the Control Board's
    *        Set Password... asks (`admin::ChangePassword()`), and signs every
    *        browser out once the new one is kept. Runs in the admin's task,
    *        which owns the password and the sessions.

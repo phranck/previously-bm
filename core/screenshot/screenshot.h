@@ -7,7 +7,7 @@
  * admin and the test endpoint read (`screen_capture.hpp`), so that the same screen gives the same
  * bytes on both: `tests/pi/screens.py` compares parts of these images by
  * their SHA-1 for `tests/desktop/run.py` and `tests/pi/testloop.py`. A
- * picture shown in place of the emulator's, such as the F12 menu's, is what
+ * picture shown in place of the emulator's, such as the Control Board's, is what
  * all of them show while it is there (`prvsly_screen_shown()`). The pixels'
  * layout is `core/picture/rgb565.h`'s.
  *
@@ -130,7 +130,7 @@ static inline int prvsly_screenshot_area_fits(int pitch, int rows, int left, int
  * @brief What a display shows: a picture in place of the emulator's while
  *        there is one, else the part of the frame buffer shown.
  *
- * The picture is shown whole, at its own size, as the F12 menu's 800 by
+ * The picture is shown whole, at its own size, as the Control Board's 800 by
  * 600 is.
  *
  * @param frame The part of the emulator's frame buffer shown, any.

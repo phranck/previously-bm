@@ -1,7 +1,7 @@
 //
 // menu_structure_test.cpp
 //
-// Tests the F12 menu's structure (interface/f12/menu_structure.hpp) against
+// Tests the Control Board's structure (interface/f12/menu_structure.hpp) against
 // the approved mockup (docs/f12-mockup/desk.html) and Previous's own effects
 // (change.c): the entries in order, each panel opened by one entry, the
 // Cooling entry only on a board with a fan connector,
@@ -32,7 +32,7 @@ namespace {
 namespace f12 = prvsly::f12;
 using prvsly::test::Check;
 
-constexpr const char *kName = "f12 menu structure";
+constexpr const char *kName = "control board structure";
 
 /**
  * @brief Calls a function for every control of every panel.

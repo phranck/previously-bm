@@ -4,7 +4,7 @@
 // Tests reading the keyboard layout Raspberry Pi Imager wrote into user-data
 // (core/input/imager_keyboard.hpp): the layout as Imager 2 writes it among
 // the file's other keys, plain and with YAML's escapes and Windows line
-// ends, the layout of the F12 menu it is, a name none of them has, and a file
+// ends, the layout of the Control Board it is, a name none of them has, and a file
 // that names none.
 //
 //   make -f scripts/build/host_tests.mk test

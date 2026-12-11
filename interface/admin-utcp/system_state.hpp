@@ -6,7 +6,7 @@
  * and start, the HDMI ports a display is plugged into, what Previous is doing,
  * with the dialog the NeXT waits in and whether NeXTSTEP shows its Workspace
  * or its Power panel, whether a NeXTdimension's i860 is halted and which
- * faults it has taken, and whether the F12 menu shows. The system state adds the machine's names, the calls the
+ * faults it has taken, and whether the Control Board shows. The system state adds the machine's names, the calls the
  * scheduler took from another core, the display, the counters the NeXT's speed is measured by, the NeXT's network,
  * the notifications posted, the start device and the drives, which the route answers and an event leaves out,
  * because ten drives do not fit one event (`kEventBytesMax`), the counters change with every tick, the network with
@@ -48,7 +48,7 @@ struct RunState {
   /// The active NeXTdimension's i860, from the same speed reading as the system state's counters
   /// (`machine::LatestSpeed()`); none while no board is active, before the emulator's first tick, and by default.
   std::optional<DimensionRun> dimension;
-  /// Whether the F12 menu shows (`machine::MenuShown()`), so a client waits on the events for it to open or close;
+  /// Whether the Control Board shows (`machine::MenuShown()`), so a client waits on the events for it to open or close;
   /// `false` by default.
   bool menu = false;
 };
@@ -75,7 +75,7 @@ struct SystemState {
 };
 
 /**
- * @brief Reads the run state: the kernel's facts, what Previous is doing, the active NeXTdimension's i860, and whether the F12 menu shows, nothing more.
+ * @brief Reads the run state: the kernel's facts, what Previous is doing, the active NeXTdimension's i860, and whether the Control Board shows, nothing more.
  * @param platform The kernel.
  * @param emulator Previous.
  * @return The snapshot, its clocks included.
@@ -83,7 +83,7 @@ struct SystemState {
 [[nodiscard]] RunState ReadRunState(const Platform &platform, const EmulatorSource &emulator);
 
 /**
- * @brief Reads the whole state: the run state, the machine's names, the display, the speed's counters, the F12 menu and the next start's settings.
+ * @brief Reads the whole state: the run state, the machine's names, the display, the speed's counters, the Control Board and the next start's settings.
  * @param platform The kernel.
  * @param emulator Previous.
  * @return The snapshot.
@@ -129,7 +129,7 @@ void WriteSystemState(json::Writer &body, const SystemState &state);
  * `{"halted":B,"faults":{"unknown_instruction":N,"trap_instruction":N,"overflow":N,"instruction_access":N,"data_access":N,"floating_point":N},"last_fault":F}`,
  * where `F` is `null` before the first fault and `{"kind":K,"address":A}` after it, `K` one of the counts' names and
  * `A` the address the trap saved in `fir` (`dimension::I860Faults`). `menu` is
- * `true` while the F12 menu shows and `false` otherwise, so opening or closing the menu is an event, and a client
+ * `true` while the Control Board shows and `false` otherwise, so opening or closing the menu is an event, and a client
  * waits for either on the events.
  *
  * @param body The destination, before its top-level value.

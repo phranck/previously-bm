@@ -1,6 +1,6 @@
 /**
  * @file menu_message.cpp
- * @brief The F12 menu's messages: see `menu_message.hpp`.
+ * @brief The Control Board's messages: see `menu_message.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

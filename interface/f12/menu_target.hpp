@@ -1,6 +1,6 @@
 /**
  * @file menu_target.hpp
- * @brief What a click on the F12 menu's picture lands on.
+ * @brief What a click on the Control Board's picture lands on.
  *
  * The picture's parts stand where the approved mockup puts them
  * (`menu_layout.hpp`) and are drawn by `menu_picture.hpp`; a click finds

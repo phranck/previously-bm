@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>F12 menu, the view</title>
+<title>Control Board, the view</title>
 <link rel="stylesheet" href="nextstep.css">
 <link rel="stylesheet" href="app.css">
 <script>{const look = new URLSearchParams(location.search).get("look"); if (look) document.write('<link rel="stylesheet" href="fonts/look-' + look + '.css">' + (look === 'bitmap' ? '<script src="fonts/look-bitmap.js"></' + 'script>' : ''));}</script>
@@ -128,7 +128,7 @@
   <div class="info-body">
     <nx-portrait>
       <i class="art icon board-picture"></i>
-      <!-- The product, its release, and the F12 menu's own release
+      <!-- The product, its release, and the Control Board's own release
            (scripts/build/version.py), a line each. -->
       <span class="caption" data-f12="Version">Previously bm<br>0.2.1</span>
       <span class="caption">F12 Menu 1.0.0</span>
@@ -558,7 +558,7 @@ new MutationObserver((changes) => {
 }).observe(document.body, { childList: true, subtree: true });
 
 /* A selection list takes the arrow keys while it has the focus, which the kit's
-   lists do not: the F12 menu has to be usable without a mouse. */
+   lists do not: the Control Board has to be usable without a mouse. */
 for (const list of document.querySelectorAll(".options[tabindex]")) {
   list.addEventListener("keydown", (event) => {
     const by = { ArrowUp: -1, ArrowDown: 1 }[event.key];

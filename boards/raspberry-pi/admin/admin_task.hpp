@@ -53,7 +53,7 @@ public:
   /**
    * @brief The task's work: waits until the network has its address, makes the admin, listens on the first of `kAdminPorts` that takes it, and steps the admin for ever: every `kAdminStepMilliseconds`, or after a yield to the other tasks while the next piece of an answer waits (`PiAdmin::Sending()`) or a client's bytes arrive (`PiAdmin::Receiving()`).
    *
-   * Once it listens, it takes the F12 menu's requests for a new password
+   * Once it listens, it takes the Control Board's requests for a new password
    * (`admin::PublishPasswordRequestAvailability()`) and changes the password
    * for one waiting request before each step (`PiAdmin::SetPassword()`), in
    * this task, so the password and the sessions never leave it. The sessions

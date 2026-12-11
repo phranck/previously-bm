@@ -1,6 +1,6 @@
 /**
  * @file message_front.cpp
- * @brief The F12 menu's messages on the emulator's thread: why the NeXT
+ * @brief The Control Board's messages on the emulator's thread: why the NeXT
  *        stopped, and that no drive holds the disk it starts from, in an
  *        attention panel on the desk alone.
  *

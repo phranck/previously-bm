@@ -1,6 +1,6 @@
 /**
  * @file menu_picture.cpp
- * @brief The F12 menu drawn into its picture: see `menu_picture.hpp`.
+ * @brief The Control Board drawn into its picture: see `menu_picture.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

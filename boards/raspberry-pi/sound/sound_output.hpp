@@ -258,7 +258,7 @@ public:
 
   /**
    * @brief Which output plays now, and its name; the admin's status asks
-   *        for it (`PiBoardSource::Sound()`), and the F12 menu's Sound panel
+   *        for it (`PiBoardSource::Sound()`), and the Control Board's Sound panel
    *        between the emulator's frames (`prvsly_sound_playing()`).
    *
    * The admin runs on core 0 and reads the output it owns directly. The F12

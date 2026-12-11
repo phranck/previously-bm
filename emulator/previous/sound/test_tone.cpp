@@ -1,6 +1,6 @@
 /**
  * @file test_tone.cpp
- * @brief The F12 menu's test tone, made a piece at a time: see
+ * @brief The Control Board's test tone, made a piece at a time: see
  *        `test_tone.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.

@@ -4,7 +4,7 @@
  *        extensions, and the kind of disk each holds.
  *
  * One table for every place that tells a disk image from another file: the
- * F12 menu's Insert Disk... lists the images it holds
+ * Control Board's Insert Disk... lists the images it holds
  * (`emulator/previous/machine`), and the desktop simulator's script starts the
  * NeXT from a hard disk's (`run` in `boards/desktop/script/script_line.hpp`). Previous
  * reads every image as a raw copy of a whole disk, whatever its name; the

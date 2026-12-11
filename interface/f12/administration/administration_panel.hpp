@@ -1,6 +1,6 @@
 /**
  * @file administration_panel.hpp
- * @brief The F12 menu's Administration panel beyond its values: its switches
+ * @brief The Control Board's Administration panel beyond its values: its switches
  *        as the menu opened, and the HTTP admin's start counter it resets as
  *        the menu closes.
  *

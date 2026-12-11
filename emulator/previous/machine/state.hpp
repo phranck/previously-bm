@@ -2,7 +2,7 @@
  * @file state.hpp
  * @brief Where the NeXT's run is, the dialog it waits in and which of the
  *        pictures a test waits for NeXTSTEP shows, the settings it starts
- *        with next and its display, whether the F12 menu shows, how many
+ *        with next and its display, whether the Control Board shows, how many
  *        notifications of each kind have been posted, and the counters the NeXT's speed is measured by with its network, readable
  *        without a screenshot.
  *
@@ -265,7 +265,7 @@ void NoteScreen(next::Screen screen);
 [[nodiscard]] NextRun LatestRun();
 
 /**
- * @brief Notes whether the F12 menu shows, on the emulator's thread.
+ * @brief Notes whether the Control Board shows, on the emulator's thread.
  *
  * The menu's turn (`RunMenu()` in `interface/f12/front/menu_run.hpp`) notes it
  * shown once its picture has taken the NeXT's place, and not shown as soon
@@ -277,7 +277,7 @@ void NoteScreen(next::Screen screen);
 void SetMenuShown(bool shown);
 
 /**
- * @brief Whether the F12 menu shows; any thread.
+ * @brief Whether the Control Board shows; any thread.
  * @return `true` while its picture takes the NeXT's place (`SetMenuShown()`);
  *         `false` otherwise, which includes the start and a menu that could
  *         not open for want of the memory for its picture.

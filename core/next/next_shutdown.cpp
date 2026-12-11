@@ -37,7 +37,7 @@ std::optional<PiPower> NextShutdown::LapsedAt(double now) {
   //   2. The server acts on it once the answer is out (`Server::Linger()` and `Server::Abandon()` in
   //      `interface/admin-frame/server.cpp`).
   //   3. The Pi's platform asks the emulator (`PiPlatform::Power()` in `boards/raspberry-pi/admin/pi_platform.cpp`).
-  //      The F12 menu's Restart Previously asks the same way, through `Finish()` in
+  //      The Control Board's Restart Previously asks the same way, through `Finish()` in
   //      `interface/f12/front/menu_front.cpp` and `CloseWithSettings()` with `AfterSettings::RestartPi` in
   //      `emulator/previous/machine/next_settings.cpp`.
   //   4. `prvsly_next_request_power()` in `emulator/previous/machine/requests.cpp` keeps the request.
@@ -47,7 +47,7 @@ std::optional<PiPower> NextShutdown::LapsedAt(double now) {
   //   7. The NeXT switches itself off (`Main_RequestQuit()` in `emulator/previous/machine/previous_run.cpp`).
   //   8. `RunPrevious()` calls `FinishShutdown()`, whose `SwitchedOff()` gives the restart that still waits, and
   //      `Power()` restarts the Pi.
-  // The NeXT's start with the F12 menu's settings keeps waiting the same way: NeXTSTEP can take longer than the wait
+  // The NeXT's start with the Control Board's settings keeps waiting the same way: NeXTSTEP can take longer than the wait
   // to shut down, and once it has, the NeXT starts with the settings the menu said it would restart for, rather than
   // standing switched off. Switching the Pi off is still dropped by the lapse, so a NeXT used on doesn't switch the
   // Pi off much later.

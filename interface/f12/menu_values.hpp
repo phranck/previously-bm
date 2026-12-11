@@ -1,6 +1,6 @@
 /**
  * @file menu_values.hpp
- * @brief What every control of the F12 menu shows now.
+ * @brief What every control of the Control Board shows now.
  *
  * One row a `Setting` (`menu_structure.hpp`): the choice of a radio group, a
  * slider, a shelf, a list or a pop-up list; whether a switch is on; an

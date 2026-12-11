@@ -1,6 +1,6 @@
 /**
  * @file panel_order.cpp
- * @brief Which of the F12 menu's panels are open: see `panel_order.hpp`.
+ * @brief Which of the Control Board's panels are open: see `panel_order.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

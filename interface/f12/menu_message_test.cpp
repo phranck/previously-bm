@@ -34,7 +34,7 @@ namespace f12 = prvsly::f12;
 using f12::Reply;
 using prvsly::test::Check;
 
-constexpr const char *kName = "f12 menu message";
+constexpr const char *kName = "control board message";
 /// A reason Previous stopped for, longer than the mockup's sample.
 constexpr std::string_view kWhy = "The NeXT Computer's ROM /roms/Rev_1.0_v41.BIN is not on the card.";
 /// The mockup's picture, which the messages' layouts are measured in.

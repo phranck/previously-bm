@@ -12,7 +12,13 @@
 
 Previously comes as a card image that [Raspberry Pi Imager](https://www.raspberrypi.com/software/) writes, version 2 or later.
 
-1. Download [previously-bm.rpi-imager-manifest](https://github.com/phranck/previously-bm/releases/latest/download/previously-bm.rpi-imager-manifest) from the newest release and double-click it. The Imager opens with Previously on offer once for each NeXT system: NeXTSTEP 2.2, 3.0, 3.2 and 3.3, and OPENSTEP 4.0 and 4.2. *Previously with NeXTSTEP 3.3* comes first.
+1. On a Mac or on Linux, run this line in a terminal:
+
+   ```bash
+   curl -fsSL https://github.com/phranck/previously-bm/releases/latest/download/install.sh | bash
+   ```
+
+   It installs the Imager where it is missing: on a Mac with [Homebrew](https://brew.sh) where Homebrew is there, and otherwise from raspberrypi.com, and on Linux with apt. It then opens the Imager with Previously on offer once for each NeXT system: NeXTSTEP 2.2, 3.0, 3.2 and 3.3, and OPENSTEP 4.0 and 4.2. *Previously with NeXTSTEP 3.3* comes first. On a Linux system whose apt has no package for the Imager, and on Windows, install the Imager from its page, download [previously-bm.rpi-imager-manifest](https://github.com/phranck/previously-bm/releases/latest/download/previously-bm.rpi-imager-manifest) from the newest release and double-click it.
 2. Choose your Raspberry Pi, then the system you want, then the card. The card names the system you chose, and its first start fetches that one.
 3. To use Wi-Fi, give the Imager the network's name and password when it offers to customize the card. Previously reads the Wi-Fi settings and the keyboard layout, and no hostname or user. Without Wi-Fi settings the first start uses Ethernet. The Cockpit types with the keyboard layout chosen there, where it is U.S., U.K., German, Swiss German, French, Italian, Spanish or Swedish, and with U.S. otherwise (the Keyboard & Mouse panel's *Layout* changes it).
 4. Let the Imager write the card. It downloads the image, writes it and checks what it wrote against the image's SHA-256.

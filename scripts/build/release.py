@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Cuts a release of Previously on GitHub: both kernels, their digests, the digests' signature, a card image per
-known system and the Imager manifest that lists them.
+known system, the Imager manifest that lists them and the script that opens the Imager with it.
 
     python3 scripts/build/release.py --notes-file FILE
     python3 scripts/build/release.py --publish
@@ -12,7 +12,8 @@ With --notes-file it makes the card with "make card", which runs every test and 
 check_card.py --release, and checks the card that way once more itself, so no release carries a test build or
 the NeXT agent of the test Pis (#587). It writes SHA256SUMS over the two kernels, signs it with the release key
 from the Mac's Keychain as SHA256SUMS.sig, makes the card's image for Raspberry Pi Imager once for each known system
-(card_image.py, known_systems.py) and the manifest that lists them (imager_manifest.py), and creates the draft
+(card_image.py, known_systems.py) and the manifest that lists them (imager_manifest.py), copies the one-line
+install (INSTALL_SCRIPT) beside them, and creates the draft
 release v<RELEASE> (version.py) on phranck/previously-bm at the checked-out commit, with those files (ASSET_NAMES)
 and FILE as its body, followed by a table of the release's parts (parts_table()): the product, the Cockpit
 and the Web Admin, each with its number and whether it changed since the release before. It then downloads them
@@ -68,11 +69,16 @@ SUMS_NAME = "SHA256SUMS"
 SIGNATURE_NAME = "SHA256SUMS.sig"
 # The kernels a release carries, by their names on the card (check_card.KERNELS).
 KERNEL_NAMES = sorted(check_card.KERNELS)
+# The script that opens Raspberry Pi Imager with the manifest and installs the Imager where it is missing (#824): its
+# path in the repository and its name in a release, whose latest one is the address the one-line install fetches.
+INSTALL_SCRIPT = os.path.join(check_card.ROOT, "scripts", "install", "install.sh")
+INSTALL_SCRIPT_NAME = "install.sh"
 # Every file a release carries, which nothing else may join: the kernels, SUMS_NAME and SIGNATURE_NAME, which a Pi
-# updates itself from (#648), and a card image per known system with the manifest that lists them, which Raspberry Pi
-# Imager writes a new card from (#558, #778).
+# updates itself from (#648), a card image per known system with the manifest that lists them, which Raspberry Pi
+# Imager writes a new card from (#558, #778), and INSTALL_SCRIPT_NAME, which opens the Imager with that manifest.
 IMAGE_NAMES = [card_image.image_name(system) for system, _ in known_systems.systems()]
-ASSET_NAMES = sorted(KERNEL_NAMES + IMAGE_NAMES + [SUMS_NAME, SIGNATURE_NAME, imager_manifest.MANIFEST_NAME])
+ASSET_NAMES = sorted(KERNEL_NAMES + IMAGE_NAMES + [SUMS_NAME, SIGNATURE_NAME, imager_manifest.MANIFEST_NAME,
+                                                   INSTALL_SCRIPT_NAME])
 # Every file a test prerelease carries: the kernels, SUMS_NAME and SIGNATURE_NAME, which a test Pi updates itself
 # from; no card image and no manifest, since a card never has a test build.
 PRERELEASE_ASSET_NAMES = sorted(KERNEL_NAMES + [SUMS_NAME, SIGNATURE_NAME])
@@ -410,11 +416,12 @@ def make_card():
 
 def stage(folder, private_der):
     """Puts the release's files into FOLDER: the card's kernels, SUMS_NAME over them, its signature SIGNATURE_NAME
-    by PRIVATE_DER, the card's image for each known system and the Imager manifest that lists them."""
-    for name in KERNEL_NAMES:
-        with open(os.path.join(check_card.DEFAULT_FOLDER, name), "rb") as kernel, \
-                open(os.path.join(folder, name), "wb") as copy:
-            copy.write(kernel.read())
+    by PRIVATE_DER, the card's image for each known system, the Imager manifest that lists them and INSTALL_SCRIPT
+    as INSTALL_SCRIPT_NAME."""
+    copies = [(os.path.join(check_card.DEFAULT_FOLDER, name), name) for name in KERNEL_NAMES]
+    for source, name in copies + [(INSTALL_SCRIPT, INSTALL_SCRIPT_NAME)]:
+        with open(source, "rb") as original, open(os.path.join(folder, name), "wb") as copy:
+            copy.write(original.read())
     sums = os.path.join(folder, SUMS_NAME)
     with open(sums, "w", encoding="ascii", newline="") as file:
         file.write(sums_text(folder, KERNEL_NAMES))

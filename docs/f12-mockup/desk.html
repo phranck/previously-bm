@@ -460,7 +460,14 @@
         <div class="stack" style="gap: var(--reading-gap)">
           <label class="two-state"><input type="checkbox" class="switch" checked data-f12="WebUi"><span>Activate Web UI</span></label>
           <label class="two-state"><input type="checkbox" class="switch" checked data-f12="AdminAddress"><span>Show Address at Start</span></label>
-          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="Utcp"><span>UTCP</span></label>
+          <!-- UTCP says under it what it opens, as the Running group's
+               switches do (#818). -->
+          <div>
+            <label class="two-state"><input type="checkbox" class="switch" checked data-f12="Utcp"><span>UTCP</span></label>
+            <p class="note" data-f12="Utcp"
+               data-on="AI agents and scripts can read the NeXT's state and control Previously, with the admin password."
+               data-off="AI agents and scripts cannot read the NeXT's state or control Previously."></p>
+          </div>
         </div>
       </fieldset>
       <fieldset class="group">

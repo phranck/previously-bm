@@ -7634,6 +7634,77 @@
      "text": "Set Password"
     }
    ]
+  },
+  "admin-passwords-differ": {
+   "frame": [
+    185,
+    60,
+    430,
+    214
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      124.094,
+      15.984
+     ],
+     "text": "Passwords Differ"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      113
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "New Password and Repeat Password are not the same."
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      199,
+      400,
+      16
+     ],
+     "text": "Type the new password into both again."
+    },
+    {
+     "kind": "button",
+     "box": [
+      530.656,
+      234,
+      69.344,
+      25
+     ],
+     "key": "",
+     "text": "OK"
+    }
+   ]
   }
  },
  "choosers": {

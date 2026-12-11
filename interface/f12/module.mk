@@ -11,10 +11,10 @@ interface/f12/choose_sources := core/next/next_blanks.cpp core/next/next_browser
 interface/f12/menu_structure_test.sources := interface/f12/menu_structure_test.cpp interface/f12/menu_structure.cpp
 # The admin's password rule, which the two entries are checked against, and the panel's layout, whose note states the rule. Expanded when a rule is made, as interface/admin-access/module.mk may be read after this one.
 interface/f12/admin_password_test.sources = interface/f12/admin_password_test.cpp interface/f12/admin_password.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp $(interface/admin-access/password_sources)
-# What the menu's keys and clicks need, which its input's test and the UTCP switch's build on.
-interface/f12/input_sources := interface/f12/menu_input.cpp interface/f12/panel_order.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp core/text/utf8.cpp $(interface/f12/choose_sources)
-interface/f12/menu_input_test.sources := interface/f12/menu_input_test.cpp $(interface/f12/input_sources)
-interface/f12/utcp_switch_test.sources := interface/f12/utcp_switch_test.cpp $(interface/f12/input_sources)
+# What the menu's keys and clicks need, which its input's test and the UTCP switch's build on: the check of the admin password entries among them, with the admin's rule. Expanded when a rule is made, as interface/admin-access/module.mk may be read after this one.
+interface/f12/input_sources = interface/f12/menu_input.cpp interface/f12/admin_password.cpp interface/f12/panel_order.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp $(interface/f12/choose_sources) $(interface/admin-access/password_sources)
+interface/f12/menu_input_test.sources = interface/f12/menu_input_test.cpp $(interface/f12/input_sources)
+interface/f12/utcp_switch_test.sources = interface/f12/utcp_switch_test.cpp $(interface/f12/input_sources)
 interface/f12/panel_order_test.sources := interface/f12/panel_order_test.cpp interface/f12/panel_order.cpp interface/f12/menu_structure.cpp
 interface/f12/menu_layout_test.sources := interface/f12/menu_layout_test.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp
 interface/f12/panel_place_test.sources := interface/f12/panel_place_test.cpp interface/f12/panel_place.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp core/text/text_line.cpp
@@ -30,7 +30,7 @@ interface/f12/menu_settings_test.sources = interface/f12/menu_settings_test.cpp 
 # What draws the menu, which its picture's test and its clicks' test build
 # on. Expanded when a rule is made, since interface/nextstep/module.mk is
 # read after this one.
-interface/f12/drawing_sources = interface/f12/menu_picture.cpp interface/f12/zone_map.cpp interface/f12/panel_place.cpp interface/f12/menu_input.cpp interface/f12/panel_order.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp $(interface/f12/choose_sources) $(interface/nextstep.sources) core/next/next_choices.cpp core/text/text_line.cpp core/text/utf8.cpp
+interface/f12/drawing_sources = interface/f12/menu_picture.cpp interface/f12/zone_map.cpp interface/f12/panel_place.cpp interface/f12/menu_input.cpp interface/f12/admin_password.cpp interface/f12/panel_order.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp $(interface/f12/choose_sources) $(interface/nextstep.sources) core/next/next_choices.cpp core/text/text_line.cpp $(interface/admin-access/password_sources)
 interface/f12/menu_picture_test.sources = interface/f12/menu_picture_test.cpp $(interface/f12/drawing_sources)
 interface/f12/menu_target_test.sources = interface/f12/menu_target_test.cpp interface/f12/menu_target.cpp $(interface/f12/drawing_sources)
 interface/f12/menu_message_test.sources = interface/f12/menu_message_test.cpp interface/f12/menu_message.cpp $(interface/f12/drawing_sources)

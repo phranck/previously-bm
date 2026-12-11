@@ -698,6 +698,16 @@ void TestCoolingColumns() {
   Check(Inside(cooling.frame) && GroupsEndTogether(cooling), kName, "the Cooling panel stands inside the picture");
 }
 
+/**
+ * @brief How many parts of a kind a layout has.
+ * @param layout The layout.
+ * @param kind The kind.
+ * @return The count.
+ */
+std::ptrdiff_t CountOf(const f12::PanelLayout &layout, f12::PartKind kind) {
+  return std::ranges::count_if(layout.parts, [&](const f12::Part &part) { return part.kind == kind; });
+}
+
 /// The height of a paragraph on one line, as the mockup measures it: `16`
 /// rows, the kit's line height.
 constexpr float kOneLine = 16.0F;
@@ -755,19 +765,19 @@ void TestQuestions() {
             password->warning == "Every browser has to sign in again." && password->safe == f12::kCancel &&
             password->confirm == "Set Password" && !password->returns,
         kName, "Set Password... asks first, in the approved words, Return pressing nothing");
+  const f12::PanelLayout &differ = f12::QuestionLayout(f12::Action::AdminPasswordsDiffer);
+  Check(Inside(differ.frame) && CountOf(differ, f12::PartKind::Icon) == 1 && CountOf(differ, f12::PartKind::Name) == 1 &&
+            CountOf(differ, f12::PartKind::Pane) == 1 && CountOf(differ, f12::PartKind::Line) == 2 &&
+            CountOf(differ, f12::PartKind::Button) == 1,
+        kName, "Passwords Differ: icon, name, pane, two paragraphs and one button");
+  const std::optional<f12::Question> alert = f12::QuestionFor(f12::Action::AdminPasswordsDiffer);
+  Check(alert && alert->name == "Passwords Differ" && alert->text == "New Password and Repeat Password are not the same." &&
+            alert->warning == "Type the new password into both again." && alert->safe.empty() && alert->confirm == "OK" &&
+            alert->returns,
+        kName, "Passwords Differ is an alert in the approved words, OK its only button, Return pressing it");
   Check(!f12::QuestionFor(f12::Action::Hide) && !f12::QuestionFor(f12::Action::InsertDisk) &&
             f12::QuestionLayout(f12::Action::Hide).parts.empty(),
         kName, "nothing else asks");
-}
-
-/**
- * @brief How many parts of a kind a layout has.
- * @param layout The layout.
- * @param kind The kind.
- * @return The count.
- */
-std::ptrdiff_t CountOf(const f12::PanelLayout &layout, f12::PartKind kind) {
-  return std::ranges::count_if(layout.parts, [&](const f12::Part &part) { return part.kind == kind; });
 }
 
 void TestChooser() {

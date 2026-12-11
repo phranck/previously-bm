@@ -5,8 +5,9 @@
 // password entries (interface/f12/admin_password.hpp): two equal entries of an
 // acceptable password pass, two that differ are a mismatch before any rule is
 // asked, and the rule is the admin's own, 8 to 128 code points of valid UTF-8,
-// counted in code points rather than bytes. The panel's words for that rule
-// name the admin's own numbers.
+// counted in code points rather than bytes. Set Password... can be pressed
+// once both entries hold the shortest password. The panel's words for that
+// rule name the admin's own numbers.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -32,6 +33,7 @@
 namespace {
 
 using prvsly::f12::AdminPasswordProblem;
+using prvsly::f12::AdminPasswordsLongEnough;
 using prvsly::f12::ValidateAdminPassword;
 using prvsly::test::Check;
 
@@ -89,6 +91,19 @@ void TestBounds() {
         kName, "the rule counts code points, 128 of four bytes each passing and one more not");
 }
 
+/** @brief Set Password... can be pressed once both entries hold the shortest
+ *         password, counted in code points, equal or not (#819). */
+void TestLongEnough() {
+  const std::string too_short(prvsly::admin::kPasswordShortest - 1, kLetter);
+  const std::string shortest(prvsly::admin::kPasswordShortest, kLetter);
+  Check(!AdminPasswordsLongEnough(too_short, too_short), kName, "seven code points in both leave Set Password... disabled");
+  Check(!AdminPasswordsLongEnough(shortest, too_short) && !AdminPasswordsLongEnough(too_short, shortest), kName,
+        "either entry too short leaves it disabled");
+  Check(AdminPasswordsLongEnough(shortest, kOther), kName, "two long enough entries enable it even where they differ");
+  const std::string wide = Repeated(kWide, prvsly::admin::kPasswordShortest);
+  Check(AdminPasswordsLongEnough(wide, wide), kName, "eight code points of four bytes each are long enough");
+}
+
 /** @brief Text that is not UTF-8 is never a password. */
 void TestMalformed() {
   std::string broken(prvsly::admin::kPasswordShortest, kLetter);
@@ -120,8 +135,6 @@ std::vector<std::size_t> NumbersIn(std::string_view text) {
 /** @brief The words that state the password's rule give the admin's own numbers. */
 void TestRuleWords() {
   const std::vector<std::size_t> rule{prvsly::admin::kPasswordShortest, prvsly::admin::kPasswordLongest};
-  Check(NumbersIn(prvsly::f12::kAdminPasswordUnacceptable) == rule, kName,
-        "the note for a refused password names kPasswordShortest and kPasswordLongest");
   const std::span<const prvsly::f12::Part> parts = prvsly::f12::LayoutOf(prvsly::f12::PanelId::Administration).parts;
   const auto note = std::ranges::find_if(parts, [](const prvsly::f12::Part &part) {
     return part.kind == prvsly::f12::PartKind::Note && part.setting == prvsly::f12::Setting::AdminPassword;
@@ -135,6 +148,7 @@ void TestRuleWords() {
 int main() {
   TestMatching();
   TestBounds();
+  TestLongEnough();
   TestMalformed();
   TestRuleWords();
   return prvsly::test::Finish();

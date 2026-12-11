@@ -506,7 +506,8 @@ constexpr std::array kAdminPassword{
             .setting = Setting::AdminPasswordAgain,
             .length_max = admin::kPasswordBytesMax,
             .code_points_max = admin::kPasswordLongest},
-    Control{.kind = Kind::Button, .label = "Set Password...", .effect = Effect::Action, .action = Action::SetAdminPassword},
+    Control{.kind = Kind::Button, .label = "Set Password...", .effect = Effect::Action, .action = Action::SetAdminPassword,
+            .enabled = Enabled::AdminPasswordLength},
 };
 /// The Administration panel's groups, side by side as the mockup has them:
 /// the remote control and the admin password.

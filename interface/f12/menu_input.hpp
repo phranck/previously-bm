@@ -22,7 +22,10 @@
  * into an entry up to its length (`Control::length_max`); a disabled control
  * (`Enabled`) takes neither the focus nor a click;
  * in a question Escape is the safe answer and Space presses the button with
- * the focus. A press on a slider starts a drag of it, which the pointer moving
+ * the focus, and an alert, whose OK alone has the focus, closes for Return,
+ * Space or Escape and gives the keyboard back to the entry it is about. Set
+ * Password... shows its alert in place of its question where the two admin
+ * password entries differ. A press on a slider starts a drag of it, which the pointer moving
  * with the button held carries on and the button letting go ends. A pop-up
  * list comes up over its button: a press holds it up, the pointer lights the
  * row under it, and the button letting go over a row chooses it; Return,
@@ -721,11 +724,22 @@ private:
   void OpenRoms();
 
   /**
-   * @brief Answers the question asked, the focus back where it was.
-   * @param acting `true` for the acting button, `false` for Cancel.
-   * @return `Act` with the question's action, or `Moved` for Cancel.
+   * @brief Answers the question asked, the focus back where it was, or on the
+   *        entry an alert gives it back to.
+   * @param acting `true` for the acting button, `false` for Cancel or Escape.
+   * @return `Act` with the question's action, or `Moved` for Cancel and for
+   *         an alert, which acts on nothing.
    */
   Outcome Answer(bool acting);
+
+  /**
+   * @brief Gives the focus in the key window to the control that changes a
+   *        value.
+   * @param setting The value; `Setting::None` leaves the focus where it is,
+   *        as does a value no control of the key window that takes the focus
+   *        changes.
+   */
+  void FocusOn(Setting setting);
 
   /**
    * @brief Opens the lit entry: its panel in front as the key window, its

@@ -226,7 +226,8 @@ const PanelLayout &LayoutOf(PanelId id, LayoutVariant variant = {});
  * @param action The entry's or the button's action, any.
  * @return Its layout, icon, name, one or two paragraphs and two buttons, for
  *         `RestartNext`, `RestartPreviously`, `PowerOff`, `Eject` and
- *         `SetAdminPassword`; for any other action, which acts without
+ *         `SetAdminPassword`; the alert's, with OK alone, for
+ *         `AdminPasswordsDiffer`; for any other action, which acts without
  *         asking, a layout of no parts, which draws nothing and has no
  *         buttons.
  */
@@ -275,8 +276,9 @@ Question ChooserFor(Action action);
  * @brief An attention panel's words as its layout has them.
  * @param layout The layout.
  * @return Its name, its two paragraphs, and its buttons' words, the safe
- *         one first and the acting one last; for no action, Return pressing
- *         nothing (`Question`'s defaults).
+ *         one first and the acting one last, or the acting one alone and no
+ *         safe one for an alert; for no action, Return pressing nothing
+ *         (`Question`'s defaults).
  */
 Question WordsOf(const PanelLayout &layout);
 
@@ -284,7 +286,8 @@ Question WordsOf(const PanelLayout &layout);
  * @brief The question an entry or a button asks before it acts.
  * @param action The entry's or the button's action, any.
  * @return Its words as its layout has them (`QuestionLayout()`), Return
- *         pressing nothing; none for an action that asks none.
+ *         pressing nothing in a question and OK in an alert; none for an
+ *         action that asks none.
  */
 std::optional<Question> QuestionFor(Action action);
 

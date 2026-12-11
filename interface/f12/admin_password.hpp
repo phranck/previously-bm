@@ -21,19 +21,14 @@
 namespace prvsly::f12 {
 
 /// What the note under New Password says while the admin changes the
-/// password: `"Setting password..."`. The six notes are the approved words of
+/// password: `"Setting password..."`. The four notes are the approved words of
 /// #174, which the menu's turn shows (`interface/f12/front/menu_front.cpp`).
+/// Entries that differ get an alert of their own instead
+/// (`Action::AdminPasswordsDiffer`), and entries too short never reach the
+/// admin, as Set Password... stays disabled for them (#819).
 inline constexpr std::string_view kAdminPasswordWorking = "Setting password...";
 /// What it says once the admin has changed it: `"Password changed."`.
 inline constexpr std::string_view kAdminPasswordChanged = "Password changed.";
-/// What it says where the two entries differ (`AdminPasswordProblem::kMismatch`):
-/// `"Passwords do not match."`.
-inline constexpr std::string_view kAdminPasswordMismatch = "Passwords do not match.";
-/// What it says where the admin would refuse the password
-/// (`AdminPasswordProblem::kUnacceptable`): `"Use 8 to 128 characters."`, its
-/// numbers `admin::kPasswordShortest` and `admin::kPasswordLongest` code points
-/// of valid UTF-8, which `admin_password_test.cpp` holds them to.
-inline constexpr std::string_view kAdminPasswordUnacceptable = "Use 8 to 128 characters.";
 /// What it says where no admin runs that takes the request, and the old
 /// password stays: `"Admin is not available."`.
 inline constexpr std::string_view kAdminPasswordUnavailable = "Admin is not available.";
@@ -58,6 +53,16 @@ enum class AdminPasswordProblem : std::uint8_t {
  *         `kNone` where they are equal and it accepts them.
  */
 [[nodiscard]] AdminPasswordProblem ValidateAdminPassword(std::string_view typed, std::string_view repeated);
+
+/**
+ * @brief Whether both entries are long enough for Set Password... to be
+ *        pressed (`Enabled::AdminPasswordLength`).
+ * @param typed What New Password holds.
+ * @param repeated What Repeat Password holds.
+ * @return `true` where each holds at least `admin::kPasswordShortest` code
+ *         points, whether or not they are equal; `false` otherwise.
+ */
+[[nodiscard]] bool AdminPasswordsLongEnough(std::string_view typed, std::string_view repeated);
 
 }  // namespace prvsly::f12
 

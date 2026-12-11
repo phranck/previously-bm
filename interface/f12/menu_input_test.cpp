@@ -10,7 +10,8 @@
 // panel only on a board with a fan connector, an entry cleared, a
 // list's chosen row taken again, the questions, Restart NeXT's, Eject's and
 // Set Password...'s, whose Return presses nothing and whose Escape is the
-// safe answer, the time zone's pop-up list by keys and by the pointer and its
+// safe answer, Set Password... disabled while an entry is too short and its
+// alert where the two differ, the time zone's pop-up list by keys and by the pointer and its
 // map, a click on an entry, a control
 // or a question's button, several panels open at once with the front one the
 // key window whose entry the menu selects, closed by Escape or their close
@@ -78,6 +79,16 @@ constexpr auto kCdRomKind = static_cast<int>(prvsly::next::ScsiKindOf(prvsly::ne
 /// The keys 1 and 2 above the letters, by USB HID usage: `0x1E` and `0x1F`.
 constexpr unsigned kKeyOne = 0x1E;
 constexpr unsigned kKeyTwo = 0x1F;  ///< As `kKeyOne`.
+/// An admin password just long enough, `admin::kPasswordShortest` code
+/// points, which enables Set Password... in both entries.
+constexpr std::string_view kLongEnough = "12345678";
+/// Another one as long, which differs from it in its last character.
+constexpr std::string_view kOtherLongEnough = "12345679";
+/// One code point too short in both entries, which leaves Set Password... disabled.
+constexpr std::string_view kTooShort = "1234567";
+/// The Tabs from Activate Web UI to Set Password..., past Show Address at
+/// Start, UTCP and the two entries: `5`.
+constexpr std::size_t kTabsToSetPassword = 5;
 
 /**
  * @brief Presses a key with no modifier and nothing typed.
@@ -382,8 +393,15 @@ void TestAdministrationPanel() {
   Press(input, PRVSLY_USAGE_RETURN);
   Check(input.Focused()->setting == f12::Setting::AdminPasswordAgain, kName, "Return goes on to Repeat Password");
   Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::WebUi, kName,
+        "and Tab passes Set Password..., disabled while the entries are too short, back to the first");
+  values.SetText(f12::Setting::AdminPassword, kLongEnough);
+  values.SetText(f12::Setting::AdminPasswordAgain, kLongEnough);
+  for (std::size_t step = 0; step < kTabsToSetPassword; ++step) {
+    Press(input, PRVSLY_USAGE_TAB);
+  }
   Check(input.Focused()->kind == f12::Kind::Button && input.Focused()->action == f12::Action::SetAdminPassword, kName,
-        "and Tab to Set Password..., the last");
+        "both entries long enough, Tab reaches Set Password..., the last");
   Press(input, PRVSLY_USAGE_TAB);
   Check(input.Focused()->setting == f12::Setting::WebUi, kName, "from where Tab wraps to the first");
 }
@@ -501,6 +519,8 @@ void TestQuestions() {
         "Power Off asks first, Cancel focused, as Restart NeXT does");
   Press(input, PRVSLY_USAGE_ESCAPE);
   OpenEntry(input, kAdministration);
+  values.SetText(f12::Setting::AdminPassword, kLongEnough);
+  values.SetText(f12::Setting::AdminPasswordAgain, kLongEnough);
   const f12::Control *set_password = f12::ButtonOf(f12::PanelId::Administration, f12::Action::SetAdminPassword);
   Check(input.Click({.kind = f12::Target::Kind::Control, .control = set_password}).kind == f12::Outcome::Kind::Moved &&
             input.Asking() == f12::Action::SetAdminPassword && !input.ActingFocused() &&
@@ -578,6 +598,50 @@ void TestDisabledButtons() {
             input.Where() == f12::Place::Panel && !input.Choosing(),
         kName, "and a click on it opens nothing");
   Check(f12::IsEnabled(*f12::ControlOf(f12::PanelId::Disks, f12::Setting::Drive), values), kName, "a control that names no condition is always enabled");
+}
+
+/** @brief Set Password... stays disabled while either entry is too short, and
+ *         shows an alert with OK alone in place of its question where the two
+ *         differ, which any answer closes, back on New Password (#819). */
+void TestAdminPasswordRefusals() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kAdministration);
+  const f12::Control *set_password = f12::ButtonOf(f12::PanelId::Administration, f12::Action::SetAdminPassword);
+  const f12::Target click{.kind = f12::Target::Kind::Control, .control = set_password};
+  values.SetText(f12::Setting::AdminPassword, kTooShort);
+  values.SetText(f12::Setting::AdminPasswordAgain, kTooShort);
+  Check(!f12::IsEnabled(*set_password, values) && !TabReaches(input, set_password), kName,
+        "seven characters in both entries leave Set Password... disabled, which Tab passes");
+  Check(input.Click(click).kind == f12::Outcome::Kind::None && !input.Asking(), kName, "and a click on it asks nothing");
+  values.SetText(f12::Setting::AdminPasswordAgain, kLongEnough);
+  Check(!f12::IsEnabled(*set_password, values), kName, "one entry too short still leaves it disabled");
+  values.SetText(f12::Setting::AdminPassword, kLongEnough);
+  values.SetText(f12::Setting::AdminPasswordAgain, kOtherLongEnough);
+  Check(f12::IsEnabled(*set_password, values) && input.Click(click).kind == f12::Outcome::Kind::Moved &&
+            input.Where() == f12::Place::Question && input.Asking() == f12::Action::AdminPasswordsDiffer && input.ActingFocused(),
+        kName, "two long enough entries that differ show the alert in place of the question, its OK focused");
+  Check(Press(input, PRVSLY_USAGE_TAB).kind == f12::Outcome::Kind::None && input.ActingFocused(), kName,
+        "Tab has no other button to go to");
+  Check(Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::Moved && !input.Asking() && input.Where() == f12::Place::Panel &&
+            input.Focused()->setting == f12::Setting::AdminPassword && values.Text(f12::Setting::AdminPassword) == kLongEnough,
+        kName, "Return closes it, back on New Password, both entries as they were");
+  input.Click(click);
+  Check(Press(input, PRVSLY_USAGE_SPACE).kind == f12::Outcome::Kind::Moved && !input.Asking() &&
+            input.Focused()->setting == f12::Setting::AdminPassword,
+        kName, "Space closes it the same way");
+  input.Click(click);
+  Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Moved && !input.Asking() &&
+            input.Focused()->setting == f12::Setting::AdminPassword,
+        kName, "and so does Escape");
+  input.Click(click);
+  Check(input.Click({.kind = f12::Target::Kind::Acting}).kind == f12::Outcome::Kind::Moved && !input.Asking() &&
+            input.Focused()->setting == f12::Setting::AdminPassword,
+        kName, "a click on OK closes it and sets nothing");
+  values.SetText(f12::Setting::AdminPasswordAgain, kLongEnough);
+  Check(input.Click(click).kind == f12::Outcome::Kind::Moved && input.Asking() == f12::Action::SetAdminPassword && !input.ActingFocused(),
+        kName, "two equal entries ask the question, Cancel focused");
 }
 
 /**
@@ -1203,6 +1267,7 @@ int main() {
   TestQuestions();
   TestEject();
   TestDisabledButtons();
+  TestAdminPasswordRefusals();
   TestClicks();
   TestKeyWindow();
   TestMenuFocusKey();

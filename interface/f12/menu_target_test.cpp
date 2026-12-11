@@ -38,6 +38,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
+#include <string_view>
 
 namespace {
 
@@ -63,6 +64,8 @@ constexpr int kLastMemory = 4;
 constexpr int kOpticalDrive = 7;
 /// Berlin's place in `prvsly::kNamedZones` and on the map.
 constexpr std::size_t kBerlin = 13;
+/// A password of the shortest length an admin takes, `8` characters.
+constexpr std::string_view kLongEnoughPassword = "12345678";
 /// The mockup's picture, which every part's layout is measured in.
 constexpr f12::MenuSize kMockup{.width = f12::kPictureWidth, .height = f12::kPictureHeight};
 /// The largest picture, on a display of `1920` by `1080`.
@@ -221,9 +224,12 @@ void TestMoreControls() {
                 f12::Target::Kind::None,
         kName, "one on Repeat Password lands on it, one on the note under New Password on nothing");
   const auto set = std::ranges::find_if(administration.parts, [](const f12::Part &part) { return part.action == f12::Action::SetAdminPassword; });
-  Check(set != administration.parts.end() &&
-            f12::TargetAt(input, values, kMockup, Middle(set->box)).control == f12::ButtonOf(f12::PanelId::Administration, f12::Action::SetAdminPassword),
-        kName, "and one on Set Password... on the button");
+  Check(set != administration.parts.end() && f12::TargetAt(input, values, kMockup, Middle(set->box)).kind == f12::Target::Kind::None, kName,
+        "one on Set Password... lands on nothing while the entries are empty");
+  values.SetText(f12::Setting::AdminPassword, kLongEnoughPassword);
+  values.SetText(f12::Setting::AdminPasswordAgain, kLongEnoughPassword);
+  Check(f12::TargetAt(input, values, kMockup, Middle(set->box)).control == f12::ButtonOf(f12::PanelId::Administration, f12::Action::SetAdminPassword),
+        kName, "and on the button once both hold the shortest password");
 }
 
 void TestShown() {

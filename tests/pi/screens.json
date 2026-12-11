@@ -30,19 +30,9 @@
     "menu_title": true,
     "sha1": "d36698e51168c640f341ec9521cafafba45ffbe6"
   },
-  "admin_password_mismatch": {
-    "about": "The note under New Password in the Cockpit's Administration panel once Set Password... was answered yes with two entries that differ: Passwords do not match. Its box in docs/f12-mockup/layout.json, which stands at the same place in every size of the menu's picture. Measured on November 20, 2026 on a Raspberry Pi 4 (next4).",
-    "region": [502, 82, 771, 98],
-    "sha1": "40ce8e5892807ec2e29133a133f6965a075fa930"
-  },
   "welcome_panel": {
     "about": "The line Welcome Bienvenue Willkommen Bienvenido Benvenuto Välkommen at the top of the panel in which NeXTSTEP 3.3 and OPENSTEP 4.2 ask for a language and a keyboard, which they show in place of the Workspace when the disk a card's first start fetched starts (the first-start check in checks.py). Measured on December 8, 2026 on a Raspberry Pi 500 (next500), on a monochrome NeXTstation, as the first start sets one up.",
     "region": [292, 226, 825, 247],
     "sha1": "4c7868ff84be9484a98dac641324a4e03177df75"
-  },
-  "admin_password_changed": {
-    "about": "The same note once the admin has set the new password: Password changed. Measured on November 20, 2026 on a Raspberry Pi 4 (next4).",
-    "region": [502, 82, 771, 98],
-    "sha1": "321431d716fcba618d22bb3546c3a58b605259cc"
   }
 }

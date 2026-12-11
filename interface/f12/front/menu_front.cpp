@@ -382,8 +382,8 @@ void ShowAdminPasswordRule() {
  *        (`ValidateAdminPassword()`). Neither entry reaches the settings or
  *        the log.
  *
- * The note under New Password then says why it was not handed over, or that
- * it is being set; both entries are cleared once the admin has the request.
+ * The note under New Password then says that it is being set, or that no
+ * admin takes it; both entries are cleared once the admin has the request.
  * While an earlier request waits or runs, nothing more is handed over.
  */
 void QueueAdminPassword() {
@@ -391,15 +391,12 @@ void QueueAdminPassword() {
     return;
   }
   const std::string_view typed = s_Menu.values.Text(Setting::AdminPassword);
-  switch (ValidateAdminPassword(typed, s_Menu.values.Text(Setting::AdminPasswordAgain))) {
-    case AdminPasswordProblem::kMismatch:
-      s_Menu.admin_password_note = kAdminPasswordMismatch;
-      return;
-    case AdminPasswordProblem::kUnacceptable:
-      s_Menu.admin_password_note = kAdminPasswordUnacceptable;
-      return;
-    case AdminPasswordProblem::kNone:
-      break;
+  // Entries that differ never get this far (`Action::AdminPasswordsDiffer`),
+  // nor entries too short (`Enabled::AdminPasswordLength`), and an entry types
+  // UTF-8 of at most `admin::kPasswordLongest` code points; the admin's rule
+  // still decides what it is handed.
+  if (ValidateAdminPassword(typed, s_Menu.values.Text(Setting::AdminPasswordAgain)) != AdminPasswordProblem::kNone) {
+    return;
   }
   if (prvsly_admin_password_set(typed.data(), static_cast<unsigned>(typed.size())) == 0) {
     s_Menu.admin_password_note = kAdminPasswordUnavailable;

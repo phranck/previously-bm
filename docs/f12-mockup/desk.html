@@ -445,7 +445,9 @@
 <!-- Administration: how the Pi is reached from elsewhere, the web UI, its
      address at start and UTCP, and the admin's password (approved on
      November 20, 2026). The note under New Password gives the password's
-     rule, and the kernel says there how a new password's request stands. -->
+     rule, and the kernel says there how a new password's request stands.
+     Set Password... stays disabled while either entry holds fewer than 8
+     characters (#819). -->
 <nx-window data-f12="Administration" name="f12-administration" title="Administration" fixed y="8" w="628" closed>
   <div class="stack">
     <div class="columns" style="grid-template-columns: 200px 1fr">
@@ -925,11 +927,31 @@ for (const [name, question] of Object.entries(ACTIONS)) {
 byId("eject").addEventListener("click", () => ask.ask({
   name: "Eject", text: ["The disk is taken out of the drive.", "Whatever NeXTSTEP has not written to it is lost."],
   confirm: "Eject", cancel: "Cancel", dangerous: true, icon: "Workspace" }));
-/* The Administration panel's Set Password... asks first too, as the new
-   password signs every browser out of the admin. */
-byId("set-admin-password").addEventListener("click", () => ask.ask({
-  name: "Set Admin Password", text: ["The new password replaces the current admin password.", "Every browser has to sign in again."],
-  confirm: "Set Password", cancel: "Cancel", dangerous: true, icon: "Workspace" }));
+/* The Administration panel's Set Password... can be pressed once both entries
+   hold the admin's shortest password, 8 characters (kPasswordShortest in
+   interface/admin-access/password.hpp), counted as code points as the kernel
+   counts them (#819). */
+const ADMIN_PASSWORD_SHORTEST = 8;
+const newPassword = document.querySelector('[data-f12="AdminPassword"].entry');
+const repeatPassword = document.querySelector('[data-f12="AdminPasswordAgain"]');
+const setAdminPassword = byId("set-admin-password");
+function followAdminPassword() {
+  setAdminPassword.disabled = [newPassword, repeatPassword].some((entry) => [...entry.value].length < ADMIN_PASSWORD_SHORTEST);
+}
+for (const entry of [newPassword, repeatPassword]) entry.addEventListener("input", followAdminPassword);
+followAdminPassword();
+/* Where the two entries differ it says so in an alert whose OK alone closes
+   it, and the keyboard goes back to New Password (#819). Otherwise it asks
+   first, as the new password signs every browser out of the admin. */
+setAdminPassword.addEventListener("click", () => {
+  if (newPassword.value !== repeatPassword.value) {
+    ask.ask({ name: "Passwords Differ", text: ["New Password and Repeat Password are not the same.", "Type the new password into both again."],
+      confirm: "OK", icon: "Workspace" }).then(() => newPassword.focus());
+    return;
+  }
+  ask.ask({ name: "Set Admin Password", text: ["The new password replaces the current admin password.", "Every browser has to sign in again."],
+    confirm: "Set Password", cancel: "Cancel", dangerous: true, icon: "Workspace" });
+});
 
 /* A progress bar in the look of NeXTSTEP's: a sunken well, white, filled
    dark gray from the left for the share done (#778). */

@@ -37,6 +37,12 @@ public:
   [[nodiscard]] std::string_view Hostname() const override { return m_Hostname; }
 
   /**
+   * @brief The name of the product.
+   * @return `Test Product`.
+   */
+  [[nodiscard]] std::string_view Product() const override { return kProduct; }
+
+  /**
    * @brief The version of the build.
    * @return `1.2.3-test`.
    */
@@ -139,6 +145,7 @@ public:
   void SetRandom(RandomMode mode) { m_Mode = mode; }
 
 private:
+  static constexpr std::string_view kProduct = "Test Product";     ///< What `Product()` answers.
   static constexpr std::string_view kVersion = "1.2.3-test";       ///< What `Version()` answers.
   static constexpr std::string_view kConfigPath = "/previously.cfg";  ///< What `ConfigPath()` answers.
   static constexpr std::string_view kModel = "Test Machine";            ///< What `Facts()` gives as the model.

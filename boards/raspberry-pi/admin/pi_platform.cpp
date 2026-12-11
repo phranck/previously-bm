@@ -65,6 +65,8 @@ std::string_view PiPlatform::Hostname() const {
   return QualifiedName(NetworkName(), domain, m_Hostname);
 }
 
+std::string_view PiPlatform::Product() const { return PRVSLY_PRODUCT; }
+
 std::string_view PiPlatform::Version() const { return PRVSLY_VERSION; }
 
 bool PiPlatform::ConfigReadable() const {

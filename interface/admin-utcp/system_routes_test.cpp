@@ -146,6 +146,12 @@ public:
   [[nodiscard]] std::string_view Hostname() const override { return m_Base.Hostname(); }
 
   /**
+   * @brief Delegates the product.
+   * @return The fixed product.
+   */
+  [[nodiscard]] std::string_view Product() const override { return m_Base.Product(); }
+
+  /**
    * @brief Delegates the version.
    * @return The fixed version.
    */

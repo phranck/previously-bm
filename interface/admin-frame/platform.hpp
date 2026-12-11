@@ -70,6 +70,12 @@ public:
   [[nodiscard]] virtual std::string_view Hostname() const = 0;
 
   /**
+   * @brief The name of the product the build is, which the admin's About panel shows as its title.
+   * @return The name, such as `Previously bm`; it stays valid as long as the platform.
+   */
+  [[nodiscard]] virtual std::string_view Product() const = 0;
+
+  /**
    * @brief The version of the build.
    * @return The version text, such as `1.4.0`; it stays valid as long as the platform.
    */

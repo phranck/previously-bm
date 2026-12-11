@@ -40,6 +40,8 @@ std::string_view HostPlatform::Hostname() const {
   return {m_Hostname.data()};
 }
 
+std::string_view HostPlatform::Product() const { return PRVSLY_PRODUCT; }
+
 std::string_view HostPlatform::Version() const { return PRVSLY_VERSION; }
 
 admin::MachineFacts HostPlatform::Facts() const {

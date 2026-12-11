@@ -4628,6 +4628,18 @@
      "text": "UTCP"
     },
     {
+     "kind": "note",
+     "box": [
+      161,
+      123,
+      176,
+      48
+     ],
+     "key": "Utcp",
+     "text": "AI agents and scripts can read the NeXT's state and control Previously, with the admin password.",
+     "off": "AI agents and scripts cannot read the NeXT's state or control Previously."
+    },
+    {
      "kind": "group",
      "box": [
       359,

@@ -656,6 +656,12 @@ void TestAdministrationColumns() {
   Check(Holds(remote, web_ui) && Holds(remote, address) && Holds(remote, utcp) && Under(web_ui, address) && Under(address, utcp) &&
             Same(web_ui.left, address.left) && Same(address.left, utcp.left),
         kName, "Activate Web UI, Show Address at Start and UTCP stand one under the other in Remote Control");
+  const auto utcp_note = std::ranges::find_if(administration.parts, [](const f12::Part &part) {
+    return part.kind == f12::PartKind::Note && part.setting == f12::Setting::Utcp;
+  });
+  Check(utcp_note != administration.parts.end() && Holds(remote, utcp_note->box) && Under(utcp, utcp_note->box) &&
+            Same(utcp_note->box.left, utcp.left) && !utcp_note->text.empty() && !utcp_note->off_text.empty(),
+        kName, "a note under UTCP, inside Remote Control, says what the switch opens, on and off (#818)");
 
   const f12::Box first = BoxOf(administration, f12::PartKind::Entry, f12::Setting::AdminPassword, -1);
   const f12::Box again = BoxOf(administration, f12::PartKind::Entry, f12::Setting::AdminPasswordAgain, -1);

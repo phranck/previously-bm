@@ -31,7 +31,7 @@ namespace {
 
 constexpr std::string_view kPathSettled = "/api/machine/settled";  ///< `GET`: what a draft settles into.
 constexpr std::string_view kPathFiles = "/api/files";              ///< `GET`: the File Viewer's tree.
-constexpr std::string_view kPathMachine = "/api/machine";          ///< `POST`: writes a machine into `previous.cfg`.
+constexpr std::string_view kPathMachine = "/api/machine";          ///< `POST`: writes a machine into `previous.cfg` and starts the NeXT with it.
 constexpr std::string_view kPathSave = "/api/machine/save";        ///< `POST`: keeps a configuration under a name.
 constexpr std::string_view kPathRename = "/api/machine/rename";    ///< `POST`: gives a saved configuration another name.
 constexpr std::string_view kPathRemove = "/api/machine/remove";    ///< `POST`: takes a saved configuration away.
@@ -575,7 +575,11 @@ void ConfigurationRoutes::AnswerMachine(const json::Value &body, Answer &answer)
     return;
   }
   const MachineWrite write = WriteMachine(*m_pStore, *chosen);
-  json::Writer &out = OpenOutcome(answer, write.written, !write.written ? kReasonFileNotReadable : write.changed == 0 ? kReasonMachineWasAlreadySet : kReasonMachineSetForNextStart);
+  const bool starts = write.written && write.changed != 0;
+  if (starts && m_pEmulator != nullptr) {
+    static_cast<void>(m_pEmulator->StartWithFileSettings());  // the Pi's emulator always takes it; the file holds the machine either way
+  }
+  json::Writer &out = OpenOutcome(answer, write.written, !write.written ? kReasonFileNotReadable : starts ? kReasonMachineRunning : kReasonMachineWasAlreadySet);
   if (!write.written) {
     out.Key(kKeyDetail);
     out.String(write.readable ? kDetailCannotWrite : kDetailCannotRead);

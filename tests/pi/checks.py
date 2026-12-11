@@ -16,7 +16,7 @@ Boink for BOINK_SECONDS, card-hold has the
 emulator's core hold the card for seconds at a time, log-hold has the core that
 writes the log file wait for seconds at a time while the profiler records, listed-files rewrites the
 files the admin uploads and puts them back, machine-roms changes the machine in
-previous.cfg and puts the file back, restart takes several
+previous.cfg, which starts the NeXT again, puts the file back and starts the Pi once, restart takes several
 minutes, restart-sign-in starts the Pi three times, address changes the settings file and starts the Pi three times,
 panel-place moves the F12 menu's Startup panel and starts the Pi twice, utcp
 turns the admin's UTCP routes off for a while and puts the settings file back,
@@ -134,8 +134,10 @@ the Pi up to four times and leaves its admin off for five minutes.
     machine-roms
                a machine change through the admin: previous.cfg holds ROM keys
                before it and none after it, as the Python admin leaves it, and
-               the Pi's own previous.cfg is then put back byte for byte, also
-               where a step failed; the NeXT runs on meanwhile
+               NeXTSTEP shut down and the NeXT back at its Workspace as the
+               new machine; the Pi's own previous.cfg is then put back byte
+               for byte, also where a step failed, and the Pi started again
+               with it
     restart    NeXTSTEP shut down from its Power panel and the NeXT switched
                on again, with the seconds each step took
     restart-sign-in
@@ -417,7 +419,8 @@ ALL_CHECKS = ("network", "usb", "cores", "menu", "info-lamps", "tone", "admin-pa
 # card-hold has the emulator's core hold
 # the card for seconds while it pings the Pi, log-hold has the core that writes the log file wait for seconds while the
 # profiler records, listed-files rewrites the files the admin uploads and puts them back,
-# machine-roms changes the machine in previous.cfg and puts the file back, restart-sign-in starts the Pi three times,
+# machine-roms changes the machine in previous.cfg, which starts the NeXT again, puts the file back and starts the Pi
+# once, restart-sign-in starts the Pi three times,
 # address changes the settings file and starts
 # the Pi three times, panel-place moves the F12 menu's Startup panel and starts the Pi twice, utcp turns the UTCP routes off for a while, wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice, arm-boost changes config.txt and starts the Pi twice,
 # cpu-clock starts the NeXT two or three times at other clocks, terminal turns the NeXT's Ethernet in previous.cfg and starts the Pi twice, software-download fetches a CD image of
@@ -1592,9 +1595,9 @@ MACHINE_ROUTE = "/api/machine"
 # (kCatalogue in interface/admin-machine/machine_catalogue.hpp). Any machine does, as the change takes the ROM keys out
 # whatever it writes, and the check puts the Pi's own file back.
 MACHINE_CHANGE_TARGET = "nextcube"
-# The reason of a machine written for the NeXT's next start (kReasonMachineSetForNextStart in
+# The reason of a machine written that the NeXT now starts as (kReasonMachineRunning in
 # interface/admin-frame/reasons.hpp).
-REASON_MACHINE_SET = "machine.set-for-next-start"
+REASON_MACHINE_RUNNING = "machine.running"
 # The ROM keys a machine change takes out of `previous.cfg`, as a section and the prefix of its keys: every `szRom`
 # key of `[ROM]` and every `szRomFileName` key of `[Dimension]`. The machine-roms check compares the kernel against
 # this copy of kRomKeys (core/settings/config_text.hpp), which follows the Python admin's `forget_roms()`
@@ -4079,14 +4082,30 @@ def rom_keys(text):
     return keys
 
 
-def check_machine_roms(host):
-    """A machine change through the admin on HOST, signed in with the admin password, as the admin's page makes it:
-    `previous.cfg` (the listed file EMULATOR_CONFIG_ENTRY) holds ROM keys (rom_keys()) before it, POST MACHINE_ROUTE
-    with MACHINE_CHANGE_TARGET answers REASON_MACHINE_SET, and the file holds none after it, as the Python admin's
-    `forget_roms()` leaves it. The Pi's own file is then uploaded as it was, also where a step failed, and has to read
-    back byte for byte. The NeXT runs on meanwhile and reads the file only at its next start. Raises CheckFailed where
-    the file holds no ROM keys before, or a step did not hold."""
+def workspace_left(state):
+    """Whether STATE says the NeXT no longer runs with its Workspace as the active application (workspace_shown()), as
+    once the power key brought up the Power panel. Raises CheckFailed for a kernel whose state does not say what
+    NeXTSTEP shows (screen_shown())."""
+    return not workspace_shown(state)
+
+
+def check_machine_roms(host, who):
+    """A machine change through the admin on HOST for WHO's lease, signed in with the admin password, as the admin's
+    page makes it, with the NeXT at its Workspace: `previous.cfg` (the listed file EMULATOR_CONFIG_ENTRY) holds ROM
+    keys (rom_keys()) before it, POST MACHINE_ROUTE with MACHINE_CHANGE_TARGET answers REASON_MACHINE_RUNNING, and the
+    file holds none after it, as the Python admin's `forget_roms()` leaves it. The NeXT then has to leave its Workspace
+    within PANEL_WAIT_SECONDS, as NeXTSTEP shuts down through its power key, and come back to it as the new machine
+    (wait_for_workspace()).
+
+    The Pi's own file is then uploaded as it was, also where a step failed, and has to read back byte for byte. Where no
+    step raised, NeXTSTEP is then shut down from its Power panel (power_off()) and the Pi restarted (testloop.restart())
+    until the Workspace shows again, so the NeXT runs the Pi's own machine as before the check; where one raised,
+    run_check() brings the NeXT back to its Workspace (after_failed_start()).
+    Raises CheckFailed where the Workspace does not show before the change, where the file holds no ROM keys before it,
+    and where a step did not hold."""
     testloop.status(host)  # signs in again where the Pi started since its session was kept (testloop.request())
+    if not workspace_shown(testloop.system_state(host)):
+        raise CheckFailed("the Workspace is not on the screen")
     download = listed_download(host, EMULATOR_CONFIG_ENTRY)
     if download is None:
         raise CheckFailed("the card holds no previous.cfg")
@@ -4098,23 +4117,32 @@ def check_machine_roms(host):
     try:
         body = json.dumps({"machine": MACHINE_CHANGE_TARGET}).encode("utf-8")
         answer = json.loads(testloop.request(host, MACHINE_ROUTE, body, "POST"))
-        if answer.get("reason") != REASON_MACHINE_SET:
-            problems.append("POST %s answered %s, not %s" % (MACHINE_ROUTE, answer.get("reason"), REASON_MACHINE_SET))
+        if answer.get("reason") != REASON_MACHINE_RUNNING:
+            problems.append("POST %s answered %s, not %s" % (MACHINE_ROUTE, answer.get("reason"),
+                                                              REASON_MACHINE_RUNNING))
         changed = listed_download(host, EMULATOR_CONFIG_ENTRY)
         after = rom_keys(changed[0]) if changed else None
         if after is None:
             problems.append("previous.cfg is gone after the machine change")
         elif after:
             problems.append("previous.cfg still holds %s after the machine change" % ", ".join(after))
+        started = time.monotonic()
+        wait_on_state_stream(host, who, workspace_left, PANEL_WAIT_SECONDS,
+                             "the NeXT did not leave its Workspace after the machine change")
+        wait_for_workspace(host, who)
+        changed_in = time.monotonic() - started
     finally:
         upload(host, EMULATOR_CONFIG_ENTRY, original)
     restored = listed_download(host, EMULATOR_CONFIG_ENTRY)
     if restored is None or restored[0] != original:
         problems.append("previous.cfg did not read back as it was before the check")
+    power_off(host, who)
+    testloop.restart(host)
+    wait_for_workspace(host, who)
     if problems:
         raise CheckFailed("; ".join(problems))
-    return "%d ROM keys before the change to %s, none after it, and previous.cfg put back byte for byte" % (
-        len(before), MACHINE_CHANGE_TARGET)
+    return ("%d ROM keys before the change to %s, none after it, its Workspace %d s after the change, and previous.cfg "
+            "put back byte for byte and started again" % (len(before), MACHINE_CHANGE_TARGET, changed_in))
 
 
 def first_scheduler_call(host):
@@ -7227,11 +7255,11 @@ CHECKS = {"network": check_network, "usb": check_usb, "cores": check_cores, "men
           "admin-password": check_admin_password, "menu-keys": check_menu_keys, "drag": check_drag,
           "load": check_load, "boink": check_boink, "window": check_window, "card-hold": check_card_hold,
           "log-hold": check_log_hold,
-          "listed-files": check_listed_files, "machine-roms": check_machine_roms, "scheduler": check_scheduler}
+          "listed-files": check_listed_files, "scheduler": check_scheduler}
 # The checks that need the session as well, by their name on the command line: they shut NeXTSTEP down and start the
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
 # where they fail (run_check()).
-SESSION_CHECKS = {"restart": check_restart, "restart-sign-in": check_restart_sign_in, "address": check_address,
+SESSION_CHECKS = {"machine-roms": check_machine_roms, "restart": check_restart, "restart-sign-in": check_restart_sign_in, "address": check_address,
                   "panel-place": check_panel_place, "utcp": check_utcp, "wifi": check_wifi,
                   "arm-boost": check_arm_boost, "cpu-clock": check_cpu_clock, "terminal": check_terminal, "software-download": check_software_download,
                   "system-fetch": check_system_fetch, "first-start": check_first_start, "held-restore": check_held_restore,

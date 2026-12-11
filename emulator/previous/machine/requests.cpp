@@ -1,6 +1,7 @@
 /**
  * @file requests.cpp
  * @brief The requests to restart the NeXT, to start it from a disk image,
+ *        to start it with the settings `previous.cfg` holds,
  *        to switch it off at once, to press its power key, to set or eject
  *        its drives, to switch its NeXTdimension on or off, and to change
  *        their connections, to start it again with the F12 menu's settings
@@ -132,6 +133,9 @@ constexpr const char *kPanelAnsweredLine = "NeXTSTEP's Power panel is answered w
 constexpr const char *kDimensionOnLine = "the NeXTdimension is switched on, as asked";
 /// What the log says as one switches it off.
 constexpr const char *kDimensionOffLine = "the NeXTdimension is switched off, as asked";
+/// What the log says as the NeXT is to start with the settings the admin
+/// wrote into `previous.cfg` (`StartWithFileSettings()`).
+constexpr const char *kFileSettingsLine = "the NeXT is to start with previous.cfg as it stands";
 
 /// The SCSI drives a drive request may set: `ESP_MAX_DEVS`, `7`, numbered from `0`.
 constexpr unsigned kScsiDrives = ESP_MAX_DEVS;
@@ -197,6 +201,9 @@ struct Requests {
   /// The NeXT to start again; lowered at the start and once taken up. The
   /// emulator raises it too, for the F12 menu's Restart NeXT.
   std::atomic<bool> restart{false};
+  /// The NeXT to start with the settings `previous.cfg` holds now
+  /// (`StartWithFileSettings()`); lowered at the start and once taken up.
+  std::atomic<bool> file_settings{false};
   /// The disk image the NeXT is to start from (`StartFrom()`); none waits at
   /// the start, and another is dropped while one waits.
   prvsly::Mailbox<ImagePath> start_from{};
@@ -525,6 +532,27 @@ void SetDimension(const prvsly::machine::DimensionChange &change) {
 }
 
 /**
+ * @brief Starts the NeXT with the settings `previous.cfg` holds now, which
+ *        the admin wrote, the way the F12 menu's settings start it.
+ *
+ * The file's settings are held for the NeXT's next start
+ * (`prvsly::machine::HoldFileSettings()`). A NeXT that runs is asked to switch
+ * itself off and starts again with them (`prvsly::machine::RequestSettingsStart()`),
+ * which this tick takes up further on. While it doesn't run, the Pi restarts,
+ * as for the admin's NeXTdimension change, so a Previous that stopped for good
+ * starts with the file as well. The log hears `kFileSettingsLine`.
+ */
+void StartWithFileSettings() {
+  prvsly_log(kFileSettingsLine);
+  prvsly::machine::HoldFileSettings();
+  if (prvsly::machine::NextRuns()) {
+    prvsly::machine::RequestSettingsStart();
+    return;
+  }
+  prvsly_next_request_power(PRVSLY_POWER_RESTART);
+}
+
+/**
  * @brief Restarts or switches off the Pi, the NeXT's files written out first.
  *
  * Every restart and switching off of the Pi ends here, whether the admin, the
@@ -662,6 +690,9 @@ void HandleRequests() {
   if (const std::optional<DimensionChange> dimension = s_Requests.dimension.Take()) {
     SetDimension(*dimension);
   }
+  if (TakeRaised(s_Requests.file_settings)) {
+    StartWithFileSettings();
+  }
   HandlePlacement();
   if (TakeRaised(s_Requests.restart)) {
     prvsly_log("the NeXT starts again, as asked");
@@ -726,6 +757,8 @@ bool RequestDimension(const DimensionChange &change) { return s_Requests.dimensi
 
 bool DimensionRequested() { return s_Requests.dimension.Holds(); }
 
+bool FileSettingsRequested() { return Raised(s_Requests.file_settings); }
+
 void HandlePlacement() {
   if (const std::optional<PlaceRequest> place = s_Requests.place.Take()) {
     s_Requests.place_outcome.store(Place(*place), std::memory_order_release);
@@ -756,6 +789,8 @@ void prvsly_next_request_restart_at_once() {
 }
 
 void prvsly_next_request_restart() { Raise(s_Requests.restart); }
+
+void prvsly_next_request_file_settings() { Raise(s_Requests.file_settings); }
 
 void prvsly_next_request_switch_off() { Raise(s_Requests.switch_off); }
 
@@ -831,7 +866,7 @@ int prvsly_next_take_place_outcome() {
 int prvsly_next_pending_requests() {
   // Any core asks, so whether the NeXT runs comes from the run the emulator published.
   const bool runs = prvsly::machine::LatestRun().progress.running;
-  const bool waits = prvsly::machine::PowerRequested() || Raised(s_Requests.restart) || s_Requests.start_from.Holds() || s_Requests.drive.Holds() ||
+  const bool waits = prvsly::machine::PowerRequested() || Raised(s_Requests.restart) || Raised(s_Requests.file_settings) || s_Requests.start_from.Holds() || s_Requests.drive.Holds() ||
                      s_Requests.connection.Holds() || s_Requests.eject.Holds() || s_Requests.blank_floppy.Holds() ||
                      s_Requests.dimension.Holds();
   const bool waits_for_a_run = Raised(s_Requests.switch_off) || Raised(s_Requests.settings_start) || Raised(s_Requests.power_key);

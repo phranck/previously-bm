@@ -87,8 +87,9 @@ void prvsly_next_card_path(char *path, unsigned size, const char *folder, const 
  * call it on each of their rounds
  * (`emulator/previous/machine/front_end.cpp`). It feeds silence to the sound
  * output, pushes the files out once a second, and with a request for the Pi
- * to restart or switch off, or for the NeXTdimension, takes up every request
- * that waits, while the NeXT doesn't run. While it runs, the request waits for the emulator's next
+ * to restart or switch off, for the NeXTdimension, or for the settings in
+ * `previous.cfg`, takes up every request that waits, while the NeXT doesn't
+ * run. While it runs, the request waits for the emulator's next
  * tick, which asks the NeXT to switch itself off first, and a menu closes
  * for it (`prvsly_next_pending_requests()`).
  */
@@ -220,6 +221,23 @@ void prvsly_next_request_restart_at_once(void);
  *         that wait. Settings the F12 menu held for the NeXT's next start
  *         come with that start's one reset. */
 void prvsly_next_request_restart(void);
+
+/**
+ * @brief Asks for the NeXT to start with the settings `previous.cfg` holds
+ *        now; any core may ask.
+ *
+ * The admin asks once it has written the machine chosen into the file
+ * (`POST /api/machine`). The next tick, or the next round of a wait while the
+ * NeXT doesn't run, loads the file and holds what it loaded for the NeXT's
+ * next start, as the F12 menu holds its settings
+ * (`prvsly::machine::HoldFileSettings()`). While the NeXT runs, its power key
+ * is pressed, NeXTSTEP's Power panel is answered with Turn It Off, and the
+ * NeXT starts with them once it has switched itself off, as the F12 menu's
+ * settings start it (`prvsly::machine::RequestSettingsStart()`). While it
+ * doesn't run, the Pi restarts, and the kernel starts Previous with the file.
+ * The log hears `"the NeXT is to start with previous.cfg as it stands"`.
+ */
+void prvsly_next_request_file_settings(void);
 
 /**
  * @brief Asks for the NeXT to start again from a disk image, as its first

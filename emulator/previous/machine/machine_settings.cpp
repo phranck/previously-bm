@@ -7,8 +7,10 @@
  * in `previous.cfg` in the card's root, and reads and writes them itself;
  * Previously's are in `previously.cfg` (`core/settings/settings.h`). The
  * admin writes a machine into `previous.cfg` while the NeXT runs
- * (`POST /api/machine`), which Previous reads only at its next start, so each
- * save keeps what another writer changed meanwhile (`KeepOtherWrites()`).
+ * (`POST /api/machine`) and then asks for the NeXT to start with the file
+ * (`HoldFileSettings()`). Previous reads the file only then and at its own
+ * start, so each save keeps what another writer changed meanwhile
+ * (`KeepOtherWrites()`).
  * Every read and save here holds the turn at the files both write
  * (`core/storage/shared_files.hpp`), so the admin's write comes before or
  * after a save and never inside it. The NeXT's ROMs on the card are
@@ -303,15 +305,12 @@ void SaveSettings() {
   ConfigureParams = s_Settings.aside;
 }
 
-}  // namespace
-
-namespace prvsly::machine {
-
-void StartupSettings() {
-  // As read, before the choices below, which are Previous's own changes.
-  s_Settings.loaded = ConfigureParams;
-  s_Settings.read = SettingsFileText();
-  prvsly_next_find_roms();
+/** @brief Gives Previous's settings the choices every start makes over what
+ *         `previous.cfg` says: no dialog and no status bar of Previous's own,
+ *         one screen, the console's, Previous's time server on the NeXT's
+ *         Ethernet, and the `sound` setting, `true` without it. Each one it
+ *         changes is noted (`Assign()`). */
+void ApplyStartChoices() {
   // The menu is Previous's settings dialog, and the display the NeXT's alone.
   Assign(ConfigureParams.ConfigDialog.bShowConfigDialogAtStartup, false);
   Assign(ConfigureParams.Screen.bShowStatusbar, false);
@@ -323,6 +322,30 @@ void StartupSettings() {
   Assign(ConfigureParams.Ethernet.bNetworkTime, true);
   Assign(ConfigureParams.Sound.bEnableSound,
          prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_SOUND, nullptr), PRVSLY_SETTING_SOUND_DEFAULT));
+}
+
+}  // namespace
+
+namespace prvsly::machine {
+
+void StartupSettings() {
+  // As read, before the choices below, which are Previous's own changes.
+  s_Settings.loaded = ConfigureParams;
+  s_Settings.read = SettingsFileText();
+  prvsly_next_find_roms();
+  ApplyStartChoices();
+}
+
+void HoldFileSettings() {
+  prvsly_next_settings_begin();
+  {
+    // The admin writes the file holding the same turn, as at Previous's start (`RunPrevious()`).
+    const Turn turn = Turn::Take(SharedFilesTurn());
+    Configuration_Load(nullptr);
+  }
+  ApplyStartChoices();
+  ForgetRoms();
+  HoldSettings();
 }
 
 void NoteSettingsChanged() { s_Settings.changed = true; }

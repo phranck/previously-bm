@@ -109,8 +109,8 @@ inline constexpr std::string_view kReasonMachineNoSuch = "machine.no-such";
 /// `previous.cfg` holds the machine asked for already, so nothing in it changed: answered `200`.
 inline constexpr std::string_view kReasonMachineWasAlreadySet = "machine.was-already-set";
 
-/// `previous.cfg` holds the machine asked for now, and the emulator runs it from its next start: answered `200`.
-inline constexpr std::string_view kReasonMachineSetForNextStart = "machine.set-for-next-start";
+/// `previous.cfg` holds the machine asked for now, and the NeXT starts with it once NeXTSTEP has shut down: answered `200`, as the Python admin answers once it restarted the emulator.
+inline constexpr std::string_view kReasonMachineRunning = "machine.running";
 
 /// `previous.cfg` could not be read or written, so it is as it was: answered `409`.
 inline constexpr std::string_view kReasonFileNotReadable = "file.not-readable";

@@ -38,6 +38,8 @@ inline constexpr std::string_view kAskedConfirm = "confirm";
 inline constexpr std::string_view kAskedSwitchOff = "switch-off";
 /// To switch the NeXT on.
 inline constexpr std::string_view kAskedSwitchOn = "switch-on";
+/// To start the NeXT with the settings in `previous.cfg`.
+inline constexpr std::string_view kAskedFileSettings = "file-settings";
 
 /** @brief An emulator whose NeXT does what it is set to do. */
 class FixedEmulator final : public EmulatorSource {
@@ -128,6 +130,15 @@ public:
     m_nUptime = 0;
     m_oGoesAtWait.reset();
     ++m_nStarts;
+    return true;
+  }
+
+  /**
+   * @brief A start with the settings in `previous.cfg`: recorded, and it changes nothing, since this NeXT has no settings.
+   * @return `true`.
+   */
+  bool StartWithFileSettings() override {
+    Note(kAskedFileSettings);
     return true;
   }
 

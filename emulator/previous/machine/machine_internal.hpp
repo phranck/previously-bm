@@ -170,6 +170,14 @@ void RevertSettings();
  *         wait for its next start"`. */
 void HoldSettings();
 
+/** @brief Holds the settings `previous.cfg` holds now for the NeXT's next
+ *         start, as `HoldSettings()` holds the F12 menu's: the file is loaded
+ *         over Previous's settings, given the start's own choices, as at
+ *         Previous's start, and every ROM is forgotten (`ForgetRoms()`), as
+ *         the admin's machine names none, so the machine starts on the card's
+ *         ROM of its kind. The running NeXT's settings stay as they are. */
+void HoldFileSettings();
+
 /**
  * @brief Makes the settings held for the NeXT's next start Previous's own,
  *        to be put into effect with that start.
@@ -203,7 +211,10 @@ void RequestSettingsStart();
 
 /** @brief Takes up the requests that wait: first a start from a disk image,
  *         then the drives and a NeXTdimension change, each through Previous's
- *         settings (`RequestDimension()`), then a restart of the NeXT, which starts a NeXT that runs again and
+ *         settings (`RequestDimension()`), then a start with the settings in
+ *         `previous.cfg` (`prvsly_next_request_file_settings()`), which holds
+ *         them (`HoldFileSettings()`) and asks for a start with them while the
+ *         NeXT runs and for the Pi's restart while it doesn't, then a restart of the NeXT, which starts a NeXT that runs again and
  *         leaves the start of one that waits to be switched on to the run
  *         (`RunPrevious()`), both with the settings held for the NeXT's next
  *         start where there are any, then switching it off at once while it
@@ -266,6 +277,14 @@ bool PowerRequested();
  * @return `true` if one does, `false` if not.
  */
 bool DimensionRequested();
+
+/**
+ * @brief Whether a start with the settings in `previous.cfg` waits
+ *        (`prvsly_next_request_file_settings()`), which a wait takes up while
+ *        the NeXT doesn't run (`prvsly_next_idle()`).
+ * @return `true` if one does, `false` if not.
+ */
+bool FileSettingsRequested();
 
 /**
  * @brief Takes up a file placement the admin asked for

@@ -100,6 +100,11 @@ bool PiEmulator::SwitchOn() {
   return true;
 }
 
+bool PiEmulator::StartWithFileSettings() {
+  prvsly_next_request_file_settings();
+  return true;
+}
+
 std::optional<png::RgbImage> PiEmulator::Screen() {
   const Capture capture = TheScreenCapture().Take(SleepAsATask);
   if (capture.result != CaptureResult::kTaken) {

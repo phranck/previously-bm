@@ -42,7 +42,7 @@ Not supported:
 On a Mac or on Linux, run this line in a terminal:
 
 ```bash
-curl -fsSL https://github.com/phranck/previously-bm/releases/latest/download/install.sh | bash
+curl -fsSL https://previous.li/install-bm.sh | bash
 ```
 
 It installs [Raspberry Pi Imager](https://www.raspberrypi.com/software/) where it is missing and opens it with Previously on offer. Elsewhere, download [previously-bm.rpi-imager-manifest](https://github.com/phranck/previously-bm/releases/latest/download/previously-bm.rpi-imager-manifest) from the newest release and double-click it. The Imager offers Previously once for each NeXT system, and writes the one you choose onto a card of 4 GB or more. With an Ethernet cable or the Wi-Fi settings you give the Imager, the Pi's first start fetches that system, puts its disk on the card and starts it. [Installing Previously](docs/getting-started.md) describes each step.

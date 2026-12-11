@@ -136,7 +136,7 @@ public:
   virtual bool SwitchOn() = 0;
 
   /**
-   * @brief Starts the NeXT with the settings `previous.cfg` holds now, the way the F12 menu's settings start it: NeXTSTEP is shut down first where it runs, and the Pi restarts where the NeXT does not run.
+   * @brief Starts the NeXT with the settings `previous.cfg` holds now, the way the Control Board's settings start it: NeXTSTEP is shut down first where it runs, and the Pi restarts where the NeXT does not run.
    * @return `true` once that is asked for; `false` if the emulator cannot do it.
    */
   virtual bool StartWithFileSettings() = 0;

@@ -4,11 +4,11 @@
  *        to start it with the settings `previous.cfg` holds,
  *        to switch it off at once, to press its power key, to set or eject
  *        its drives, to switch its NeXTdimension on or off, and to change
- *        their connections, to start it again with the F12 menu's settings
+ *        their connections, to start it again with the Control Board's settings
  *        once it has switched itself off, to put a file in an image's place
  *        while no drive holds the image, and to restart or switch off the Pi.
  *
- * The Pi's power button asks on core 0, and the F12 menu and the admin on
+ * The Pi's power button asks on core 0, and the Control Board and the admin on
  * core 1, where the emulator takes each request up at its next tick. Every
  * request is atomic, so none relies on the admin taking turns with the
  * emulator (SEI CERT CON02-C): the Pi's power is one value, a request without
@@ -193,7 +193,7 @@ struct PlaceRequest {
 };
 
 /**
- * @brief The requests besides the Pi's power, from the F12 menu, the admin
+ * @brief The requests besides the Pi's power, from the Control Board, the admin
  *        and the desktop's script.
  *
  * A request without a payload is a flag the asker raises (`Raise()`) and the
@@ -203,7 +203,7 @@ struct PlaceRequest {
  */
 struct Requests {
   /// The NeXT to start again; lowered at the start and once taken up. The
-  /// emulator raises it too, for the F12 menu's Restart NeXT.
+  /// emulator raises it too, for the Control Board's Restart NeXT.
   std::atomic<bool> restart{false};
   /// The NeXT to start with the settings `previous.cfg` holds now
   /// (`StartWithFileSettings()`); lowered at the start and once taken up.
@@ -386,7 +386,7 @@ bool PutImage(prvsly::machine::DriveSettings &drive, std::string_view path, std:
 
 /**
  * @brief Starts the NeXT again from a disk image, as its first SCSI hard disk,
- *        the way the F12 menu does it with its Disks panel, Start From SCSI
+ *        the way the Control Board does it with its Disks panel, Start From SCSI
  *        Disk and Restart NeXT (`prvsly::machine::CloseWithSettings()`).
  *
  * SCSI target `next::kStartTarget` becomes a hard disk with the image in it
@@ -413,7 +413,7 @@ void StartFrom(const char *path) {
 }
 
 /**
- * @brief Sets one SCSI drive the way the F12 menu's Disks panel sets it
+ * @brief Sets one SCSI drive the way the Control Board's Disks panel sets it
  *        (`prvsly::machine::CloseWithSettings()`).
  *
  * A hard disk changed, or a drive of another kind, needs the NeXT started
@@ -442,7 +442,7 @@ void SetDrive(const DriveRequest &request) {
 }
 
 /**
- * @brief Connects or disconnects an optical or floppy drive as the F12 menu does.
+ * @brief Connects or disconnects an optical or floppy drive as the Control Board does.
  *
  * Disconnecting also ejects the current image and clears write protection. A changed connection restarts the NeXT after NeXTSTEP has shut down.
  *
@@ -465,7 +465,7 @@ void SetDriveConnection(const ConnectionRequest &request) {
 }
 
 /**
- * @brief Ejects an image from any drive, as the F12 menu's Eject does.
+ * @brief Ejects an image from any drive, as the Control Board's Eject does.
  *
  * A hard disk is ejected as the NeXT restarts after NeXTSTEP has shut down. A CD-ROM, an optical disk or a floppy is ejected at once. Image path and write protection are cleared. The connection and a CD-ROM or floppy target's kind are kept.
  *
@@ -500,7 +500,7 @@ const prvsly::next::BlankDisk *BlankFloppyOf(unsigned bytes) {
 }
 
 /**
- * @brief Creates and inserts a blank floppy as the F12 menu's New Blank Disk... does.
+ * @brief Creates and inserts a blank floppy as the Control Board's New Blank Disk... does.
  *
  * The image is written without overwriting an existing name and inserted. The drive is connected if necessary. With an already connected drive, the image goes in at once. With a disconnected one, the connection and insertion take effect as the NeXT restarts after NeXTSTEP has shut down.
  *
@@ -531,10 +531,10 @@ void MakeBlankFloppy(const BlankFloppyRequest &request) {
 
 /**
  * @brief Switches the NeXTdimension on or off, with its memory and ROM, as the
- *        F12 menu's settings do (`prvsly::machine::CloseWithSettings()`).
+ *        Control Board's settings do (`prvsly::machine::CloseWithSettings()`).
  *
  * A NeXT that runs is asked to switch itself off and starts again with it, as
- * the F12 menu's Machine panel starts it; while the NeXT doesn't run, the Pi
+ * the Control Board's Machine panel starts it; while the NeXT doesn't run, the Pi
  * restarts with it. The log hears `kDimensionOnLine` or `kDimensionOffLine`.
  *
  * @param change The board's state, memory and ROM.
@@ -559,7 +559,7 @@ void SetDimension(const prvsly::machine::DimensionChange &change) {
 
 /**
  * @brief Starts the NeXT with the settings `previous.cfg` holds now, which
- *        the admin wrote, the way the F12 menu's settings start it.
+ *        the admin wrote, the way the Control Board's settings start it.
  *
  * The file's settings are held for the NeXT's next start
  * (`prvsly::machine::HoldFileSettings()`). A NeXT that runs is asked to switch
@@ -582,7 +582,7 @@ void StartWithFileSettings() {
  * @brief Restarts or switches off the Pi, the NeXT's files written out first.
  *
  * Every restart and switching off of the Pi ends here, whether the admin, the
- * F12 menu, the kiosk or the power button asked for it, so it is where a boot
+ * Control Board, the kiosk or the power button asked for it, so it is where a boot
  * ends cleanly: the admin's start count is reset (`prvsly_admin_reset_starts()`),
  * and restarts in a row never count as starts the admin did not survive
  * (`interface/admin-frame/start_guard.hpp`). A card that refuses the reset
@@ -649,7 +649,7 @@ void AskNextToSwitchOff(prvsly::next::PiPower after, prvsly::next::PanelAnswer a
  * @brief What the log says when a request's wait for the NeXT lapses.
  * @param lapsed The request.
  * @return `kLapsedRestartLine` for the Pi's restart, `kLapsedStartLine` for
- *         the NeXT's start with the F12 menu's settings, `kLapsedOffLine`
+ *         the NeXT's start with the Control Board's settings, `kLapsedOffLine`
  *         for switching the Pi off.
  */
 const char *LapsedLine(prvsly::next::PiPower lapsed) {
@@ -669,7 +669,7 @@ const char *LapsedLine(prvsly::next::PiPower lapsed) {
  *        to switch itself off, so nobody has to be at the Pi for it.
  *
  * Only the panel of a request whose person already chose is answered: the
- * F12 menu's settings, Restart Previously and Power Off, and the admin's
+ * Control Board's settings, Restart Previously and Power Off, and the admin's
  * (`next::PanelAnswer::Requests`), looked for every
  * `NextShutdown::kPanelLookSeconds` while it waits
  * (`prvsly::machine::PowerPanelShown()`). The power key and the Pi's power
@@ -723,7 +723,7 @@ void HandleRequests() {
   if (TakeRaised(s_Requests.restart)) {
     prvsly_log("the NeXT starts again, as asked");
     // A NeXT that waits to be started is started here as well, and the run then leaves its own start after the wait
-    // out (`RunPrevious()` in `previous_run.cpp`). Settings the F12 menu held for this start come with its one reset.
+    // out (`RunPrevious()` in `previous_run.cpp`). Settings the Control Board held for this start come with its one reset.
     StartNext();
   }
   // Each flag is taken down first, so one asked while the NeXT was off does not wait for its next run.

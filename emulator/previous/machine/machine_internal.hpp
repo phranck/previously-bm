@@ -171,7 +171,7 @@ void RevertSettings();
 void HoldSettings();
 
 /** @brief Holds the settings `previous.cfg` holds now for the NeXT's next
- *         start, as `HoldSettings()` holds the F12 menu's: the file is loaded
+ *         start, as `HoldSettings()` holds the Control Board's: the file is loaded
  *         over Previous's settings, given the start's own choices, as at
  *         Previous's start, and every ROM is forgotten (`ForgetRoms()`), as
  *         the admin's machine names none, so the machine starts on the card's

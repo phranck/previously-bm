@@ -363,7 +363,7 @@ void DiskRoutes::TakeDiscOut(const Request &request, Answer &answer) {
     Respond(false, Told::Of(kReasonDiscNothingThere), Tail::kStatus, answer);
     return;
   }
-  // The F12 menu's Eject leaves the drive its kind.
+  // The Control Board's Eject leaves the drive its kind.
   const std::int64_t lines = Differences(drive, drive.device, {}, false, true);
   const std::string_view name = drive.image.FileName();
   if (!m_pStore->RequestDisc(slot, {})) {

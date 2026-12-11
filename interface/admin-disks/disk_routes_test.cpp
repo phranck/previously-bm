@@ -318,7 +318,7 @@ void TestTheDiscs() {
   const auto out = rig.Serve(Method::kPost, "/api/disc/eject", R"({"slot":1})");
   Check(out->Outcome(200, "disc.ejected") && out->Text("machine") == "developer.iso" && out->Number("lines") == 2 && !rig.store.slots.at(1).inserted &&
             rig.store.slots.at(1).device == prvsly::next::ScsiDevice::CdRom,
-        kName, "a disc comes out, named by its file, and the drive stays a CD-ROM drive, as the F12 menu's Eject leaves it");
+        kName, "a disc comes out, named by its file, and the drive stays a CD-ROM drive, as the Control Board's Eject leaves it");
 }
 
 void TestTheTreeOfFiles() {

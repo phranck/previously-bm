@@ -257,7 +257,7 @@ The repository's own Python, which is the scripts under `scripts/`, and the test
 
 The web UI is the admin's interface. It lives in [phranck/previously-admin](https://github.com/phranck/previously-admin), which this tree mounts as the submodule `previously-admin/`, pinned to a tag. That repository builds the interface, its kit and the files a browser is given, and its own CI checks all of it, so nothing here builds or checks them. `make submodules` checks the submodule out at its pin. `scripts/build/admin_files.mk` has `scripts/build/admin_files.py` write the files of `previously-admin/web` as one C++ source into `build/generated/`, which is compiled into the kernel, and the kit's headers of `scripts/build/kit.mk` are made out of the same folder and `previously-admin/interface`. The admin serves them on port 8810, or on 8080 where it cannot have 8810.
 
-A change to the interface is made in previously-admin and tagged there. This tree takes it by moving the pin:
+A change to the interface is made in previously-admin and tagged there with the number `previously-admin/interface/version.js` holds, which the admin's About panel shows and the release notes list. This tree takes it by moving the pin:
 
 ```bash
 git -C previously-admin fetch --tags

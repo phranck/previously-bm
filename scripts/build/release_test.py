@@ -196,6 +196,54 @@ class SignatureTest(ReleaseFolder):
         self.assertEqual(len(release.folder_problems(self.folder, self.public_der)), 1)
 
 
+class PartsTest(unittest.TestCase):
+    def test_version_py_gives_both_releases(self):
+        text = 'PRODUCT = "Previously bm"\nRELEASE = "0.2.1"\nMENU_RELEASE = "1.0.0"\n'
+        self.assertEqual(release.version_numbers(text), ("0.2.1", "1.0.0"))
+
+    def test_an_older_version_py_has_no_menu_release(self):
+        self.assertEqual(release.version_numbers('RELEASE = "0.2.0"\n'), ("0.2.0", None))
+
+    def test_version_js_gives_the_interfaces_release(self):
+        self.assertEqual(release.interface_number('export const INTERFACE_VERSION = "1.1.0";\n'), "1.1.0")
+        self.assertIsNone(release.interface_number(None))
+
+    def test_this_checkout_names_its_parts_as_version_py_does(self):
+        names = [name for name, _ in release.parts("HEAD")]
+        numbers = dict(release.parts("HEAD"))
+        self.assertEqual(names, [version.PRODUCT, release.MENU_PART, release.INTERFACE_PART])
+        self.assertEqual(numbers[version.PRODUCT], version.RELEASE)
+        self.assertEqual(numbers[release.MENU_PART], version.MENU_RELEASE)
+
+    def test_the_previous_release_is_the_highest_release_tag_below_this_one(self):
+        tags = ["v0.1.3", "v0.2.0", "v0.2.1-test", "v0.10.0", "v0.2.1", "other"]
+        self.assertEqual(release.previous_release(tags, "0.2.1"), "v0.2.0")
+        self.assertEqual(release.previous_release(tags, "0.11.0"), "v0.10.0")
+        self.assertIsNone(release.previous_release(tags, "0.1.3"))
+
+    def test_the_table_marks_each_part_changed_since_the_previous_release(self):
+        now = [("Previously bm", "0.2.1"), ("F12 Menu", "1.0.0"), ("Admin Interface", "1.1.0")]
+        before = [("Previously bm", "0.2.0"), ("F12 Menu", None), ("Admin Interface", "1.1.0")]
+        self.assertEqual(release.parts_table(now, before, "v0.2.0"),
+                         "| Part | Version | Since v0.2.0 |\n"
+                         "| --- | --- | --- |\n"
+                         "| Previously bm | 0.2.1 | changed |\n"
+                         "| F12 Menu | 1.0.0 | new |\n"
+                         "| Admin Interface | 1.1.0 | unchanged |\n")
+
+    def test_a_first_release_lists_its_parts_alone(self):
+        now = [("Previously bm", "0.2.1"), ("F12 Menu", "1.0.0"), ("Admin Interface", "1.1.0")]
+        self.assertEqual(release.parts_table(now, None, None),
+                         "| Part | Version |\n"
+                         "| --- | --- |\n"
+                         "| Previously bm | 0.2.1 |\n"
+                         "| F12 Menu | 1.0.0 |\n"
+                         "| Admin Interface | 1.1.0 |\n")
+
+    def test_the_notes_end_with_the_table(self):
+        self.assertEqual(release.notes_with_parts("What is new.\n", "| table |\n"), "What is new.\n\n| table |\n")
+
+
 class ReleaseKeyTest(unittest.TestCase):
     def test_the_kernels_key_is_a_named_p256_key(self):
         key = release.kernel_source_key()

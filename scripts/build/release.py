@@ -14,7 +14,9 @@ the NeXT agent of the test Pis (#587). It writes SHA256SUMS over the two kernels
 from the Mac's Keychain as SHA256SUMS.sig, makes the card's image for Raspberry Pi Imager once for each known system
 (card_image.py, known_systems.py) and the manifest that lists them (imager_manifest.py), and creates the draft
 release v<RELEASE> (version.py) on phranck/previously-bm at the checked-out commit, with those files (ASSET_NAMES)
-and FILE as its body. It then downloads them again, compares the kernels with SHA256SUMS, checks the signature with
+and FILE as its body, followed by a table of the release's parts (parts_table()): the product, the F12 menu and
+the admin interface, each with its number and whether it changed since the release before. It then downloads them
+again, compares the kernels with SHA256SUMS, checks the signature with
 the public key in the kernel's source (RELEASE_KEY_SOURCE), and checks that the manifest names each image with its
 sizes and digest. The release
 stays a draft. PRVSLY_ROMS and PRVSLY_DISK must be set, so make card leaves none of the desktop simulator's tests
@@ -109,6 +111,8 @@ STANDARD_INPUT = "/dev/stdin"
 
 # The environment variables make card needs for the desktop simulator's tests, which a release runs all of.
 TEST_INPUTS = ["PRVSLY_ROMS", "PRVSLY_DISK"]
+# The name the notes with the parts table are written to, in a folder of their own beside the staged release.
+NOTES_NAME = "notes.md"
 # The option that creates a draft, with the file its body is read from.
 NOTES_OPTION = "--notes-file"
 # The option that publishes the draft.
@@ -119,6 +123,27 @@ CREATE_KEY_OPTION = "--create-key"
 PRERELEASE_OPTION = "--prerelease"
 # The option that deletes a test prerelease and its tag, with its version.
 DELETE_PRERELEASE_OPTION = "--delete-prerelease"
+# The parts a release's notes list after the product (parts_table()), by the names a person reads on the F12 menu's
+# Info panel and in the admin's About panel.
+MENU_PART = "F12 Menu"
+INTERFACE_PART = "Admin Interface"
+# The admin interface's submodule, and the file in it that holds the interface's release (previously-admin's README).
+ADMIN_SUBMODULE = "previously-admin"
+INTERFACE_VERSION_FILE = "interface/version.js"
+# The interface's release in INTERFACE_VERSION_FILE.
+INTERFACE_VERSION_PATTERN = re.compile(r'^export const INTERFACE_VERSION = "([^"]*)";$', re.MULTILINE)
+# The version file this script reads at a commit, by its path in the repository.
+VERSION_FILE = "scripts/build/version.py"
+# A value of version.py, by its name: NAME = "value" at the start of a line.
+VERSION_VALUE = r'^%s = "([^"]*)"$'
+# The names in version.py of the product's release and of the F12 menu's.
+RELEASE_NAMES = ("RELEASE", "MENU_RELEASE")
+# A release's tag: TAG_PREFIX and three numbers, with no suffix.
+RELEASE_TAG_PATTERN = re.compile(r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
+# The words of the parts table's last column (parts_table()).
+CHANGED = "changed"
+UNCHANGED = "unchanged"
+NEW = "new"
 # The remote and the branch a published release's commit must be on.
 REMOTE = "origin"
 MAIN_BRANCH = "main"
@@ -131,6 +156,94 @@ class ReleaseError(Exception):
 def tag(release=version.RELEASE):
     """The tag of the release RELEASE: TAG_PREFIX before the number, as `v0.2.0`."""
     return TAG_PREFIX + release
+
+
+def version_value(text, name):
+    """The value NAME has in TEXT, the content of version.py at some commit; None where it has none."""
+    match = re.search(VERSION_VALUE % name, text, re.MULTILINE)
+    return match.group(1) if match else None
+
+
+def version_numbers(text):
+    """The product's release and the F12 menu's release in TEXT, the content of version.py at some commit, each
+    None where that version.py has none."""
+    return tuple(version_value(text, name) for name in RELEASE_NAMES)
+
+
+def interface_number(text):
+    """The admin interface's release in TEXT, the content of INTERFACE_VERSION_FILE; None for no TEXT or one
+    without it."""
+    match = INTERFACE_VERSION_PATTERN.search(text) if text is not None else None
+    return match.group(1) if match else None
+
+
+def file_at(folder, commit, path):
+    """The text of PATH at COMMIT in the repository at FOLDER; None where COMMIT has no such file. Raises
+    ReleaseError where the repository lacks COMMIT."""
+    if subprocess.run(["git", "-C", folder, "cat-file", "-e", commit + "^{commit}"], capture_output=True,
+                      check=False).returncode != 0:
+        raise ReleaseError("%s has no commit %s" % (folder, commit))
+    done = subprocess.run(["git", "-C", folder, "show", "%s:%s" % (commit, path)], capture_output=True, text=True,
+                          check=False)
+    return done.stdout if done.returncode == 0 else None
+
+
+def parts(commit):
+    """The release's parts at COMMIT, as pairs of a name and a number, the number None where COMMIT has none: the
+    product (version.PRODUCT's name, whatever COMMIT calls it), MENU_PART and INTERFACE_PART, the last read from
+    the admin interface's commit COMMIT pins, and None where COMMIT pins none."""
+    product_release, menu_release = version_numbers(file_at(check_card.ROOT, commit, VERSION_FILE) or "")
+    pinned = subprocess.run(["git", "-C", check_card.ROOT, "rev-parse", "--verify", "--quiet",
+                             "%s:%s" % (commit, ADMIN_SUBMODULE)], capture_output=True, text=True, check=False)
+    interface = None
+    if pinned.returncode == 0:
+        interface = interface_number(file_at(os.path.join(check_card.ROOT, ADMIN_SUBMODULE), pinned.stdout.strip(),
+                                             INTERFACE_VERSION_FILE))
+    return [(version.PRODUCT, product_release), (MENU_PART, menu_release), (INTERFACE_PART, interface)]
+
+
+def previous_release(tags, release=version.RELEASE):
+    """The highest of the release tags among TAGS below RELEASE, such as `v0.2.0`; None where there is none. A
+    prerelease's tag is no release tag."""
+    below = [(tuple(int(number) for number in match.groups()), name) for name in tags
+             for match in [RELEASE_TAG_PATTERN.match(name)] if match]
+    number = tuple(int(part) for part in release.split("."))
+    below = [pair for pair in below if pair[0] < number]
+    return max(below)[1] if below else None
+
+
+def parts_table(now, before, before_tag):
+    """The Markdown table of the parts NOW, pairs of a name and a number as parts() gives them, each with whether
+    it is CHANGED, UNCHANGED or NEW against the parts BEFORE at the release tagged BEFORE_TAG. NEW is a part
+    BEFORE has no number for. Without BEFORE_TAG, a first release, the table has no such column."""
+    if before_tag is None:
+        rows = ["| Part | Version |", "| --- | --- |"] + ["| %s | %s |" % part for part in now]
+    else:
+        rows = ["| Part | Version | Since %s |" % before_tag, "| --- | --- | --- |"]
+        for (name, number), (_, earlier) in zip(now, before):
+            rows.append("| %s | %s | %s |" % (name, number, NEW if earlier is None else
+                                                UNCHANGED if earlier == number else CHANGED))
+    return "\n".join(rows) + "\n"
+
+
+def notes_with_parts(notes, table):
+    """The release's notes NOTES with the parts table TABLE after them, a blank line between."""
+    return notes.rstrip("\n") + "\n\n" + table
+
+
+def release_notes(notes_file):
+    """The text of NOTES_FILE with the table of the parts at HEAD against the release before (parts_table()).
+    Raises ReleaseError where HEAD lacks a part's number."""
+    with open(notes_file, encoding="utf-8") as file:
+        notes = file.read()
+    now = parts("HEAD")
+    missing = [name for name, number in now if number is None]
+    if missing:
+        raise ReleaseError("HEAD has no number for %s" % ", ".join(missing))
+    tags = run(["git", "-C", check_card.ROOT, "tag", "--merged", "HEAD", "--list", TAG_PREFIX + "*"]).split()
+    before_tag = previous_release(tags)
+    before = parts(before_tag) if before_tag else None
+    return notes_with_parts(notes, parts_table(now, before, before_tag))
 
 
 def sums_text(folder, names):
@@ -353,17 +466,21 @@ def draft(notes_file):
     name = tag()
     if release_exists(name):
         raise ReleaseError("A release %s exists already" % name)
+    notes = release_notes(notes_file)
     private_der = signing_key()
     public_der = kernel_source_key()
     make_card()
     commit = run(["git", "-C", check_card.ROOT, "rev-parse", "HEAD"]).strip()
-    with tempfile.TemporaryDirectory() as folder:
+    with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as written:
         stage(folder, private_der)
         problems = folder_problems(folder, public_der)
         if problems:
             raise ReleaseError("The staged release fails its own check:\n" + "\n".join(problems))
+        body = os.path.join(written, NOTES_NAME)
+        with open(body, "w", encoding="utf-8") as file:
+            file.write(notes)
         address = gh(["release", "create", name, "--draft", "--target", commit, "--title", TITLE % version.RELEASE,
-                      "--notes-file", notes_file] + [os.path.join(folder, asset) for asset in ASSET_NAMES]).strip()
+                      "--notes-file", body] + [os.path.join(folder, asset) for asset in ASSET_NAMES]).strip()
     check_draft(name)
     return address
 

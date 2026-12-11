@@ -20,6 +20,11 @@
 #define PRVSLY_VERSION "dev"  // NOLINT(cppcoreguidelines-macro-usage): the kernel build sets this macro on the command line, so the fallback has to be one too
 #endif
 
+#ifndef PRVSLY_PRODUCT
+/// The product of a build that does not define one: the name the admin's About panel shows where it is given none.
+#define PRVSLY_PRODUCT "Previously"  // NOLINT(cppcoreguidelines-macro-usage): the kernel build sets this macro on the command line, so the fallback has to be one too
+#endif
+
 #ifndef PRVSLY_COMMIT
 /// The commit of a build that does not define one.
 #define PRVSLY_COMMIT "dev"  // NOLINT(cppcoreguidelines-macro-usage): the kernel build sets this macro on the command line, so the fallback has to be one too

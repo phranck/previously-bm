@@ -45,7 +45,7 @@ public:
 
   /**
    * @brief The name of the product the build is.
-   * @return `PRVSLY_PRODUCT`, which the desktop build defines (`version.mk`).
+   * @return `PRVSLY_PRODUCT` where the build defines it (`version.mk`), and `Previously` where it does not.
    */
   [[nodiscard]] std::string_view Product() const override;
 

@@ -137,7 +137,7 @@ A USB mouse is the NeXT's mouse, with its left and right buttons. Its movements 
 
 ## Startup
 
-The F12 menu's *Startup* panel has Previous's boot options, which the NeXT keeps in its NVRAM: what it starts from (*ROM Monitor*, *SCSI Disk*, *Optical Disk*, *Floppy Disk* or *Network*), and its tests at power-on (*Memory Test*, *Extended Diagnostics*, *Power-On Test*, *Show the Display*, *Sound Out Test*, *Loop Until a Key*, *SCSI Tests* and *Verbose*). A change of these restarts the NeXT. A NeXT set to start from a disk that no drive holds says so before it starts (No Start Disk, see Messages). The ROM monitor has more: `p` sets the boot settings, `b` starts from a device, as `b sd(1,0,0)` for SCSI disk 1.
+The F12 menu's *Startup* panel has Previous's boot options, which the NeXT keeps in its NVRAM: what it starts from (*ROM Monitor*, *SCSI Disk*, *Optical Disk*, *Floppy Disk* or *Network*), and its tests at power-on (*Memory Test*, *Extended Diagnostics*, *Power-On Test*, *Show the Display*, *Sound Out Test*, *Loop Until a Key*, *SCSI Tests* and *Show ROM Monitor*). A change of these restarts the NeXT. *Show ROM Monitor* shows the ROM monitor's window with the tests' and the system's messages through the whole start, and it is off on a new card. A NeXT set to start from a disk that no drive holds says so before it starts (No Start Disk, see Messages). The ROM monitor has more: `p` sets the boot settings, `b` starts from a device, as `b sd(1,0,0)` for SCSI disk 1.
 
 The panel's *Boot Screen* group has the boot screen's switch, *Custom Boot-Screen*, and its *Duration* slider, which sets how long the photo stands, from 1 to 10 seconds. The slider can be used while the switch is on (see The boot screen).
 

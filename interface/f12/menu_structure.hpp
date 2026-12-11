@@ -154,7 +154,7 @@ enum class Setting : std::uint8_t {
   SoundOutTest,          ///< The sound out test.
   LoopUntilKey,          ///< The tests looped until a key.
   ScsiTests,             ///< The SCSI tests.
-  Verbose,               ///< The tests' verbose output.
+  Verbose,               ///< Show ROM Monitor: the ROM monitor's window through the start, Previous's `bVerbose`; off on a new card.
   PictureSize,           ///< The picture's share of the screen, 80 to 100 %.
   Resolution,            ///< The display's mode.
   BootScreen,            ///< The boot screen, the emulated NeXT on a gradient while it starts, on or off.

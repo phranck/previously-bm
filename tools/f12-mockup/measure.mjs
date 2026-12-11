@@ -142,18 +142,9 @@ const parts = (selector) => page.evaluate((selector) => {
     } else if (element.matches('nx-ask .panel > .pane')) {
       add({ kind: 'pane', box: box(element) });
     } else if (element.matches('nx-portrait')) {
-      // The portrait: its well, the drawing's box, and every line of its
-      // captions from the top, each the box of its words, which the kernel
-      // fills with the product, its release and the menu's release.
-      const captions = [...element.querySelectorAll('.caption')];
-      const lines = captions.flatMap((caption) => {
-        const range = document.createRange();
-        range.selectNodeContents(caption);
-        return [...range.getClientRects()].filter((rect) => rect.width > 0)
-          .map((rect) => [rect.x, rect.y, rect.width, rect.height].map((value) => +value.toFixed(3)));
-      });
-      add({ kind: 'portrait', box: box(element), icon: box(element.querySelector('.icon')), lines,
-            key: captions[0].dataset.f12 ?? '' });
+      const caption = element.querySelector('.caption');
+      add({ kind: 'portrait', box: box(element), icon: box(element.querySelector('.icon')), caption: box(caption),
+            key: caption.dataset.f12 ?? '' });
     }
   }
   const window = root.closest('nx-window, nx-ask .panel') ?? root;

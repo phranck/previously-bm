@@ -40,9 +40,11 @@ namespace prvsly::f12 {
 
 /** @brief What the menu shows that only the running machine knows. */
 struct MenuTexts {
-  /// Each reading's text, by `Setting`: the machine, the ROM,
-  /// the speed, the display, the address, the board. An empty one shows the
-  /// mockup's sample in its place, all empty by default.
+  /// Each reading's text, by `Setting`: the product's name, the machine, the
+  /// ROM, the speed, the product's release, the display, the address, the
+  /// board, the Cockpit's release. An empty one shows the mockup's sample in
+  /// its place, and an empty product's name shows `Previously`; all are empty
+  /// by default.
   std::array<std::string_view, kSettings> readings{};
   /// The ROM the Machine panel shows beside its ROM choices: the one chosen
   /// for the machine the panel has chosen, while the Info panel's ROM
@@ -76,11 +78,6 @@ struct MenuTexts {
   /// type, as `"secure, strong"` (`NetworkNote()` in `menu_settings.hpp`); a
   /// row past these, or an empty one, shows none. None by default.
   std::span<const std::string_view> network_notes{};
-  /// What the Info panel's portrait says under the drawing, a line each from
-  /// the top: the product, its release and the Cockpit's release, as
-  /// `"Previously BM"`, `"0.2.1"` and `"F12 Menu 1.0.0"`. An empty one draws
-  /// nothing on its line, and all are empty by default.
-  std::array<std::string_view, kPortraitLines> portrait{};
   /// The board Previously runs on, whose drawing the Info panel's portrait
   /// shows: the Pi 4's, the Pi 5's, the Compute Module 4's or 5's, and the
   /// Pi 5's for any other. `PRVSLY_BOARD_OTHER` by default.

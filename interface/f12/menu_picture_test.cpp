@@ -12,10 +12,11 @@
 // disk the NeXT starts from, the shelf of boards with the processor each has
 // and the models the chosen one doesn't come in disabled, the keyboard's
 // ring round a button and the time zone's pop-up list, the map's band of the
-// zone chosen and of an older fixed offset, the list of cities up, a reading
-// cut where its field ends, the drawing of the board in the Info panel's
-// portrait and its caption's lines, its cores' rows of lamps and the load's
-// chart, Choose ROM...'s panel with the
+// zone chosen and of an older fixed offset, the list of cities up, a reading cut where its field ends, the drawing
+// of the board in the Info panel's portrait with the product's name under
+// it, the product's and the Cockpit's releases in rows of their own, its
+// cores' rows of lamps and
+// the load's chart, Choose ROM...'s panel with the
 // card's ROMs and the machine's picture, a message on the desk alone, the
 // picture at every size the menu's area takes, up to 1120 by 832, a
 // panel drawn where it was left, two panels open at once, the key window
@@ -832,23 +833,40 @@ void TestBoard() {
         "and the Pi 5's for any other board, as the web UI does");
 }
 
-void TestPortraitLines() {
+void TestVersions() {
   f12::MenuValues values;
   f12::MenuInput input(values);
   input.Show(f12::PanelId::Info);
-  const f12::Part &portrait = PartOf(f12::LayoutOf(f12::PanelId::Info), f12::PartKind::Portrait, f12::Action::None);
-  const auto info = [&](std::string_view release) {
+  const f12::PanelLayout &layout = f12::LayoutOf(f12::PanelId::Info);
+  const auto info = [&](std::string_view product, std::string_view release, std::string_view cockpit) {
     f12::MenuTexts texts;
-    texts.portrait = {"Previously BM", release, "F12 Menu 1.0.0"};
+    prvsly::At(std::span{texts.readings}, static_cast<std::size_t>(f12::Setting::Product)) = product;
+    prvsly::At(std::span{texts.readings}, static_cast<std::size_t>(f12::Setting::Version)) = release;
+    prvsly::At(std::span{texts.readings}, static_cast<std::size_t>(f12::Setting::CockpitVersion)) = cockpit;
     return Draw(input, values, texts);
   };
-  const Picture shown = info("0.2.1");
-  const Picture other = info("0.2.2");
-  Check(portrait.boxes.size() == f12::kPortraitLines && !DifferIn(shown, other, portrait.boxes[0]) &&
-            DifferIn(shown, other, portrait.boxes[1]) && !DifferIn(shown, other, portrait.boxes[2]),
-        kName, "the portrait's caption shows each of its lines in that line's own box");
-  Check(DifferIn(shown, Draw(input, values), portrait.boxes[0]) && DifferIn(shown, Draw(input, values), portrait.boxes[2]), kName,
-        "and the product and the menu's release are drawn where they are given");
+  // The box a reading of the Info panel stands in, empty where it has none.
+  const auto reading = [&](f12::Setting setting) {
+    const auto part = std::ranges::find_if(
+        layout.parts, [&](const f12::Part &each) { return each.kind == f12::PartKind::Reading && each.setting == setting; });
+    return part == layout.parts.end() ? f12::Box{} : part->box;
+  };
+  const f12::Box caption = PartOf(layout, f12::PartKind::Portrait, f12::Action::None).caption;
+  const f12::Box release = reading(f12::Setting::Version);
+  const f12::Box cockpit = reading(f12::Setting::CockpitVersion);
+  const Picture shown = info("Previously BM", "0.2.1", "1.0.0");
+  const Picture other_product = info("Previously", "0.2.1", "1.0.0");
+  const Picture other_release = info("Previously BM", "0.2.2", "1.0.0");
+  const Picture other_cockpit = info("Previously BM", "0.2.1", "1.0.1");
+  Check(DifferIn(shown, other_product, caption) && !DifferIn(shown, other_product, release) &&
+            !DifferIn(shown, other_product, cockpit),
+        kName, "the portrait's caption names the product, and no number");
+  Check(release.width > 0 && DifferIn(shown, other_release, release) && !DifferIn(shown, other_release, caption) &&
+            !DifferIn(shown, other_release, cockpit),
+        kName, "the product's release is a reading of its own");
+  Check(cockpit.width > 0 && DifferIn(shown, other_cockpit, cockpit) && !DifferIn(shown, other_cockpit, caption) &&
+            !DifferIn(shown, other_cockpit, release),
+        kName, "and so is the Cockpit's own release");
 }
 
 void TestLamps() {
@@ -1201,7 +1219,7 @@ int main() {
   TestTimeZone();
   TestLongReading();
   TestBoard();
-  TestPortraitLines();
+  TestVersions();
   TestLamps();
   TestMessage();
   TestProgressBar();

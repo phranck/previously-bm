@@ -111,7 +111,8 @@ enum class Kind : std::uint8_t {
  */
 enum class Setting : std::uint8_t {
   None,                  ///< No value: a button. The default.
-  Version,               ///< The portrait's caption, a reading: the product, its release and the Cockpit's release.
+  Product,               ///< The portrait's caption, a reading: the product's name, as `Previously BM`.
+  Version,               ///< The product's release, a reading.
   Machine,               ///< Which of the seven NeXTs runs, its place in `next::kMachines`, as `Model` and `Variant` choose it.
   Model,                 ///< Which board, its place in `next::kModels`: the NeXT Computer, the NeXTcube or the NeXTstation.
   Variant,               ///< Which of the board's models, its place in `next::kVariants`: Standard, Turbo, Color or Turbo Color.
@@ -134,6 +135,7 @@ enum class Setting : std::uint8_t {
   Display,               ///< The display's size and refresh rate, a reading.
   Address,               ///< The Pi's address and connection, a reading.
   Board,                 ///< Which Raspberry Pi this is, a reading.
+  CockpitVersion,        ///< The Cockpit's own release, a reading.
   ArmClock,              ///< The ARM's current clock in MHz.
   Temperature,           ///< The chip's temperature in degrees Celsius.
   Power,                 ///< The firmware's raw throttling bits.

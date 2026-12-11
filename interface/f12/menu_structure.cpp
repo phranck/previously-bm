@@ -52,22 +52,25 @@ consteval std::array<std::string_view, Count> Words(const std::array<Item, Count
 
 // --- Info -------------------------------------------------------------------
 
-/// The Info panel's readings of the NeXT: machine, ROM and speed.
+/// The Info panel's readings of the NeXT and the product: machine, ROM,
+/// speed and the product's release.
 constexpr std::array kInfoNow{
     Control{.kind = Kind::Reading, .label = "Machine", .setting = Setting::Machine},
     Control{.kind = Kind::Reading, .label = "ROM", .setting = Setting::Rom},
     Control{.kind = Kind::Reading, .label = "Speed", .setting = Setting::Speed},
+    Control{.kind = Kind::Reading, .label = "Version", .setting = Setting::Version},
 };
-/// Its readings of what the NeXT runs on: display, network and board.
+/// Its readings of what the NeXT runs on and of the Cockpit: display,
+/// network, board and the Cockpit's own release.
 constexpr std::array kInfoAround{
     Control{.kind = Kind::Reading, .label = "Display", .setting = Setting::Display},
     Control{.kind = Kind::Reading, .label = "Network", .setting = Setting::Address},
     Control{.kind = Kind::Reading, .label = "Board", .setting = Setting::Board},
+    Control{.kind = Kind::Reading, .label = "Cockpit", .setting = Setting::CockpitVersion},
 };
-/// The caption under the drawing of the board: the product, its release and
-/// the Cockpit's release (`MenuTexts::portrait`).
+/// The caption under the drawing of the board: the product's name.
 constexpr std::array kInfoPortrait{
-    Control{.kind = Kind::Reading, .setting = Setting::Version},
+    Control{.kind = Kind::Reading, .setting = Setting::Product},
 };
 /// The live Pi readings: the board at the left, its activity at the right.
 constexpr std::array kInfoLive{

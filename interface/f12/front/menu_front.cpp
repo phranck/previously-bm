@@ -74,9 +74,6 @@ namespace {
 /// the states `prvsly_network_status()` writes (`host/networking.h`), which
 /// it cuts to fit.
 constexpr std::size_t kStatusBytes = 64;
-/// What the Info panel's portrait says before the menu's release:
-/// `"F12 Menu "`, as the mockup's `F12 Menu 1.0.0`.
-constexpr std::string_view kMenuName = "F12 Menu ";
 /// The digits of the refresh rate after its point: `2`, as the mockup shows
 /// `60.34 Hz`.
 constexpr unsigned kRateDecimals = 2;
@@ -251,10 +248,10 @@ void TakeChosenRom() {
 
 /**
  * @brief Draws the picture as the menu stands, with what the running
- *        machine says for the Info panel: the product, its release and the
- *        menu's release under the board's drawing, the machine and its
- *        ROM as Previous runs them, the speed, the display, the network, and
- *        the board's name and drawing; the output that plays, as last read
+ *        machine says for the Info panel: the product's name under the
+ *        board's drawing, the machine and its ROM as Previous runs them, the
+ *        speed, the product's release, the display, the network, the board's
+ *        name and drawing, and the Cockpit's release; the output that plays, as last read
  *        (`ReadSoundPlaying()`); the disk in each drive the Disks panel
  *        still has one in; and the networks the last scan found, each with
  *        its note.
@@ -282,8 +279,6 @@ void Draw(std::string_view writing = {}) {
     At(std::span{network_names}, row) = NetworkName(network);
     At(std::span{network_notes}, row) = NetworkNote(network);
   }
-  TextLine menu_release;
-  menu_release << kMenuName << PRVSLY_COCKPIT_VERSION;
   TextLine speed;
   speed << prvsly_next_speed_percent() << " % of the real NeXT";
   int width = 0;
@@ -296,7 +291,9 @@ void Draw(std::string_view writing = {}) {
   prvsly_network_status(status.data(), static_cast<unsigned>(status.size()));
 
   MenuTexts texts;
-  texts.portrait = {PRVSLY_PRODUCT, PRVSLY_VERSION, menu_release.View()};
+  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Product)) = PRVSLY_PRODUCT;
+  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Version)) = PRVSLY_VERSION;
+  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::CockpitVersion)) = PRVSLY_COCKPIT_VERSION;
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Speed)) = speed.CString();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Display)) = display.CString();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Address)) = status.data();

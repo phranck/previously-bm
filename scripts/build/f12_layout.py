@@ -70,7 +70,7 @@ KINDS = {
     "leds": "Leds", "chart": "Chart", "popup": "PopUp", "map": "Map", "bar": "Bar",
 }
 # What the boxes of a part are, by the key in LAYOUT that holds them.
-BOXES = {"rows": "rows", "marks": "slot and name", "lamps": "lamps", "lines": "caption's lines"}
+BOXES = {"rows": "rows", "marks": "slot and name", "lamps": "lamps"}
 # What stands between a Setting's name and an option's index in a key.
 OPTION_SEPARATOR = ":"
 # A part with no option.

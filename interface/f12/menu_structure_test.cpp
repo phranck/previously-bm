@@ -219,9 +219,9 @@ void TestOnePlaceEach() {
   for (std::size_t value = static_cast<std::size_t>(f12::Setting::Machine); value < f12::kSettings; value++) {
     const auto setting = static_cast<f12::Setting>(value);
     // The machine is a reading too: the board and its model choose it.
-    const bool reading_only = setting == f12::Setting::Machine || setting == f12::Setting::Version || setting == f12::Setting::Speed ||
+    const bool reading_only = setting == f12::Setting::Machine || setting == f12::Setting::Product || setting == f12::Setting::Version || setting == f12::Setting::Speed ||
                               setting == f12::Setting::Display || setting == f12::Setting::Address ||
-                              setting == f12::Setting::Board || setting == f12::Setting::DriveDisk ||
+                              setting == f12::Setting::Board || setting == f12::Setting::CockpitVersion || setting == f12::Setting::DriveDisk ||
                               setting == f12::Setting::SoundPlaying || setting == f12::Setting::DimensionProcessor ||
                               (value >= static_cast<std::size_t>(f12::Setting::ArmClock) && value <= static_cast<std::size_t>(f12::Setting::EmulatorActivity));
     once = once && (reading_only || Changing(setting).has_value());

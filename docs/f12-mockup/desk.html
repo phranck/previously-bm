@@ -40,9 +40,13 @@
      button shares is as wide as the button. */
   .fields input.entry, .fields nx-field { width: 0; min-width: 100%; }
   /* A note or a row of buttons among the rows stands in the fields' column,
-     a row of its own, the grid's gap above and below it in place of its
-     margin. */
+     a row of its own. A note has the grid's gap above and below it in place
+     of its margin. A row of buttons keeps the kit's margin above it, less the
+     grid's gap that already stands there, so it stands as far under the last
+     field as the kit's .buttons stands under anything (#817). */
+  :root { --buttons-top: 19px; }
   .fields > .note, .fields > .buttons { grid-column: 2; margin: 0; }
+  .fields > .buttons { margin-top: calc(var(--buttons-top) - var(--reading-gap)); }
   /* A chart's label stands at the chart's top, as Activity Monitor's does
      (app.css's nx-row.charted), rather than in the middle of the chart and
      its figures. */

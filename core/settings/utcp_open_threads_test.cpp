@@ -1,7 +1,7 @@
 /**
  * @file utcp_open_threads_test.cpp
  * @brief Tests the UTCP switch (`core/settings/utcp_open.hpp`) with one thread
- *        switching it, as the F12 menu on the emulator's core, while another
+ *        switching it, as the Cockpit on the emulator's core, while another
  *        reads it, as the admin on its own.
  *
  * Built with ThreadSanitizer, which reports a data race between the two.

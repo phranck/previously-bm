@@ -46,7 +46,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts", "gates"))
 
 import evidence  # noqa: E402  (scripts/gates: what a run proves for the coverage gate)
 import screens  # noqa: E402  (tests/pi, shared with the Pi's test loop)
-from testloop import (  # noqa: E402  (the keys tests/pi presses too, and the F12 menu's entries and Tabs it walks)
+from testloop import (  # noqa: E402  (the keys tests/pi presses too, and the Cockpit's entries and Tabs it walks)
     ENTRY_DISKS, ENTRY_KEYBOARD_MOUSE, ENTRY_MACHINE, ENTRY_RESTART_NEXT, ENTRY_SOUND, ENTRY_STARTUP, TABS_TO_NEXT_TONE, USAGE_A, USAGE_ESCAPE,
     USAGE_F10, USAGE_F12, USAGE_RETURN, USAGE_RIGHT, USAGE_SPACE, USAGE_TAB, USAGE_UP, downs_to, keys_to_open)
 import version  # noqa: E402,I100  (scripts/build, on the path testloop.py gives it: the commit a build is made from)
@@ -78,7 +78,7 @@ MOUSE_SPEEDS = 5  # the Keyboard & Mouse panel's mouse speeds: the right arrow t
 # The Up presses that take New Blank Disk...'s list from its default, 660 MB
 # (kDefaultHardDiskBlank in core/next/next_blanks.hpp), to its first, 105 MB.
 UPS_TO_SMALLEST_BLANK = 5
-# The F12 menu's and its messages' picture, as a screenshot's size line
+# The Cockpit's and its messages' picture, as a screenshot's size line
 # gives it while either is shown: MenuArea() in interface/f12/menu_area.hpp
 # for the simulator's display of 1280 by 720 (prvsly_display_size() in
 # host/picture.h), the whole scale 1 and the width held to 1120; and the
@@ -107,7 +107,7 @@ ANSWER_FRAME = 1260  # y to the ROM monitor, which asks once the request pressed
 # menu closes once the 105 MB disk is written, about 100 frames later, and
 # the ROM monitor asks then.
 BLANK_ANSWER_FRAMES = 200
-# What the log says where the F12 menu closes with a setting that needs the
+# What the log says where the Cockpit closes with a setting that needs the
 # NeXT started again while it runs, as another machine (HandleRequests() in
 # emulator/previous/machine/requests.cpp).
 SETTINGS_ASKED_LINE = r"the NeXT is asked to switch itself off, and then it starts again with its new settings"
@@ -133,7 +133,7 @@ HALTED_LINE = "the NeXT's CPU halted"  # what the log says each time the CPU hal
 HALTED_MENU_QUIT_FRAME = 800  # past a start the menu's settings ask for, the menu closed at frame 370, and the next halt
 # What the log says each time no drive holds the disk the NeXT is set to start
 # from (kNoStartDiskLine in emulator/previous/machine/front_end.cpp), just
-# before the F12 menu's No Start Disk message shows.
+# before the Cockpit's No Start Disk message shows.
 NO_START_DISK_LINE = re.compile(r"no drive holds the disk the NeXT is set to start from")
 # A NeXT Computer set to start from SCSI Disk with no disk in any target.
 NO_START_DISK_SYSTEM = "nMachineType = 0\n[Boot]\nnBootDevice = 1\n"
@@ -223,8 +223,8 @@ def keys(usages_and_frames):
 
 
 def menu_keys(frame, entry, panel_keys, close=True):
-    """The keys, from FRAME on and MENU_KEY_FRAMES apart, that open the F12
-    menu, which a run's first F12 opens with no entry lit, go down to its
+    """The keys, from FRAME on and MENU_KEY_FRAMES apart, that open the
+    Cockpit, which a run's first F12 opens with no entry lit, go down to its
     entry ENTRY (testloop's ENTRY_DISKS and the like) and open it with Return
     (keys_to_open()), press each usage of PANEL_KEYS in turn, and close the
     menu with F12, or leave it open where CLOSE is False."""
@@ -240,7 +240,7 @@ def picture_size(ppm):
 
 
 def boot_from_scsi_keys(frame):
-    """The keys, from FRAME on, that open the F12 menu's Startup panel, choose
+    """The keys, from FRAME on, that open the Cockpit's Startup panel, choose
     SCSI Disk in its Start From (the right arrow from ROM Monitor), and close
     the menu again 70 frames after FRAME."""
     return menu_keys(frame, ENTRY_STARTUP, [USAGE_RIGHT])
@@ -590,12 +590,12 @@ def test_keyboard(simulator, results):
 
 
 def test_menu(simulator, results):
-    """The F12 menu, and the settings it saves."""
-    results.say("The F12 menu")
+    """The Cockpit, and the settings it saves."""
+    results.say("The Cockpit")
     menu = simulator.run("menu", "1200 shot before.ppm\n" + key(USAGE_F12, 1210) + "1230 shot menu.ppm\n" +
                          key(USAGE_ESCAPE, 1240) + "1260 shot after.ppm\n1261 quit\n")
     results.check(screens.shows(menu.read("menu.ppm"), "f12_menu") and picture_size(menu.read("menu.ppm")) == F12_PICTURE,
-                  "menu", "F12 shows the F12 menu in its picture of 1120 by 720, the simulator's display at a whole scale")
+                  "menu", "F12 shows the Cockpit in its picture of 1120 by 720, the simulator's display at a whole scale")
     results.check(menu.read("before.ppm") == menu.read("after.ppm"), "menu", "Escape takes it away again")
     # Restart NeXT, which asks first: Tab to its Restart, and Space presses it.
     restart = simulator.run("menurestart", menu_keys(REQUEST_FRAME, ENTRY_RESTART_NEXT, [USAGE_TAB, USAGE_SPACE], close=False) +
@@ -604,7 +604,7 @@ def test_menu(simulator, results):
                   len(START_LINE.findall(restart.log())) == ONE_ASKED_STARTS, "menurestart",
                   "the menu's Restart NeXT asks for a start, and the NeXT starts once for it")
 
-    results.say("The F12 menu's settings")
+    results.say("The Cockpit's settings")
     # The Keyboard & Mouse panel's mouse speed, the right arrow to its last: Fastest.
     mouse = simulator.run("mouse", menu_keys(600, ENTRY_KEYBOARD_MOUSE, [USAGE_TAB] * TABS_TO_MOUSE_SPEED +
                                              [USAGE_RIGHT] * MOUSE_SPEEDS) + "800 quit\n")
@@ -640,7 +640,7 @@ def test_menu(simulator, results):
 
 def test_no_start_disk(simulator, results):
     """A NeXT set to start from SCSI Disk while no SCSI target holds a disk:
-    the F12 menu's No Start Disk message says so before the NeXT starts, and
+    the Cockpit's No Start Disk message says so before the NeXT starts, and
     its Start NeXT, which Space presses as the keyboard's ring starts on it,
     starts the NeXT as it is set."""
     results.say("No Start Disk before a NeXT starts from a disk no drive holds")
@@ -654,7 +654,7 @@ def test_no_start_disk(simulator, results):
 
 
 def test_f12_settings(simulator, results):
-    """The F12 menu closed with another machine chosen, which the script's
+    """The Cockpit closed with another machine chosen, which the script's
     f12 line stands in for: a NeXT that runs is never restarted by the new
     machine as it is written. Closed without more, the menu presses the
     NeXT's power key, and the NeXT starts again as the new machine once it
@@ -662,7 +662,7 @@ def test_f12_settings(simulator, results):
     and the Pi follows, the new machine saved in previous.cfg for the next
     start. Restart NeXT switches the NeXT off and on once, as the new
     machine."""
-    results.say("A machine chosen in the F12 menu waits until the NeXT has switched itself off")
+    results.say("A machine chosen in the Cockpit waits until the NeXT has switched itself off")
     quit_line = "%d quit\n" % (REQUEST_FRAME + MONITOR_FRAMES)
     answer = key(USAGE_Y, ANSWER_FRAME)
     name = "f12close"

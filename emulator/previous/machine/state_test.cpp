@@ -1,7 +1,7 @@
 /**
  * @file state_test.cpp
- * @brief Tests the published run with its dialog and its screen, the F12
- *        menu's state, the notifications posted and the latest speed reading
+ * @brief Tests the published run with its dialog and its screen, the Cockpit's
+ *        state, the notifications posted and the latest speed reading
  *        (`state.hpp`).
  *
  *   make -f scripts/build/host_tests.mk test
@@ -134,7 +134,7 @@ void TestSettingsPublication() {
   Check(LatestSettings() == shown, "state", "a publication is read back whole, its drives and its display with it");
 }
 
-/** @brief The F12 menu shows only between the two notes of its turn. */
+/** @brief The Cockpit shows only between the two notes of its turn. */
 void TestMenuShown() {
   Check(!MenuShown(), "state", "no menu shows at the start");
   SetMenuShown(true);

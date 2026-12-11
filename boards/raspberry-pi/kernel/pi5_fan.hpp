@@ -76,7 +76,7 @@ public:
    * @brief Looks at the SoC's temperature at most every `kLookInterval`, and
    *        sets the fan's speed by it.
    *
-   * A look reads the fan's settings as the board and the F12 menu stored
+   * A look reads the fan's settings as the board and the Cockpit stored
    * them (`core/cooling/fan_settings.hpp`), asks `FanRegulator::Step()` for
    * the level and writes `FanDuty()` of it to the PWM. Where
    * `FanWorthLogging()` says so it logs a notice, `"Fan "`, the speed in

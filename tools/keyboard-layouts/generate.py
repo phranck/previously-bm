@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The keyboard layouts the F12 menu types through.
+"""The keyboard layouts the Cockpit types through.
 
     python3 tools/keyboard-layouts/generate.py XKB HID_INPUT KEYSYMDEF COMPOSE
 
@@ -57,7 +57,7 @@ COMPOSE_VERSION = "1.8.14"
 COMPOSE_SHA256 = "556b31b41770077bef86e67dfc96855d543020cc1a83c6ecbccc5044a8e30a96"
 # The X keyboard compiler of XQuartz.
 XKBCOMP = "/opt/X11/bin/xkbcomp"
-# The layouts, in the order the F12 menu offers them: XKB's name, which
+# The layouts, in the order the Cockpit offers them: XKB's name, which
 # Raspberry Pi Imager writes into user-data (src/keymap-layouts.txt of
 # rpi-imager), and the menu's name. The first is the default.
 LAYOUTS = (
@@ -290,7 +290,7 @@ def write_table(xkb, hid_input, keysymdef, compose):
     lines = [
         "/**",
         " * @file keyboard_layout_table.hpp",
-        " * @brief The keys of the keyboard layouts the F12 menu types through, as",
+        " * @brief The keys of the keyboard layouts the Cockpit types through, as",
         " *        `tools/keyboard-layouts/generate.py` writes them; not edited by hand.",
         " *",
         " * From xkeyboard-config %s, Linux %s's `drivers/hid/hid-input.c`," % (XKB_VERSION, HID_INPUT_TAG),
@@ -310,13 +310,13 @@ def write_table(xkb, hid_input, keysymdef, compose):
         "",
         "namespace prvsly::input {",
         "",
-        "/** @brief A layout: the name XKB and Raspberry Pi Imager give it, and the F12 menu's. */",
+        "/** @brief A layout: the name XKB and Raspberry Pi Imager give it, and the Cockpit's. */",
         "struct LayoutName {",
         "  std::string_view xkb{};   ///< XKB's name, as `\"de\"`, which the setting `keyboard` holds; empty by default.",
-        "  std::string_view shown{}; ///< The F12 menu's name, as `\"German\"`; empty by default.",
+        "  std::string_view shown{}; ///< The Cockpit's name, as `\"German\"`; empty by default.",
         "};",
         "",
-        "/// The layouts, in the order the F12 menu offers them; the first, U.S., is the default.",
+        "/// The layouts, in the order the Cockpit offers them; the first, U.S., is the default.",
         "inline constexpr std::array<LayoutName, %d> kLayoutNames{{" % len(LAYOUTS),
     ]
     lines += ['    {.xkb = "%s", .shown = "%s"},' % (layout, shown) for layout, shown in LAYOUTS]

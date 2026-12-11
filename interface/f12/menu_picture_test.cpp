@@ -1,7 +1,7 @@
 //
 // menu_picture_test.cpp
 //
-// Tests the F12 menu's picture (interface/f12/menu_picture.hpp): the desk
+// Tests the Cockpit's picture (interface/f12/menu_picture.hpp): the desk
 // round the menu, the lit entry, a panel opened beside it, the Cooling entry
 // only with a fan connector, a radio group's
 // choice, the controls left out for the drive chosen and without the
@@ -13,7 +13,9 @@
 // and the models the chosen one doesn't come in disabled, the keyboard's
 // ring round a button and the time zone's pop-up list, the map's band of the
 // zone chosen and of an older fixed offset, the list of cities up, a reading cut where its field ends, the drawing
-// of the board in the Info panel's portrait, its cores' rows of lamps and
+// of the board in the Info panel's portrait with the product's name under
+// it, the product's and the Cockpit's releases in rows of their own, its
+// cores' rows of lamps and
 // the load's chart, Choose ROM...'s panel with the
 // card's ROMs and the machine's picture, a message on the desk alone, the
 // picture at every size the menu's area takes, up to 1120 by 832, a
@@ -69,7 +71,7 @@ namespace kit = prvsly::kit;
 using f12::testing::BoxOf;
 using prvsly::test::Check;
 
-constexpr const char *kName = "f12 menu picture";
+constexpr const char *kName = "cockpit picture";
 /// The entries' places, as `f12::Entries()` lists them.
 constexpr int kDisks = 1;
 constexpr int kMachine = 2;       ///< As `kDisks`.
@@ -831,6 +833,42 @@ void TestBoard() {
         "and the Pi 5's for any other board, as the web UI does");
 }
 
+void TestVersions() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Show(f12::PanelId::Info);
+  const f12::PanelLayout &layout = f12::LayoutOf(f12::PanelId::Info);
+  const auto info = [&](std::string_view product, std::string_view release, std::string_view cockpit) {
+    f12::MenuTexts texts;
+    prvsly::At(std::span{texts.readings}, static_cast<std::size_t>(f12::Setting::Product)) = product;
+    prvsly::At(std::span{texts.readings}, static_cast<std::size_t>(f12::Setting::Version)) = release;
+    prvsly::At(std::span{texts.readings}, static_cast<std::size_t>(f12::Setting::CockpitVersion)) = cockpit;
+    return Draw(input, values, texts);
+  };
+  // The box a reading of the Info panel stands in, empty where it has none.
+  const auto reading = [&](f12::Setting setting) {
+    const auto part = std::ranges::find_if(
+        layout.parts, [&](const f12::Part &each) { return each.kind == f12::PartKind::Reading && each.setting == setting; });
+    return part == layout.parts.end() ? f12::Box{} : part->box;
+  };
+  const f12::Box caption = PartOf(layout, f12::PartKind::Portrait, f12::Action::None).caption;
+  const f12::Box release = reading(f12::Setting::Version);
+  const f12::Box cockpit = reading(f12::Setting::CockpitVersion);
+  const Picture shown = info("Previously BM", "0.2.1", "1.0.0");
+  const Picture other_product = info("Previously", "0.2.1", "1.0.0");
+  const Picture other_release = info("Previously BM", "0.2.2", "1.0.0");
+  const Picture other_cockpit = info("Previously BM", "0.2.1", "1.0.1");
+  Check(DifferIn(shown, other_product, caption) && !DifferIn(shown, other_product, release) &&
+            !DifferIn(shown, other_product, cockpit),
+        kName, "the portrait's caption names the product, and no number");
+  Check(release.width > 0 && DifferIn(shown, other_release, release) && !DifferIn(shown, other_release, caption) &&
+            !DifferIn(shown, other_release, cockpit),
+        kName, "the product's release is a reading of its own");
+  Check(cockpit.width > 0 && DifferIn(shown, other_cockpit, cockpit) && !DifferIn(shown, other_cockpit, caption) &&
+            !DifferIn(shown, other_cockpit, release),
+        kName, "and so is the Cockpit's own release");
+}
+
 void TestLamps() {
   f12::MenuValues values;
   f12::MenuInput input(values);
@@ -1181,6 +1219,7 @@ int main() {
   TestTimeZone();
   TestLongReading();
   TestBoard();
+  TestVersions();
   TestLamps();
   TestMessage();
   TestProgressBar();

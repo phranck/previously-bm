@@ -1,6 +1,6 @@
 /**
  * @file menu_picture.hpp
- * @brief The F12 menu drawn into its picture, from 800 by 600 to 1120 by
+ * @brief The Cockpit drawn into its picture, from 800 by 600 to 1120 by
  *        832 (`menu_area.hpp`).
  *
  * The kit's desk, the menu at the upper left with its lit entry, the panels
@@ -40,9 +40,11 @@ namespace prvsly::f12 {
 
 /** @brief What the menu shows that only the running machine knows. */
 struct MenuTexts {
-  /// Each reading's text, by `Setting`: the version, the machine, the ROM,
-  /// the speed, the display, the address, the board. An empty one shows the
-  /// mockup's sample in its place, all empty by default.
+  /// Each reading's text, by `Setting`: the product's name, the machine, the
+  /// ROM, the speed, the product's release, the display, the address, the
+  /// board, the Cockpit's release. An empty one shows the mockup's sample in
+  /// its place, and an empty product's name shows `Previously`; all are empty
+  /// by default.
   std::array<std::string_view, kSettings> readings{};
   /// The ROM the Machine panel shows beside its ROM choices: the one chosen
   /// for the machine the panel has chosen, while the Info panel's ROM

@@ -1,4 +1,4 @@
-# core/network: The time zones the F12 menu offers and the setting that names one, as the C library takes it, the Wi-Fi networks in the chip's scan results, the Wi-Fi file's text, the Wi-Fi network Raspberry Pi Imager wrote onto the card and the network a card's first start uses, whether a text is an IP address, the hostname under the domain the router gave it, and the web UI's address as the screen shows it.
+# core/network: The time zones the Cockpit offers and the setting that names one, as the C library takes it, the Wi-Fi networks in the chip's scan results, the Wi-Fi file's text, the Wi-Fi network Raspberry Pi Imager wrote onto the card and the network a card's first start uses, whether a text is an IP address, the hostname under the domain the router gave it, and the web UI's address as the screen shows it.
 
 MODULES += core/network
 core/network.interface := core/network/first_start_network.hpp core/network/imager_network.hpp core/network/ip_text.hpp core/network/named_zone.hpp core/network/qualified_name.hpp core/network/time_zone.hpp core/network/time_zone_table.hpp core/network/web_address.hpp core/network/wifi_config.hpp core/network/wifi_scan.hpp

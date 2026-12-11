@@ -32,7 +32,7 @@ constexpr std::string_view kNotPutIn = " could not be put into the drive";
  */
 void LogDiskProblem(std::string_view what, std::string_view problem) {
   TextLine line;
-  line << "F12 menu: " << what << problem;
+  line << "Cockpit: " << what << problem;
   prvsly_log(line.CString());
 }
 

@@ -1,7 +1,7 @@
 /**
  * @file starts_file.cpp
  * @brief The admin's start counter on the card: see `starts_file.hpp`, and
- *        `host/admin.h` for the F12 menu's call.
+ *        `host/admin.h` for the Cockpit's call.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

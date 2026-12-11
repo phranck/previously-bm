@@ -46,8 +46,8 @@ void TestTheBoardIsReadWithoutASession() {
   PiRoutes routes(rig.platform, board);
   Use(rig, routes);
   const Reply pi = SendThrough(rig, RigGet(kPathPi)).reply;
-  Check(pi.status == 200 && TextOf(pi.body, "model") == "Test Machine" && TextOf(pi.body, "version") == "1.2.3-test" && NumberIn(pi.body, "uptime_seconds") == kFixedUptime, kName,
-        "the board's state is public and tells the machine's version, model and uptime");
+  Check(pi.status == 200 && TextOf(pi.body, "model") == "Test Machine" && TextOf(pi.body, "product") == "Test Product" && TextOf(pi.body, "version") == "1.2.3-test" && NumberIn(pi.body, "uptime_seconds") == kFixedUptime, kName,
+        "the board's state is public and tells the product, its version, the machine's model and uptime");
   Check(TextOf(pi.body, "board") == "pi5", kName, "and which board it is");
   const Reply notifications = SendThrough(rig, RigGet(kPathNotifications)).reply;
   Check(notifications.status == 200 && notifications.body == R"({"notifications":[]})", kName, "a quiet board has nothing to say");

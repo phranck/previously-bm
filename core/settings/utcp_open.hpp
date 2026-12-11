@@ -3,11 +3,11 @@
  * @brief Whether the UTCP routes answer, as one switch any core reads.
  *
  * The `utcp` setting (`PRVSLY_SETTING_UTCP`) opens and closes the admin's UTCP
- * routes. The admin answers on its own core while the F12 menu, on the
+ * routes. The admin answers on its own core while the Cockpit, on the
  * emulator's, rewrites the settings, so the admin never reads the setting
  * itself. The board stores the setting here once its settings are read and
  * before the emulator's core starts (`Kernel::StartCard()` in
- * `boards/raspberry-pi/kernel/pi_kernel.cpp`), and the F12 menu stores it
+ * `boards/raspberry-pi/kernel/pi_kernel.cpp`), and the Cockpit stores it
  * again whenever it changes the setting (`ApplyChange()` in
  * `interface/f12/front/menu_front.cpp`). `UtcpAdmits()` in
  * `interface/admin-utcp/json_response.hpp` reads it.

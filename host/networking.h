@@ -12,7 +12,7 @@
  * (`boards/raspberry-pi/network/`). Only
  * `prvsly_tcp_connect()` and `prvsly_wifi_scan()` wait: the first in the
  * background (`prvsly_run_in_background()` in `host/system.h`), the second
- * in the F12 menu's Network panel. The desktop simulator uses the host's own
+ * in the Cockpit's Network panel. The desktop simulator uses the host's own
  * sockets
  * (`boards/desktop/network/host_network.hpp`).
  *
@@ -125,7 +125,7 @@ const char *prvsly_network_name(void);
 /**
  * @brief The network's state, for people.
  *
- * The F12 menu's Info panel shows it (`interface/f12/front/menu_front.cpp`).
+ * The Cockpit's Info panel shows it (`interface/f12/front/menu_front.cpp`).
  *
  * @param text Where it goes, with its NUL, cut to fit. On the Pi it is
  *        `"Ethernet "` or `"Wi-Fi "` and the address once the network has
@@ -137,7 +137,7 @@ const char *prvsly_network_name(void);
  *        `"Wi-Fi: firmware missing"`. In the desktop simulator it is
  *        `"Wi-Fi "` and the address, or `"Off"`.
  * @param size The bytes @p text holds, any; nothing is written for `0`. The
- *        F12 menu passes `64` (`kStatusBytes`).
+ *        Cockpit passes `64` (`kStatusBytes`).
  */
 void prvsly_network_status(char *text, unsigned size);
 
@@ -149,7 +149,7 @@ void prvsly_network_status(char *text, unsigned size);
 /**
  * @brief A Wi-Fi network found by `prvsly_wifi_scan()`.
  *
- * The F12 menu's Network panel lists them, the strongest first, and the one
+ * The Cockpit's Network panel lists them, the strongest first, and the one
  * chosen becomes the network the Pi joins after a reboot
  * (`interface/f12/menu_settings.hpp`).
  */
@@ -185,7 +185,7 @@ struct prvsly_wifi_network {
  * @param max The most @p networks holds, any; `0` or less takes none. The
  *        Pi takes at most `32` (`kScanNetworksMax` in
  *        `boards/raspberry-pi/kernel/host_entry.cpp`), the desktop simulator
- *        `4`. The F12 menu passes `20` (`kNetworksMax` in
+ *        `4`. The Cockpit passes `20` (`kNetworksMax` in
  *        `interface/f12/network/network_panel.hpp`).
  * @return How many it found, from `0` to the smaller of @p max and the
  *         board's most; `0` also when the Pi's chip doesn't start a scan.

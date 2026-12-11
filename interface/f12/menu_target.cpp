@@ -1,6 +1,6 @@
 /**
  * @file menu_target.cpp
- * @brief What a click on the F12 menu's picture lands on: see `menu_target.hpp`.
+ * @brief What a click on the Cockpit's picture lands on: see `menu_target.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

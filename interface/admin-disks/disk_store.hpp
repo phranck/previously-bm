@@ -185,7 +185,7 @@ public:
   /**
    * @brief Asks for a disc to go into a drive as a write protected CD-ROM, or for the drive's disc to come out.
    * @param slot The drive, from `1` to `kSlots - 1`.
-   * @param path The disc's path; empty takes the drive's disc out as the F12 menu's Eject does, the drive keeping its kind.
+   * @param path The disc's path; empty takes the drive's disc out as the Cockpit's Eject does, the drive keeping its kind.
    * @return `true` once it is asked; `false` while an earlier request of the drives waits.
    */
   [[nodiscard]] virtual bool RequestDisc(std::size_t slot, std::string_view path) = 0;

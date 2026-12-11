@@ -2,7 +2,7 @@
  * @file password_host_test.cpp
  * @brief Tests the Pi's answer to `host/admin.h`'s password calls
  *        (`password_host.cpp`) over the admin's request queue
- *        (`interface/admin-access/password_request.hpp`): what the F12 menu
+ *        (`interface/admin-access/password_request.hpp`): what the Cockpit
  *        is told before the admin runs, while a request waits, and once the
  *        admin has changed the password or failed to.
  *
@@ -27,7 +27,7 @@ constexpr const char *kName = "pi admin password host";
 constexpr std::string_view kGood = "a good password";
 
 /**
- * @brief Hands a text to the admin as the F12 menu does.
+ * @brief Hands a text to the admin as the Cockpit does.
  * @param text The text.
  * @return What `prvsly_admin_password_set()` returns.
  */

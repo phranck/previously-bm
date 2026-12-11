@@ -52,7 +52,7 @@ void prvsly_next_sound_feed_silence(void);
  *        check the sound's pitch, and queues what the output has room for
  *        now.
  *
- * The F12 menu's Sound panel's Play NeXT Tone and Play Test Tone call it
+ * The Cockpit's Sound panel's Play NeXT Tone and Play Test Tone call it
  * (`interface/f12/front/menu_front.cpp`), and the log hears
  * `"sound: test tone, 440 Hz at "` and the rate. It returns at once; the
  * rest plays as `prvsly_next_sound_test_tone_step()` is called. A tone
@@ -69,7 +69,7 @@ void prvsly_next_sound_test_tone(int next_way);
  * @brief Plays on the test tone: queues as much of what is left as the
  *        output has room for now, and returns without waiting for more.
  *
- * The F12 menu calls it on each of its rounds, before
+ * The Cockpit calls it on each of its rounds, before
  * `prvsly_next_idle()`, which would put silence between the tone's pieces
  * otherwise; so the menu's pointer and picture go on while the tone plays.
  * What is left of a tone when the menu closes is not played.
@@ -84,8 +84,8 @@ int prvsly_next_sound_test_tone_step(void);
  *
  * The `volume` setting, read once, at the first call; `100` without it,
  * and a number outside `0` to `PRVSLY_SETTING_VOLUME_MAX` counts as the
- * nearer end. Every write to the output is turned down to it, and the F12
- * menu's Sound panel shows it and offers it in steps of `10`
+ * nearer end. Every write to the output is turned down to it, and the Cockpit's
+ * Sound panel shows it and offers it in steps of `10`
  * (`interface/f12/menu_settings.hpp`).
  *
  * @return `0` (silent) to `PRVSLY_SETTING_VOLUME_MAX`, `100` (full).

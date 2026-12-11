@@ -65,6 +65,8 @@ std::string_view PiPlatform::Hostname() const {
   return QualifiedName(NetworkName(), domain, m_Hostname);
 }
 
+std::string_view PiPlatform::Product() const { return PRVSLY_PRODUCT; }
+
 std::string_view PiPlatform::Version() const { return PRVSLY_VERSION; }
 
 bool PiPlatform::ConfigReadable() const {
@@ -78,7 +80,7 @@ bool PiPlatform::ConfigReadable() const {
 }
 
 admin::MachineFacts PiPlatform::Facts() const {
-  // The name the F12 menu shows too, so the status, UTCP and the web UI name
+  // The name the Cockpit shows too, so the status, UTCP and the web UI name
   // a Compute Module as `Raspberry Pi CM4` rather than Circle's name.
   return {.model = prvsly_board_name(),
           .commit = PRVSLY_COMMIT,

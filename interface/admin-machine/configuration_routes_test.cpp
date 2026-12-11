@@ -404,7 +404,7 @@ void TestChoosingAMachine() {
 
 /// `previous.cfg` as the admin reads it before it writes a machine into it: a NeXT Computer with its sound on.
 constexpr std::string_view kSoundOnConfig = "[System]\nnMachineType = 0\n\n[Sound]\nbEnableSound = TRUE\n";
-/// The same file as the emulator saves it between the admin's read and its write: the sound switched off in the F12 menu.
+/// The same file as the emulator saves it between the admin's read and its write: the sound switched off in the Cockpit.
 constexpr std::string_view kSoundOffConfig = "[System]\nnMachineType = 0\n\n[Sound]\nbEnableSound = FALSE\n";
 
 /** @brief A save of the emulator between the admin's read and its write stays: the machine is written into the emulator's text. */

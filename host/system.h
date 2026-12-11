@@ -40,7 +40,7 @@ void prvsly_cpu_status(unsigned *mhz, unsigned *celsius);
 
 /**
  * @brief The ARM's highest clock since the Pi started, which decides how many
- *        of the NeXT's clocks the F12 menu offers (`next::CpuClocksFor()` in
+ *        of the NeXT's clocks the Cockpit offers (`next::CpuClocksFor()` in
  *        `core/next/next_choices.hpp`).
  *
  * The firmware fixes it as the Pi starts, a Pi 4's by `config.txt`'s boost
@@ -73,7 +73,7 @@ void prvsly_live_readings_tick(void);
 /**
  * @brief The machine's name, for people.
  *
- * The F12 menu's Info panel shows it as the board (`interface/f12/front/menu_front.cpp`).
+ * The Cockpit's Info panel shows it as the board (`interface/f12/front/menu_front.cpp`).
  *
  * @return On the Pi the name Circle reads from the firmware, such as
  *         `"Raspberry Pi 5 Model B"` (`CMachineInfo::GetMachineName`), with
@@ -85,7 +85,7 @@ void prvsly_live_readings_tick(void);
  */
 const char *prvsly_board_name(void);
 
-/** @brief The boards the F12 menu's Info panel has a drawing of (`prvsly_which_board()`). */
+/** @brief The boards the Cockpit's Info panel has a drawing of (`prvsly_which_board()`). */
 enum prvsly_board {
 	/** `0`: any other board, and the desktop simulator. The Info panel shows
 	    the Pi 5's drawing for it, as the web UI does for a board it has no
@@ -102,7 +102,7 @@ enum prvsly_board {
 };
 
 /**
- * @brief Which board the machine is, for the drawing of it the F12 menu's
+ * @brief Which board the machine is, for the drawing of it the Cockpit's
  *        Info panel shows.
  *
  * The four boards are those the web UI has drawings of
@@ -121,7 +121,7 @@ enum prvsly_board prvsly_which_board(void);
  *        the SoC's temperature and the `fan`, `fan_target`, `fan_on_temp`
  *        and `fan_off_temp` settings (`core/settings/settings.h`).
  *
- * The F12 menu shows its Cooling panel only where this is so. Both boards
+ * The Cockpit shows its Cooling panel only where this is so. Both boards
  * wire the connector to GPIO `45`, RP1's PWM1, as Raspberry Pi's Linux
  * describes them (`bcm2712-rpi-5-b.dts`, `bcm2712-rpi-cm5.dtsi`).
  *
@@ -135,7 +135,7 @@ int prvsly_fan_connector(void);
 /** @brief Whether the ARM runs at 1800 MHz from the next start (`prvsly_arm_boost()`). */
 enum prvsly_arm_boost_state {
 	/** `0`: the board cannot boost, or its `config.txt` has no boost line
-	    to turn, so the F12 menu's Machine panel shows no switch for it. */
+	    to turn, so the Cockpit's Machine panel shows no switch for it. */
 	PRVSLY_ARM_BOOST_NONE = 0,
 	/** `1`: `config.txt` says `arm_boost=0`, so the ARM keeps 1500 MHz. */
 	PRVSLY_ARM_BOOST_OFF = 1,

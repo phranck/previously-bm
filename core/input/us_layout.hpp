@@ -3,7 +3,7 @@
  * @brief The US keyboard's layout: the key a character is typed with.
  *
  * The desktop simulator types a script's text with it
- * (`boards/desktop/input/us_typing.hpp`). The F12 menu types the other way,
+ * (`boards/desktop/input/us_typing.hpp`). The Cockpit types the other way,
  * a key into its character, through the layouts of `keyboard_layout.hpp`,
  * whose U.S. layout types with every key this gives the character it was
  * asked for (`keyboard_layout_test.cpp`).

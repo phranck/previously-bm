@@ -82,7 +82,7 @@ void AdminTask::Run() {
   LogLine(kAdminLogSource, LogNotice) << "HTTP admin listening on port " << *port;
   machine->RestoreSessions(m_Kept, Seconds(ClockNow()));
   PublishAdminPort(*port);
-  // The F12 menu's new passwords are taken from here on, and only here, since this task owns the password and the sessions.
+  // The Cockpit's new passwords are taken from here on, and only here, since this task owns the password and the sessions.
   admin::ResetPasswordRequests();
   admin::PublishPasswordRequestAvailability(true);
 

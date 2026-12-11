@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Tests of version.py: the release is a number of three parts, and the
-commit is the checkout's short hash, marked dirty once a tracked file
-changes and unknown outside git.
+"""Tests of version.py: the release and the Cockpit's release are numbers
+of three parts, the product has a name, and the commit is the checkout's
+short hash, marked dirty once a tracked file changes and unknown outside
+git.
 
     python3 scripts/build/version_test.py
 """
@@ -23,9 +24,19 @@ def git(folder, *arguments):
                    + list(arguments), check=True, capture_output=True)
 
 
+#: A release: three numbers without leading zeros.
+RELEASE_PATTERN = r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$"
+
+
 class ReleaseTest(unittest.TestCase):
     def test_the_release_has_three_numbers(self):
-        self.assertRegex(version.RELEASE, r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
+        self.assertRegex(version.RELEASE, RELEASE_PATTERN)
+
+    def test_the_cockpits_release_has_three_numbers(self):
+        self.assertRegex(version.COCKPIT_RELEASE, RELEASE_PATTERN)
+
+    def test_the_product_is_named(self):
+        self.assertEqual(version.PRODUCT, "Previously BM")
 
 
 class CommitTest(unittest.TestCase):
@@ -74,6 +85,13 @@ class OutputTest(unittest.TestCase):
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "version.py")
         printed = subprocess.run(["python3", script], check=True, capture_output=True, text=True).stdout
         self.assertRegex(printed, r"^%s \([0-9a-f]+(-dirty)?\)\n$" % re.escape(version.RELEASE))
+
+    def test_each_option_gives_its_value_alone(self):
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "version.py")
+        for option, value in (("--release", version.RELEASE), ("--cockpit", version.COCKPIT_RELEASE),
+                              ("--product", version.PRODUCT)):
+            printed = subprocess.run(["python3", script, option], check=True, capture_output=True, text=True).stdout
+            self.assertEqual(printed, value + "\n", option)
 
 
 if __name__ == "__main__":

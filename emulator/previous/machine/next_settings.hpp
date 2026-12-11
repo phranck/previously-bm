@@ -1,6 +1,6 @@
 /**
  * @file next_settings.hpp
- * @brief The NeXT's settings the F12 menu shows and changes, read out of
+ * @brief The NeXT's settings the Cockpit shows and changes, read out of
  *        Previous's and written back.
  *
  * Previous keeps its settings in `ConfigureParams` and in `previous.cfg`
@@ -9,7 +9,7 @@
  * Previous's own settings dialog does, but for a change that needs the NeXT
  * started again, which waits until NeXTSTEP has shut down
  * (`CloseWithSettings()`). This header names none of Previous's types, so the menu
- * and its host tests use it without Previous. The emulator and the F12 menu
+ * and its host tests use it without Previous. The emulator and the Cockpit
  * call these on the emulator's thread. The admin reads the settings the
  * emulator last published (`LatestSettings()` in `state.hpp`), and a change it
  * asks for is a request the emulator carries out (`RequestDimension()`).
@@ -143,7 +143,7 @@ struct NextSettings {
  */
 NextSettings ReadNextSettings();
 
-/** @brief What the F12 menu does as it closes, after the NeXT's settings it
+/** @brief What the Cockpit does as it closes, after the NeXT's settings it
  *         chose. */
 enum class AfterSettings : std::uint8_t {
   Nothing,      ///< It only closes: Hide, Escape or F12; the default.
@@ -153,7 +153,7 @@ enum class AfterSettings : std::uint8_t {
 };
 
 /**
- * @brief Writes the NeXT's settings the F12 menu chose as it closes, where
+ * @brief Writes the NeXT's settings the Cockpit chose as it closes, where
  *        they differ from those it showed, and then asks for what it closes
  *        with.
  *
@@ -214,7 +214,7 @@ struct DimensionChange {
 
 /**
  * @brief Asks the emulator to switch the NeXTdimension on or off, with its
- *        memory and ROM, through the F12 menu's settings path
+ *        memory and ROM, through the Cockpit's settings path
  *        (`CloseWithSettings()`); any core may ask.
  *
  * The admin asks (`POST /api/test/dimension`). The emulator's next tick takes

@@ -44,6 +44,12 @@ public:
   [[nodiscard]] std::string_view Hostname() const override;
 
   /**
+   * @brief The name of the product the build is.
+   * @return `PRVSLY_PRODUCT` where the build defines it (`version.mk`), and `Previously` where it does not.
+   */
+  [[nodiscard]] std::string_view Product() const override;
+
+  /**
    * @brief The version of the build.
    * @return `PRVSLY_VERSION` where the build defines it, and `dev` where it does not.
    */

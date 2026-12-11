@@ -47,7 +47,7 @@ The card image includes neither NeXT's system ROMs nor NeXTSTEP, because both ar
 
 ## Documentation
 
-The [guide](docs/guide.md) describes everything Previously does, from the F12 menu to the network. [docs/index.md](docs/index.md) lists every document, among them [building and testing](docs/building-and-testing.md), the [desktop simulator](docs/desktop-simulator.md) and the [acknowledgments](docs/acknowledgments.md) of the projects Previously holds code from or learned from.
+The [guide](docs/guide.md) describes everything Previously does, from the Cockpit to the network. [docs/index.md](docs/index.md) lists every document, among them [building and testing](docs/building-and-testing.md), the [desktop simulator](docs/desktop-simulator.md) and the [acknowledgments](docs/acknowledgments.md) of the projects Previously holds code from or learned from.
 
 ## License
 

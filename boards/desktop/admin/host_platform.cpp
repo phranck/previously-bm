@@ -20,6 +20,11 @@
 #define PRVSLY_VERSION "dev"  // NOLINT(cppcoreguidelines-macro-usage): the kernel build sets this macro on the command line, so the fallback has to be one too
 #endif
 
+#ifndef PRVSLY_PRODUCT
+/// The product of a build that does not define one: the name the admin's About panel shows where it is given none.
+#define PRVSLY_PRODUCT "Previously"  // NOLINT(cppcoreguidelines-macro-usage): the kernel build sets this macro on the command line, so the fallback has to be one too
+#endif
+
 #ifndef PRVSLY_COMMIT
 /// The commit of a build that does not define one.
 #define PRVSLY_COMMIT "dev"  // NOLINT(cppcoreguidelines-macro-usage): the kernel build sets this macro on the command line, so the fallback has to be one too
@@ -39,6 +44,8 @@ std::string_view HostPlatform::Hostname() const {
   static_cast<void>(gethostname(m_Hostname.data(), m_Hostname.size() - 1));  // a failure leaves the zeros, which read as no name
   return {m_Hostname.data()};
 }
+
+std::string_view HostPlatform::Product() const { return PRVSLY_PRODUCT; }
 
 std::string_view HostPlatform::Version() const { return PRVSLY_VERSION; }
 

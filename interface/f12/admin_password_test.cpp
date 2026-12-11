@@ -1,7 +1,7 @@
 //
 // admin_password_test.cpp
 //
-// Tests what the F12 menu's Administration panel makes of its two admin
+// Tests what the Cockpit's Administration panel makes of its two admin
 // password entries (interface/f12/admin_password.hpp): two equal entries of an
 // acceptable password pass, two that differ are a mismatch before any rule is
 // asked, and the rule is the admin's own, 8 to 128 code points of valid UTF-8,

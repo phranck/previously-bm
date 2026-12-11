@@ -145,7 +145,7 @@ bool HostAv::ResolutionChoice() const { return m_Video.ResolutionChoice(); }
 void HostAv::ShowFrame(bool wait_vsync) {
   m_Video.Present(wait_vsync);
   if (wait_vsync) {
-    // The F12 menu, its messages and the refresh measurement wait here
+    // The Cockpit, its messages and the refresh measurement wait here
     // between their frames, so the admin shows core 1 idle meanwhile.
     const prvsly::IdleWait wait(*m_pMeters, prvsly::kEmulatorCore);
     m_Video.AwaitRefresh();

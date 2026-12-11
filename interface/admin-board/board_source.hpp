@@ -26,7 +26,7 @@ namespace prvsly::admin {
 
 /**
  * The most cores the admin holds readings of: `4`, one for each of the
- * readings `LiveId::Core0` to `LiveId::Core3` of the F12 menu. A board with
+ * readings `LiveId::Core0` to `LiveId::Core3` of the Cockpit. A board with
  * fewer reports fewer; the Pi's board layer checks at compile time that its
  * cores fit (`boards/raspberry-pi/admin/pi_board_source.cpp`).
  */
@@ -49,7 +49,7 @@ struct DiskReading {
 
 /**
  * @brief The share of the card that is used, as `GET /api/pi`, the admin's
- *        notifications and the F12 menu's Info panel give it.
+ *        notifications and the Cockpit's Info panel give it.
  * @param disk The card.
  * @return The used share in per cent, from `0` to `kPercentOfAll`, rounded to
  *         a whole number (half up); `0` for a card of no size and for one with

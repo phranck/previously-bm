@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests of run.py's helpers: a key's script lines, the keys of a menu's
-path, the F12 menu's keys to a panel, the size and the white pixels of a
+path, the Cockpit's keys to a panel, the size and the white pixels of a
 screenshot, the sound frames of the "audio" lines, a line of previous.cfg in
 its section, the count of failed checks, the scenarios a run passes, all
 run at once with their lines in order, which the coverage gate's
@@ -45,7 +45,7 @@ class HelpersTest(unittest.TestCase):
                          "10 key 81 1\n12 key 81 0\n20 key 40 1\n22 key 40 0\n")
 
     def test_menu_keys(self):
-        """The F12 menu opened with no entry lit, an entry lit and its panel
+        """The Cockpit opened with no entry lit, an entry lit and its panel
         opened, its keys pressed and the menu closed, each key a menu's step
         after the one before."""
         step = run.MENU_KEY_FRAMES

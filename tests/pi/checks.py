@@ -11,14 +11,14 @@ software-download, system-fetch, first-start, held-restore, admin-client, kiosk-
 run only where they are named:
 network and usb are for a start (--starts), tone plays two tones through the Pi's sound,
 admin-password changes the admin's password for a while, menu-keys changes and
-saves a value of each panel of the F12 menu for a while, boink runs BackSpace's
+saves a value of each panel of the Cockpit for a while, boink runs BackSpace's
 Boink for BOINK_SECONDS, card-hold has the
 emulator's core hold the card for seconds at a time, log-hold has the core that
 writes the log file wait for seconds at a time while the profiler records, listed-files rewrites the
 files the admin uploads and puts them back, machine-roms changes the machine in
 previous.cfg, which starts the NeXT again, puts the file back and starts the Pi once, restart takes several
 minutes, restart-sign-in starts the Pi three times, address changes the settings file and starts the Pi three times,
-panel-place moves the F12 menu's Startup panel and starts the Pi twice, utcp
+panel-place moves the Cockpit's Startup panel and starts the Pi twice, utcp
 turns the admin's UTCP routes off for a while and puts the settings file back,
 wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice,
 arm-boost changes config.txt and starts the Pi twice, cpu-clock starts the NeXT
@@ -46,32 +46,32 @@ the Pi up to four times and leaves its admin off for five minutes.
                NeXTSTEP's speed and the i860's share over the same time, with
                NeXTSTEP as it is; the core that writes the log file has
                CARD_CORE_RESTING_LOAD_MAX at most
-    menu       the cores' load with the F12 menu open, and after it closed;
+    menu       the cores' load with the Cockpit open, and after it closed;
                then its Cooling panel, which only a board with a fan
                connector shows, by the model /api/status names: there Fan
                and that mode's first temperature turned one step and back,
                each read back from the settings file; on any other board the
                same keys leave fan as it was; the Pi's own settings file is
                then put back, also where a step failed
-    info-lamps the F12 menu's Info panel opened: each core's row of lamps
+    info-lamps the Cockpit's Info panel opened: each core's row of lamps
                lighting the share the activity stream measured, within
                CORE_LAMPS_SLACK lamps, the load chart's newest column lit, and
                the panel changed between two pictures
                INFO_PICTURES_APART_SECONDS apart
-    tone       the F12 menu's Sound panel's Play NeXT Tone and Play Test Tone,
+    tone       the Cockpit's Sound panel's Play NeXT Tone and Play Test Tone,
                each pressed with Space and the pointer moved at once, with the
                output the sound plays on, the pixels that changed in a
                picture taken while the tone played, which have to be some, and
                the seconds from Space to that picture, which have to lie
                within the tone's length
     admin-password
-               the F12 menu's Administration panel: two entries that differ
+               the Cockpit's Administration panel: two entries that differ
                show "Passwords do not match." and keep the password and the
                session; a new password drawn in memory shows "Password
                changed.", ends the session from before, refuses the Pi's own
                password and signs in; the Pi's own password is then set back
                over HTTP, also where a step failed
-    menu-keys  every entry of the F12 menu with the keyboard alone: a value
+    menu-keys  every entry of the Cockpit with the keyboard alone: a value
                of each panel, Disks, Machine, Startup, Display, Sound, Network
                and Administration, changed with Tab, Shift-Tab, Space and the
                arrows, read back from the settings file or previous.cfg, and
@@ -143,8 +143,8 @@ the Pi up to four times and leaves its admin off for five minutes.
     restart-sign-in
                a browser signed in to the admin and the Pi restarted three
                times by Previously, each from the Workspace: Restart
-               Previously in the F12 menu, which the status has to announce
-               while NeXTSTEP shuts down, Restart Previously in the F12 menu
+               Previously in the Cockpit, which the status has to announce
+               while NeXTSTEP shuts down, Restart Previously in the Cockpit
                the Switched Off message opens once NeXTSTEP switched the NeXT
                off from its Power panel, and the page's
                Raspberry Pi window (/api/pi/reboot); each time every status
@@ -158,20 +158,20 @@ the Pi up to four times and leaves its admin off for five minutes.
                settings file is then put back and the Pi started again, also
                where a step failed; it needs a Pi whose admin has a password
     panel-place
-               the F12 menu's Startup panel dragged by its title bar, which
+               the Cockpit's Startup panel dragged by its title bar, which
                has to move, stay inside the picture and be the same pixel for
                pixel, saved as panel_startup_at once the menu closes, and
                opened there again after the Pi started again; the Pi's own
                settings file is then put back and the Pi started again, after
                which the panel has to open where it first was, also where a
                step failed
-    utcp       the F12 menu's Administration panel's switch UTCP, turned off
+    utcp       the Cockpit's Administration panel's switch UTCP, turned off
                and on again while the menu shows: with it off the structured
                state is refused with utcp.unavailable and the setup still
                answers, with it on the structured state answers again; the
                Pi's own settings file is then put back, and the Pi started
                again only where a step failed
-    wifi       the F12 menu's Network panel: Connection Wi-Fi chosen and the
+    wifi       the Cockpit's Network panel: Connection Wi-Fi chosen and the
                network ~/.secrets names typed into Name and Password (SSID and
                WIFI_PW), with Country left as the Pi has it, the Wi-Fi file
                and the settings read back, which have to hold them,
@@ -184,13 +184,13 @@ the Pi up to four times and leaves its admin off for five minutes.
                name, and the password is never printed; every answer's
                timing, piece by piece, and the Pi's log lines for an answer
                cut short go into answers.txt in the check's folder
-    arm-boost  the F12 menu's Machine panel's switch ARM at 1800 MHz, turned
+    arm-boost  the Cockpit's Machine panel's switch ARM at 1800 MHz, turned
                off and on again, each time with config.txt read back, which
                has to say arm_boost=0 and then be as it was, and the Pi started
                again; the ARM's clock logged at each start, whose highest has
                to lie lower with arm_boost=0; config.txt is put back where a
                step failed; it needs a board that boosts
-    cpu-clock  the F12 menu's Machine panel's CPU Clock slider taken with the
+    cpu-clock  the Cockpit's Machine panel's CPU Clock slider taken with the
                keyboard to Original, to its highest step and back to
                Original, with Variable Speed switched off in previous.cfg
                first where it is on; each change starts the NeXT again, and
@@ -333,7 +333,7 @@ cannot be opened, as after the Pi's restart, is opened again until the wait's
 time is up. While a wait runs, the lease is extended every
 LEASE_EXTEND_EVERY_SECONDS, so a wait as long as the lease ends with its
 result before tests/pi/pilock.py run stops the command. The menu, tone,
-admin-password and menu-keys checks wait on the same stream for the F12 menu to
+admin-password and menu-keys checks wait on the same stream for the Cockpit to
 show and to close (MENU_MEMBER), which takes a few minutes at most and extends
 no lease. The tone, admin-password, menu-keys, drag and load checks look at
 screenshots.
@@ -415,14 +415,14 @@ ALL_CHECKS = ("network", "usb", "cores", "menu", "info-lamps", "tone", "admin-pa
 # machine-roms, restart, restart-sign-in, address, panel-place, utcp, wifi, arm-boost, cpu-clock, terminal, software-download,
 # system-fetch, first-start, held-restore,
 # admin-client, kiosk-stop, poweroff and start-guard. tone plays sound on the Pi, admin-password changes the admin's password for a while,
-# menu-keys changes and saves a value of each panel of the F12 menu for a while, boink runs a demo for two minutes,
+# menu-keys changes and saves a value of each panel of the Cockpit for a while, boink runs a demo for two minutes,
 # card-hold has the emulator's core hold
 # the card for seconds while it pings the Pi, log-hold has the core that writes the log file wait for seconds while the
 # profiler records, listed-files rewrites the files the admin uploads and puts them back,
 # machine-roms changes the machine in previous.cfg, which starts the NeXT again, puts the file back and starts the Pi
 # once, restart-sign-in starts the Pi three times,
 # address changes the settings file and starts
-# the Pi three times, panel-place moves the F12 menu's Startup panel and starts the Pi twice, utcp turns the UTCP routes off for a while, wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice, arm-boost changes config.txt and starts the Pi twice,
+# the Pi three times, panel-place moves the Cockpit's Startup panel and starts the Pi twice, utcp turns the UTCP routes off for a while, wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice, arm-boost changes config.txt and starts the Pi twice,
 # cpu-clock starts the NeXT two or three times at other clocks, terminal turns the NeXT's Ethernet in previous.cfg and starts the Pi twice, software-download fetches a CD image of
 # several hundred MB from archive.org, system-fetch fetches a disk system from there and starts the NeXT from it,
 # first-start has the Pi fetch two systems as a new card's first start and starts the NeXT from each,
@@ -477,7 +477,7 @@ I860_MEMBER = "i860"
 # A clock's members: the cycles its CPU ran or kept, and the clock in MHz they are measured against.
 CYCLES_MEMBER = "cycles"
 MEGAHERTZ_MEMBER = "megahertz"
-# Whether the F12 menu shows, true or false, in the structured state and in each state event (events.MENU_MEMBER).
+# Whether the Cockpit shows, true or false, in the structured state and in each state event (events.MENU_MEMBER).
 # Previous's members, which say whether the NeXT runs, how often it started and the dialog it waits in, are testloop's
 # (testloop.PREVIOUS_MEMBER), as testloop.deploy() reads them too.
 MENU_MEMBER = events.MENU_MEMBER
@@ -593,7 +593,7 @@ ANSWERS_FILE = "answers.txt"
 # reads, so the check looks for the words the admin writes.
 CUT_SOURCE_FILE = os.path.join("interface", "admin-frame", "request_log.cpp")
 CUT_MARK_CONSTANT = "kCutBefore"
-# The fan's settings the menu check turns in the F12 menu's Cooling panel (core/settings/settings.h): how the fan
+# The fan's settings the menu check turns in the Cockpit's Cooling panel (core/settings/settings.h): how the fan
 # runs, PRVSLY_SETTING_FAN, with its two values PRVSLY_FAN_HOLD, the default, and PRVSLY_FAN_ON_OFF. The older
 # PRVSLY_FAN_INTERVAL reads as FAN_ON_OFF, and PRVSLY_FAN_CONTINUOUS and any other value as FAN_HOLD (ReadFanSetting()
 # in core/cooling/fan_policy.cpp).
@@ -768,7 +768,7 @@ SETTLE_WAIT_SECONDS = 300
 # is where it was: `3`. The mouse's units do not map to whole pixels, so the way back is not the way there.
 BRING_BACK_TRIES = 3
 
-# The F12 menu's panel the panel-place check moves: Startup, whose picture holds nothing that changes by itself, as
+# The Cockpit's panel the panel-place check moves: Startup, whose picture holds nothing that changes by itself, as
 # Info's speed and Sound's Playing On do.
 PANEL_PLACE_ENTRY = testloop.ENTRY_STARTUP
 # The key of the settings file that keeps where Startup was left (PRVSLY_SETTING_PANEL_STARTUP_AT in
@@ -898,9 +898,9 @@ CURSOR_HEIGHT_MAX = 20
 # first. The Finder's cursor changed within two of them on all three Pis.
 CURSOR_LOOK_SECONDS = 5
 CURSOR_LOOK_EVERY_SECONDS = 0.5
-# How long the menu and tone checks wait for the F12 menu to show and to close, in seconds: `120`.
+# How long the menu and tone checks wait for the Cockpit to show and to close, in seconds: `120`.
 MENU_WAIT_SECONDS = 120
-# The most Escapes that close the F12 menu wherever F12 opened it: one for each panel that may be open, Info to
+# The most Escapes that close the Cockpit wherever F12 opened it: one for each panel that may be open, Info to
 # Cooling..., each closing the key window, and one out of the menu (MenuInput::PanelKey() and MenuInput::MenuKey() in
 # interface/f12/menu_input.cpp). F12 opens the menu with the panels left open or alone, never with a question or a
 # chooser in front (MenuInput::Open() there).
@@ -911,11 +911,11 @@ ESCAPE_WAIT_SECONDS = 3
 ESCAPE_POLL_SECONDS = 0.25
 # A key pressed with Shift held, by its USB HID usage, among the keys press_keys() presses.
 Shifted = collections.namedtuple("Shifted", "usage")
-# Shift-Tab, which takes the F12 menu's focus to the control before, and from a panel's first control to its last, as
+# Shift-Tab, which takes the Cockpit's focus to the control before, and from a panel's first control to its last, as
 # Tab wraps at either end (MenuInput::ControlKey() in interface/f12/menu_input.cpp).
 SHIFT_TAB = Shifted(testloop.USAGE_TAB)
 
-# A value the menu-keys check changes in one of the F12 menu's panels with the keyboard alone, and turns back: the
+# A value the menu-keys check changes in one of the Cockpit's panels with the keyboard alone, and turns back: the
 # panel's title, its entry (testloop.ENTRY_DISKS and the like), the keys from the panel's first control, where it opens
 # with the focus, to the control or through its press, the route of the file the menu saves it to as it closes
 # (SETTINGS_ROUTE or EMULATOR_CONFIG_ROUTE), the file's section that holds it, None for the settings file, which has
@@ -1019,7 +1019,7 @@ PICTURE_WAIT_SECONDS = 60
 # previously-admin/design/kit/base.css) from its middle.
 CLICK_SLACK = (4, 4)
 
-# The measured mockup the F12 menu is drawn after, whose Info panel's rows of lamps and load chart the info-lamps check
+# The measured mockup the Cockpit is drawn after, whose Info panel's rows of lamps and load chart the info-lamps check
 # reads the lamps' boxes from (docs/f12-mockup/README.md).
 F12_LAYOUT = os.path.join(testloop.ROOT, "docs", "f12-mockup", "layout.json")
 # The kind of a row of lamps and of a chart of them among a panel's parts in F12_LAYOUT.
@@ -1159,8 +1159,8 @@ KERNEL_STARTS = 1
 NO_STARTS = 0
 # The checks that read NeXTSTEP's speed, the cores' load or its screen, which a NeXTSTEP still busy with its start
 # would change, so a start waits for NeXTSTEP to be quiet (wait_for_quiet()) where one of them follows it. network,
-# window, card-hold, log-hold and scheduler read the admin and the log rather than NeXTSTEP, tone and admin-password read the F12
-# menu's picture, which shows in place of NeXTSTEP's while the machine's tick is paused for the menu (RunMenu() in
+# window, card-hold, log-hold and scheduler read the admin and the log rather than NeXTSTEP, tone and admin-password read the Cockpit's
+# picture, which shows in place of NeXTSTEP's while the machine's tick is paused for the menu (RunMenu() in
 # interface/f12/front/menu_front.cpp), and restart shuts NeXTSTEP down, so none of them waits.
 QUIET_CHECKS = ("cores", "menu", "drag", "load", "boink")
 # How long NeXTSTEP has to have run at full speed to count as quiet, in seconds: `20`. After its Workspace showed,
@@ -1212,7 +1212,7 @@ FIRST_START_STEP = "first-start"
 TONE_STEP = "tone"
 
 # config.txt's boost line, `arm_boost=1` or `arm_boost=0` in its `[pi4]` section, which the Machine panel's switch ARM
-# at 1800 MHz turns in place as the F12 menu closes (kArmBoostLineOn and kArmBoostLineOff in
+# at 1800 MHz turns in place as the Cockpit closes (kArmBoostLineOn and kArmBoostLineOff in
 # interface/admin-kernel/arm_boost.hpp, WriteArmBoost() in interface/f12/front/menu_front.cpp). Group 1 is its value,
 # SETTING_ON or SETTING_OFF.
 BOOST_LINE = re.compile(r"^arm_boost=([01])$", re.MULTILINE)
@@ -1863,13 +1863,13 @@ def speed_text(shares):
     return text if i860 is None else text + ", i860 %d%%" % percent(i860)
 
 
-# The NeXT, what NeXTSTEP shows and the F12 menu, from the stream of state events.
+# The NeXT, what NeXTSTEP shows and the Cockpit, from the stream of state events.
 
 def wait_for_state_event(host, holds, seconds, failure):
     """Waits on HOST's stream of state events (events.wait_for_state()) for the first state for which HOLDS, a function
     of the state, is true, and returns that state. The stream sends the state at once when it opens, so a state that
     holds already ends the wait at once. The state events say whether the NeXT runs, what NeXTSTEP shows and whether the
-    F12 menu shows. It holds one stream for as long as it waits, as the admin keeps few of them (kTestStreamsInAll in
+    Cockpit shows. It holds one stream for as long as it waits, as the admin keeps few of them (kTestStreamsInAll in
     interface/admin-utcp/system_routes.hpp) and a stream given up in between could go to another watcher. It does not
     extend the lease, so a wait longer than a few minutes goes through wait_on_state_stream().
 
@@ -1951,30 +1951,30 @@ def wait_for_workspace(host, who):
 
 
 def menu_shown(state):
-    """Whether STATE, the structured state or a state event's, says the F12 menu shows (MENU_MEMBER). Raises CheckFailed
+    """Whether STATE, the structured state or a state event's, says the Cockpit shows (MENU_MEMBER). Raises CheckFailed
     for a kernel whose state does not say."""
     shown = state.get(MENU_MEMBER)
     if not isinstance(shown, bool):
-        raise CheckFailed("the NeXT's state does not say whether the F12 menu shows: the kernel gives no %s"
+        raise CheckFailed("the NeXT's state does not say whether the Cockpit shows: the kernel gives no %s"
                           % MENU_MEMBER)
     return shown
 
 
 def wait_for_menu(host, shown, seconds=MENU_WAIT_SECONDS):
-    """Waits on HOST's stream of state events until it says the F12 menu shows, where SHOWN, or no longer shows, where
+    """Waits on HOST's stream of state events until it says the Cockpit shows, where SHOWN, or no longer shows, where
     not (wait_for_state_event()). Raises CheckFailed after SECONDS, and at once for a kernel whose events do not say
     (menu_shown()). The wait does not extend the lease, as SECONDS is a few minutes at most and run_check() extends it
     before each check."""
     wait_for_state_event(host, lambda state: menu_shown(state) == shown, seconds,
-                         "the F12 menu did not show" if shown else "the F12 menu did not close")
+                         "the Cockpit did not show" if shown else "the Cockpit did not close")
 
 
 def require_nextstep_without_menu(host):
-    """Raises CheckFailed where HOST's structured state says the F12 menu shows, or that the NeXT does not run in
+    """Raises CheckFailed where HOST's structured state says the Cockpit shows, or that the NeXT does not run in
     NeXTSTEP with no dialog of Previous's, so a check that opens the menu presses no key where the NeXT is elsewhere."""
     state = testloop.system_state(host)
     if menu_shown(state):
-        raise CheckFailed("the F12 menu shows already")
+        raise CheckFailed("the Cockpit shows already")
     previous = state.get(testloop.PREVIOUS_MEMBER, {})
     if not testloop.next_running(state) or previous.get(testloop.DIALOG_MEMBER) != testloop.NO_DIALOG:
         raise CheckFailed("the NeXT does not run in NeXTSTEP: running %s, dialog %s"
@@ -1982,7 +1982,7 @@ def require_nextstep_without_menu(host):
 
 
 def escape_until_closed(host):
-    """Closes the F12 menu on HOST, showing with any panels open, by Escapes one at a time: each closes the key window,
+    """Closes the Cockpit on HOST, showing with any panels open, by Escapes one at a time: each closes the key window,
     and the one after the last panel closes the menu (MenuInput::PanelKey() and MenuInput::MenuKey() in
     interface/f12/menu_input.cpp). After each the structured state is read every ESCAPE_POLL_SECONDS for up to
     ESCAPE_WAIT_SECONDS, so no Escape goes to NeXTSTEP once the menu has closed. Raises CheckFailed where the menu
@@ -1994,11 +1994,11 @@ def escape_until_closed(host):
             if not menu_shown(testloop.system_state(host)):
                 return
             time.sleep(ESCAPE_POLL_SECONDS)
-    raise CheckFailed("the F12 menu still showed after %d Escapes" % ESCAPES_TO_CLOSE_MAX)
+    raise CheckFailed("the Cockpit still showed after %d Escapes" % ESCAPES_TO_CLOSE_MAX)
 
 
 def open_menu_alone(host):
-    """Opens the F12 menu on HOST alone, with no panel open and no entry lit, and returns once the state events say it
+    """Opens the Cockpit on HOST alone, with no panel open and no entry lit, and returns once the state events say it
     shows (wait_for_menu()). The menu must not show before.
 
     F12 opens the menu as it was left: with the panels that were open as it closed, the key window in front with its
@@ -2013,7 +2013,7 @@ def open_menu_alone(host):
 
 
 def close_menu(host):
-    """Closes the F12 menu on HOST with F12, which closes it wherever its focus is (MenuInput::Key() in
+    """Closes the Cockpit on HOST with F12, which closes it wherever its focus is (MenuInput::Key() in
     interface/f12/menu_input.cpp), and waits until the state events say it no longer shows (wait_for_menu()).
     Raises CheckFailed where it still shows after MENU_WAIT_SECONDS."""
     testloop.key(host, testloop.USAGE_F12)
@@ -2021,22 +2021,22 @@ def close_menu(host):
 
 
 def menu_closed(host):
-    """Closes the F12 menu on HOST after a step of a check that failed, where the structured state says it shows
+    """Closes the Cockpit on HOST after a step of a check that failed, where the structured state says it shows
     (close_menu()), and says how that went, as a clause of the failure's message."""
     try:
         if not menu_shown(testloop.system_state(host)):
-            return "the F12 menu does not show"
+            return "the Cockpit does not show"
         close_menu(host)
     except testloop.TestLoopError as failure:
-        return "the F12 menu could not be closed: %s" % failure
-    return "the F12 menu was closed"
+        return "the Cockpit could not be closed: %s" % failure
+    return "the Cockpit was closed"
 
 
 def keys_to_tone(tabs, focus=None):
     """The keys, as USB HID usages in the order they are pressed, that give the focus to the Sound panel's control TABS
     Tabs from the panel's first control.
 
-    From the F12 menu shown alone with no entry lit, where FOCUS is None, the default: the keys that open its entry
+    From the Cockpit shown alone with no entry lit, where FOCUS is None, the default: the keys that open its entry
     Sound... with the focus on the panel's first control (testloop.keys_to_open(), testloop.ENTRY_SOUND), and TABS
     Tabs. From the panel with the focus FOCUS Tabs from its first control, not more than TABS: the Tabs between the
     two."""
@@ -2047,7 +2047,7 @@ def keys_to_tone(tabs, focus=None):
 
 def keys_to_new_password():
     """The keys, as USB HID usages in the order they are pressed, that give the focus to the Administration panel's
-    entry New Password from the F12 menu shown alone with no entry lit: the keys that open its entry
+    entry New Password from the Cockpit shown alone with no entry lit: the keys that open its entry
     Administration... with the focus on the panel's first control (testloop.keys_to_open(),
     testloop.ENTRY_ADMINISTRATION), and testloop.TABS_TO_NEW_PASSWORD Tabs."""
     return testloop.keys_to_open(testloop.ENTRY_ADMINISTRATION) + [testloop.USAGE_TAB] * testloop.TABS_TO_NEW_PASSWORD
@@ -2076,7 +2076,7 @@ def press_keys(host, usages):
 
 
 def open_menu_with_pointer_home(host):
-    """Opens the F12 menu on HOST alone (open_menu_alone()) and takes its pointer into the top left corner of its
+    """Opens the Cockpit on HOST alone (open_menu_alone()) and takes its pointer into the top left corner of its
     picture with one move by HOME_DISTANCE left and up, as the menu keeps its pointer inside its picture
     (Pointer::MoveTo() in interface/f12/menu_pointer.cpp), away from every control and note of a panel."""
     open_menu_alone(host)
@@ -2164,7 +2164,7 @@ def window_height(ppm, left, top):
 
 
 def panel_frame(ppm):
-    """The frame of the F12 menu's panel in the screenshot PPM, the menu's picture, as (left, top, right, bottom), or
+    """The frame of the Cockpit's panel in the screenshot PPM, the menu's picture, as (left, top, right, bottom), or
     None where no panel is open. The panel's black frame line (DrawFrameLine() in interface/nextstep/frame.cpp) is the
     first title bar of the picture (title_bar()), looked for across all of it, as the menu's picture has no dock, and
     the menu's own is narrower than TITLE_BAR_MIN. Its height is that of the frame's left edge (window_height())."""
@@ -2307,7 +2307,7 @@ def crop(ppm, box):
 
 def screen_only(ppm):
     """The part of the screenshot PPM left of the dock, which the checks compare: all of a picture no wider than the
-    dock's first column. The F12 menu's picture, from 800 by 600 to 1120 by 832 pixels (MenuArea() in
+    dock's first column. The Cockpit's picture, from 800 by 600 to 1120 by 832 pixels (MenuArea() in
     interface/f12/menu_area.hpp), has no dock, and right of that column it shows only its desk: its menu and panels
     stand at its left, and an attention panel moved to its middle ends before it."""
     width, height, _ = screens.picture(ppm)
@@ -2522,7 +2522,7 @@ def power_off_answer_seconds(root=testloop.ROOT):
             + header_number(NEXT_SHUTDOWN_HEADER, SHUTDOWN_WAIT_NAME, root) + POWER_OFF_ANSWER_MARGIN_SECONDS)
 
 
-# The tones of the F12 menu's Sound panel.
+# The tones of the Cockpit's Sound panel.
 
 def tone_seconds(root=testloop.ROOT):
     """How long a tone plays, in whole seconds: TONE_SECONDS_NAME as TONE_HEADER under ROOT, the repository's root by
@@ -2565,7 +2565,7 @@ def require_tone_held(tone, added, seconds, length, changed, folder):
 
 
 def play_tone(host, folder, tone, length):
-    """Plays TONE, a Tone whose button has the focus in the F12 menu's Sound panel on HOST, and moves the pointer while
+    """Plays TONE, a Tone whose button has the focus in the Cockpit's Sound panel on HOST, and moves the pointer while
     it plays. Returns its part of the tone check's line: the output the sound plays on (output_in_use()), the pixels
     that changed with their box, and the seconds from Space to the picture taken while the tone played.
 
@@ -2592,7 +2592,7 @@ def play_tone(host, folder, tone, length):
         tone.label, output_in_use(log), changed, box, seconds)
 
 
-# The admin password of the F12 menu's Administration panel.
+# The admin password of the Cockpit's Administration panel.
 
 def temporary_passwords(count, original):
     """COUNT passwords drawn with Python's secrets module, which differ from each other and from ORIGINAL, the Pi's own
@@ -2752,7 +2752,7 @@ def fan_text(fan):
 
 
 def keys_to_cooling():
-    """The keys, as USB HID usages in the order they are pressed, that open the Cooling panel from the F12 menu shown
+    """The keys, as USB HID usages in the order they are pressed, that open the Cooling panel from the Cockpit shown
     alone with no entry lit, on a board with a fan connector: testloop.UPS_TO_COOLING Ups, which light Cooling..., and
     Return, which opens the panel with the focus on its first control, the radio buttons Fan (MenuInput::OpenLit() in
     interface/f12/menu_input.cpp, kFan in interface/f12/menu_structure.cpp). On a board without one the same keys open
@@ -2792,7 +2792,7 @@ def keys_to_fan(fan, target):
 
 
 def turn_fan(host, usages):
-    """Opens the F12 menu on HOST alone (open_menu_alone()), opens Cooling... (keys_to_cooling()), presses USAGES there
+    """Opens the Cockpit on HOST alone (open_menu_alone()), opens Cooling... (keys_to_cooling()), presses USAGES there
     and closes the menu with F12 (close_menu()), which saves the settings file where a setting changed (Finish() in
     interface/f12/front/menu_front.cpp), and returns the file's bytes once the save changed them (settled_file()), or
     as they are where they did not change within SAVE_WAIT_SECONDS (SETTINGS_ROUTE)."""
@@ -2805,7 +2805,7 @@ def turn_fan(host, usages):
 
 
 def cooling_text(host):
-    """Checks the F12 menu's Cooling panel on HOST and returns the clause of the menu check's line that says how it went.
+    """Checks the Cockpit's Cooling panel on HOST and returns the clause of the menu check's line that says how it went.
 
     The panel shows only on a board with a fan connector, which the model /api/status names says
     (testloop.fan_connector()). There the fan's settings are turned one step (turned_fan(), keys_to_fan()) and back
@@ -2823,7 +2823,7 @@ def cooling_text(host):
         if not testloop.fan_connector(model):
             after = shown_fan(turn_fan(host, [mode_key(target.mode)]))
             if after != before:
-                raise CheckFailed("the F12 menu on a %s, which has no fan connector, turned %s to %s"
+                raise CheckFailed("the Cockpit on a %s, which has no fan connector, turned %s to %s"
                                   % (model, fan_text(before), fan_text(after)))
             return "no Cooling... on a %s" % model
         turned = shown_fan(turn_fan(host, keys_to_fan(before, target)))
@@ -2841,7 +2841,7 @@ def cooling_text(host):
 
 
 def check_menu(host):
-    """The cores' load with the F12 menu open and after it closed, then its Cooling panel (cooling_text()). F12 is
+    """The cores' load with the Cockpit open and after it closed, then its Cooling panel (cooling_text()). F12 is
     pressed once to open the menu and once to close it (close_menu()), and each time the check waits until the state
     events say so (wait_for_menu()). The NeXT has to run with no dialog of Previous's and no menu showing before
     (require_nextstep_without_menu())."""
@@ -2910,7 +2910,7 @@ def lit_columns(ppm, chart, lamps, offset):
 
 
 def check_info_lamps(host):
-    """The F12 menu's Info panel shows each core's share as a row of lamps and the load as a chart of them, updating
+    """The Cockpit's Info panel shows each core's share as a row of lamps and the load as a chart of them, updating
     while it is open.
 
     The NeXT has to run with no dialog of Previous's and no menu showing (require_nextstep_without_menu()). The menu is
@@ -2951,7 +2951,7 @@ def check_info_lamps(host):
 
 
 def check_tone(host):
-    """The F12 menu's pointer follows the mouse while each of TONES plays: the Sound panel's Play NeXT Tone and Play
+    """The Cockpit's pointer follows the mouse while each of TONES plays: the Sound panel's Play NeXT Tone and Play
     Test Tone, each pressed with Space while the pointer moves at once (play_tone()). The line names, for each, the
     output the sound plays on, the pixels that changed and their box, and the seconds from Space to the picture: `Play
     NeXT Tone on HDMI1: 192 pixels changed within (399, 299, 529, 314), the picture 0.8 s after Space; Play Test Tone
@@ -2982,7 +2982,7 @@ def check_tone(host):
 
 
 def check_admin_password(host):
-    """The F12 menu's Administration panel sets the admin password, and refuses two entries that differ.
+    """The Cockpit's Administration panel sets the admin password, and refuses two entries that differ.
 
     The Pi's own password (testloop.admin_password()) signs in first, and its session is kept. Three passwords are
     drawn in memory (temporary_passwords()), and none of them is printed or written anywhere. The NeXT has to run in
@@ -3100,7 +3100,7 @@ def saved_values(host, value, before):
 
 
 def turn_value(host, value, arrow):
-    """Opens the F12 menu on HOST alone (open_menu_alone()), opens VALUE's panel with the focus on its first control
+    """Opens the Cockpit on HOST alone (open_menu_alone()), opens VALUE's panel with the focus on its first control
     (testloop.keys_to_open()), presses VALUE's keys and then ARROW and VALUE's keys after it where ARROW is not None,
     and closes the menu with F12 (close_menu()), which saves what changed."""
     open_menu_alone(host)
@@ -3158,7 +3158,7 @@ def check_value(host, value):
 
 
 def steady_picture(host):
-    """HOST's screenshot once two taken one after the other are the same (testloop.screenshot()), so that the F12 menu
+    """HOST's screenshot once two taken one after the other are the same (testloop.screenshot()), so that the Cockpit
     has drawn what its keys changed. Raises CheckFailed where none are within PICTURE_WAIT_SECONDS."""
     deadline = time.monotonic() + PICTURE_WAIT_SECONDS
     picture = testloop.screenshot(host)
@@ -3167,7 +3167,7 @@ def steady_picture(host):
         if again == picture:
             return picture
         picture = again
-    raise CheckFailed("the F12 menu's picture kept changing for %d s" % PICTURE_WAIT_SECONDS)
+    raise CheckFailed("the Cockpit's picture kept changing for %d s" % PICTURE_WAIT_SECONDS)
 
 
 def changed_picture(host, before, what):
@@ -3181,7 +3181,7 @@ def changed_picture(host, before, what):
 
 
 def check_entry_shows(host, entry, fan_connector):
-    """The F12 menu's entry ENTRY (testloop.ENTRY_INFO or one of QUESTION_ENTRIES) on HOST shows its panel or its
+    """The Cockpit's entry ENTRY (testloop.ENTRY_INFO or one of QUESTION_ENTRIES) on HOST shows its panel or its
     question at Return and is left with Escape. The menu is opened alone (open_menu_alone()), the entry lit
     (testloop.downs_to(), with FAN_CONNECTOR, whether HOST's menu shows Cooling...), and the picture taken once it is
     steady (steady_picture()). Return has to change it (changed_picture()). Escape goes back from the panel to the menu
@@ -3201,7 +3201,7 @@ def check_entry_shows(host, entry, fan_connector):
 
 def check_switch_shows(host, value):
     """VALUE, a MenuValue of a switch whose file does not keep it on HOST (MenuValue.kept_with), turned on and off with
-    the keyboard alone in the F12 menu's picture: the menu is opened alone (open_menu_alone()), VALUE's panel opened
+    the keyboard alone in the Cockpit's picture: the menu is opened alone (open_menu_alone()), VALUE's panel opened
     (testloop.keys_to_open()), and VALUE's keys pressed up to the last, Space, which turns the switch. Space has to
     change the steady picture (steady_picture(), changed_picture()), and Space again has to bring it back. F12 closes
     the menu (close_menu()). Returns the part of the menu-keys line that says so, and raises CheckFailed where a picture
@@ -3231,7 +3231,7 @@ def check_menu_value(host, value, config):
 
 
 def hide_menu(host, fan_connector):
-    """The F12 menu's entry Hide on HOST closes the menu at Return: the menu is opened alone (open_menu_alone()), Hide
+    """The Cockpit's entry Hide on HOST closes the menu at Return: the menu is opened alone (open_menu_alone()), Hide
     opened (testloop.keys_to_open(), testloop.ENTRY_HIDE, with FAN_CONNECTOR, whether HOST's menu shows Cooling...),
     and the state events have to say the menu no longer shows (wait_for_menu())."""
     open_menu_alone(host)
@@ -3240,7 +3240,7 @@ def hide_menu(host, fan_connector):
 
 
 def close_button_middle(frame):
-    """The middle of the close button of the F12 menu's panel whose frame is FRAME, (left, top, right, bottom), as
+    """The middle of the close button of the Cockpit's panel whose frame is FRAME, (left, top, right, bottom), as
     (x, y): in from the frame's right by its line, the title bar's ledge and inset and half the button, and down by the
     line, the ledge and the button centered in the bar above its shadow, as CloseButtonOf() in
     interface/nextstep/window.cpp puts it, from the kit's measures (screens.kit_pixels())."""
@@ -3252,7 +3252,7 @@ def close_button_middle(frame):
 
 
 def click_at(host, target, folder, slack=POINTER_SLACK):
-    """Clicks HOST's F12 menu at TARGET, (x, y) in its picture. The pointer is taken into the picture's top left corner
+    """Clicks HOST's Cockpit at TARGET, (x, y) in its picture. The pointer is taken into the picture's top left corner
     and, once the picture is steady (steady_picture()), toward TARGET by at most MEASURING_PIXELS across and down
     (pointer_to()), which measures how far it moves for the mouse's units. It is taken into the corner again and from
     there to TARGET with that measure (pointer_to(), within SLACK), and the left button is clicked (click()). Returns
@@ -3305,7 +3305,7 @@ def uncovered_middle(back, front):
 
 
 def title_bar_bottom(frame):
-    """The row below the title bar, its shadow included, of the F12 menu's panel whose frame is FRAME, (left, top,
+    """The row below the title bar, its shadow included, of the Cockpit's panel whose frame is FRAME, (left, top,
     right, bottom), as TitleBarOf() in interface/nextstep/window.cpp puts it, from the kit's measures
     (screens.kit_pixels())."""
     return (frame[1] + screens.kit_pixels("frame-line") + screens.kit_pixels("title-ledge")
@@ -3319,7 +3319,7 @@ def require_same_in(first, second, boxes, tips, folder, what):
 
 
 def check_key_window(host):
-    """Two of the F12 menu's panels on HOST open at once, the key window in front, with the keyboard and the mouse,
+    """Two of the Cockpit's panels on HOST open at once, the key window in front, with the keyboard and the mouse,
     wherever the panels stand.
 
     The menu is opened alone with its pointer home (open_menu_with_pointer_home()) and Startup opened with the keys
@@ -3430,7 +3430,7 @@ def menu_files_put_back(host, originals):
 
 
 def check_menu_keys(host):
-    """Every entry of the F12 menu reached with the keyboard alone, as interface/f12/menu_input.hpp promises.
+    """Every entry of the Cockpit reached with the keyboard alone, as interface/f12/menu_input.hpp promises.
 
     The NeXT has to run in NeXTSTEP with no dialog of Previous's and no menu showing (require_nextstep_without_menu()),
     and the settings file and previous.cfg are kept. Each of MENU_VALUES is changed and turned back with keys, and read
@@ -4393,7 +4393,7 @@ def logged_sessions(host):
 
 
 def restart_from_menu(host, model):
-    """Answers Restart Previously in the F12 menu of HOST, a Pi of the model MODEL as /api/status names it: the menu
+    """Answers Restart Previously in the Cockpit of HOST, a Pi of the model MODEL as /api/status names it: the menu
     opened alone (open_menu_alone()), the entry opened (testloop.keys_to_open(), with the fan connector MODEL has), and
     its question answered with Tab, which goes from Cancel to the button that restarts, and Space
     (MenuInput::QuestionKey() in interface/f12/menu_input.cpp)."""
@@ -4404,7 +4404,7 @@ def restart_from_menu(host, model):
 
 def restart_from_switched_off(host, who, model, while_shown=lambda: None):
     """Shuts NeXTSTEP down on HOST from its Power panel for WHO's lease (power_off()), as the Workspace menu's Power
-    Off does, and answers Restart Previously in the F12 menu opened from the Switched Off message that follows, on a Pi
+    Off does, and answers Restart Previously in the Cockpit opened from the Switched Off message that follows, on a Pi
     of the model MODEL as /api/status names it. WHILE_SHOWN, a function of no arguments, is called once the message
     shows and before F12 is pressed, for what a person reads off the message first; by default it does nothing.
 
@@ -4473,7 +4473,7 @@ def restart_keeping_sign_in(host, who, cookie, restart, announced):
 
 def check_restart_sign_in(host, who):
     """A browser signed in to HOST's admin stays signed in through three restarts that Previously performs
-    (restart_keeping_sign_in()), each from the NeXT at its Workspace: Restart Previously in the F12 menu, which shuts
+    (restart_keeping_sign_in()), each from the NeXT at its Workspace: Restart Previously in the Cockpit, which shuts
     NeXTSTEP down first and has to be announced in the status (restart_from_menu()); NeXTSTEP shut down from its Power
     panel, as the Workspace menu's Power Off does, and then Restart Previously from the Switched Off message
     (restart_from_switched_off()); and the admin page's Raspberry Pi window, which restarts at once
@@ -4481,7 +4481,7 @@ def check_restart_sign_in(host, who):
     end, also where a step failed and the Pi answers."""
     cookie = testloop.another_session(host)
     model = testloop.status(host).get("model", "")
-    restarts = (("F12 menu", lambda: restart_from_menu(host, model), True),
+    restarts = (("Cockpit", lambda: restart_from_menu(host, model), True),
                 ("NeXT switched off", lambda: restart_from_switched_off(host, who, model), False),
                 ("Raspberry Pi window", lambda: restart_from_page(host, cookie), False))
     parts = []
@@ -4786,7 +4786,7 @@ def shifted_frame(frame, shift):
 
 
 def open_startup(host, fan_connector):
-    """Opens the F12 menu on HOST alone with its pointer in the top left corner of its picture
+    """Opens the Cockpit on HOST alone with its pointer in the top left corner of its picture
     (open_menu_with_pointer_home()), opens Startup with the focus on its first control (testloop.keys_to_open(),
     PANEL_PLACE_ENTRY, with FAN_CONNECTOR, whether HOST's menu shows Cooling...), and returns the menu's picture once it
     is steady (steady_picture()) and the panel's frame in it (panel_frame()). Raises CheckFailed where no panel shows."""
@@ -4874,7 +4874,7 @@ def require_panel_at(host, fan_connector, opened, frame, where, folder):
 
 
 def check_panel_place(host, who):
-    """The F12 menu's Startup panel dragged by its title bar and opened again where it was left, after a restart too.
+    """The Cockpit's Startup panel dragged by its title bar and opened again where it was left, after a restart too.
 
     The NeXT has to run in NeXTSTEP with no menu showing (require_nextstep_without_menu()), and the settings file and
     previous.cfg are kept. Startup is opened (open_startup()) and dragged by PANEL_DRAG_PIXELS (move_startup()): it has
@@ -4995,7 +4995,7 @@ def wifi_country(text):
 
 
 def keys_to_network():
-    """The keys, as (usage, shift) pairs in the order they are pressed, that open the Network panel from the F12 menu
+    """The keys, as (usage, shift) pairs in the order they are pressed, that open the Network panel from the Cockpit
     shown alone with no entry lit: the Downs to its entry Network... (testloop.downs_to(), testloop.ENTRY_NETWORK) and
     Return, which opens the panel with the focus on Connection, its first control (MenuInput::OpenLit() in
     interface/f12/menu_input.cpp)."""
@@ -5066,7 +5066,7 @@ def wifi_file_fault(text, wifi):
 
 def require_wifi_written(host, wifi):
     """Waits until HOST's Wi-Fi file holds the network WIFI (wifi_file_fault()) and its settings file says
-    network=wifi (NETWORK_SETTING, WIFI_NETWORK), as the F12 menu writes both as it closes (Finish() in
+    network=wifi (NETWORK_SETTING, WIFI_NETWORK), as the Cockpit writes both as it closes (Finish() in
     interface/f12/front/menu_front.cpp), asking every testloop.POLL_SECONDS. Raises CheckFailed with what is missing
     after WIFI_WRITE_WAIT_SECONDS."""
     deadline = time.monotonic() + WIFI_WRITE_WAIT_SECONDS
@@ -5160,7 +5160,7 @@ def wifi_restored(host, who, commit, settings, wifi):
         return restore_wifi(host, who, commit, settings, wifi)
     except testloop.TestLoopError as failure:
         return ("the Pi's own settings and Wi-Fi file could not be put back: %s; where the Pi no longer answers, "
-                "Connection Ethernet in its F12 menu's Network panel, chosen at its own keyboard, brings it back"
+                "Connection Ethernet in its Cockpit's Network panel, chosen at its own keyboard, brings it back"
                 % failure)
 
 
@@ -5205,7 +5205,7 @@ def kept_answers(host, folder, mark, before):
 
 
 def check_wifi(host, who):
-    """The F12 menu's Network panel joins a Wi-Fi network, the one SECRETS_FILE names (read_wifi_network()), and keeps
+    """The Cockpit's Network panel joins a Wi-Fi network, the one SECRETS_FILE names (read_wifi_network()), and keeps
     it after a start.
 
     HOST has to be the Pi's .local name (LOCAL_SUFFIX), as the Pi takes another address on Wi-Fi, and the NeXT has to
@@ -5453,7 +5453,7 @@ def check_admin_client(host, who):
 
 def keys_to_utcp():
     """The keys, as USB HID usages in the order they are pressed, that give the focus to the Administration panel's
-    switch UTCP from the F12 menu shown alone with no entry lit: the Downs to its entry Administration...
+    switch UTCP from the Cockpit shown alone with no entry lit: the Downs to its entry Administration...
     (testloop.downs_to(), testloop.ENTRY_ADMINISTRATION), Return, which opens the panel with the focus on its first
     control (MenuInput::OpenLit() in interface/f12/menu_input.cpp), and testloop.TABS_TO_UTCP Tabs."""
     return ([testloop.USAGE_DOWN] * testloop.downs_to(testloop.ENTRY_ADMINISTRATION) + [testloop.USAGE_RETURN]
@@ -5487,24 +5487,24 @@ def wait_for_utcp(host, wanted):
 
 
 def utcp_recovered(host):
-    """Turns UTCP on again on HOST after a step of the utcp check that failed, where its routes refuse and the F12
-    menu shows with the focus still on the switch, closes the menu where it shows (testloop.close_f12_menu(), which
+    """Turns UTCP on again on HOST after a step of the utcp check that failed, where its routes refuse and the Cockpit
+    shows with the focus still on the switch, closes the menu where it shows (testloop.close_f12_menu(), which
     looks at the screen, as the structured state may refuse), and says how that went, as a clause of the failure's
     message."""
     try:
         if not utcp_open(host):
             if not testloop.shows(host, "f12_menu"):
-                return "UTCP is off and the F12 menu does not show"
+                return "UTCP is off and the Cockpit does not show"
             testloop.key(host, testloop.USAGE_SPACE)
             wait_for_utcp(host, True)
         testloop.close_f12_menu(host)
     except testloop.TestLoopError as failure:
         return "UTCP could not be turned on again: %s" % failure
-    return "UTCP is on and the F12 menu closed"
+    return "UTCP is on and the Cockpit closed"
 
 
 def check_utcp(host, who):
-    """The F12 menu's Administration panel's switch UTCP, turned off and on again while the menu shows: with it off
+    """The Cockpit's Administration panel's switch UTCP, turned off and on again while the menu shows: with it off
     the structured state has to be refused with UTCP_UNAVAILABLE_REASON and the setup (SETUP_ROUTE), which reads the
     card's root without the emulator's settings, has to answer; with it on again the structured state has to answer.
     The switch takes effect at once, so the Pi is not started again. The menu writes the settings file as it closes,
@@ -5764,7 +5764,7 @@ def clock_text(clock):
 
 
 def turn_arm_boost(host):
-    """Turns the Machine panel's switch ARM at 1800 MHz on HOST and closes the F12 menu, which writes config.txt's boost
+    """Turns the Machine panel's switch ARM at 1800 MHz on HOST and closes the Cockpit, which writes config.txt's boost
     line (WriteArmBoost() in interface/f12/front/menu_front.cpp).
 
     The NeXT has to run in NeXTSTEP with no dialog of Previous's and no menu showing (require_nextstep_without_menu()).
@@ -5779,7 +5779,7 @@ def turn_arm_boost(host):
 
 
 def firmware_config_restored(host, original):
-    """Closes the F12 menu on HOST where it shows (menu_closed()) and puts ORIGINAL, its config.txt from before the
+    """Closes the Cockpit on HOST where it shows (menu_closed()) and puts ORIGINAL, its config.txt from before the
     arm-boost check, back where the card holds another (testloop.replace_firmware_config()), after a step of the check
     that failed, and says how both went, as a clause of the failure's message."""
     closed = menu_closed(host)
@@ -5877,7 +5877,7 @@ def m68k_megahertz(host):
 
 def step_cpu_clock(host, who, arrow, before):
     """Takes the Machine panel's CPU Clock slider on HOST to the end ARROW leads to with the keyboard alone
-    (cpu_clock_keys()) and closes the F12 menu, which saves previous.cfg. BEFORE is the file's CPU_CLOCK from before.
+    (cpu_clock_keys()) and closes the Cockpit, which saves previous.cfg. BEFORE is the file's CPU_CLOCK from before.
 
     The NeXT has to run in NeXTSTEP with no dialog of Previous's and no menu showing (require_nextstep_without_menu()).
     Where the file's CPU_CLOCK changes (settled_file()), Previous starts the NeXT again for it (Effect::RestartsNext in

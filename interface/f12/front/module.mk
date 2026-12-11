@@ -1,4 +1,4 @@
-# interface/f12/front: The F12 menu's and its messages' turns on the emulator's thread, which answer the machine's front calls (emulator/previous/machine/front_calls.h): the menu's lifecycle and the keys and clicks it dispatches, the messages why the NeXT stopped, and the picture both draw into.
+# interface/f12/front: The Cockpit's and its messages' turns on the emulator's thread, which answer the machine's front calls (emulator/previous/machine/front_calls.h): the menu's lifecycle and the keys and clicks it dispatches, the messages why the NeXT stopped, and the picture both draw into.
 
 MODULES += interface/f12/front
 interface/f12/front.interface :=

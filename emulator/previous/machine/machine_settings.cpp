@@ -88,7 +88,7 @@ struct MachineSettings {
   /// A setting changed since `previous.cfg` was last saved or read:
   /// `NoteSettingsChanged()` sets it, a save clears it; `false` at the start.
   bool changed = false;
-  /// Previous's settings for the NeXT's next start, which the F12 menu's
+  /// Previous's settings for the NeXT's next start, which the Cockpit's
   /// changes wait in where they need the NeXT started again while it runs
   /// (`HoldSettings()`); each save writes them in place of the running
   /// NeXT's. None at the start and once the NeXT starts with them
@@ -100,7 +100,7 @@ struct MachineSettings {
   /// which `RenderedText()` uses during that save.
   CNF_PARAMS aside{};
 };
-/// What the log says as the F12 menu's changes wait for the NeXT's next start
+/// What the log says as the Cockpit's changes wait for the NeXT's next start
 /// (`HoldSettings()`).
 constexpr const char *kHeldLine = "the NeXT's new settings wait for its next start";
 /// What the log says as the NeXT starts with them (`StartNext()`).
@@ -116,7 +116,7 @@ constexpr const char *kHomeVariable = "HOME";
 /// The `root` setting as `prvsly_next_settle_card_root()` copied it, at most
 /// `SettingsTable::kValueLengthMax` characters and its NUL; empty before.
 /// Nothing writes it once the emulator's core runs, so the admin's core
-/// reads it too (`prvsly_next_card_path()`), while the F12 menu may rewrite
+/// reads it too (`prvsly_next_card_path()`), while the Cockpit may rewrite
 /// the setting itself.
 std::array<char, prvsly::SettingsTable::kValueLengthMax + 1> s_SettledRoot{};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one card, see above
 /// The card's root that `prvsly_next_card_root()` gives:
@@ -209,8 +209,8 @@ bool WriteConfigText(std::string_view text) {
  * Previous reads the file only at its start, so its next save would write
  * the machine it runs over the one chosen. The machine's keys
  * (`prvsly::kMachineSections`) go together: once another writer changed one
- * of them, the file keeps that writer's whole machine, even over one the F12
- * menu applied since, and never a mix of two; the ROMs the admin took out
+ * of them, the file keeps that writer's whole machine, even over one the Cockpit
+ * applied since, and never a mix of two; the ROMs the admin took out
  * with its machine (`prvsly::ForgetRoms()`) stay out. The log hears
  * `"previous.cfg keeps "`, how many keys, and
  * `" another writer changed while Previous ran"`. Where a text does not read

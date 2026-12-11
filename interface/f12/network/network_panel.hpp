@@ -1,6 +1,6 @@
 /**
  * @file network_panel.hpp
- * @brief The F12 menu's Network panel beyond its values: the Wi-Fi file as the
+ * @brief The Cockpit's Network panel beyond its values: the Wi-Fi file as the
  *        menu opened, the networks a scan found, what the panel changed, and
  *        what it writes as the menu closes.
  *

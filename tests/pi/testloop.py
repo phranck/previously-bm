@@ -47,7 +47,7 @@ claim gives a Pi that has no password the one from the environment, with
 the claim code a test build answers for its screen.
 
 card shows the test card in place of the NeXT's picture, in the middle of
-a black display at a whole multiple of its size, as the F12 menu's picture
+a black display at a whole multiple of its size, as the Cockpit's picture
 is shown, or shows the NeXT's picture again.
 
 firmware-config prints the card's config.txt, or replaces it with the text
@@ -97,19 +97,19 @@ import kernel_build  # noqa: E402  (scripts/build: a kernel's banner and build, 
 # tests/desktop/run.py press. Each is the value of its PRVSLY_USAGE_ in
 # core/input/usages.h where that header names the key, which
 # test_the_usages_are_the_kernels in testloop_test.py compares them with.
-USAGE_F10 = 0x43  # the NeXT's power key (docs/guide.md), and in the F12 menu the focus between key window and menu
-USAGE_F12 = 0x45  # the F12 menu's key, which closes it wherever its focus is
-USAGE_RETURN = 0x28  # Return, which opens the F12 menu's entry that is lit and presses the button with the focus
-USAGE_ESCAPE = 0x29  # Escape, back in the F12 menu: from a panel to the menu, and from the menu out of it
+USAGE_F10 = 0x43  # the NeXT's power key (docs/guide.md), and in the Cockpit the focus between key window and menu
+USAGE_F12 = 0x45  # the Cockpit's key, which closes it wherever its focus is
+USAGE_RETURN = 0x28  # Return, which opens the Cockpit's entry that is lit and presses the button with the focus
+USAGE_ESCAPE = 0x29  # Escape, back in the Cockpit: from a panel to the menu, and from the menu out of it
 USAGE_A = 0x04  # the letter A, which usages.h does not name, as the kernel does nothing by it
-USAGE_DOWN = 0x51  # the down arrow: the F12 menu's next entry, and a list's next row
-USAGE_UP = 0x52  # the up arrow: the F12 menu's entry before, and a list's row before
+USAGE_DOWN = 0x51  # the down arrow: the Cockpit's next entry, and a list's next row
+USAGE_UP = 0x52  # the up arrow: the Cockpit's entry before, and a list's row before
 USAGE_RIGHT = 0x4F  # the right arrow: the next of a choice's options
 USAGE_LEFT = 0x50  # the left arrow: the option before of a choice's options
-USAGE_TAB = 0x2B  # the F12 menu's next control
-USAGE_SPACE = 0x2C  # the F12 menu's press of the control or button with the focus
-USAGE_DELETE = 0x4C  # the forward Delete key, which empties the F12 menu's entry with the focus
-# The left Shift key: `0xE1`. Held with Tab, it turns the F12 menu's Tab back (kShift in interface/f12/menu_input.cpp),
+USAGE_TAB = 0x2B  # the Cockpit's next control
+USAGE_SPACE = 0x2C  # the Cockpit's press of the control or button with the focus
+USAGE_DELETE = 0x4C  # the forward Delete key, which empties the Cockpit's entry with the focus
+# The left Shift key: `0xE1`. Held with Tab, it turns the Cockpit's Tab back (kShift in interface/f12/menu_input.cpp),
 # as the test API's held keys answer prvsly_key_modifiers() (boards/raspberry-pi/kernel/host_entry.cpp).
 USAGE_LEFT_SHIFT = 0xE1
 # The digit 1, the first key of the digits' row, which usages.h does not name either: `0x1E`. The row's keys follow it
@@ -131,7 +131,7 @@ SYMBOL_KEYS = (("-", "_", 0x2D), ("=", "+", 0x2E), ("[", "{", 0x2F), ("]", "}", 
                (";", ":", 0x33), ("'", '"', 0x34), ("`", "~", 0x35), (",", "<", 0x36), (".", ">", 0x37),
                ("/", "?", 0x38))
 
-# The F12 menu's entries, by their place from the top (kEntries in
+# The Cockpit's entries, by their place from the top (kEntries in
 # interface/f12/menu_structure.cpp, which test_the_entries_are_the_menus in
 # testloop_test.py compares them with). A menu opened with no entry lit
 # lights Info at the first Down (downs_to()), and Return opens the entry lit
@@ -363,7 +363,7 @@ STATUS_POLL_SECONDS = 0.2
 PANEL_WAIT_SECONDS = 300
 POWER_KEY_REPEAT_SECONDS = 30
 SHUTDOWN_WAIT_SECONDS = 180
-# The F12 menu closes at the next round of its loop, once a display refresh.
+# The Cockpit closes at the next round of its loop, once a display refresh.
 MENU_CLOSE_SECONDS = 10
 RESTART_WAIT_SECONDS = 120
 WORKSPACE_WAIT_SECONDS = 300
@@ -1012,7 +1012,7 @@ def status_once(host):
 def system_state(host):
     """The admin's structured state on HOST (SYSTEM_STATE_ROUTE) as a dict:
     the kernel, Previous and its dialog, the display, the latest reading of
-    the counters the NeXT's speed is measured by, whether the F12 menu shows,
+    the counters the NeXT's speed is measured by, whether the Cockpit shows,
     the disk the NeXT starts from and the drives."""
     return json.loads(request(host, SYSTEM_STATE_ROUTE))
 
@@ -1122,7 +1122,7 @@ def wait_for_screen(host, name, seconds):
 
 
 def downs_to(entry, fan_connector=False):
-    """The Down presses that light the F12 menu's entry ENTRY (ENTRY_DISKS
+    """The Down presses that light the Cockpit's entry ENTRY (ENTRY_DISKS
     and the like) in a menu opened with no entry lit (MenuInput::Open() in
     interface/f12/menu_input.cpp): one more than its row, as the first
     lights Info (MenuInput::MenuKey() there). FAN_CONNECTOR says whether the
@@ -1131,19 +1131,19 @@ def downs_to(entry, fan_connector=False):
     stands one row higher. Raises TestLoopError for ENTRY_COOLING without a
     fan connector."""
     if entry == ENTRY_COOLING and not fan_connector:
-        raise TestLoopError("the F12 menu shows no Cooling... without a fan connector")
+        raise TestLoopError("the Cockpit shows no Cooling... without a fan connector")
     return entry + 1 - (1 if entry > ENTRY_COOLING and not fan_connector else 0)
 
 
 def fan_connector(model):
     """Whether the Pi called MODEL in /api/status has a fan connector, so its
-    F12 menu shows Cooling... (FAN_CONNECTOR_MODELS)."""
+    Cockpit shows Cooling... (FAN_CONNECTOR_MODELS)."""
     return model in FAN_CONNECTOR_MODELS
 
 
 def keys_to_open(entry, fan_connector=False):
     """The keys, as USB HID usages in the order they are pressed, that open
-    the F12 menu's entry ENTRY (ENTRY_DISKS and the like) in a menu opened
+    the Cockpit's entry ENTRY (ENTRY_DISKS and the like) in a menu opened
     with no entry lit: the Downs that light it (downs_to(), with
     FAN_CONNECTOR, False by default) and Return, which opens a panel with the
     focus on its first control (MenuInput::OpenLit() in
@@ -1154,7 +1154,7 @@ def keys_to_open(entry, fan_connector=False):
 
 def typed_keys(text):
     """The keys that type TEXT on a US keyboard, one key a character, in
-    order, as the F12 menu reads them in its U.S. layout (KeyboardTyping in
+    order, as the Cockpit reads them in its U.S. layout (KeyboardTyping in
     core/input/keyboard_layout.hpp): a (usage, shift) pair for each, SHIFT True
     where Shift is held with the key. A letter's key follows USAGE_A in the
     order of LETTERS, a capital's is the same key with Shift (CAPITALS); a
@@ -1359,7 +1359,7 @@ def open_power_panel(host):
 
 
 def close_f12_menu(host):
-    """Closes the F12 menu on HOST if it shows: while it is open every key
+    """Closes the Cockpit on HOST if it shows: while it is open every key
     goes to it, the power key too, and the screen shows its picture rather
     than the Workspace. Raises TestLoopError if it still shows after
     MENU_CLOSE_SECONDS. Each look starts POLL_SECONDS after the one before
@@ -1373,14 +1373,14 @@ def close_f12_menu(host):
         if not shows(host, "f12_menu"):
             return
         if started >= deadline:
-            raise TestLoopError("%s still showed the F12 menu after %d s" % (host, MENU_CLOSE_SECONDS))
+            raise TestLoopError("%s still showed the Cockpit after %d s" % (host, MENU_CLOSE_SECONDS))
         sleep_rest(started, POLL_SECONDS)
 
 
 def shutdown(host):
     """Shuts NeXTSTEP down on HOST the way a person does: the power key,
     then Return on the Power panel, which is checked on the screen first so
-    that Return never lands in another window. An open F12 menu is closed
+    that Return never lands in another window. An open Cockpit is closed
     first, and a Power panel already open is confirmed without pressing the
     power key again. Returns once the NeXT no longer runs (runs(), asked
     every STATUS_POLL_SECONDS). A NeXT that does not run at the start gets no

@@ -1,6 +1,6 @@
 /**
  * @file panel_place.hpp
- * @brief Where a panel of the F12 menu stands once it is dragged by its title
+ * @brief Where a panel of the Cockpit stands once it is dragged by its title
  *        bar, and how that place is kept in the settings file.
  *
  * A panel stands where the menu's layout puts it (`menu_layout.hpp`) until

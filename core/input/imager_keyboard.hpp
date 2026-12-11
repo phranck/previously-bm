@@ -58,7 +58,7 @@ public:
   [[nodiscard]] std::string_view Name() const { return {m_Name.data(), m_nName}; }
 
   /**
-   * @brief The layout the F12 menu types with for it.
+   * @brief The layout the Cockpit types with for it.
    * @return Its index in `kLayoutNames`; none for a name that is none of its
    *         layouts, which the caller takes as `kUsLayout`.
    */

@@ -1,6 +1,6 @@
 /**
  * @file password_change.hpp
- * @brief The password change shared by the HTTP admin and the F12 menu.
+ * @brief The password change shared by the HTTP admin and the Cockpit.
  *
  * A change draws a fresh salt, writes the scrypt hash through the existing
  * `Password`, and invalidates existing sessions only after the write succeeds.

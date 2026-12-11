@@ -1,6 +1,6 @@
 /**
  * @file next_settings.cpp
- * @brief The NeXT's settings the F12 menu shows and changes: see
+ * @brief The NeXT's settings the Cockpit shows and changes: see
  *        `next_settings.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -279,7 +279,7 @@ enum class DriveWrite : std::uint8_t {
 /**
  * @brief Writes the drives where the menu changed them (`WriteDrive()`).
  *
- * The log hears of a floppy the NeXT refused (`"F12 menu: "`, the path and
+ * The log hears of a floppy the NeXT refused (`"Cockpit: "`, the path and
  * `" is not a disk this drive takes"`), the only disk `insert` refuses, which
  * only a write that reaches the running NeXT finds out.
  *
@@ -292,7 +292,7 @@ void WriteDrives(const Drives &drives, DriveWrite reach) {
   const std::span<const DriveSettings> all{drives};
   const auto refused = [](const DriveSettings &chosen) {
     TextLine line;
-    line << "F12 menu: " << chosen.image.View() << " is not a disk this drive takes";
+    line << "Cockpit: " << chosen.image.View() << " is not a disk this drive takes";
     prvsly_log(line.CString());
   };
   // SCSI_Insert and MO_Insert take every disk, so a SCSI target and an

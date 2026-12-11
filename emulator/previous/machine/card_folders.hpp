@@ -4,7 +4,7 @@
  *        folders and disk images as Insert Disk... browses them, and the ROMs
  *        Choose ROM... lists.
  *
- * The F12 menu's chooser reads a folder each time its browser opens one
+ * The Cockpit's chooser reads a folder each time its browser opens one
  * (`core/next/next_browser.hpp`), and the ROMs each time Choose ROM... opens;
  * the emulator's search for ROMs reads the same rows
  * (`rom_settings.cpp`). This header names none of Previous's types. Only the

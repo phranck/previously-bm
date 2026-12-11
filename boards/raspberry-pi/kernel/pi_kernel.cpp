@@ -257,7 +257,7 @@ void EmulatorCores::Run(unsigned nCore) {
     }
     m_pWorkers->RunAll();
     if (nCore == kCardCore && m_bLaunch.load(std::memory_order_acquire)) {
-      // Core 3 asks the firmware and the card for the F12 menu's slow
+      // Core 3 asks the firmware and the card for the Cockpit's slow
       // readings, so core 1 reads them without waiting. Core 0 sends the
       // event while they are due.
       const double now = Seconds(ClockNow());
@@ -311,7 +311,7 @@ bool Kernel::Start() {
   StartFans();
   // A card the Imager wrote fetches its system over the network, which is chosen before it starts.
   // The screen shows the first start from the emulator's first look on, before the admin's first step.
-  // The F12 menu types with the Imager's keyboard layout from its first opening on.
+  // The Cockpit types with the Imager's keyboard layout from its first opening on.
   if (const admin::KnownSystem *first = FirstStartSystem()) {
     PrepareFirstStartNetwork(m_Settings);
     PrepareFirstStartKeyboard(m_Settings);
@@ -442,7 +442,7 @@ bool Kernel::StartCard() {
     break;
   }
   m_Settings.Load(kSettingsFile);
-  // What the admin reads on core 0 while core 1's F12 menu rewrites the settings.
+  // What the admin reads on core 0 while core 1's Cockpit rewrites the settings.
   prvsly_next_settle_card_root();
   SetUtcpOpen(m_Settings.On(PRVSLY_SETTING_UTCP, PRVSLY_SETTING_UTCP_DEFAULT));
   StoreFanSetting(ReadFanSetting({.mode = m_Settings.Text(PRVSLY_SETTING_FAN, nullptr),
@@ -529,7 +529,7 @@ void Kernel::Run() {
       // at once.
       static_cast<void>(m_CpuThrottle.Update());
     }
-    // Core 3 writes the log file and takes the F12 menu's slow readings, and
+    // Core 3 writes the log file and takes the Cockpit's slow readings, and
     // waits for an event, not an interrupt, so a line, a sync or a reading
     // that is due waits one round of this loop at most.
     if (m_Core0Task.RunIfGiven() || m_Log.HasWork() || m_LiveBoard.Due(Seconds(now))) {

@@ -5,7 +5,7 @@
  *        U.S. keyboard, with Shift and AltGr, and what a dead key and the key
  *        after it type together.
  *
- * The F12 menu types every entry through it (`interface/f12/front/menu_front.cpp`),
+ * The Cockpit types every entry through it (`interface/f12/front/menu_front.cpp`),
  * in the layout the setting `keyboard` names (`PRVSLY_SETTING_KEYBOARD` in
  * `core/settings/settings.h`). The keys come from
  * `keyboard_layout_table.hpp`, which `tools/keyboard-layouts/generate.py`

@@ -10,7 +10,7 @@
  * The sound output playing is the state the kernel's sound keeps
  * (`Pi4Sound::State()`).
  *
- * The mailbox and FatFs wait, so the F12 menu reads this board through an
+ * The mailbox and FatFs wait, so the Cockpit reads this board through an
  * `admin::CachedBoard` that the card core keeps current
  * (`boards/raspberry-pi/kernel/pi_kernel.hpp`); the admin asks it on core 0.
  *

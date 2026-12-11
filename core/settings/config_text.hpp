@@ -299,7 +299,7 @@ struct ConfigTexts {
  * `own` with the keys `KeptChanges()` keeps written over it
  * (`ApplySettings()`), and then the keys it drops taken out
  * (`RemoveSettings()`). The emulator writes this over `previous.cfg` after
- * Previous's save, whether the F12 menu or anything else asked for it
+ * Previous's save, whether the Cockpit or anything else asked for it
  * (`KeepOtherWrites()` in `emulator/previous/machine/machine_settings.cpp`),
  * so a machine the admin chose meanwhile stays whole.
  *

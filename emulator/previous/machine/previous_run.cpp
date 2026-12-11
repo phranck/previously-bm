@@ -328,7 +328,7 @@ const char *RunPrevious(const char *config_file) {
       PublishProgress();
       static_cast<void>(WriteFilesOut());  // a failure stays pending for the next retry
       // The Pi may have waited for this, and then switches off or restarts now; or the NeXT is to start again at once
-      // with the settings the F12 menu held for it.
+      // with the settings the Cockpit held for it.
       const bool start_at_once = !s_Run.halted && FinishShutdown();
       const enum prvsly_stop stop = s_Run.halted ? PRVSLY_STOP_HALTED : PRVSLY_STOP_SWITCHED_OFF;
       s_Run.switched_off = false;

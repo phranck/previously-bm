@@ -2,7 +2,7 @@
  * @file card_layout.hpp
  * @brief Where the disks, their copies and the discs lie on the card, and what the admin reads off their names.
  *
- * The card holds the disks in `/disks`, the folder the F12 menu's Insert
+ * The card holds the disks in `/disks`, the folder the Cockpit's Insert
  * Disk... opens on (`next::kDisksFolder`), the copies of them in
  * `/disks/backups` and the discs in `/disks/discs`, as the Python admin keeps
  * them beside each other. A system's disk is `/disks/<identifier>.dd`, or the

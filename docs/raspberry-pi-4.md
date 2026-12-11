@@ -4,7 +4,7 @@ Previously runs on the Pi 4 B as a 64-bit kernel, `previously-pi4.img`. The Pi 4
 
 The emulator draws the NeXT's picture in RGB565 (`boards/raspberry-pi/picture/video_output.cpp`), and converts the NeXT's 2-bit grays or 16-bit color as it copies the picture.
 
-The kernel starts through Circle's ARM stub, `armstub8-rpi4.bin`. The emulator itself (`emulator/previous/`) and the F12 menu (`interface/`) are the same on the Pi 4 and the Pi 5.
+The kernel starts through Circle's ARM stub, `armstub8-rpi4.bin`. The emulator itself (`emulator/previous/`) and the Cockpit (`interface/`) are the same on the Pi 4 and the Pi 5.
 
 ## Picture
 
@@ -12,7 +12,7 @@ Previously drives the Pi 4's display hardware itself (`boards/raspberry-pi/displ
 
 | `video_driver` | What it does |
 |---|---|
-| `kms` (default) | As `hvs`, and also sets the video mode itself: the one *Resolution* asks for (the F12 menu's Display panel, or `resolution` in `cmdline.txt`), at 60 Hz (the NeXT's own 68 Hz is unusual for a display). *Automatic* is the display's own preferred mode from its EDID, at its own rate. 1920x1080 and 1280x720 work when the display lists their 60 Hz modes, and 1024x768 when the EDID describes a 1024x768 mode among its detailed timings. A mode the Pi's HDMI can't run is refused, and the mode running stays. |
+| `kms` (default) | As `hvs`, and also sets the video mode itself: the one *Resolution* asks for (the Cockpit's Display panel, or `resolution` in `cmdline.txt`), at 60 Hz (the NeXT's own 68 Hz is unusual for a display). *Automatic* is the display's own preferred mode from its EDID, at its own rate. 1920x1080 and 1280x720 work when the display lists their 60 Hz modes, and 1024x768 when the EDID describes a 1024x768 mode among its detailed timings. A mode the Pi's HDMI can't run is refused, and the mode running stays. |
 | `hvs` | Shows the picture through the HVS and leaves the mode as `config.txt` set it. A TV that goes dark for a while whenever the refresh rate changes works better with it. |
 | `firmware` | Uses the firmware's framebuffer and scales the picture on the ARM. It is the choice when the other two cause trouble. |
 
@@ -34,7 +34,7 @@ kms: Neither HDMI port is fed by the HVS (HDMI0: its HVS channel is stopped, HDM
 
 A display plugged in after the Pi has started, into either port, shows the picture a second later with `kms` and `hvs`. The log says `HDMI1: a display came` (or `HDMI0`), and `kms` then sets the display's mode as *Resolution* asks. This works because the card's `config.txt` has `hdmi_force_hotplug` for both ports, so the firmware runs both of them as if a display were plugged in. With `firmware` the picture stays on the port it started on.
 
-A NeXTcube with its NeXTdimension switched on has two displays, the board's and the cube's own. With a display on each HDMI port, the Pi 4 shows the board's picture, with the F12 menu, on one and the cube's own display on the other, and the log says `video: Second display on HDMI1` (or `HDMI0`). The picture with the F12 menu stays on the display that shows it when the other display is plugged in, and the cube's display takes the other port. With one display plugged in, that display shows the board's picture on either port. The cube's display shows NeXTSTEP's grey until you switch it on in NeXTSTEP's Preferences, as [guide.md](guide.md) says under the NeXTdimension. Every other NeXT has one display, and a display on the other port then shows "This NeXT has one display." and "Please use the other HDMI port." The second display needs `kms` or `hvs`, so with `firmware` the Pi 4 shows the NeXT's picture alone. The two pictures share the HVS: each takes its own part of display list memory and of line buffer memory (`kms::PairedHvs` in `boards/raspberry-pi/display/paired_hvs.hpp`).
+A NeXTcube with its NeXTdimension switched on has two displays, the board's and the cube's own. With a display on each HDMI port, the Pi 4 shows the board's picture, with the Cockpit, on one and the cube's own display on the other, and the log says `video: Second display on HDMI1` (or `HDMI0`). The picture with the Cockpit stays on the display that shows it when the other display is plugged in, and the cube's display takes the other port. With one display plugged in, that display shows the board's picture on either port. The cube's display shows NeXTSTEP's grey until you switch it on in NeXTSTEP's Preferences, as [guide.md](guide.md) says under the NeXTdimension. Every other NeXT has one display, and a display on the other port then shows "This NeXT has one display." and "Please use the other HDMI port." The second display needs `kms` or `hvs`, so with `firmware` the Pi 4 shows the NeXT's picture alone. The two pictures share the HVS: each takes its own part of display list memory and of line buffer memory (`kms::PairedHvs` in `boards/raspberry-pi/display/paired_hvs.hpp`).
 
 The picture is as large as the screen takes, with square pixels. Sharp pixels are scaled sharply by the HVS where the picture's height is a whole multiple of the NeXT's 832 lines, and smoothly at any other size.
 
@@ -55,4 +55,4 @@ With `auto`, sound playing over HDMI moves to the headphone jack once the displa
 
 ## Shut Down
 
-*Shut Down* asks the NeXT first by pressing its power key. The F12 menu's Power Off recognizes NeXTSTEP's Power panel and answers Turn It Off. A keyboard's power key leaves that panel for you to answer. The ROM monitor's "really power down?" also needs your answer. Once NeXTSTEP has shut down and the NeXT has switched itself off, the Pi halts the way Linux powers it off, so NeXTSTEP's disks stay clean. A NeXT that isn't switched off within two minutes leaves the Pi on. The Pi 4 B halts; unplug it, or connect GPIO3 to ground, to start it again.
+*Shut Down* asks the NeXT first by pressing its power key. The Cockpit's Power Off recognizes NeXTSTEP's Power panel and answers Turn It Off. A keyboard's power key leaves that panel for you to answer. The ROM monitor's "really power down?" also needs your answer. Once NeXTSTEP has shut down and the NeXT has switched itself off, the Pi halts the way Linux powers it off, so NeXTSTEP's disks stay clean. A NeXT that isn't switched off within two minutes leaves the Pi on. The Pi 4 B halts; unplug it, or connect GPIO3 to ground, to start it again.

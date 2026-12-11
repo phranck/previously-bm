@@ -3,7 +3,7 @@
  * @brief The turn at the files on the card that both the admin and the
  *        emulator write.
  *
- * The admin and the emulator, with its F12 menu, both write
+ * The admin and the emulator, with its Cockpit, both write
  * `/previously.cfg`, `/previous.cfg`, `/wpa_supplicant.conf` and the admin's
  * start counter. Each side holds this one turn around its whole sequence on
  * any of them: a read, the comparison after it and the write that depends on

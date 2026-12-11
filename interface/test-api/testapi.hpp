@@ -3,7 +3,7 @@
  * @brief Endpoints that only test builds have (`make PRVSLY_TEST_API=1`).
  *
  * A screenshot of the NeXT's screen, keyboard and mouse input, and a test
- * card shown in place of the NeXT's picture as the F12 menu's is, over
+ * card shown in place of the NeXT's picture as the Cockpit's is, over
  * the admin's test routes (`interface/admin-test/test_routes.hpp`), for
  * `tests/pi/testloop.py` on a Mac. They let anyone on the network operate
  * NeXTSTEP, so a release never has them (`docs/adr/0007`).
@@ -151,7 +151,7 @@ TestApiReply TestApiMouse(std::string_view query);
  * @brief `POST /api/test/card?show=<0|1>` without the socket: the test card in
  *        place of the NeXT's picture, or the NeXT's picture again.
  *
- * `show=1` shows the test card (`test_card.hpp`) the way the F12 menu shows
+ * `show=1` shows the test card (`test_card.hpp`) the way the Cockpit shows
  * its picture, through `prvsly_picture_replace()`'s path from the next frame
  * on, and `show=0` shows the NeXT's picture again. The reply is `200` once
  * the change is queued, or `400` for a `show` missing or other than `0` or

@@ -13,8 +13,8 @@
  * `/rename` and `/remove` change the saved configurations. `POST /api/machine` writes the machine chosen into
  * `previous.cfg` and asks the emulator to start the NeXT with it
  * (`EmulatorSource::StartWithFileSettings()`): NeXTSTEP shuts down through
- * its power key and the NeXT starts again as that machine, the way the F12
- * menu's settings start it. Its answer carries what the status says of the
+ * its power key and the NeXT starts again as that machine, the way the Cockpit's
+ * settings start it. Its answer carries what the status says of the
  * file afterwards, as the Python admin's does. As a `StatusPart` the set adds to `GET /api/status`
  * what `previous.cfg` says the machine is set to, what the file says about
  * itself and whether the machine is set up. Every route needs a session.

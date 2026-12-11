@@ -17,8 +17,8 @@
 
 namespace prvsly::admin {
 
-// The folder of the disks is the one the F12 menu opens on.
-static_assert(kDisksPath.substr(1) == next::kDisksFolder && kDisksPath.front() == next::kPathSeparator, "the admin's disks are the F12 menu's");
+// The folder of the disks is the one the Cockpit opens on.
+static_assert(kDisksPath.substr(1) == next::kDisksFolder && kDisksPath.front() == next::kPathSeparator, "the admin's disks are the Cockpit's");
 
 std::optional<TextLine> PathIn(std::string_view folder, std::string_view name) {
   TextLine path;

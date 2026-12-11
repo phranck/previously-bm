@@ -1,6 +1,6 @@
 /**
  * @file menu_pointer.hpp
- * @brief The F12 menu's pointer: NeXTSTEP's own arrow, moved by the mouse
+ * @brief The Cockpit's pointer: NeXTSTEP's own arrow, moved by the mouse
  *        inside the menu's picture, whatever size `MenuArea()` gives it, and
  *        drawn over it.
  *

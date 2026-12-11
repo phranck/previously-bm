@@ -1,6 +1,6 @@
 /**
  * @file menu_pointer.cpp
- * @brief The F12 menu's pointer: see `menu_pointer.hpp`.
+ * @brief The Cockpit's pointer: see `menu_pointer.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

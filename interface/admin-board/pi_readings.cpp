@@ -20,6 +20,7 @@ namespace prvsly::admin {
 
 namespace {
 
+constexpr std::string_view kKeyProduct = "product";                      ///< The member that gives the name of the product the build is.
 constexpr std::string_view kKeyVersion = "version";                      ///< The member that gives the version of the build.
 constexpr std::string_view kKeyTemperature = "temperature_c";            ///< The member that gives the temperature.
 constexpr std::string_view kKeyTemperatureLimit = "temperature_limit_c"; ///< The member that gives where the temperature becomes a warning.
@@ -191,7 +192,8 @@ void WriteDisk(json::Writer &body, const std::optional<DiskReading> &disk) {
 
 PiReadings ReadPi(const Platform &platform, const BoardSource &board) {
   const MachineFacts facts = platform.Facts();
-  return {.version = platform.Version(),
+  return {.product = platform.Product(),
+          .version = platform.Version(),
           .model = facts.model,
           .board = board.Board(),
           .uptime_seconds = facts.uptime_seconds,
@@ -208,6 +210,8 @@ bool UnderVoltageNow(std::uint32_t throttled) { return CauseSet(throttled, kThro
 
 void WritePi(json::Writer &body, const PiReadings &readings) {
   body.BeginObject();
+  body.Key(kKeyProduct);
+  body.String(readings.product);
   body.Key(kKeyVersion);
   body.String(readings.version);
   WriteModel(body, readings.model);

@@ -1,6 +1,6 @@
 /**
  * @file menu_front.cpp
- * @brief The F12 menu's turn on the emulator's thread, which every kernel
+ * @brief The Cockpit's turn on the emulator's thread, which every kernel
  *        and the desktop simulator open for F12 (`prvsly_front_menu()` in
  *        `emulator/previous/machine/front_calls.h`), and a message for F12 and
  *        Previously Menu... (`message_front.cpp`): `RunMenu()` in
@@ -170,7 +170,7 @@ struct Menu {
 };
 
 /// The menu.
-Menu s_Menu;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one F12 menu, see above
+Menu s_Menu;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one Cockpit, see above
 
 /**
  * @brief The ROM the Machine panel shows: the one Choose ROM... chose, or the
@@ -239,7 +239,7 @@ void TakeChosenRom() {
   next::ImagePath &chosen = s_Menu.values.On(Setting::Dimension) ? s_Menu.dimension_rom : s_Menu.rom;
   if (!chosen.Set(path.data())) {
     TextLine line;
-    line << "F12 menu: " << name << " could not be chosen: its path is too long";
+    line << "Cockpit: " << name << " could not be chosen: its path is too long";
     prvsly_log(line.CString());
     return;
   }
@@ -248,9 +248,10 @@ void TakeChosenRom() {
 
 /**
  * @brief Draws the picture as the menu stands, with what the running
- *        machine says for the Info panel: the version, the machine and its
- *        ROM as Previous runs them, the speed, the display, the network, and
- *        the board's name and drawing; the output that plays, as last read
+ *        machine says for the Info panel: the product's name under the
+ *        board's drawing, the machine and its ROM as Previous runs them, the
+ *        speed, the product's release, the display, the network, the board's
+ *        name and drawing, and the Cockpit's release; the output that plays, as last read
  *        (`ReadSoundPlaying()`); the disk in each drive the Disks panel
  *        still has one in; and the networks the last scan found, each with
  *        its note.
@@ -278,8 +279,6 @@ void Draw(std::string_view writing = {}) {
     At(std::span{network_names}, row) = NetworkName(network);
     At(std::span{network_notes}, row) = NetworkNote(network);
   }
-  TextLine version;
-  version << "Previously " << PRVSLY_VERSION;
   TextLine speed;
   speed << prvsly_next_speed_percent() << " % of the real NeXT";
   int width = 0;
@@ -292,7 +291,9 @@ void Draw(std::string_view writing = {}) {
   prvsly_network_status(status.data(), static_cast<unsigned>(status.size()));
 
   MenuTexts texts;
-  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Version)) = version.CString();
+  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Product)) = PRVSLY_PRODUCT;
+  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Version)) = PRVSLY_VERSION;
+  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::CockpitVersion)) = PRVSLY_COCKPIT_VERSION;
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Speed)) = speed.CString();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Display)) = display.CString();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Address)) = status.data();
@@ -503,7 +504,7 @@ Next Act(Action action) {
 bool SetSetting(const char *name, const char *value) {
   if (prvsly_setting_set(name, value) == 0) {
     TextLine line;
-    line << "F12 menu: " << name << " cannot be set";
+    line << "Cockpit: " << name << " cannot be set";
     prvsly_log(line.CString());
     return false;
   }
@@ -874,7 +875,7 @@ void Finish() {
   if (s_Menu.settings_changed) {
     s_Menu.settings_changed = false;
     if (prvsly_settings_save() == 0) {
-      prvsly_log("F12 menu: " PRVSLY_SETTINGS_FILE " was not saved");
+      prvsly_log("Cockpit: " PRVSLY_SETTINGS_FILE " was not saved");
     }
   }
   WriteArmBoost();

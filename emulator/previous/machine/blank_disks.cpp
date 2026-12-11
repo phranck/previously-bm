@@ -29,7 +29,7 @@ namespace prvsly::machine {
 namespace {
 
 /// The bytes written at a time: `262144`, 256 KiB. A smaller chunk reports
-/// progress more often and writes slower, a larger one holds the F12 menu's
+/// progress more often and writes slower, a larger one holds the Cockpit's
 /// loop off longer.
 constexpr std::size_t kChunkBytes = std::size_t{256} * 1024U;
 /// What a chunk holds: zeros.

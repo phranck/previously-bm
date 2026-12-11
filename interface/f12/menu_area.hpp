@@ -1,6 +1,6 @@
 /**
  * @file menu_area.hpp
- * @brief How large the F12 menu's picture is on a display, and at which whole
+ * @brief How large the Cockpit's picture is on a display, and at which whole
  *        multiple the display shows it.
  *
  * The menu is drawn at one pixel a point into a picture as large as the

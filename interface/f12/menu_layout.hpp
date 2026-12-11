@@ -1,6 +1,6 @@
 /**
  * @file menu_layout.hpp
- * @brief Where every part of the F12 menu stands in the mockup's 800 by 600
+ * @brief Where every part of the Cockpit stands in the mockup's 800 by 600
  *        picture. A larger picture keeps the menu and its panels there and
  *        moves the attention panels (`AttentionOffset()` in `menu_area.hpp`).
  *
@@ -116,11 +116,11 @@ struct Part {
   /// A second box: a group's legend, a list's rows' view, the portrait's
   /// icon, the map's picture; nothing by default.
   Box inner{};
-  /// The portrait's caption, the words under a thing's name; nothing by
-  /// default and for every other part.
+  /// The portrait's caption, the words under a thing's name, the figure
+  /// beside a row of lamps; nothing by default and for every other part.
   Box caption{};
   /// The rows of `List`, the slot and the name's mark of `Thing` in that
-  /// order; none by default.
+  /// order, the lamps of `Leds` and `Chart`; none by default.
   std::span<const Box> boxes{};
   /// The words of `Slider`'s steps, each step's figure from the lowest, and
   /// of `List`'s rows, each row's first words from the top, as the mockup

@@ -46,6 +46,7 @@ inline constexpr unsigned kSupplyPlaces = 3;
 
 /// Everything `GET /api/pi` tells, read at one moment.
 struct PiReadings {
+  std::string_view product;                    ///< The name of the product the build is, such as `Previously BM`; empty by default.
   std::string_view version;                    ///< The version of the build, such as `1.4.0`; empty by default.
   std::string_view model;                      ///< The machine's description; empty where it does not say, which is `null` in the answer. Empty by default.
   prvsly_board board = PRVSLY_BOARD_OTHER;     ///< Which board; `PRVSLY_BOARD_OTHER` by default, which is `null` in the answer.
@@ -61,7 +62,7 @@ struct PiReadings {
 
 /**
  * @brief Takes the readings.
- * @param platform The machine, for the version, the model and the uptime.
+ * @param platform The machine, for the product, the version, the model and the uptime.
  * @param board The board, for the rest.
  * @return Every reading, those the board could not take as none.
  */

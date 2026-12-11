@@ -2,13 +2,13 @@
 
 Previously is not tested in QEMU. On the Pi it runs directly on the hardware, on the Circle kernel, with no Linux underneath. QEMU's Raspberry Pi machines lack too much of what Previously uses, such as the VideoCore display, HDMI sound, USB and Wi-Fi, to run it. strace has nothing to follow either, because it traces a Linux program's system calls and Previously makes none.
 
-Previously has a **desktop simulator** instead (`boards/desktop/`). It is the emulator code the Pi runs, built as an ordinary program for Linux or macOS: Previous with `emulator/previous/`, and the F12 menu with its messages, notifications and boot screen from `interface/`. A simulated display, sound, keyboard, mouse and SD card take the place of the Pi's. Because it is an ordinary program, **gdb, lldb, strace and every other tool work on it** as on any program.
+Previously has a **desktop simulator** instead (`boards/desktop/`). It is the emulator code the Pi runs, built as an ordinary program for Linux or macOS: Previous with `emulator/previous/`, and the Cockpit with its messages, notifications and boot screen from `interface/`. A simulated display, sound, keyboard, mouse and SD card take the place of the Pi's. Because it is an ordinary program, **gdb, lldb, strace and every other tool work on it** as on any program.
 
 ## What it can and can't show
 
-The simulator runs the NeXT's emulation, its ROM and NeXTSTEP, the F12 menu, the disk handling, and Previously's pacing and sound logic. A problem in any of those usually shows up in it too.
+The simulator runs the NeXT's emulation, its ROM and NeXTSTEP, the Cockpit, the disk handling, and Previously's pacing and sound logic. A problem in any of those usually shows up in it too.
 
-It does **not** run the Pi's side: the Circle kernel, the Pi's display and sound drivers, USB, Wi-Fi with Circle's network stack, and the SD card driver. The host is also much faster than a Pi, so the simulator cannot tell whether a Pi keeps up. The speed in the F12 menu's Info panel on the Pi tells that.
+It does **not** run the Pi's side: the Circle kernel, the Pi's display and sound drivers, USB, Wi-Fi with Circle's network stack, and the SD card driver. The host is also much faster than a Pi, so the simulator cannot tell whether a Pi keeps up. The speed in the Cockpit's Info panel on the Pi tells that.
 
 Look in the simulator first. When a problem does not show there, the Pi's log, described at the end of this page, comes next.
 
@@ -40,7 +40,7 @@ The tests need a folder with your NeXT ROMs, which Previously does not include. 
 PRVSLY_ROMS=/path/to/your/roms tests/desktop/run.py
 ```
 
-The first build takes a few minutes, because Previous's CPU core is generated C. The tests start the NeXT Computer, the NeXTstation and the NeXTstation Turbo Color to their ROM monitors, since no disk is there to start from, and type at the monitor. They check the F12 menu and the settings it saves (mouse speed, the start device, the NeXT's Ethernet, making a blank disk), the No Start Disk message, a CPU that halts and its message, a card with no ROM, the power key and the web UI's requests, and they start the NeXT again ten times in one run.
+The first build takes a few minutes, because Previous's CPU core is generated C. The tests start the NeXT Computer, the NeXTstation and the NeXTstation Turbo Color to their ROM monitors, since no disk is there to start from, and type at the monitor. They check the Cockpit and the settings it saves (mouse speed, the start device, the NeXT's Ethernet, making a blank disk), the No Start Disk message, a CPU that halts and its message, a card with no ROM, the power key and the web UI's requests, and they start the NeXT again ten times in one run.
 
 Every test gets a folder of its own under `build/desktop-tests/`, which takes the place of the SD card and holds the test's log (`log.txt`) and screenshots (`.ppm`).
 
@@ -56,7 +56,7 @@ PRVSLY_DISK=/path/to/nextstep.img PRVSLY_ROMS=/path/to/your/roms tests/desktop/r
 scripts/desktop/live_simulator.sh /path/to/your/roms
 ```
 
-Then open <http://127.0.0.1:8064/> in a browser. The page carries the NeXT's screen, sound, keyboard and mouse, and F12 opens the F12 menu as on the Pi. The simulator's SD card is `build/desktop-live-card`, laid out as the Pi's: your ROMs in `roms`, and a `disks` folder for disk images. A NeXTSTEP hard disk image there goes into SCSI Disk 0 through the F12 menu's Disks panel and its Insert Disk....
+Then open <http://127.0.0.1:8064/> in a browser. The page carries the NeXT's screen, sound, keyboard and mouse, and F12 opens the Cockpit as on the Pi. The simulator's SD card is `build/desktop-live-card`, laid out as the Pi's: your ROMs in `roms`, and a `disks` folder for disk images. A NeXTSTEP hard disk image there goes into SCSI Disk 0 through the Cockpit's Disks panel and its Insert Disk....
 
 `PRVSLY_CMDLINE` takes the options of `cmdline.txt`:
 
@@ -112,7 +112,7 @@ printf '1200 shot monitor.ppm\n1210 key 0x45 1\n1212 key 0x45 0\n1240 shot menu.
     PRVSLY_CMDLINE="root=." ../desktop/previously-sim
 ```
 
-Once `make desktop` has built the simulator, this saves the ROM monitor at frame 1200, presses F12 (USB HID usage 0x45), and saves the F12 menu's picture at frame 1240, which is 1120 by 720 for the simulator's display of 1280 by 720. `boards/desktop/script/script_line.hpp` lists every command, and `tests/desktop/run.py` holds many examples.
+Once `make desktop` has built the simulator, this saves the ROM monitor at frame 1200, presses F12 (USB HID usage 0x45), and saves the Cockpit's picture at frame 1240, which is 1120 by 720 for the simulator's display of 1280 by 720. `boards/desktop/script/script_line.hpp` lists every command, and `tests/desktop/run.py` holds many examples.
 
 These environment variables change how the simulator runs:
 

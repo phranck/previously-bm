@@ -5,8 +5,8 @@
  *
  * The Pi's board asks the firmware's mailbox for the ARM clock, the
  * temperature and the power bits, and FatFs for the card's free space, which
- * waits for the card's volume while another core uses the card. The F12
- * menu's live readings are taken on core 1, the emulator's core, and those
+ * waits for the card's volume while another core uses the card. The Cockpit's
+ * live readings are taken on core 1, the emulator's core, and those
  * waits stalled the NeXT's picture. A `CachedBoard` gives those four readings
  * from the last `Take()` instead, which the Pi's card core makes once they are
  * due (`EmulatorCores::Run()` in `boards/raspberry-pi/kernel/pi_kernel.cpp`).

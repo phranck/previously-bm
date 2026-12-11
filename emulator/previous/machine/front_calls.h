@@ -6,7 +6,7 @@
  *
  * The emulator is below the interface, so it calls these and the front end
  * defines them, as the machine defines `host/`'s. Every kernel and the
- * desktop simulator have the same front end: the F12 menu
+ * desktop simulator have the same front end: the Cockpit
  * (`interface/f12/front/menu_front.cpp`), its messages why the NeXT stopped,
  * that no drive holds the disk it starts from, and how the first start of a
  * card Raspberry Pi Imager wrote fetches its system

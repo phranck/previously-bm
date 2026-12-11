@@ -1,4 +1,4 @@
-# interface/f12/administration: The F12 menu's Administration panel beyond its values: its switches as the menu opened, from Previously's settings and the HTTP admin's start counter, and the counter it resets as the menu closes.
+# interface/f12/administration: The Cockpit's Administration panel beyond its values: its switches as the menu opened, from Previously's settings and the HTTP admin's start counter, and the counter it resets as the menu closes.
 
 MODULES += interface/f12/administration
 interface/f12/administration.interface := interface/f12/administration/administration_panel.hpp

@@ -1,6 +1,6 @@
 /**
  * @file menu_picture.cpp
- * @brief The F12 menu drawn into its picture: see `menu_picture.hpp`.
+ * @brief The Cockpit drawn into its picture: see `menu_picture.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -59,7 +59,7 @@ using nextstep::Rect;
 using nextstep::TextStyle;
 
 /// Previously's name: the menu's title, and the portrait's caption while the
-/// running machine gives no version.
+/// running machine names no product.
 constexpr std::string_view kProductName = "Previously";
 /// What a password entry shows for each character: `"•"`, U+2022, in UTF-8,
 /// as WebKit draws `type="password"`.
@@ -486,7 +486,7 @@ void DrawChartPart(Canvas &canvas, const Scene &scene, const Part &part) {
 
 /**
  * @brief Draws the Info panel's portrait: its well, the drawing of the board
- *        Previously runs on, and Previously's version as its caption.
+ *        Previously runs on, and the product's name as its caption.
  * @param canvas Where.
  * @param scene The values and the texts.
  * @param part The portrait.
@@ -496,7 +496,7 @@ void DrawPortraitPart(Canvas &canvas, const Scene &scene, const Part &part) {
   canvas.Fill(well, Color565(kit::kLight));
   nextstep::DrawEdge(canvas, well, nextstep::Edge::Sunken);
   nextstep::DrawArt(canvas, Snapped(part.inner), nextstep::BoardPicture(scene.texts->board));
-  const std::string_view caption = At(std::span{scene.texts->readings}, static_cast<std::size_t>(Setting::Version));
+  const std::string_view caption = At(std::span{scene.texts->readings}, static_cast<std::size_t>(Setting::Product));
   DrawWords(canvas, part.caption, {.text = caption.empty() ? kProductName : caption, .align = Align::Center});
 }
 

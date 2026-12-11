@@ -5,7 +5,7 @@
  *        order in any case; or as Choose ROM... lists the ROMs.
  *
  * The card's reader fills one (`emulator/previous/machine/card_folders.hpp`)
- * and the F12 menu's chooser shows it as a column of its browser
+ * and the Cockpit's chooser shows it as a column of its browser
  * (`core/next/next_browser.hpp`). It holds its names in a buffer of its
  * own, of a fixed size, as the Pi's heap gives null rather than throwing
  * when it runs out (`core/memory/heap_array.hpp`). Pure, so

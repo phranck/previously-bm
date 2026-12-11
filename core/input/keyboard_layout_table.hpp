@@ -1,6 +1,6 @@
 /**
  * @file keyboard_layout_table.hpp
- * @brief The keys of the keyboard layouts the F12 menu types through, as
+ * @brief The keys of the keyboard layouts the Cockpit types through, as
  *        `tools/keyboard-layouts/generate.py` writes them; not edited by hand.
  *
  * From xkeyboard-config 2.48, Linux v6.12's `drivers/hid/hid-input.c`,
@@ -20,13 +20,13 @@
 
 namespace prvsly::input {
 
-/** @brief A layout: the name XKB and Raspberry Pi Imager give it, and the F12 menu's. */
+/** @brief A layout: the name XKB and Raspberry Pi Imager give it, and the Cockpit's. */
 struct LayoutName {
   std::string_view xkb{};   ///< XKB's name, as `"de"`, which the setting `keyboard` holds; empty by default.
-  std::string_view shown{}; ///< The F12 menu's name, as `"German"`; empty by default.
+  std::string_view shown{}; ///< The Cockpit's name, as `"German"`; empty by default.
 };
 
-/// The layouts, in the order the F12 menu offers them; the first, U.S., is the default.
+/// The layouts, in the order the Cockpit offers them; the first, U.S., is the default.
 inline constexpr std::array<LayoutName, 8> kLayoutNames{{
     {.xkb = "us", .shown = "U.S."},
     {.xkb = "gb", .shown = "U.K."},

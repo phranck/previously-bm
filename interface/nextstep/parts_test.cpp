@@ -1,7 +1,7 @@
 //
 // parts_test.cpp
 //
-// Tests the parts the F12 menu's panels are built from (interface/nextstep/
+// Tests the parts the Cockpit's panels are built from (interface/nextstep/
 // group.hpp, list.hpp, thing.hpp, field.hpp and the canvas's clip) against
 // how WebKit draws `fieldset.group`, `.options`, `nx-thing` and `input.entry`
 // with the kit and TeX Gyre Heros (Playwright 1.64.1): the

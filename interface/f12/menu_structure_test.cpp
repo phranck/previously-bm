@@ -1,7 +1,7 @@
 //
 // menu_structure_test.cpp
 //
-// Tests the F12 menu's structure (interface/f12/menu_structure.hpp) against
+// Tests the Cockpit's structure (interface/f12/menu_structure.hpp) against
 // the approved mockup (docs/f12-mockup/desk.html) and Previous's own effects
 // (change.c): the entries in order, each panel opened by one entry, the
 // Cooling entry only on a board with a fan connector,
@@ -32,7 +32,7 @@ namespace {
 namespace f12 = prvsly::f12;
 using prvsly::test::Check;
 
-constexpr const char *kName = "f12 menu structure";
+constexpr const char *kName = "cockpit structure";
 
 /**
  * @brief Calls a function for every control of every panel.
@@ -219,9 +219,9 @@ void TestOnePlaceEach() {
   for (std::size_t value = static_cast<std::size_t>(f12::Setting::Machine); value < f12::kSettings; value++) {
     const auto setting = static_cast<f12::Setting>(value);
     // The machine is a reading too: the board and its model choose it.
-    const bool reading_only = setting == f12::Setting::Machine || setting == f12::Setting::Version || setting == f12::Setting::Speed ||
+    const bool reading_only = setting == f12::Setting::Machine || setting == f12::Setting::Product || setting == f12::Setting::Version || setting == f12::Setting::Speed ||
                               setting == f12::Setting::Display || setting == f12::Setting::Address ||
-                              setting == f12::Setting::Board || setting == f12::Setting::DriveDisk ||
+                              setting == f12::Setting::Board || setting == f12::Setting::CockpitVersion || setting == f12::Setting::DriveDisk ||
                               setting == f12::Setting::SoundPlaying || setting == f12::Setting::DimensionProcessor ||
                               (value >= static_cast<std::size_t>(f12::Setting::ArmClock) && value <= static_cast<std::size_t>(f12::Setting::EmulatorActivity));
     once = once && (reading_only || Changing(setting).has_value());

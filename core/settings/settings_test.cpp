@@ -60,7 +60,7 @@ void TestScale() {
 void TestBootScreen() {
   const char *name = "boot_screen";
   Check(prvsly_boot_screen_on(PRVSLY_SWITCH_ON) && !prvsly_boot_screen_on(PRVSLY_SWITCH_OFF), name,
-        "the switch the F12 menu writes, on and off");
+        "the switch the Cockpit writes, on and off");
   Check(prvsly_boot_screen_on(nullptr) && prvsly_boot_screen_on(""), name, "without the setting it shows");
   Check(prvsly_boot_screen_on("still") && prvsly_boot_screen_on("animated") && !prvsly_boot_screen_on("off"), name,
         "the earlier values: still and animated show it, off doesn't");

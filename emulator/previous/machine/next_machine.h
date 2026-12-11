@@ -51,7 +51,7 @@ void prvsly_next_main(void);
  * `boards/raspberry-pi/kernel/pi_kernel.cpp`, `main()` in
  * `boards/desktop/simulator/previously_sim.cpp`). From then on nothing
  * changes the folder or the environment, so the admin's core and the
- * emulator's read both while the F12 menu rewrites the settings.
+ * emulator's read both while the Cockpit rewrites the settings.
  */
 void prvsly_next_settle_card_root(void);
 
@@ -83,7 +83,7 @@ void prvsly_next_card_path(char *path, unsigned size, const char *folder, const 
  *        takes up a request to switch the Pi off, and publishes the settings
  *        for the admin where they changed.
  *
- * The F12 menu, its messages (`interface/f12/`) and the front end's waits
+ * The Cockpit, its messages (`interface/f12/`) and the front end's waits
  * call it on each of their rounds
  * (`emulator/previous/machine/front_end.cpp`). It feeds silence to the sound
  * output, pushes the files out once a second, and with a request for the Pi
@@ -98,7 +98,7 @@ void prvsly_next_idle(void);
 /**
  * @brief The display's refresh rate, as measured.
  *
- * The front end shows a frame for each refresh, and the F12 menu's Info
+ * The front end shows a frame for each refresh, and the Cockpit's Info
  * panel shows the rate (`interface/f12/front/menu_front.cpp`).
  *
  * @return Hz: the last plausible measure, from above `20` to below `250`;
@@ -109,14 +109,14 @@ double prvsly_next_refresh_rate(void);
 /** @brief The picture's settings changed: the frame buffer is cleared and
  *         the picture shown anew, at the `aspect` setting. It runs after
  *         Previous's settings are applied (`prvsly_next_settings_apply()`)
- *         and after the F12 menu's Display panel changes the `scale`
+ *         and after the Cockpit's Display panel changes the `scale`
  *         setting (`interface/f12/front/menu_front.cpp`). Without a display it
  *         does nothing. */
 void prvsly_next_video_settings_changed(void);
 
 /** @brief The display's resolution setting changed: its rate is measured
  *         again, where the board set a new mode, and the sound opened anew.
- *         The F12 menu's Display panel calls it after the resolution changed
+ *         The Cockpit's Display panel calls it after the resolution changed
  *         (`interface/f12/front/menu_front.cpp`). */
 void prvsly_next_display_mode_changed(void);
 
@@ -218,7 +218,7 @@ void prvsly_next_request_restart_at_once(void);
  *         script ask. While the NeXT runs, the next tick takes it up and
  *         starts it again; a NeXT that waits to be switched on after it
  *         stopped is started once, as a key starts it, when the request ends
- *         that wait. Settings the F12 menu held for the NeXT's next start
+ *         that wait. Settings the Cockpit held for the NeXT's next start
  *         come with that start's one reset. */
 void prvsly_next_request_restart(void);
 
@@ -229,10 +229,10 @@ void prvsly_next_request_restart(void);
  * The admin asks once it has written the machine chosen into the file
  * (`POST /api/machine`). The next tick, or the next round of a wait while the
  * NeXT doesn't run, loads the file and holds what it loaded for the NeXT's
- * next start, as the F12 menu holds its settings
+ * next start, as the Cockpit holds its settings
  * (`prvsly::machine::HoldFileSettings()`). While the NeXT runs, its power key
  * is pressed, NeXTSTEP's Power panel is answered with Turn It Off, and the
- * NeXT starts with them once it has switched itself off, as the F12 menu's
+ * NeXT starts with them once it has switched itself off, as the Cockpit's
  * settings start it (`prvsly::machine::RequestSettingsStart()`). While it
  * doesn't run, the Pi restarts, and the kernel starts Previous with the file.
  * The log hears `"the NeXT is to start with previous.cfg as it stands"`.
@@ -244,7 +244,7 @@ void prvsly_next_request_file_settings(void);
  *        SCSI hard disk; one at a time.
  *
  * The admin's `/api/test/start-from-disk` and the desktop simulator's script
- * ask. The next tick takes it up the way the F12 menu does it with its Disks
+ * ask. The next tick takes it up the way the Cockpit does it with its Disks
  * panel, Start From SCSI Disk and Restart NeXT
  * (`prvsly::machine::CloseWithSettings()`): Previous's first SCSI target is
  * the image, the NeXT boots from SCSI, and it starts again at once in one
@@ -266,7 +266,7 @@ void prvsly_next_request_start_from(const char *path);
 #define PRVSLY_DRIVE_KEEP_PROTECTION (-1)
 
 /**
- * @brief Asks for one of the NeXT's SCSI drives to be set as the F12 menu's
+ * @brief Asks for one of the NeXT's SCSI drives to be set as the Cockpit's
  *        Disks panel sets it; one at a time.
  *
  * The admin asks (`boards/raspberry-pi/admin-disks`, `/api/test/drive`): the
@@ -295,7 +295,7 @@ int prvsly_next_request_drive(unsigned slot, int device, const char *path, int w
 /**
  * @brief Asks to connect or disconnect an optical or floppy drive for the NeXT's next start.
  *
- * The admin asks (`/api/test/drive-connection`). The next tick writes the connection through the F12 menu's settings path. A changed connection restarts the NeXT after NeXTSTEP has shut down. While the drive is being disconnected, its disk is ejected and its protection is cleared.
+ * The admin asks (`/api/test/drive-connection`). The next tick writes the connection through the Cockpit's settings path. A changed connection restarts the NeXT after NeXTSTEP has shut down. While the drive is being disconnected, its disk is ejected and its protection is cleared.
  *
  * @param slot The drive, from `7` to `9`; other values are dropped.
  * @param connected `1` to connect, `0` to disconnect.
@@ -314,7 +314,7 @@ int prvsly_next_request_drive_connection(unsigned slot, int connected);
 int prvsly_next_request_eject(unsigned slot);
 
 /**
- * @brief Asks to create a blank floppy image and insert it, as the F12 menu's New Blank Disk... does.
+ * @brief Asks to create a blank floppy image and insert it, as the Cockpit's New Blank Disk... does.
  *
  * The admin asks (`/api/test/blank-floppy`). The next tick creates the image in the card's `disks` folder without overwriting an existing name and inserts it into the floppy drive. The drive is connected if necessary. With an already connected drive, the image goes in at once. With a disconnected one, the connection and insertion take effect as the NeXT restarts after NeXTSTEP has shut down.
  *
@@ -408,7 +408,7 @@ unsigned prvsly_next_starts(void);
 /**
  * @brief Whether a request waits; menus close for one.
  *
- * The F12 menu and its messages ask it on each round (`interface/f12/`), and
+ * The Cockpit and its messages ask it on each round (`interface/f12/`), and
  * so does the front end's wait for a key.
  *
  * @return `1` if one does, `0` if none.
@@ -458,7 +458,7 @@ unsigned prvsly_next_ram_megabytes(void);
 /**
  * @brief How fast the NeXT runs.
  *
- * The F12 menu's Info panel shows it. The log's report every 10 s measures
+ * The Cockpit's Info panel shows it. The log's report every 10 s measures
  * the time since its last report instead, from the counters the admin's
  * structured state gives as well (`SharesBetween()` in
  * `emulator/previous/machine/machine_rules.hpp`).

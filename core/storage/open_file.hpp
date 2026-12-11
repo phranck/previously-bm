@@ -3,7 +3,7 @@
  * @brief A file opened through C's stdio, closed once, when its owner is done
  *        with it or ends.
  *
- * The F12 menu's Wi-Fi file (`interface/f12/wifi_file.cpp`), the time zone
+ * The Cockpit's Wi-Fi file (`interface/f12/wifi_file.cpp`), the time zone
  * written into a NeXT disk image (`emulator/previous/machine/guest_zone.cpp`)
  * and a blank disk image (`emulator/previous/machine/blank_disks.cpp`) are
  * each read or written through one. It needs nothing but the C library's

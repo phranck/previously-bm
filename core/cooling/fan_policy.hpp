@@ -5,7 +5,7 @@
  *        `fan_on_temp` and `fan_off_temp` settings.
  *
  * The Pi's kernel reads them as it starts (`Kernel::StartCard()` in
- * `boards/raspberry-pi/kernel/pi_kernel.cpp`) and the F12 menu as it opens
+ * `boards/raspberry-pi/kernel/pi_kernel.cpp`) and the Cockpit as it opens
  * and on each change in its Cooling panel (`interface/f12/front/menu_front.cpp`).
  * Both read through `ReadFanSetting()`, which also takes over the values the
  * Cooling panel wrote before it had two modes, `PRVSLY_FAN_INTERVAL` and

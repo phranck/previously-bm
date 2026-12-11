@@ -637,6 +637,11 @@ void TestNetworkColumns() {
         "the Network panel's note names what it still holds");
 }
 
+/// How far a row of buttons stands under what is above it, in rows: `19`,
+/// the kit's margin above `.buttons` (`previously-admin/interface/nextstep.css`),
+/// which `docs/f12-mockup/desk.html` names `--buttons-top` (#817).
+constexpr float kButtonsTop = 19.0F;
+
 /** @brief The Administration panel: Remote Control's switches beside Admin Password's entries, note and button. */
 void TestAdministrationColumns() {
   using f12::testing::BoxOf;
@@ -664,8 +669,8 @@ void TestAdministrationColumns() {
         "New Password and Repeat Password stand in one column of labels before their fields, which share both edges");
   Check(Same(rule.left, first.left) && ReadingGapApart(first, rule) && ReadingGapApart(rule, RowOf({again_label, again})), kName,
         "the note stands under the first entry at its left edge, and the second entry under the note, a reading gap apart");
-  Check(Same(Right(set), Right(again)) && ReadingGapApart(again, set) && set.left > again.left, kName,
-        "Set Password... stands under the second entry at its right");
+  Check(Same(Right(set), Right(again)) && Same(set.top - Bottom(again), kButtonsTop) && set.left > again.left, kName,
+        "Set Password... stands under the second entry at its right, as far under it as the kit's row of buttons stands");
   Check(NoteOf(administration) ==
             "Web UI and address changes take effect after Previously restarts. UTCP and a new admin password take effect at once.",
         kName, "the panel's note says when each change takes effect");

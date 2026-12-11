@@ -64,7 +64,8 @@ constexpr std::array kInfoAround{
     Control{.kind = Kind::Reading, .label = "Network", .setting = Setting::Address},
     Control{.kind = Kind::Reading, .label = "Board", .setting = Setting::Board},
 };
-/// The caption under the drawing of the board: Previously's version.
+/// The caption under the drawing of the board: the product, its release and
+/// the F12 menu's release (`MenuTexts::portrait`).
 constexpr std::array kInfoPortrait{
     Control{.kind = Kind::Reading, .setting = Setting::Version},
 };

@@ -3,7 +3,8 @@
 //
 // Tests where the F12 menu's parts stand (interface/f12/menu_layout.hpp)
 // against its structure (interface/f12/menu_structure.hpp): every panel laid
-// out under its own title inside the picture, and every control of the
+// out under its own title inside the picture, the Info panel's portrait with
+// its caption's three lines under the drawing, and every control of the
 // structure given a place, each radio button for its option and each button
 // for its action, so a control the mockup lost or a key it misspells fails
 // here rather than leaving a gap on the screen; every menu entry, switch,
@@ -180,6 +181,25 @@ void TestShelf() {
   }
   Check(things == prvsly::next::kModels.size() && laid_out, kName,
         "a thing for each board on the shelf, its slot above its name's mark and the words under them, inside it");
+}
+
+void TestPortrait() {
+  const f12::PanelLayout &info = f12::LayoutOf(f12::PanelId::Info);
+  const auto portrait = std::ranges::find(info.parts, f12::PartKind::Portrait, &f12::Part::kind);
+  bool stacked = portrait != info.parts.end() && portrait->boxes.size() == f12::kPortraitLines;
+  if (stacked) {
+    // The first under the drawing, each further one starting lower than the
+    // one before it, all inside the well. A line's box is taller than the
+    // kit's line height, so the boxes of two lines of one caption overlap.
+    stacked = portrait->boxes.front().top >= portrait->inner.top + portrait->inner.height;
+    for (std::size_t index = 0; index < portrait->boxes.size(); ++index) {
+      const f12::Box &line = portrait->boxes[index];
+      stacked = stacked && (index == 0 || line.top > portrait->boxes[index - 1].top) && line.left >= portrait->box.left &&
+                line.left + line.width <= portrait->box.left + portrait->box.width &&
+                line.top + line.height <= portrait->box.top + portrait->box.height;
+    }
+  }
+  Check(stacked, kName, "the portrait's caption is a line each for the product, its release and the menu's release, under the drawing");
 }
 
 void TestMenu() {
@@ -836,6 +856,7 @@ int main() {
   TestInfoLamps();
   TestDimensionLayouts();
   TestShelf();
+  TestPortrait();
   TestMenu();
   TestControlsPlaced();
   TestWordsAreTheStructures();

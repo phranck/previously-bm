@@ -111,7 +111,7 @@ enum class Kind : std::uint8_t {
  */
 enum class Setting : std::uint8_t {
   None,                  ///< No value: a button. The default.
-  Version,               ///< Previously's version, a reading.
+  Version,               ///< The portrait's caption, a reading: the product, its release and the F12 menu's release.
   Machine,               ///< Which of the seven NeXTs runs, its place in `next::kMachines`, as `Model` and `Variant` choose it.
   Model,                 ///< Which board, its place in `next::kModels`: the NeXT Computer, the NeXTcube or the NeXTstation.
   Variant,               ///< Which of the board's models, its place in `next::kVariants`: Standard, Turbo, Color or Turbo Color.

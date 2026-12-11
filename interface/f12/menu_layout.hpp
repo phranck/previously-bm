@@ -22,6 +22,7 @@
 #include "interface/f12/menu_structure.hpp"
 #include "interface/nextstep/canvas.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -34,6 +35,9 @@ namespace prvsly::f12 {
 constexpr int kPictureWidth = 800;
 /// Its height: `600` rows.
 constexpr int kPictureHeight = 600;
+/// The lines of the Info panel's portrait's caption, from the top: the
+/// product, its release and the F12 menu's release, `3`.
+constexpr std::size_t kPortraitLines = 3;
 
 /** @brief A box in the menu's picture, to the fraction of a pixel WebKit lays it out at. */
 struct Box {
@@ -64,7 +68,7 @@ enum class PartKind : std::uint8_t {
   /// one under a switch (`Part::setting`), which says `Part::text` while the
   /// switch is on and `Part::off_text` while it is off.
   Note,
-  Portrait,  ///< The Info panel's well: the board's drawing's box in `Part::inner`, the caption's in `Part::caption`.
+  Portrait,  ///< The Info panel's well: the board's drawing's box in `Part::inner`, its caption's `kPortraitLines` lines in `Part::boxes`.
   Icon,      ///< An attention panel's icon, its picture's name in `Part::text`; the Workspace's where that is empty.
   Name,      ///< An attention panel's name beside its icon.
   Line,      ///< One paragraph of what an attention panel says.
@@ -116,11 +120,12 @@ struct Part {
   /// A second box: a group's legend, a list's rows' view, the portrait's
   /// icon, the map's picture; nothing by default.
   Box inner{};
-  /// The portrait's caption, the words under a thing's name; nothing by
-  /// default and for every other part.
+  /// The words under a thing's name, the figure beside a row of lamps;
+  /// nothing by default and for every other part.
   Box caption{};
   /// The rows of `List`, the slot and the name's mark of `Thing` in that
-  /// order; none by default.
+  /// order, the lamps of `Leds` and `Chart`, the caption's lines of
+  /// `Portrait`; none by default.
   std::span<const Box> boxes{};
   /// The words of `Slider`'s steps, each step's figure from the lowest, and
   /// of `List`'s rows, each row's first words from the top, as the mockup

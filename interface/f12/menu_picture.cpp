@@ -58,9 +58,8 @@ using nextstep::Point;
 using nextstep::Rect;
 using nextstep::TextStyle;
 
-/// Previously's name: the menu's title, and the portrait's caption while the
-/// running machine gives no version.
-constexpr std::string_view kProductName = "Previously";
+/// The menu's title: `"Previously"`, as the approved mockup has it.
+constexpr std::string_view kMenuTitle = "Previously";
 /// What a password entry shows for each character: `"•"`, U+2022, in UTF-8,
 /// as WebKit draws `type="password"`.
 constexpr std::string_view kPasswordDot = "\xE2\x80\xA2";
@@ -486,7 +485,8 @@ void DrawChartPart(Canvas &canvas, const Scene &scene, const Part &part) {
 
 /**
  * @brief Draws the Info panel's portrait: its well, the drawing of the board
- *        Previously runs on, and Previously's version as its caption.
+ *        Previously runs on, and under it the caption's lines, each centered
+ *        in its own box (`MenuTexts::portrait`).
  * @param canvas Where.
  * @param scene The values and the texts.
  * @param part The portrait.
@@ -496,8 +496,10 @@ void DrawPortraitPart(Canvas &canvas, const Scene &scene, const Part &part) {
   canvas.Fill(well, Color565(kit::kLight));
   nextstep::DrawEdge(canvas, well, nextstep::Edge::Sunken);
   nextstep::DrawArt(canvas, Snapped(part.inner), nextstep::BoardPicture(scene.texts->board));
-  const std::string_view caption = At(std::span{scene.texts->readings}, static_cast<std::size_t>(Setting::Version));
-  DrawWords(canvas, part.caption, {.text = caption.empty() ? kProductName : caption, .align = Align::Center});
+  const std::span<const std::string_view> lines = scene.texts->portrait;
+  for (std::size_t line = 0; line < std::min(part.boxes.size(), lines.size()); ++line) {
+    DrawWords(canvas, At(part.boxes, line), {.text = At(lines, line), .align = Align::Center});
+  }
 }
 
 /**
@@ -1092,7 +1094,7 @@ void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const Men
                                    .state = static_cast<int>(index) == input.Lit() ? nextstep::EntryState::Lit
                                                                                    : nextstep::EntryState::Plain};
   }
-  nextstep::DrawMenu(canvas, TopLeft(MenuFrame()), kProductName, std::span{entries}.first(shown.count));
+  nextstep::DrawMenu(canvas, TopLeft(MenuFrame()), kMenuTitle, std::span{entries}.first(shown.count));
 
   // Back to front, so the key window covers the others where they overlap.
   for (const PanelId panel : std::views::reverse(input.Windows().FrontToBack())) {

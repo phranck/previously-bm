@@ -5,7 +5,7 @@ menu on the stream of state events, the tone check's keys, its count of each ton
 the log, its reading of the output in use from the log and of the tone's
 length from its header, and its decision whether a tone held, the
 admin-password check's keys, the passwords it draws, its steps through the
-F12 menu and over HTTP and the Pi's own password set back after each of them
+Control Board and over HTTP and the Pi's own password set back after each of them
 that fails, the menu-keys check's reading of the settings file and previous.cfg, its turns of a value and back,
 and both files put back after a step that fails, the arm-boost check's reading and turning of config.txt's boost
 line, its reading of the ARM's clock from the log, and its config.txt put back
@@ -182,7 +182,7 @@ LARGE_KERNEL_UPLOAD_SECONDS = 17
 # A tone's length below any time a picture can take, so even the stand-in's instant picture comes too late: `-1`.
 EVERY_PICTURE_IS_LATE = -1
 
-# The F12 menu's picture at its smallest, the mockup's, as a screenshot gives it while the menu shows: `800` by `600`
+# The Control Board's picture at its smallest, the mockup's, as a screenshot gives it while the menu shows: `800` by `600`
 # pixels (kPictureWidth and kPictureHeight in interface/f12/menu_layout.hpp).
 MENU_PICTURE_WIDTH = 800
 MENU_PICTURE_HEIGHT = 600
@@ -265,7 +265,7 @@ def speed_state(microseconds, m68k, i860=None, starts=STARTS):
 
 
 def next_state(running=True, dialog=testloop.NO_DIALOG, menu=False, screen=OTHER_SCREEN):
-    """A structured state in which the NeXT runs where RUNNING, waits in DIALOG, shows the F12 menu where MENU, and
+    """A structured state in which the NeXT runs where RUNNING, waits in DIALOG, shows the Control Board where MENU, and
     NeXTSTEP shows SCREEN, OTHER_SCREEN by default, or a state of a kernel that does not say what NeXTSTEP shows for
     None. Its Previous's members are those of a state event as well."""
     previous = {testloop.RUNNING_MEMBER: running, testloop.STARTS_MEMBER: STARTS, testloop.DIALOG_MEMBER: dialog}
@@ -324,7 +324,7 @@ FAST_CLOCK_LINE = "Nov 21 09:00:01.00 kernel: CPU clock 1800 MHz (600 to 1800 MH
 SLOW_CLOCK = checks.Clock(1500, 600, 1500)
 FAST_CLOCK = checks.Clock(1800, 600, 1800)
 # What a stand-in menu_closed() says in ArmBoostCheckTest.
-MENU_CLOSED = "the F12 menu was closed"
+MENU_CLOSED = "the Control Board was closed"
 # The steps ArmBoostCheckTest's stand-ins note in order: the wait for the Workspace, and a turn of the switch.
 WORKSPACE_STEP = "workspace"
 TURN_STEP = "turn"
@@ -452,7 +452,7 @@ class QuickWaits(unittest.TestCase):
 
 
 class MenuWaits(QuickWaits):
-    """QuickWaits whose waits on the stream of state events, the waits for the F12 menu among them, read the stream of
+    """QuickWaits whose waits on the stream of state events, the waits for the Control Board among them, read the stream of
     the StandInAdmin that admin() made last (StandInAdmin.stream()), so the structured state and the events go through
     one list of states, as the admin answers both from the same state."""
 
@@ -843,7 +843,7 @@ class CoolingTest(unittest.TestCase):
                 (testloop, "request", request),
                 (testloop, "status", lambda host: {"model": self.model}),
                 (checks, "turn_fan", turn_fan),
-                (checks, "menu_closed", lambda host: "the F12 menu was closed"),
+                (checks, "menu_closed", lambda host: "the Control Board was closed"),
                 (checks, "note", lambda text: None)):
             patched = unittest.mock.patch.object(module, name, value)
             patched.start()
@@ -866,14 +866,14 @@ class CoolingTest(unittest.TestCase):
         with self.assertRaises(checks.CheckFailed) as raised:
             checks.cooling_text(PI)
         self.assertIn("rather than fan=onoff fan_on_temp=65", str(raised.exception))
-        self.assertIn("the F12 menu was closed", str(raised.exception))
+        self.assertIn("the Control Board was closed", str(raised.exception))
         self.assertEqual(self.calls[-1], ("POST", checks.SETTINGS_ROUTE, self.ORIGINAL))
 
     def test_a_step_that_fails_closes_the_menu_and_the_file_goes_back(self):
-        self.files = [testloop.TestLoopError("the F12 menu did not close")]
+        self.files = [testloop.TestLoopError("the Control Board did not close")]
         with self.assertRaises(checks.CheckFailed) as raised:
             checks.cooling_text(PI)
-        self.assertIn("did not close; the F12 menu was closed", str(raised.exception))
+        self.assertIn("did not close; the Control Board was closed", str(raised.exception))
         self.assertEqual(self.calls[-1], ("POST", checks.SETTINGS_ROUTE, self.ORIGINAL))
 
     def test_a_board_without_a_fan_connector_keeps_the_mode(self):
@@ -893,7 +893,7 @@ class CoolingTest(unittest.TestCase):
 
 
 class ToneKeysTest(unittest.TestCase):
-    """The tone check goes from the F12 menu shown alone down to Sound..., opens it and tabs to a tone's button, and
+    """The tone check goes from the Control Board shown alone down to Sound..., opens it and tabs to a tone's button, and
     from one button to the next with the Tabs between them."""
 
     def test_from_the_menu_alone_the_keys_go_down_to_sound_open_it_and_tab_to_the_button(self):
@@ -1017,7 +1017,7 @@ class ToneHeldTest(unittest.TestCase):
 
 
 class ToneCheckTest(MenuWaits):
-    """The tone check opens the F12 menu alone, takes the pointer into its corner, goes down to Sound... and tabs to
+    """The tone check opens the Control Board alone, takes the pointer into its corner, goes down to Sound... and tabs to
     each tone's button, plays each with Space while it moves the pointer, and closes the menu. The structured state,
     the state events, the keys, the mouse, the screenshots, the log and the comparison of the pictures are played by stand-ins, which note
     in the StandInAdmin's SENT what was asked, in order. The log holds a line of each tone whose Space was pressed,
@@ -1099,7 +1099,7 @@ class ToneCheckTest(MenuWaits):
             checks.check_tone(PI)
         message = str(raised.exception)
         self.assertEqual(self.sent[-2:], [testloop.USAGE_F12, events.EVENTS_ROUTE])
-        self.assertTrue(message.endswith("; the F12 menu was closed"), message)
+        self.assertTrue(message.endswith("; the Control Board was closed"), message)
         (kept,) = os.listdir(self.folder)
         self.assertIn(os.path.join(self.folder, kept), message)
         return message
@@ -1324,7 +1324,7 @@ class CpuClockCheckTest(unittest.TestCase):
 
     def test_a_step_that_fails_puts_previous_cfg_back(self):
         def failing_step(host, who, arrow, before):
-            raise checks.CheckFailed("the F12 menu did not close")
+            raise checks.CheckFailed("the Control Board did not close")
 
         with unittest.mock.patch.object(checks, "step_cpu_clock", failing_step), \
                 self.assertRaises(checks.CheckFailed):
@@ -2250,7 +2250,7 @@ class HeldRestoreCheckTest(unittest.TestCase):
 
 
 class AdminPasswordKeysTest(unittest.TestCase):
-    """The admin-password check goes from the F12 menu shown alone down to Administration..., opens it and tabs to New
+    """The admin-password check goes from the Control Board shown alone down to Administration..., opens it and tabs to New
     Password, types both entries, asks with Set Password... and answers yes with the button that is not Cancel."""
 
     def test_from_the_menu_alone_the_keys_go_down_to_administration_open_it_and_tab_to_new_password(self):
@@ -2299,10 +2299,10 @@ class TemporaryPasswordTest(unittest.TestCase):
 
 
 class AdminPasswordCheckTest(MenuWaits):
-    """The admin-password check refuses two entries that differ, sets a new password through the F12 menu, checks the
+    """The admin-password check refuses two entries that differ, sets a new password through the Control Board, checks the
     sessions and the passwords over HTTP, and sets the Pi's own password back, also where a step fails. The admin's
     password and sessions are played by stand-ins for testloop's sign_in(), signed_in() and choose_password(), and the
-    F12 menu by stand-ins for the keys, the mouse and the wait for a note. The menu sets the password typed into New
+    Control Board by stand-ins for the keys, the mouse and the wait for a note. The menu sets the password typed into New
     Password once the check waits for CHANGED_NOTE, where CHANGES, and shows each note where its NOTE_SHOWS says so."""
 
     # The states the menu goes through: no menu before, then twice shown after F12, closed after the Escapes and shown
@@ -2441,7 +2441,7 @@ class AdminPasswordCheckTest(MenuWaits):
             checks.check_admin_password(PI)
         message = str(raised.exception)
         self.assertEqual(self.sent[-2:], [testloop.USAGE_F12, events.EVENTS_ROUTE])
-        self.assertIn("; the F12 menu was closed; ", message)
+        self.assertIn("; the Control Board was closed; ", message)
         self.assertEqual((self.password, testloop.PASSWORDS, testloop.SESSIONS), (ORIGINAL_PASSWORD, {}, {}))
         return message
 
@@ -2506,7 +2506,7 @@ class AdminPasswordCheckTest(MenuWaits):
             self.assertEqual(self.password, ORIGINAL_PASSWORD)
 
 
-# The F12 menu's values MenuKeysTest turns: the Sound panel's Volume, a slider in the settings file, and the Machine
+# The Control Board's values MenuKeysTest turns: the Sound panel's Volume, a slider in the settings file, and the Machine
 # panel's Swap, a switch in previous.cfg (checks.MENU_VALUES).
 VOLUME = next(value for value in checks.MENU_VALUES if value.key == "volume")
 SWAP = next(value for value in checks.MENU_VALUES if value.key == "bSwapCmdAlt")
@@ -2527,7 +2527,7 @@ SCALE_CHANGED = b"scale=90"
 
 
 class StandInMenuFiles:
-    """The settings file and previous.cfg of a Pi as testloop.request() reads and writes them, and the F12 menu's keys
+    """The settings file and previous.cfg of a Pi as testloop.request() reads and writes them, and the Control Board's keys
     as checks.turn_value() presses them. FILES holds each file's bytes by its route; a GET gives them, and a POST
     writes them and is noted in POSTED. Each turn is noted in TURNS by its arrow and handed to TURN, which changes
     FILES as the menu's save would, with the number of the turn. Each GET first gives the next of PARTS where a turn
@@ -2775,7 +2775,7 @@ class MenuKeysTest(unittest.TestCase):
         self.assertEqual(files.files[checks.SETTINGS_ROUTE], SETTINGS_TEXT)
 
 
-# The F12 menu's picture in the key window check, and the frames of Startup and of the Machine panel in it, (left, top,
+# The Control Board's picture in the key window check, and the frames of Startup and of the Machine panel in it, (left, top,
 # right, bottom), where the layout puts them: one top edge, the Machine panel the taller.
 KEY_WINDOW_PICTURE = (800, 600)
 STARTUP_FRAME = (126, 8, 754, 322)
@@ -3500,13 +3500,13 @@ SIGN_IN_BODY = '{"ok":false,"reason":"%s"}' % testloop.REASON_PASSWORD_REQUIRED
 KEPT_SESSIONS = 2
 OLD_BOOT_ASKS = 2
 SILENT_ASKS = 2
-# What RestartSignInCheckTest's stand-ins note among the steps: the F12 menu opened alone, NeXTSTEP shut down from its
+# What RestartSignInCheckTest's stand-ins note among the steps: the Control Board opened alone, NeXTSTEP shut down from its
 # Power panel, the activity stream read, and the browser signed out.
 MENU_STEP = "menu"
 POWER_OFF_STEP = "power off"
 CORES_STEP = "cores"
 SIGN_OUT_STEP = "sign out"
-# What they note for a wait on the state events: the Switched Off message, and the F12 menu shown or closed.
+# What they note for a wait on the state events: the Switched Off message, and the Control Board shown or closed.
 SWITCHED_OFF_WAIT = "switched off"
 MENU_SHOWN = "menu shown"
 MENU_CLOSED = "menu closed"
@@ -3519,7 +3519,7 @@ def restart_log_line(text):
 
 class StandInRestartPi:
     """A Pi as the restart-sign-in check meets it: its structured state is STATE, and its status names the boot
-    `boot-N`, N one higher after every restart. A restart starts at Space in the F12 menu, as Restart Previously's
+    `boot-N`, N one higher after every restart. A restart starts at Space in the Control Board, as Restart Previously's
     answer, and at the request of checks.PI_REBOOT_ROUTE, whose answer it cuts off. After it the status answers
     OLD_BOOT_ASKS times with the old boot, saying the restart is under way where ANNOUNCES, then SILENT_ASKS times not at
     all, and then with the new boot, or never again where it does not COME_BACK. A Pi that SIGNS_OUT refuses the
@@ -4725,7 +4725,7 @@ class InfoLampsTest(unittest.TestCase):
 
 
 class PanelPlaceTest(unittest.TestCase):
-    """The panel-place check finds the F12 menu's panel in its picture, and reads and writes the place it is saved
+    """The panel-place check finds the Control Board's panel in its picture, and reads and writes the place it is saved
     at."""
 
     # The Startup panel where the menu lays it out, as (left, top, right, bottom).
@@ -5461,7 +5461,7 @@ class WifiFileTest(unittest.TestCase):
 
 
 class WifiCheckTest(unittest.TestCase):
-    """The wifi check joins the network through the F12 menu, reads back what the menu wrote, starts the Pi on
+    """The wifi check joins the network through the Control Board, reads back what the menu wrote, starts the Pi on
     Wi-Fi, scans, and puts the Pi's own settings and Wi-Fi file back, also where a step fails."""
 
     def setUp(self):
@@ -6075,7 +6075,7 @@ class LogHoldTest(unittest.TestCase):
 
 
 class UtcpTest(unittest.TestCase):
-    """The utcp check turns the switch UTCP off and on in the F12 menu, reads the setup while it is off, and puts the
+    """The utcp check turns the switch UTCP off and on in the Control Board, reads the setup while it is off, and puts the
     Pi's own settings file back."""
 
     # The Pi's own settings file, which the check puts back.
@@ -6150,7 +6150,7 @@ class UtcpTest(unittest.TestCase):
         with self.assertRaises(checks.CheckFailed) as raised:
             checks.check_utcp(PI, SESSION)
         self.assertIn("still answered", str(raised.exception))
-        self.assertIn("UTCP is on and the F12 menu closed", str(raised.exception))
+        self.assertIn("UTCP is on and the Control Board closed", str(raised.exception))
         self.assertEqual(self.calls[-2][:3], ("POST", checks.SETTINGS_ROUTE, self.ORIGINAL))
         self.assertEqual(self.starts(), [("start", KERNEL_COMMIT)])
 
@@ -6163,7 +6163,7 @@ class UtcpTest(unittest.TestCase):
         self.turns = 2
         self.open = False
         self.calls.clear()
-        self.assertEqual(checks.utcp_recovered(PI), "UTCP is on and the F12 menu closed")
+        self.assertEqual(checks.utcp_recovered(PI), "UTCP is on and the Control Board closed")
         self.assertEqual(self.keys(), [testloop.USAGE_SPACE])
         self.assertTrue(self.open)
 

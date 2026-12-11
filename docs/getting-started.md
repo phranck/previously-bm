@@ -15,7 +15,7 @@ Previously comes as a card image that [Raspberry Pi Imager](https://www.raspberr
 1. On a Mac or on Linux, run this line in a terminal:
 
    ```bash
-   curl -fsSL https://github.com/phranck/previously-bm/releases/latest/download/install.sh | bash
+   curl -fsSL https://previous.li/install-bm.sh | bash
    ```
 
    It installs the Imager where it is missing: on a Mac with [Homebrew](https://brew.sh) where Homebrew is there, and otherwise from raspberrypi.com, and on Linux with apt. It then opens the Imager with Previously on offer once for each NeXT system: NeXTSTEP 2.2, 3.0, 3.2 and 3.3, and OPENSTEP 4.0 and 4.2. *Previously with NeXTSTEP 3.3* comes first. On a Linux system whose apt has no package for the Imager, and on Windows, install the Imager from its page, download [previously-bm.rpi-imager-manifest](https://github.com/phranck/previously-bm/releases/latest/download/previously-bm.rpi-imager-manifest) from the newest release and double-click it.

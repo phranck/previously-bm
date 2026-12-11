@@ -22,6 +22,9 @@ import imager_manifest  # noqa: E402
 import release  # noqa: E402
 
 SCRIPT_PATH = os.path.join(HERE, "install.sh")
+# The one-line install as the README and the guides give it. install-bm.sh on previous.li fetches the latest
+# release's install.sh and runs it.
+INSTALL_LINE = "curl -fsSL https://previous.li/install-bm.sh | bash"
 with open(SCRIPT_PATH, encoding="utf-8") as script_file:
     SCRIPT = script_file.read()
 # The bash a one-line install on macOS runs under, where there is one, and the one on the PATH otherwise.
@@ -182,9 +185,9 @@ class ReleaseTest(unittest.TestCase):
                          "https://github.com/%s/releases/latest/download" % release.REPOSITORY)
         self.assertIn(imager_manifest.MANIFEST_NAME, release.ASSET_NAMES)
 
-    def test_the_line_in_the_script_is_the_latest_releases_script(self):
-        line = "curl -fsSL %s/%s | bash" % (constant("RELEASE_DOWNLOADS"), release.INSTALL_SCRIPT_NAME)
-        self.assertIn("#   " + line + "\n", SCRIPT)
+    def test_the_line_in_the_script_is_previous_li_and_its_pointer_fetches_the_latest_releases_script(self):
+        self.assertIn("#   " + INSTALL_LINE + "\n", SCRIPT)
+        self.assertIn("# %s/%s\n" % (constant("RELEASE_DOWNLOADS"), release.INSTALL_SCRIPT_NAME), SCRIPT)
         self.assertEqual(os.path.realpath(release.INSTALL_SCRIPT), os.path.realpath(SCRIPT_PATH))
 
     def test_nothing_runs_before_the_last_line(self):

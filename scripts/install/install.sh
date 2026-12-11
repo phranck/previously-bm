@@ -4,12 +4,14 @@
 # Previously onto a card. Raspberry Pi Imager is installed first where it is
 # missing.
 #
-#   curl -fsSL https://github.com/phranck/previously-bm/releases/latest/download/install.sh | bash
+#   curl -fsSL https://previous.li/install-bm.sh | bash
 #
-# Every release carries this file beside the list of its systems,
-# previously-bm.rpi-imager-manifest (scripts/build/release.py), so the address
-# above is always the newest release's script, and the script fetches the
-# newest release's list.
+# The line's script on previous.li is a pointer. It fetches this file from
+# https://github.com/phranck/previously-bm/releases/latest/download/install.sh
+# and runs it. Every release carries this file beside the list of its systems,
+# previously-bm.rpi-imager-manifest (scripts/build/release.py), so the line
+# always runs the newest release's script, and the script fetches the newest
+# release's list.
 #
 # On macOS the Imager comes from Homebrew's cask where Homebrew is there, and
 # otherwise from the disk image raspberrypi.com offers. On Linux an Imager on

@@ -285,7 +285,7 @@ public:
   /**
    * @brief Puts a disc in, or takes it out, at once.
    * @param slot The drive.
-   * @param path The disc; empty takes it out.
+   * @param path The disc; empty takes it out, the drive keeping its kind.
    * @return `false` if `requests_wait`.
    */
   bool RequestDisc(std::size_t slot, std::string_view path) override {
@@ -295,7 +295,9 @@ public:
     ++disc_requests;
     SlotState &drive = slots.at(slot);
     drive.inserted = !path.empty() && drive.image.Set(path);
-    drive.device = drive.inserted ? next::ScsiDevice::CdRom : next::ScsiDevice::None;
+    if (drive.inserted) {
+      drive.device = next::ScsiDevice::CdRom;
+    }
     drive.write_protected = drive.inserted;
     if (!drive.inserted) {
       drive.image.Clear();

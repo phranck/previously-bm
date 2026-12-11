@@ -471,30 +471,39 @@ enum class SettingsWrite : std::uint8_t {
   Held,
 };
 
+/** @brief Whether a start of the NeXT follows the settings the menu wrote (`WriteNextSettings()`). */
+enum class StartFollows : std::uint8_t {
+  No,   ///< Nothing starts the NeXT but what the settings need; the default.
+  Yes,  ///< Restart NeXT starts it, in one reset (`StartNext()`).
+};
+
 /**
  * @brief Writes the menu's settings, on top of those held for the NeXT's
  *        next start where there are any, and puts them into effect where the
- *        NeXT that runs is not started again for them.
+ *        NeXT is not started again for them.
  *
  * Settings that need the NeXT started again, such as another machine, are
- * never put into effect while it runs: they wait for its next start, saved
- * in `previous.cfg` (`HoldSettings()`), and so do all of them that come with
- * them, the drives' disks too. Otherwise they are put into effect as
+ * never put into effect while it runs, nor where a start follows: they wait
+ * for its next start, saved in `previous.cfg` (`HoldSettings()`), and so do
+ * all of them that come with them, the drives' disks too. That start then
+ * takes them in its one reset. Otherwise they are put into effect as
  * Previous's own dialog does, the disks taken out of the running NeXT and put
- * into it, and saved; where the NeXT doesn't run, a change that needs it
- * started starts it, as a key would (`prvsly_next_settings_apply()`).
+ * into it, and saved; where the NeXT doesn't run and no start follows, a
+ * change that needs it started starts it, as a key would
+ * (`prvsly_next_settings_apply()`).
  *
  * @param settings The settings (`ComposeNextSettings()`).
+ * @param start Whether Restart NeXT starts the NeXT after them.
  * @return `SettingsWrite::Held` where they wait for the NeXT's next start,
  *         `SettingsWrite::Applied` where they are in effect.
  */
-SettingsWrite WriteNextSettings(const NextSettings &settings) {
+SettingsWrite WriteNextSettings(const NextSettings &settings, StartFollows start) {
   prvsly_next_settings_begin();
   // Held settings are already ones that need the NeXT started again, and these go on top of them.
   const bool held_before = TakeHeldSettings();
   ComposeNextSettings(settings, DriveWrite::SettingsOnly);
   const bool restarts = held_before || SettingsNeedRestart();
-  if (restarts && NextRuns()) {
+  if (restarts && (NextRuns() || start == StartFollows::Yes)) {
     HoldSettings();
     return SettingsWrite::Held;
   }
@@ -514,7 +523,8 @@ SettingsWrite WriteNextSettings(const NextSettings &settings) {
 NextSettings ReadNextSettings() { return SettingsOf(NextStartSettings()); }
 
 void CloseWithSettings(const NextSettings &chosen, const NextSettings &shown, AfterSettings after) {
-  const bool held = !(chosen == shown) && WriteNextSettings(chosen) == SettingsWrite::Held;
+  const StartFollows start = after == AfterSettings::RestartNext ? StartFollows::Yes : StartFollows::No;
+  const bool held = !(chosen == shown) && WriteNextSettings(chosen, start) == SettingsWrite::Held;
   switch (after) {
     case AfterSettings::RestartNext:
       // Its one reset starts the NeXT with the held settings (`StartNext()`).

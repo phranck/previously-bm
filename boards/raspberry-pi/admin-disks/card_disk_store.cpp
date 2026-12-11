@@ -221,7 +221,7 @@ bool CardDiskStore::RequestBoot(std::string_view path) {
 
 bool CardDiskStore::RequestDisc(std::size_t slot, std::string_view path) {
   if (path.empty()) {
-    return prvsly_next_request_drive(static_cast<unsigned>(slot), PRVSLY_DRIVE_NONE, "", 0) != 0;
+    return prvsly_next_request_eject(static_cast<unsigned>(slot)) != 0;
   }
   const TextLine settings = SettingsPath(path);
   return !settings.View().empty() && prvsly_next_request_drive(static_cast<unsigned>(slot), PRVSLY_DRIVE_CD_ROM, settings.CString(), 1) != 0;

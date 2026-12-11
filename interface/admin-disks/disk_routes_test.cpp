@@ -316,8 +316,9 @@ void TestTheDiscs() {
   rig.store.slots.at(6).inserted = false;
   Check(rig.Serve(Method::kPost, "/api/disc/eject", R"({"slot":6})")->Outcome(409, "disc.nothing-there"), kName, "an empty drive holds nothing");
   const auto out = rig.Serve(Method::kPost, "/api/disc/eject", R"({"slot":1})");
-  Check(out->Outcome(200, "disc.ejected") && out->Text("machine") == "developer.iso" && out->Number("lines") == 3 && !rig.store.slots.at(1).inserted, kName,
-        "a disc comes out, named by its file");
+  Check(out->Outcome(200, "disc.ejected") && out->Text("machine") == "developer.iso" && out->Number("lines") == 2 && !rig.store.slots.at(1).inserted &&
+            rig.store.slots.at(1).device == prvsly::next::ScsiDevice::CdRom,
+        kName, "a disc comes out, named by its file, and the drive stays a CD-ROM drive, as the F12 menu's Eject leaves it");
 }
 
 void TestTheTreeOfFiles() {

@@ -26,6 +26,8 @@ OFFICIAL = {"imager": {"devices": [{"name": "Raspberry Pi 5", "tags": ["pi5-64bi
                                    {"name": "Raspberry Pi 4", "tags": ["pi4-64bit"]}]}}
 # The release date in the tests' manifests.
 DATE = "2026-12-07"
+# The install script's content in the tests.
+INSTALL_SCRIPT = b"#!/usr/bin/env bash\n"
 # The prefix every DER SubjectPublicKeyInfo of a P-256 key starts with: the algorithm id-ecPublicKey, the curve
 # prime256v1 and the bit string's head, before the uncompressed point's 0x04.
 P256_KEY_PREFIX = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107034200")
@@ -49,13 +51,15 @@ class ReleaseFolder(unittest.TestCase):
         self.scratch.cleanup()
 
     def write_image(self):
-        """Writes a card image of UNPACKED_IMAGE for every system and the manifest that lists them to the folder."""
+        """Writes a card image of UNPACKED_IMAGE for every system, the manifest that lists them and the install
+        script to the folder."""
         for system, _ in known_systems.systems():
             with lzma.open(os.path.join(self.folder, card_image.image_name(system)), "wb",
                            format=lzma.FORMAT_XZ) as file:
                 file.write(UNPACKED_IMAGE)
         self.write(imager_manifest.MANIFEST_NAME,
                    imager_manifest.text(imager_manifest.listing(self.folder, OFFICIAL, DATE)).encode())
+        self.write(release.INSTALL_SCRIPT_NAME, INSTALL_SCRIPT)
 
     def write(self, name, content):
         """Writes the bytes CONTENT to NAME in the folder and gives its path."""
@@ -70,13 +74,16 @@ class TagTest(unittest.TestCase):
         self.assertEqual(release.tag(), "v" + version.RELEASE)
         self.assertRegex(release.tag(), r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 
-    def test_a_release_carries_both_kernels_their_sums_and_a_card_image_per_system(self):
+    def test_a_release_carries_both_kernels_their_sums_a_card_image_per_system_and_the_install_script(self):
         self.assertEqual(release.ASSET_NAMES,
-                         ["SHA256SUMS", "SHA256SUMS.sig", "previously-bm-nextstep-2.2.img.xz",
+                         ["SHA256SUMS", "SHA256SUMS.sig", "install.sh", "previously-bm-nextstep-2.2.img.xz",
                           "previously-bm-nextstep-3.0.img.xz", "previously-bm-nextstep-3.2.img.xz",
                           "previously-bm-nextstep-3.3.img.xz", "previously-bm-openstep-4.0.img.xz",
                           "previously-bm-openstep-4.2.img.xz", "previously-bm.rpi-imager-manifest",
                           "previously-pi4.img", "previously-pi5.img"])
+
+    def test_the_install_script_is_in_the_repository(self):
+        self.assertTrue(os.path.isfile(release.INSTALL_SCRIPT))
 
 
 class PrereleaseTest(unittest.TestCase):

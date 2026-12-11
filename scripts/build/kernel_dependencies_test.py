@@ -39,6 +39,9 @@ NTP_PROBE_LINE = '/* previously-deps fixture */\n'
 # How far back the fixture's own files are moved between two builds: two
 # seconds, more than the whole second GNU make 3.81 compares times in.
 EARLIER_NS = 2_000_000_000
+# The file the kernel's makefile writes the test setting into, for the
+# fixture's board (PRVSLY_TEST_API in scripts/build/kernel.mk).
+TEST_API_STAMP = 'build/pi4/prvsly_test_api.h'
 
 
 def previous_host_variables():
@@ -234,6 +237,20 @@ class KernelDependenciesTest(unittest.TestCase):
         test = flags.read_text()
         self.assertIn('-DPRVSLY_TEST_API=1', test)
         self.assertNotEqual(test, release, 'the test setting must rebuild Previous objects')
+
+    def test_a_make_that_only_asks_leaves_the_test_setting(self):
+        """make -n and make -q of a release, as release_inputs.py and tidy.sh
+        run them, leave the test build's setting as the last build wrote it,
+        and only a build writes the release's (#822)."""
+        stamp = self.folder / TEST_API_STAMP
+        self.build('PRVSLY_TEST_API=1')
+        test = stamp.read_text()
+        for options in (['-n'], ['-q'], ['--no-print-directory', '-p', '-q']):
+            subprocess.run(self.command + options + ['PRVSLY_TEST_API=0'] + self.objects,
+                           cwd=self.folder, env=self.environment, capture_output=True, check=False)
+            self.assertEqual(stamp.read_text(), test, options)
+        self.build('PRVSLY_TEST_API=0')
+        self.assertNotEqual(stamp.read_text(), test)
 
 
     def test_previous_objects_follow_the_headers_they_include(self):

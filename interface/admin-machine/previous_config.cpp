@@ -27,6 +27,11 @@ constexpr std::array<std::string_view, next::kScsiTargets> kInsertedKeys{"bDiskI
 /// The image each SCSI slot holds, in slot order.
 constexpr std::array<std::string_view, next::kScsiTargets> kImageKeys{"szImageName0", "szImageName1", "szImageName2", "szImageName3",
                                                                       "szImageName4", "szImageName5", "szImageName6"};
+/// What each SCSI slot is, as `next::ScsiDevice` numbers it, in slot order.
+constexpr std::array<std::string_view, next::kScsiTargets> kDeviceTypeKeys{"nDeviceType0", "nDeviceType1", "nDeviceType2", "nDeviceType3",
+                                                                           "nDeviceType4", "nDeviceType5", "nDeviceType6"};
+/// What the machine starts from, as `next::BootDevice` numbers it, in `kBootSection`.
+constexpr std::string_view kBootDeviceKey = "nBootDevice";
 
 /**
  * @brief The whole path of the image the machine boots.
@@ -76,6 +81,15 @@ AppliedConfig ApplySettled(std::string_view text, const SettledMachine &machine)
   AppliedConfig forgotten = ForgetRoms(written.text);
   forgotten.changed += written.changed;
   return forgotten;
+}
+
+AppliedConfig ApplyStartDisk(std::string_view text, std::string_view disk) {
+  Settings settings;
+  AddSetting(settings, kHardDiskSection, kDeviceTypeKeys.at(next::kStartTarget), std::to_string(static_cast<int>(next::ScsiDevice::HardDisk)));
+  AddSetting(settings, kHardDiskSection, kInsertedKeys.at(next::kStartTarget), std::string(kTrueWord));
+  AddSetting(settings, kHardDiskSection, kImageKeys.at(next::kStartTarget), std::string(disk));
+  AddSetting(settings, kBootSection, kBootDeviceKey, std::to_string(static_cast<int>(next::BootDevice::ScsiDisk)));
+  return ApplySettings(text, settings);
 }
 
 }  // namespace prvsly::admin

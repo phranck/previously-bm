@@ -71,15 +71,14 @@ class ManifestTest(unittest.TestCase):
             image = os.path.join(self.folder, card_image.image_name(system))
             for _ in imager_manifest.BOARD_TAGS:
                 entry = next(entries)
-                self.assertEqual(entry["url"], "https://github.com/phranck/previously-bm/releases/download/v1.2.3/"
+                self.assertEqual(entry["url"], "https://previous.li/nextfiles/cards/bm/v1.2.3/"
                                  "previously-bm-%s.img.xz" % system)
                 self.assertEqual(entry["extract_size"], len(unpacked(system)))
                 self.assertEqual(entry["extract_sha256"], hashlib.sha256(unpacked(system)).hexdigest())
                 self.assertEqual(entry["image_download_size"], os.path.getsize(image))
                 self.assertEqual(entry["release_date"], DATE)
-                # The description names the system the first start fetches, and no source it fetches it from.
                 self.assertEqual(entry["description"],
-                                 "Previously %s on bare metal. The first start fetches %s." % (RELEASE, name))
+                                 "Previously %s on bare metal, with %s on a NeXTcube Turbo." % (RELEASE, name))
 
     def test_the_imager_writes_its_customization_as_cloud_init(self):
         self.assertEqual({entry["init_format"] for entry in self.listing["os_list"]}, {"cloudinit"})

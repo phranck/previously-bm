@@ -65,7 +65,12 @@ include scripts/build/previous_library.mk
 DESKTOP_MODULES := $(foreach module,$(filter core/% host emulator/% boards/desktop/% interface/admin-% interface/f12 \
                                               interface/f12/% interface/nextstep interface/boot,$(MODULES)),\
                      $(if $($(module).test_api),,$(module)))
-MODULE_SRCS := $(foreach module,$(DESKTOP_MODULES),$($(module).sources))
+# A module that is a program of its own (<module>.program, such as
+# boards/desktop/card-system) is linked apart from the simulator, from its
+# <module>.program_sources, into $(B)/<program>.
+DESKTOP_PROGRAM_MODULES := $(foreach module,$(DESKTOP_MODULES),$(if $($(module).program),$(module)))
+DESKTOP_PROGRAMS := $(foreach module,$(DESKTOP_PROGRAM_MODULES),$(B)/$($(module).program))
+MODULE_SRCS := $(foreach module,$(filter-out $(DESKTOP_PROGRAM_MODULES),$(DESKTOP_MODULES)),$($(module).sources))
 
 # The tree's root for the project's own includes, with -iquote, so only
 # quoted includes look there.
@@ -78,6 +83,8 @@ MODULE_FLAGS = -O2 -g $(DESKTOP_SANITIZER_FLAGS) -DPRVSLY_TEST_API=0 $(PRVSLY_CX
                $(PREVIOUS_BOARD_SLIRP) $(PRVSLY_GENERATED_INCLUDE)
 
 OBJS := $(addprefix $(OBJ)/,$(MODULE_SRCS:.cpp=.o))
+# The objects of the programs' own modules, which only those programs link.
+PROGRAM_OBJS := $(addprefix $(OBJ)/,$(patsubst %.cpp,%.o,$(foreach module,$(DESKTOP_PROGRAM_MODULES),$($(module).sources))))
 
 # The code of the desktop board that meets the bar: what the Pi's kernels
 # build is the Pi's gates' (scripts/build/kernel.mk's PRVSLY_BAR_FILES), the
@@ -87,18 +94,28 @@ PRVSLY_DESKTOP_BAR_FILES := $(foreach module,$(filter boards/desktop/%,$(DESKTOP
                               $(filter-out %_test.cpp,$(wildcard $(module)/*.cpp $(module)/*.hpp $(module)/*.h))) \
                             $(wildcard host/*.h)
 
-.DEFAULT_GOAL := $(PROGRAM)
-.PHONY: print-build-dir print-program print-bar-files
+.DEFAULT_GOAL := all
+.PHONY: all print-build-dir print-program print-bar-files
+
+all: $(PROGRAM) $(DESKTOP_PROGRAMS)
 
 # Linked as C++, for the modules.
 $(PROGRAM): $(OBJS) $(PREVIOUS_LIB)
 	@echo "  LD    $@"
 	@$(CXX) $(DESKTOP_SANITIZER_FLAGS) -o $@ $(OBJS) $(PREVIOUS_LIB) -lm -pthread
 
+# Each program of its own, with Previous's library for the LZMA SDK's decoder and zlib.
+define prvsly_desktop_program
+$(B)/$($(1).program): $(addprefix $(OBJ)/,$($(1).program_sources:.cpp=.o)) $(PREVIOUS_LIB)
+	@echo "  LD    $$@"
+	@$(CXX) $(DESKTOP_SANITIZER_FLAGS) -o $$@ $(addprefix $(OBJ)/,$($(1).program_sources:.cpp=.o)) $(PREVIOUS_LIB) -lm -pthread
+endef
+$(foreach module,$(DESKTOP_PROGRAM_MODULES),$(eval $(call prvsly_desktop_program,$(module))))
+
 # The kit's headers, made before anything is compiled, as kernel.mk makes
 # them, and the copy of a patched header of Previous's CPU core, which the
 # modules read as Previous's own files do (scripts/build/previous_library.mk).
-$(OBJS): | $(PRVSLY_KIT_HEADERS) $(PREVIOUS_HEADERS_MADE)
+$(OBJS) $(PROGRAM_OBJS): | $(PRVSLY_KIT_HEADERS) $(PREVIOUS_HEADERS_MADE)
 
 # The menu's drawing includes stb_truetype's header as a system's, as
 # kernel.mk gives it (interface/nextstep/truetype.cpp).
@@ -106,7 +123,7 @@ $(OBJ)/interface/nextstep/%.o: MODULE_FLAGS += -isystem third_party/stb
 
 # The disk systems' archives are read with the LZMA SDK's decoder, whose
 # header is included as kernel.mk gives it (interface/admin-setup/).
-$(OBJ)/interface/admin-setup/%.o: MODULE_FLAGS += $(LZMA_SDK_INCLUDE)
+$(OBJ)/interface/admin-setup/%.o $(OBJ)/boards/desktop/card-system/%.o: MODULE_FLAGS += $(LZMA_SDK_INCLUDE)
 
 # The simulator gives the live page's server its page where the tree has it
 # (boards/desktop/live/module.mk).
@@ -124,7 +141,7 @@ $(PRVSLY_DESKTOP_VERSIONED): $(PRVSLY_VERSION_STAMP)
 # A module's object is built again when a header of the modules changes:
 # few, and the build is quick.
 MODULE_HEADERS := $(foreach module,$(DESKTOP_MODULES),$(wildcard $(module)/*.hpp $(module)/*.h))
-$(addprefix $(OBJ)/,$(MODULE_SRCS:.cpp=.o)): $(OBJ)/%.o: %.cpp $(MODULE_HEADERS)
+$(OBJS) $(PROGRAM_OBJS): $(OBJ)/%.o: %.cpp $(MODULE_HEADERS)
 	@mkdir -p $(dir $@)
 	@echo "  CPP   $<"
 	@$(call prvsly_compile,$(CXX)) $(MODULE_FLAGS) -c -o $@ $<

@@ -16,6 +16,7 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_SETUP_ARCHIVE_FILES_TEST_HPP_
 #define PRVSLY_INTERFACE_ADMIN_SETUP_ARCHIVE_FILES_TEST_HPP_
 
+#include "interface/admin-setup/memory_archive.hpp"
 #include "interface/admin-setup/seven_zip.hpp"
 
 #include <algorithm>
@@ -71,34 +72,8 @@ inline std::vector<std::uint8_t> ReadTestFile(const std::string &name) {
   return {std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
 }
 
-/** @brief A whole archive in memory. */
-class WholeArchive final : public ArchiveSource {
-public:
-  /**
-   * @brief Holds an archive.
-   * @param bytes The archive's bytes.
-   */
-  explicit WholeArchive(std::vector<std::uint8_t> bytes) : m_Bytes(std::move(bytes)) {}
-
-  [[nodiscard]] std::uint64_t Bytes() const override { return m_Bytes.size(); }
-
-  [[nodiscard]] bool ReadAt(std::uint64_t offset, std::span<std::uint8_t> into) override {
-    if (offset > m_Bytes.size() || into.size() > m_Bytes.size() - offset) {
-      return false;
-    }
-    std::ranges::copy(std::span{m_Bytes}.subspan(static_cast<std::size_t>(offset), into.size()), into.begin());
-    return true;
-  }
-
-  /**
-   * @brief The archive's bytes, which a test may change.
-   * @return They.
-   */
-  std::vector<std::uint8_t> &Content() { return m_Bytes; }
-
-private:
-  std::vector<std::uint8_t> m_Bytes; ///< The archive.
-};
+/// A whole archive in memory, which a `.7z` file of `kTestData` is read as.
+using WholeArchive = MemoryArchive;
 
 /** @brief An archive of which only the signature header and the tail are kept. */
 class TailArchive final : public ArchiveSource {

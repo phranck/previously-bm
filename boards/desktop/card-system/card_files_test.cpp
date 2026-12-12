@@ -236,6 +236,7 @@ void TestConfig() {
   const std::optional<prvsly::Settings> read = text ? prvsly::ParseConfig(*text).settings : std::nullopt;
   Check(read && admin::DiskBooted(*read) == "nextstep-3.3.dd" && prvsly::ValueOf(*read, admin::kHardDiskSection, "szImageName0") == "/disks/nextstep-3.3.dd",
         kName, "the machine starts the system's disk where the card holds it");
+  Check(text && text->starts_with("[System]\n"), kName, "the file begins with its first section's header, not with a blank line");
   const std::array<admin::SettledMachine, 1> wanted{admin::Settle(machine->machine)};
   Check(read && admin::MatchFile(*read, wanted) == 0 && admin::DescribeFile(*read).machine.dimension, kName, "the file holds the catalogue's machine");
 }

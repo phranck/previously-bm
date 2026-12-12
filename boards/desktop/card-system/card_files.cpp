@@ -28,6 +28,10 @@ namespace prvsly::card_system {
 
 namespace {
 
+/// The text `CardConfig()` writes the machine into: the header of its first section, `[System]`, so the file begins with
+/// it. Written into an empty text, `ApplySettings()` puts a blank line before every section it adds, the first included.
+constexpr std::string_view kFirstSectionHeader = "[System]\n";
+
 /**
  * @brief Bytes as the characters a file stream writes.
  * @param bytes Any bytes.
@@ -210,7 +214,7 @@ std::optional<std::string> CardConfig(const admin::KnownSystem &system, const ad
   if (!disk) {
     return std::nullopt;
   }
-  return admin::ApplyStartDisk(admin::ApplySettled("", admin::Settle(machine.machine)).text, disk->View()).text;
+  return admin::ApplyStartDisk(admin::ApplySettled(kFirstSectionHeader, admin::Settle(machine.machine)).text, disk->View()).text;
 }
 
 bool WriteCardConfig(const admin::KnownSystem &system, const std::filesystem::path &card) {

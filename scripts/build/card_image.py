@@ -20,6 +20,7 @@ it writes. mtools makes the file system and copies the files in, and Python's lz
 nothing else (Homebrew's mtools). The systems' images are made side by side, as many at once as the Mac has cores.
 """
 
+import argparse
 import collections
 import concurrent.futures
 import lzma
@@ -283,23 +284,24 @@ def make_images(card, images, archives, image_bytes=IMAGE_BYTES, layout=LAYOUT, 
 
 def main(arguments):
     """Makes the images ARGUMENTS name (see the module's docstring) and says where they are."""
-    archives = None
-    if arguments[:1] == [ARCHIVES_OPTION] and len(arguments) > 1:
-        archives, arguments = os.path.abspath(arguments[1]), arguments[2:]
-    if len(arguments) not in (1, 2):
-        print(__doc__.strip(), file=sys.stderr)
-        return 2
-    card = os.path.abspath(arguments[0] if len(arguments) == 2 else check_card.DEFAULT_FOLDER)
-    images = os.path.abspath(arguments[-1])
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(ARCHIVES_OPTION, metavar="FOLDER", help="where the systems' archives are kept")
+    parser.add_argument("card", nargs="?", default=check_card.DEFAULT_FOLDER, metavar="CARD",
+                        help="the staged card, build/card unless given")
+    parser.add_argument("images", metavar="IMAGES", help="the folder the images go to")
+    options = parser.parse_args(arguments)
+    card = os.path.abspath(options.card)
+    images = os.path.abspath(options.images)
     if not os.path.isdir(card):
         print("No card at " + card, file=sys.stderr)
         return 2
     os.makedirs(images, exist_ok=True)
     try:
-        if archives is None:
+        if options.archives is None:
             with tempfile.TemporaryDirectory() as fetched:
                 made = make_images(card, images, fetched)
         else:
+            archives = os.path.abspath(options.archives)
             os.makedirs(archives, exist_ok=True)
             made = make_images(card, images, archives)
     except ImageError as error:

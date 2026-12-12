@@ -6,7 +6,9 @@ mtools reads the image back, as it made it.
     python3 scripts/build/card_image_test.py
 """
 
+import contextlib
 import filecmp
+import io
 import lzma
 import os
 import shutil
@@ -40,6 +42,8 @@ EMPTY_FOLDERS = ["disks"]
 # How long the test waits before it makes the same image again: `1.1` seconds, so the clock's second has changed and
 # an image dated by it would differ.
 SECOND_LATER = 1.1
+# What argparse ends with for a call it refuses: `2`.
+USAGE_EXIT = 2
 # The line minfo prints for a FAT32 file system.
 FAT32_LINE = 'disk type="FAT32   "'
 # The line minfo prints for the volume's label, padded to its 11 characters.
@@ -225,6 +229,14 @@ class CardImageTest(unittest.TestCase):
 
     def test_each_system_has_its_image_name(self):
         self.assertEqual(card_image.image_name("nextstep-3.3"), "previously-bm-nextstep-3.3.img.xz")
+
+    def test_an_option_it_does_not_know_is_refused_before_anything_is_made(self):
+        with tempfile.TemporaryDirectory() as folder:
+            images = os.path.join(folder, "images")
+            with self.assertRaises(SystemExit) as refused, contextlib.redirect_stderr(io.StringIO()):
+                card_image.main(["--help-me", images])
+            self.assertEqual(refused.exception.code, USAGE_EXIT)
+            self.assertFalse(os.path.exists(images))
 
     def test_an_empty_card_is_refused(self):
         with tempfile.TemporaryDirectory() as empty, self.assertRaises(card_image.ImageError):

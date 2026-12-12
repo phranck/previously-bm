@@ -15,9 +15,8 @@ panels again with the ARM switch of a board that boosts, the questions Restart
 NeXT, Restart Previously, Power Off, Eject and Set Password... ask, the
 alert Set Password... shows where its two entries differ, Insert
 Disk...'s, New Blank Disk...'s and Choose ROM...'s panels, the three messages
-why the NeXT stopped, the three before it starts from a disk no drive
-holds and the six of a card's first start, all with their words and the
-first start's progress bar with its fill, as
+why the NeXT stopped and the three before it starts from a disk no drive
+holds, all with their words, as
 prvsly::f12::generated's tables of the types in interface/f12/menu_layout.hpp.
 With them go the notifications over the NeXT's picture, which measure.mjs
 measured in docs/f12-mockup/notify.html at the NeXT's own 1120 by 832, each
@@ -50,13 +49,10 @@ QUESTIONS = {"restart-next": "RestartNext", "restart-previously": "RestartPrevio
 # LAYOUT, and the C++ name of each one's table, which is the Action it does.
 CHOOSERS = {"insert-disk": "InsertDisk", "new-blank-disk": "NewBlankDisk", "choose-rom": "ChooseRom"}
 # The messages, by their key in LAYOUT, and the C++ name of each one's table:
-# why the NeXT stopped, that no drive holds the disk it starts from, and how a
-# card's first start fetches its system.
+# why the NeXT stopped, and that no drive holds the disk it starts from.
 MESSAGES = {"switched-off": "SwitchedOff", "halted": "Halted", "stopped": "PreviousStopped",
             "no-start-disk": "NoStartScsiDisk", "no-start-optical-disk": "NoStartOpticalDisk",
-            "no-start-floppy-disk": "NoStartFloppyDisk", "fs-waiting": "FirstStartWaiting",
-            "fs-fetching": "FirstStartFetching", "fs-unpacking": "FirstStartUnpacking", "fs-no-network": "FirstStartNoNetwork",
-            "fs-no-wifi": "FirstStartNoWifi", "fs-failed": "FirstStartFailed"}
+            "no-start-floppy-disk": "NoStartFloppyDisk"}
 # The notifications, by their name in LAYOUT, and the C++ name of each one's
 # layout, which is the notice it shows (prvsly_notice in
 # emulator/previous/machine/front_calls.h); the admin's twice, unclaimed with
@@ -68,7 +64,7 @@ KINDS = {
     "thing": "Thing", "list": "List", "reading": "Reading", "row-label": "RowLabel", "label": "Label",
     "entry": "Entry", "button": "Button", "note": "Note", "portrait": "Portrait", "icon": "Icon",
     "name": "Name", "line": "Line", "pane": "Pane", "subtitle": "Subtitle", "browser": "Browser",
-    "leds": "Leds", "chart": "Chart", "popup": "PopUp", "map": "Map", "bar": "Bar",
+    "leds": "Leds", "chart": "Chart", "popup": "PopUp", "map": "Map",
 }
 # What the boxes of a part are, by the key in LAYOUT that holds them.
 BOXES = {"rows": "rows", "marks": "slot and name", "lamps": "lamps"}
@@ -105,17 +101,6 @@ def box(values):
     if len(values) != 4:
         raise LayoutError("a box has four numbers, not %r" % (values,))
     return "{%sF, %sF, %sF, %sF}" % tuple(repr(float(value)) for value in values)
-
-
-def color(part):
-    """The fill a part's mockup gives it as C++, a 0xRRGGBB word: a bar's
-    [red, green, blue]; 0U for every other part."""
-    fill = part.get("fill")
-    if fill is None:
-        return "0U"
-    if len(fill) != 3 or any(not 0 <= value <= 255 for value in fill):
-        raise LayoutError("a fill has three values from 0 to 255, not %r" % (fill,))
-    return "0x%02X%02X%02XU" % tuple(fill)
 
 
 def binding(part):
@@ -164,9 +149,9 @@ def table(name, parts, lines):
         setting, option, action = binding(part)
         inner = part.get("legend") or part.get("content") or part.get("icon")
         entries.append("    Part{.kind = PartKind::%s, .box = %s, .text = %s, .off_text = %s, .setting = %s, .option = %d, "
-                       ".action = %s, .inner = %s, .caption = %s, .boxes = %s, .words = %s, .ticks = %s, .fill = %s}"
+                       ".action = %s, .inner = %s, .caption = %s, .boxes = %s, .words = %s, .ticks = %s}"
                        % (kind, box(part["box"]), cpp_string(part.get("text", "")), cpp_string(part.get("off", "")), setting,
-                          option, action, box(inner), box(part.get("caption")), boxes_name, words_name, ticks_name, color(part)))
+                          option, action, box(inner), box(part.get("caption")), boxes_name, words_name, ticks_name))
     lines.append("/// The parts of `%s`, in the mockup's order." % name)
     lines.append("inline constexpr std::array<Part, %d> %sParts{{" % (len(entries), name))
     lines.append(",\n".join(entries))

@@ -27,8 +27,6 @@ std::string_view DialogName(Dialog dialog) {
       return "halted";
     case Dialog::Stopped:
       return "stopped";
-    case Dialog::FirstStart:
-      return "first_start";
   }
   return {};
 }

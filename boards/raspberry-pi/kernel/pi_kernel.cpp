@@ -9,7 +9,6 @@
 
 #include "boards/raspberry-pi/admin/admin_start.hpp"
 #include "boards/raspberry-pi/admin/first_start_card.hpp"
-#include "boards/raspberry-pi/admin/shown_first_start.hpp"
 #include "boards/raspberry-pi/circle/card_core_call.hpp"
 #include "boards/raspberry-pi/circle/clock.hpp"
 #include "boards/raspberry-pi/circle/core0_call.hpp"
@@ -309,14 +308,11 @@ bool Kernel::Start() {
     return false;
   }
   StartFans();
-  // A card the Imager wrote fetches its system over the network, which is chosen before it starts.
-  // The screen shows the first start from the emulator's first look on, before the admin's first step.
-  // The Cockpit types with the Imager's keyboard layout from its first opening on.
-  if (const admin::KnownSystem *first = FirstStartSystem()) {
+  // A card without a settings file is on its first start. The network the Imager chose is set before the network
+  // starts, and the Cockpit types with the Imager's keyboard layout from its first opening on.
+  if (!m_Settings.FileFound()) {
     PrepareFirstStartNetwork(m_Settings);
     PrepareFirstStartKeyboard(m_Settings);
-    ShowFirstStartSetting(*first, m_Settings);
-    PublishFirstStart(first, {.phase = admin::FirstStartPhase::kNetwork});
   }
   StartNetwork(m_Settings);
   StartAdminServer(m_Settings, m_Meters, m_Av.Sound());

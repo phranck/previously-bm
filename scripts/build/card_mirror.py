@@ -8,9 +8,9 @@ each flavor has a folder of its own under CARDS_FOLDER, a folder per release in 
 
 The mirror is a webspace reached over SFTP with lftp, as previous.li's own publication reaches it (its
 .github/workflows/publish.yml). Its host key is pinned from previous.li's repository (KNOWN_HOSTS), so ssh refuses
-any other host. The account is read from the login Keychain as the internet password labelled KEYCHAIN_LABEL: its
-server, port and account are the SFTP address and user, its password goes to lftp through the environment
-(LFTP_PASSWORD), so it stands in no command line and no file.
+any other host. The account is read from the Mac's secrets file (secrets_file.py, ACCOUNT_KEYS): the SFTP address,
+the user and the password. The password goes to lftp through the environment (LFTP_PASSWORD), so it stands in no
+command line and no file, and no message shows it.
 
 Needs lftp and ssh on the PATH, and gh signed in (for the host key and the latest release).
 """
@@ -20,6 +20,8 @@ import re
 import subprocess
 import tempfile
 import urllib.request
+
+import secrets_file
 
 # The mirror's host, which serves the images over HTTPS.
 MIRROR_HOST = "previous.li"
@@ -36,10 +38,8 @@ IMAGE_ADDRESS = "https://%s/%s/%s%s/%s"
 # previous.li's repository, and the file in it that holds the webspace's host keys for ssh's known_hosts.
 SITE_REPOSITORY = "phranck/previous.li"
 KNOWN_HOSTS = ".github/known_hosts"
-# The login Keychain's internet password that holds the SFTP account: its label.
-KEYCHAIN_LABEL = "previous.li nextfiles SFTP"
-# An attribute in what security prints for a Keychain item, such as `"srvr"<blob>="host"`.
-KEYCHAIN_ATTRIBUTE = re.compile(r'^\s*"(\w{4})"<\w+>=(?:"(.*)"|(0x[0-9A-Fa-f]+)|(\d+))?')
+# The keys of the secrets file that hold the SFTP account: its address (`sftp://host`), its user and its password.
+ACCOUNT_KEYS = ("W4Y_PRVSLY_FTP_URL", "W4Y_PRVSLY_FTP_USER", "W4Y_PRVSLY_FTP_PASSWORD")
 # The environment variable lftp reads the password from with --env-password.
 PASSWORD_VARIABLE = "LFTP_PASSWORD"
 # The ssh lftp connects through: the pinned host keys only, no agent and no X11.
@@ -70,32 +70,14 @@ def remote_folder(release=None):
     return folder if release is None else folder + "/" + release_folder(release)
 
 
-def keychain_account(text):
-    """The SFTP address and user in TEXT, what `security find-internet-password` prints for the item: the address
-    as `sftp://server:port`, the port left out where the item names none. Raises MirrorError where TEXT names no
-    server or account."""
-    attributes = {}
-    for line in text.splitlines():
-        match = KEYCHAIN_ATTRIBUTE.match(line)
-        if match:
-            attributes[match.group(1)] = match.group(2) or match.group(4) or ""
-    server, user, port = attributes.get("srvr"), attributes.get("acct"), attributes.get("port", "0")
-    if not server or not user:
-        raise MirrorError("The Keychain's %r names no server or account" % KEYCHAIN_LABEL)
-    return ("sftp://%s:%s" % (server, port) if port not in ("", "0") else "sftp://" + server), user
-
-
-def account():
-    """The SFTP address, user and password from the login Keychain (KEYCHAIN_LABEL). Raises MirrorError where it
-    holds none."""
-    found = subprocess.run(["security", "find-internet-password", "-l", KEYCHAIN_LABEL], capture_output=True,
-                           text=True, check=False)
-    password = subprocess.run(["security", "find-internet-password", "-l", KEYCHAIN_LABEL, "-w"],
-                              capture_output=True, text=True, check=False)
-    if found.returncode != 0 or password.returncode != 0:
-        raise MirrorError("The login Keychain holds no internet password labelled %r" % KEYCHAIN_LABEL)
-    address, user = keychain_account(found.stdout)
-    return address, user, password.stdout.rstrip("\n")
+def account(path=secrets_file.SECRETS_FILE):
+    """The SFTP address, user and password from the secrets file PATH (ACCOUNT_KEYS). Raises MirrorError where it
+    cannot be read or lacks one of them, naming keys and never a value."""
+    try:
+        values = secrets_file.read_secrets(ACCOUNT_KEYS, path)
+    except secrets_file.SecretError as error:
+        raise MirrorError("The mirror's account: %s" % error) from error
+    return tuple(values[key] for key in ACCOUNT_KEYS)
 
 
 def lftp(commands, known_hosts):

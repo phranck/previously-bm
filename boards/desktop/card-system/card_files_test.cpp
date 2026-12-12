@@ -28,6 +28,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <span>
 #include <string>
 #include <vector>
@@ -55,6 +56,12 @@ constexpr std::uint64_t kTestDiskBytes = admin::test::kSmallDiskBytes;
 constexpr std::uint64_t kBrokenPartFromEnd = 8;
 /// The bits that byte is changed by.
 constexpr std::uint8_t kFlippedBits = 0xFF;
+/// Every end an unpacking has.
+constexpr std::array kEnds{UnpackEnd::kDone, UnpackEnd::kNotTheArchive, UnpackEnd::kNoDisk, UnpackEnd::kRomsBroken, UnpackEnd::kDiskBroken, UnpackEnd::kNotWritten};
+/// A value of `UnpackEnd` that is none of its ends: `99`.
+constexpr int kNoEnd = 99;
+/// An identifier's length whose disk has no path on the card: `300` characters, longer than a path the card takes.
+constexpr std::size_t kTooLongIdentifier = 300;
 /// The template of the folder each test writes its card into.
 constexpr const char *kFolderTemplate = "/tmp/prvsly-card-files.XXXXXX";
 
@@ -177,8 +184,49 @@ void TestRefusals() {
   Check(prvsly::card_system::UnpackSystem(broken, damaged, half.Path(), kTestDiskBytes) == UnpackEnd::kDiskBroken &&
             !fs::exists(half.Path() / "disks" / "nextstep-test.dd"),
         kName, "a disk that does not unpack to its CRC leaves no file behind");
-  Check(!prvsly::card_system::UnpackEndText(UnpackEnd::kDiskBroken).empty() && !prvsly::card_system::UnpackEndText(UnpackEnd::kDone).empty(), kName,
-        "each end has words for people");
+  std::set<std::string_view> texts;
+  for (const UnpackEnd end : kEnds) {
+    texts.insert(prvsly::card_system::UnpackEndText(end));
+  }
+  Check(texts.size() == kEnds.size() && !texts.contains(""), kName, "each end has words of its own for people");
+  Check(!prvsly::card_system::UnpackEndText(static_cast<UnpackEnd>(kNoEnd)).empty(), kName, "a value that is no end still has words");
+}
+
+void TestNotWritten() {
+  const std::vector<std::uint8_t> archive = admin::test::ReadTestFile(kSmallRoms);
+  const std::string digest = HexDigest(archive);
+  const admin::KnownSystem system{.identifier = kTestSystem, .mirror_bytes = archive.size(), .mirror_digest = digest};
+  const CardFolder roms_file;
+  std::ofstream{roms_file.Path() / "roms"} << "a file where the folder belongs";
+  Check(prvsly::card_system::UnpackSystem(archive, system, roms_file.Path(), kTestDiskBytes) == UnpackEnd::kNotWritten, kName,
+        "a card whose roms folder cannot be made is not written");
+  const CardFolder disks_file;
+  std::ofstream{disks_file.Path() / "disks"} << "a file where the folder belongs";
+  Check(prvsly::card_system::UnpackSystem(archive, system, disks_file.Path(), kTestDiskBytes) == UnpackEnd::kNotWritten, kName,
+        "a card whose disks folder cannot be made is not written");
+  const CardFolder disk_folder;
+  std::error_code error;
+  fs::create_directories(disk_folder.Path() / "disks" / "nextstep-test.dd", error);
+  Check(!error && prvsly::card_system::UnpackSystem(archive, system, disk_folder.Path(), kTestDiskBytes) == UnpackEnd::kNotWritten, kName,
+        "a disk whose file cannot be written is not written");
+}
+
+void TestNoDiskPath() {
+  const std::string too_long(kTooLongIdentifier, 'x');
+  const admin::KnownSystem nameless{.identifier = too_long};
+  const CardFolder card;
+  Check(!prvsly::card_system::CardConfig(nameless, *admin::FindMachine(prvsly::card_system::kCardMachine)) &&
+            !prvsly::card_system::WriteCardConfig(nameless, card.Path()) && !fs::exists(card.Path() / "previous.cfg"),
+        kName, "a system whose disk has no path on the card gets no previous.cfg");
+  Check(prvsly::card_system::UnpackSystem({}, nameless, card.Path(), kTestDiskBytes) == UnpackEnd::kNotTheArchive, kName,
+        "nor a disk");
+}
+
+void TestMemoryArchive() {
+  admin::MemoryArchive archive{std::vector<std::uint8_t>(kTestDiskBytes)};
+  std::array<std::uint8_t, 2> into{};
+  Check(archive.ReadAt(kTestDiskBytes - into.size(), into) && !archive.ReadAt(kTestDiskBytes - 1, into) && !archive.ReadAt(kTestDiskBytes + 1, into),
+        kName, "an archive in memory reads to its end and no further");
 }
 
 void TestConfig() {
@@ -209,6 +257,9 @@ void TestCardConfig() {
 int main() {
   TestUnpacking();
   TestRefusals();
+  TestNotWritten();
+  TestNoDiskPath();
+  TestMemoryArchive();
   TestConfig();
   TestCardConfig();
   return prvsly::test::Finish();

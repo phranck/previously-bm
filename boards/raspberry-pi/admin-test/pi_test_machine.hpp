@@ -134,13 +134,6 @@ public:
   [[nodiscard]] admin::TestDiskMaking MakeDisk(const admin::KnownSystem &system) override;
 
   /**
-   * @brief Writes `admin::kFirstSystemFile` naming a system, through `card::WriteReplaced()`, or removes it.
-   * @param system The system, as the route looked it up; `nullptr` removes the file.
-   * @return A `200` reply once the file names @p system or is gone, also when it was already absent; `503 test.first-system-not-written` if the card refused a step.
-   */
-  [[nodiscard]] TestApiReply NameFirstSystem(const admin::KnownSystem *system) override;
-
-  /**
    * @brief The log file as it is now, in a body of its own that no other answer is given while its connection reads it.
    * @return A body over `kLogFilePath` of the size the file has now, lent until its connection gives it back; `kAbsent` if the card cannot open it; `kBusy` if `admin::kBodiesPerConnection` bodies are lent.
    */

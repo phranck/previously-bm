@@ -40,7 +40,7 @@ login Keychain as the generic password KEYCHAIN_SERVICE and nowhere else, and wh
 bytes of kReleaseKey for RELEASE_KEY_SOURCE. It refuses where the Keychain already holds the key.
 
 Needs openssl, gh, mtools and lftp on the PATH, gh signed in to an account that may write releases of
-phranck/previously-bm, and the mirror's SFTP account in the login Keychain (card_mirror.py).
+phranck/previously-bm, and the mirror's SFTP account in ~/.secrets (card_mirror.py).
 Only Python's standard library is needed (docs/adr/0008). docs/releasing.md says how a release is cut.
 """
 

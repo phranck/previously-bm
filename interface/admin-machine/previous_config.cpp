@@ -83,7 +83,7 @@ AppliedConfig ApplySettled(std::string_view text, const SettledMachine &machine)
   return forgotten;
 }
 
-AppliedConfig ApplyStartDisk(std::string_view text, std::string_view disk) {
+AppliedConfig ApplyStartDisk(std::string_view text, std::string_view disk) {  // NOLINT(bugprone-easily-swappable-parameters): a file's text and a path on the card, as the other Apply functions take the text first
   Settings settings;
   AddSetting(settings, kHardDiskSection, kDeviceTypeKeys.at(next::kStartTarget), std::to_string(static_cast<int>(next::ScsiDevice::HardDisk)));
   AddSetting(settings, kHardDiskSection, kInsertedKeys.at(next::kStartTarget), std::string(kTrueWord));

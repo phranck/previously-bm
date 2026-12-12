@@ -39,8 +39,8 @@ NEXTSTEP_2_2_WORKSPACE = "next4-2026-11-26-nextstep-2.2-workspace.ppm.gz"
 NEXTSTEP_2_2_POWER_PANEL = "next4-2026-11-26-nextstep-2.2-power-panel.ppm.gz"
 # The No Start Disk panel on next4.fritz.box, recorded on November 6, 2026.
 NO_START_DISK_RECORDING = "next4-2026-11-06-no-start-disk.ppm.gz"
-# The panels in which OPENSTEP 4.2 and NeXTSTEP 3.3 ask for a language and a keyboard when a disk a card's first start
-# fetched starts, on next500 as a monochrome NeXTstation. Recorded on December 8, 2026.
+# The panels in which OPENSTEP 4.2 and NeXTSTEP 3.3 ask for a language and a keyboard when a freshly installed disk
+# starts, on next500 as a monochrome NeXTstation. Recorded on December 8, 2026.
 WELCOME_PANEL_RECORDINGS = ("next500-2026-12-08-openstep-4.2-welcome.ppm.gz",
                             "next500-2026-12-08-nextstep-3.3-welcome.ppm.gz")
 # The screens.json entries of the Power panel, the Workspace, No Start Disk and the Welcome panel.

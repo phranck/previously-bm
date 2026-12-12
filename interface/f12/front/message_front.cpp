@@ -24,15 +24,7 @@
  * on the Disks panel and F12 opens the menu; once it closes the message ends
  * for the disk to be looked for again.
  *
- * A card's first start, with its words from `FirstStartMessageOf()`, shows
- * while the admin fetches the system and puts its disk on the card, and ends
- * once the disk is there. It is drawn again as it moves on. Power Off
- * Previously asks for the Pi to switch off, Try Again asks the admin to fetch
- * again, and Previously Menu... opens the menu, on the Network panel while
- * the Pi has no network; once the menu closes it shows again. Requests wait
- * until it ends.
- *
- * A request, from the other messages or from the web UI, ends either at once
+ * A request, from the web UI or a message, ends each of them at once
  * (`prvsly_next_pending_requests()`). Without the memory for the picture,
  * which the log hears, nothing is shown, and the front calls answer so.
  *
@@ -41,10 +33,7 @@
 
 #include "emulator/previous/machine/front_calls.h"
 
-#include "core/text/text_line.hpp"
 #include "emulator/previous/machine/next_machine.h"
-#include "host/clock.h"
-#include "host/first_start.h"
 #include "host/input.h"
 #include "interface/f12/front/front_picture.hpp"
 #include "interface/f12/menu_layout.hpp"
@@ -92,7 +81,7 @@ Round Stronger(Round round, Round other) { return other.next > round.next ? othe
 void Draw(const Message &message, const MessageInput &input) {
   FrontPicture &picture = ThePicture();
   nextstep::Canvas canvas = picture.Canvas();
-  DrawMessagePicture(canvas, message.layout, message.panel, input.ActingFocused(), message.share);
+  DrawMessagePicture(canvas, message.layout, message.panel, input.ActingFocused());
   picture.DrawPointer();
 }
 
@@ -105,8 +94,7 @@ void Draw(const Message &message, const MessageInput &input) {
  *         `Next::Again` for the menu closed where the message shows again
  *         (`Message::again_after_menu`); `Next::Draw` for the ring moved;
  *         `Next::Stay` for Power Off Previously and Restart Previously,
- *         whose request the next round finds, for Try Again, whose fetch the
- *         next round shows, and for nothing.
+ *         whose request the next round finds, and for nothing.
  */
 Next Answer(Reply reply, const Message &message) {
   switch (reply) {
@@ -126,12 +114,6 @@ Next Answer(Reply reply, const Message &message) {
     case Reply::DisksPanel:
       RunMenu(PanelId::Disks);
       break;
-    case Reply::NetworkPanel:
-      RunMenu(PanelId::Network);
-      break;
-    case Reply::TryAgain:
-      prvsly_first_start_retry();
-      return Next::Stay;
     case Reply::Menu:
       RunMenu(std::nullopt);
       break;
@@ -208,62 +190,6 @@ Reply RunMessage(const Message &message) {
   return ended;
 }
 
-/**
- * @brief Shows the first start's message until its disk is on the card.
- *
- * Each round reads how far it is and draws the message again where its words
- * or its bar changed. How long it has waited for the network counts from the
- * round the phase became `PRVSLY_FIRST_START_NETWORK`.
- */
-void RunFirstStartMessage() {
-  FrontPicture &picture = ThePicture();
-  prvsly_first_start start{};
-  prvsly_first_start_phase phase = PRVSLY_FIRST_START_NONE;
-  double network_since = prvsly_time();
-  Message message;
-  TextLine first_line;
-  TextLine drawn_line;
-  std::optional<FirstStartMessage> drawn;
-  MessageInput input(message);
-  bool shown = false;
-  while (prvsly_first_start_read(&start) != 0 && start.phase != PRVSLY_FIRST_START_DONE) {
-    const double now = prvsly_time();
-    if (start.phase != phase) {
-      phase = start.phase;
-      network_since = now;
-    }
-    const FirstStartMessage chosen = ChooseFirstStartMessage(start, now - network_since);
-    message = FirstStartMessageOf(start, chosen, first_line);
-    if (drawn != chosen || drawn_line.View() != first_line.View()) {
-      Draw(message, input);
-      drawn = chosen;
-      drawn_line = first_line;
-      if (!shown) {
-        picture.Show();
-        shown = true;
-      }
-    }
-    prvsly_next_idle();
-    Round round = TakeKeys(message, input);
-    if (round.next < Next::Again) {
-      if (const std::optional<nextstep::Point> tip = picture.TakeClick()) {
-        const Reply reply = input.Click(picture.Area(), *tip);
-        round = Stronger(round, {.next = Answer(reply, message), .reply = reply});
-      }
-    }
-    if (round.next == Next::Again) {
-      picture.Show();
-      drawn.reset();
-    } else if (round.next == Next::Draw) {
-      drawn.reset();
-    }
-    FrontPicture::Present();
-  }
-  if (shown) {
-    picture.Hide();
-  }
-}
-
 }  // namespace
 
 }  // namespace prvsly::f12
@@ -282,12 +208,4 @@ extern "C" enum prvsly_start_answer prvsly_front_no_start_disk(enum prvsly_start
   }
   const prvsly::f12::Reply ended = prvsly::f12::RunMessage(prvsly::f12::NoStartDiskMessage(disk));
   return ended == prvsly::f12::Reply::SwitchOn ? PRVSLY_START_AS_SET : PRVSLY_START_LOOK_AGAIN;
-}
-
-extern "C" int prvsly_front_first_start(void) {
-  if (prvsly::f12::ThePicture().Pixels().empty()) {
-    return 0;
-  }
-  prvsly::f12::RunFirstStartMessage();
-  return 1;
 }

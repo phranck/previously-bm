@@ -118,6 +118,16 @@ POWER_DOWN_LINE = r"\[RTC\] Power down!"  # what Previous's RTC logs as the NeXT
 NEXTCUBE_LINE = r"^nMachineType = 1"
 NEXTCUBE_ROM_LINE = r"Loading ROM from .*roms/.*2"
 MONITOR_FRAMES = 900  # from a start to the ROM monitor
+# The program that puts a system onto a card image, beside the simulator
+# (DESKTOP_PROGRAMS in scripts/build/desktop.mk), an archive of the host tests
+# that is no system's archive from the mirror, and what the program says to a
+# call it refuses (card_system.cpp).
+CARD_SYSTEM_PROGRAM = "card-system"
+CARD_SYSTEM_ARCHIVE = os.path.join(ROOT, "interface", "admin-setup", "testdata", "small-roms.7z")
+CARD_SYSTEM_USAGE = r"usage: card-system ARCHIVE SYSTEM CARD"
+CARD_SYSTEM_UNKNOWN = r"no system is called nextstep-0\.0"
+CARD_SYSTEM_NOT_THE_ARCHIVE = r"nextstep-3\.3: the archive is not the one the mirror serves"
+CARD_SYSTEM_UNREADABLE = r"cannot read .*missing\.7z"
 ONE_ASKED_STARTS = 2  # the NeXT's first start, and the one a request asks for while it runs
 # What the log says as the Pi restarts at once, without the NeXT
 # (kRestartAtOnceLine in emulator/previous/machine/requests.cpp).
@@ -853,6 +863,26 @@ def test_workspace(simulator, results, image):
                   "NeXTSTEP's clock is set to the host's date, not its disk's")
 
 
+def test_card_system(simulator, results):
+    """The program that puts a system onto a release's card image
+    (boards/desktop/card-system/card_system.cpp), built beside the simulator:
+    a call without its three words, a system the table does not know and an
+    archive that is not the mirror's each end it with a line that says so, and
+    nothing is written into the card's folder."""
+    results.say("card-system refuses what is not a system's archive from the mirror")
+    name = "cardsystem"
+    card = Run(name).path("card")
+    os.makedirs(card)
+    program = os.path.join(os.path.dirname(simulator.program), CARD_SYSTEM_PROGRAM)
+    for words, said in (([], CARD_SYSTEM_USAGE),
+                        ([CARD_SYSTEM_ARCHIVE, "nextstep-0.0", card], CARD_SYSTEM_UNKNOWN),
+                        ([CARD_SYSTEM_ARCHIVE, "nextstep-3.3", card], CARD_SYSTEM_NOT_THE_ARCHIVE),
+                        ([os.path.join(card, "missing.7z"), "nextstep-3.3", card], CARD_SYSTEM_UNREADABLE)):
+        done = subprocess.run([program] + words, capture_output=True, text=True, check=False)
+        results.check(done.returncode == 1 and re.search(said, done.stderr) is not None and not os.listdir(card), name,
+                      "%s: it ends with 1 and says %r" % (" ".join(words[1:2]) or "no words", said))
+
+
 # The scenarios a run goes through, in their order, each a test of the
 # simulator by the name the declarations of scripts/gates/coverage_exempt.txt
 # give it. The Workspace's test, WORKSPACE_SCENARIO, follows them where
@@ -861,7 +891,7 @@ SCENARIOS = (("machines", test_machines), ("missing_disk", test_missing_disk),
              ("written_meanwhile", test_written_meanwhile), ("refresh_rate", test_refresh_rate),
              ("keyboard", test_keyboard), ("menu", test_menu), ("no_start_disk", test_no_start_disk),
              ("f12_settings", test_f12_settings), ("network", test_network), ("halt", test_halt),
-             ("sound", test_sound), ("requests", test_requests))
+             ("sound", test_sound), ("requests", test_requests), ("card_system", test_card_system))
 WORKSPACE_SCENARIO = "workspace"
 
 

@@ -70,7 +70,8 @@ public:
    * gone and the new one, the path with `".new"`, is read. Without either
    * there are only the command line's settings. The log hears, from
    * `"settings"`, of options and settings left out and of a file larger than
-   * `kSettingsFileBytesMax`, `10919` bytes, whose rest is left out.
+   * `kSettingsFileBytesMax`, `10919` bytes, whose rest is left out. Whether
+   * the card held a settings file at all is kept (`FileFound()`).
    *
    * @param path The file's path on the card: the kernel passes
    *        `"/previously.cfg"` (`kSettingsFile` in
@@ -96,6 +97,19 @@ public:
   bool Save();
 
   /**
+   * @brief Whether the card held a settings file when `Load()` looked: the
+   *        file, its backup or its new file, even one that cannot be read.
+   *
+   * Nothing writes the file before `Load()`, since `Save()` writes nothing
+   * until `Load()` named the file, so `false` here marks a card whose first
+   * start this is.
+   *
+   * @return `true` if one of them was there; `false` before `Load()` and
+   *         where the card has none.
+   */
+  [[nodiscard]] bool FileFound() const { return m_bFileFound; }
+
+  /**
    * @brief The Pi's one settings.
    * @return Them, once constructed; `nullptr` before, and `host/settings.h`'s
    *         calls then give their default and save nothing.
@@ -109,6 +123,9 @@ private:
   /// The file's path, once `Load()` named it; `nullptr` before, and `Save()`
   /// then writes nothing.
   const char *m_pPath = nullptr;
+  /// Whether `Load()` found the settings file, its backup or its new file on
+  /// the card; `false` at the start.
+  bool m_bFileFound = false;
   /// `cmdline.txt`'s words that didn't fit the table, from `0` up; `0` at
   /// the start. `Load()` logs a count above `0`.
   std::size_t m_nCommandLineLeftOut = 0;

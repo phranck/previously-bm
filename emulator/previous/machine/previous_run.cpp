@@ -283,8 +283,6 @@ const char *RunPrevious(const char *config_file) {
     // panel's Show ROM Monitor turns it on.
     ConfigureParams.Boot.bVerbose = false;
   }
-  // A card's first start puts the NeXT's system and its ROM on the card, which Previous checks for below.
-  RunFirstStart();
   StartupSettings();
   Configuration_Apply(true);
   // Its Main_Init().

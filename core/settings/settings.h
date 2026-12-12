@@ -307,9 +307,9 @@
  * character that layout types (`KeyboardTyping` in
  * `core/input/keyboard_layout.hpp`); any other name types as `"us"`. The
  * Keyboard & Mouse panel's Layout pop-up list writes it, and it takes effect
- * at once (`interface/f12/front/menu_front.cpp`). The first start of a card
- * Raspberry Pi Imager wrote sets it from Imager's keyboard layout where the
- * settings file has none (`PrepareFirstStartKeyboard` in
+ * at once (`interface/f12/front/menu_front.cpp`). A card that holds no
+ * settings file yet is on its first start, which sets it from the keyboard
+ * layout Raspberry Pi Imager wrote (`PrepareFirstStartKeyboard` in
  * `boards/raspberry-pi/admin/first_start_card.hpp`). The NeXT's own keyboard
  * does not follow it: NeXTSTEP sets its own. */
 /** @{ */

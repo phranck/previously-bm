@@ -9,7 +9,7 @@ boots with must be there for each board whose kernel is; and the settings,
 notices, Wi-Fi firmware and user folders must be there and not empty, and
 the folder config.txt's prefix line names, on or off, must hold the root's
 device trees. No file may hold the NeXT agent of the test Pis (#587), and no
-kernel the test build's first-start route (#778).
+kernel the path of a route only the test build has.
 Every file firmware.json lists must have its digest there, apart from the
 licence texts taken out of a file. --release also wants both kernels,
 built from committed files, and a tree that holds every file a release is
@@ -82,15 +82,12 @@ RELEASE_OPTION = "--release"
 AGENT_MARKER = b"nextagent"
 # The line for a file of the card that holds AGENT_MARKER. The value is the file's path on the card.
 AGENT_ON_CARD = "%s holds the NeXT agent of the test Pis (tests/pi/nextagent), which no release carries"
-# The test build's route that starts a card's first start without a card written anew (kPathFirstSystem in
+# The test build's route that reads a fetched system's disk back from the card whole (kPathSystemDigest in
 # interface/admin-test/test_routes.cpp, which check_card_test.py holds to this one).
-FIRST_SYSTEM_ROUTE = b"/api/test/first-system"
-# The test build's route that reads a fetched system's disk back from the card whole (kPathSystemDigest in the same
-# file, which check_card_test.py holds to this one).
 SYSTEM_DIGEST_ROUTE = b"/api/test/system-digest"
 # The test build's routes that no kernel on a card may hold the path of, as only a test build has them, as the NeXT
 # agent.
-TEST_ONLY_ROUTES = (FIRST_SYSTEM_ROUTE, SYSTEM_DIGEST_ROUTE)
+TEST_ONLY_ROUTES = (SYSTEM_DIGEST_ROUTE,)
 # The line for a kernel of the card that holds one of TEST_ONLY_ROUTES. The values are the kernel's name and the route.
 TEST_ROUTE_IN_KERNEL = "%s holds the test build's route %s, which no release carries"
 # How much of a file the search for AGENT_MARKER reads at once: `1048576` bytes (1 MiB), so a disk image of

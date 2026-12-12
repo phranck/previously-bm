@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Tests of the card's check as make card runs it: a card whose kernels
 were built from uncommitted changes is refused, and so is a card that holds
-the NeXT agent of the test Pis or a kernel with the test build's first-start
-route.
+the NeXT agent of the test Pis or a kernel with a route only the test build
+has.
 
     python3 scripts/build/check_card_test.py
 
@@ -80,11 +80,11 @@ class CardCheckTest(unittest.TestCase):
 
     def test_a_kernel_with_a_test_route_is_refused(self):
         """check() names each kernel that holds one of the test build's routes, by the route, and none that holds
-        only the file the first start reads."""
+        none of them."""
         banner = BANNER_FORMAT % (version.RELEASE, version.commit(), FIXTURE_PREVIOUS_REVISION)
         for route in check_card.TEST_ONLY_ROUTES:
             contents = {"previously-pi4.img": banner.encode() + b"\0" + route,
-                        "previously-pi5.img": banner.encode() + b"\0/first-system.txt"}
+                        "previously-pi5.img": banner.encode()}
             with tempfile.TemporaryDirectory(prefix="previously-card-") as folder:
                 for kernel, content in contents.items():
                     with open(os.path.join(folder, kernel), "wb") as image:
@@ -94,15 +94,12 @@ class CardCheckTest(unittest.TestCase):
             self.assertFalse([line for line in problems if line.startswith("previously-pi5.img holds")])
 
     def test_the_routes_are_the_test_builds_own(self):
-        """FIRST_SYSTEM_ROUTE and SYSTEM_DIGEST_ROUTE are the paths kPathFirstSystem and kPathSystemDigest give the
-        routes in the test build's source."""
+        """SYSTEM_DIGEST_ROUTE is the path kPathSystemDigest gives the route in the test build's source."""
         with open(os.path.join(ROOT, TEST_ROUTES_SOURCE), encoding="utf-8") as source:
             text = source.read()
-        for constant, route in (("kPathFirstSystem", check_card.FIRST_SYSTEM_ROUTE),
-                                ("kPathSystemDigest", check_card.SYSTEM_DIGEST_ROUTE)):
-            found = re.search(ROUTE_PATH_FORMAT % constant, text)
-            self.assertIsNotNone(found)
-            self.assertEqual(found.group(1).encode(), route)
+        found = re.search(ROUTE_PATH_FORMAT % "kPathSystemDigest", text)
+        self.assertIsNotNone(found)
+        self.assertEqual(found.group(1).encode(), check_card.SYSTEM_DIGEST_ROUTE)
 
 
 if __name__ == "__main__":

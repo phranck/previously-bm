@@ -3,15 +3,15 @@
  * @brief The network a card's first start uses: the Wi-Fi network Raspberry
  *        Pi Imager wrote onto the card, or else Ethernet.
  *
- * A card the Imager wrote from a release names a system to fetch on its first
- * start (`kFirstSystemFile` in `interface/admin-disks/known_systems.hpp`), and
- * the fetch needs a network. With Wi-Fi settings in the Imager, the card holds
- * them in `network-config` (`imager_network.hpp`); they become the Wi-Fi file
- * and the network setting `wifi`. Without them, a card whose network is off
- * gets Ethernet. A card that holds its Wi-Fi file already keeps it and its
- * network setting, so a network chosen in the Cockpit during a first start
- * that has to begin again stays chosen. Pure computation, so
- * `core/network/first_start_network_test.cpp` tests it on the host.
+ * A card's first start is a start where the card holds no settings file yet
+ * (`CardSettings::FileFound()` in
+ * `boards/raspberry-pi/settings/card_settings.hpp`). With Wi-Fi settings in
+ * the Imager, the card holds them in `network-config`
+ * (`imager_network.hpp`); they become the Wi-Fi file and the network setting
+ * `wifi`. Without them, a card whose network is off gets Ethernet. A card
+ * that holds its Wi-Fi file already keeps it and its network setting. Pure
+ * computation, so `core/network/first_start_network_test.cpp` tests it on the
+ * host.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

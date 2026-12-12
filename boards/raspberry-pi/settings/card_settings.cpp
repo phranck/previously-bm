@@ -49,6 +49,7 @@ void CardSettings::Load(const char *path) {
     LogLine(kLogSource, LogWarning) << "cmdline.txt: " << m_nCommandLineLeftOut << " options too long or too many, left out";
   }
   const card::ReplacedRead read = card::ReadReplaced(path, m_Buffer);
+  m_bFileFound = !read.absent;
   if (!read.opened) {
     return;
   }

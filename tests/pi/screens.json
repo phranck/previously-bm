@@ -29,10 +29,5 @@
     "about": "The title bar of the Cockpit's own menu, at the top left of the picture a screenshot shows in place of the NeXT's while it is open, whatever its size (interface/f12/menu_run.hpp). The same with any entry lit and any panel open. Its region is the menu's frame in docs/f12-mockup/layout.json down to its first entry (menu_title_region() in screens.py). Measured on December 10, 2026 on the desktop simulator, with the menu 124 pixels wide and its title bar 22 rows tall.",
     "menu_title": true,
     "sha1": "d36698e51168c640f341ec9521cafafba45ffbe6"
-  },
-  "welcome_panel": {
-    "about": "The line Welcome Bienvenue Willkommen Bienvenido Benvenuto Välkommen at the top of the panel in which NeXTSTEP 3.3 and OPENSTEP 4.2 ask for a language and a keyboard, which they show in place of the Workspace when a freshly installed disk starts. Measured on December 8, 2026 on a Raspberry Pi 500 (next500), on a monochrome NeXTstation.",
-    "region": [292, 226, 825, 247],
-    "sha1": "4c7868ff84be9484a98dac641324a4e03177df75"
   }
 }

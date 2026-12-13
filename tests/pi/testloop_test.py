@@ -2,7 +2,8 @@
 """Tests of testloop.py's requests and shutdown on a slow emulator, of the
 address it reaches a Pi at when the Pi's name also resolves to an old one, of
 the session the admin asks for and the password it signs in with, from a
-variable, a file it names or the test Pis' own file, of the kernel sent whole
+variable, a file it names or the test Pis' own file, of a Pi with the fleet
+user's password, which claim takes over, of the kernel sent whole
 in one request, of a kernel
 built from uncommitted changes or named for another Pi, which is never
 deployed, of the line a deploy without a shutdown prints only where NeXTSTEP
@@ -34,6 +35,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import socketserver
@@ -79,6 +81,11 @@ WRONG_PASSWORD = "not the password"
 # The name give_password() gives testloop.DEFAULT_PASSWORD_FILE in a folder of the test's own, which holds no file until
 # the test writes one: `test-admin-password`.
 DEFAULT_PASSWORD_NAME = "test-admin-password"
+# The name Quick gives testloop.SECRETS_FILE in the folder give_password() makes, which holds no file until a test
+# writes one: `secrets`. No test reads the secrets file of the machine it runs on.
+SECRETS_NAME = "secrets"
+# The password the fleet's user has in the tests, which the stand-in admin has where a test says a card gave it.
+FLEET_PASSWORD = "the fleet user's password"
 # The bytes of the kernel the tests send.
 TEST_KERNEL_BYTES = 24
 # The status the stand-in admin refuses with, and a reason the admin gives it
@@ -550,7 +557,8 @@ class TruncatingServer:
 
 class Quick(unittest.TestCase):
     """Shortens testloop's waits for a test, gives it the admin password and
-    no password file of the machine it runs on (give_password()), and puts
+    no password file of the machine it runs on (give_password()), names a
+    secrets file of its own that does not exist yet (SECRETS_NAME), and puts
     everything back after."""
 
     NAMES = ("RETRY_SECONDS", "RETRY_PAUSE_FIRST_SECONDS", "PANEL_WAIT_SECONDS",
@@ -558,7 +566,7 @@ class Quick(unittest.TestCase):
              "runs", "require_test_build", "read_log", "status", "put", "shutdown",
              "request", "POLL_SECONDS", "STATUS_POLL_SECONDS", "addresses",
              "tree_commit", "RESTART_WAIT_SECONDS", "exchange", "read_older_log",
-             "CLAIM_CODE_WAIT_SECONDS", "CLAIM_CODE_POLL_SECONDS")
+             "CLAIM_CODE_WAIT_SECONDS", "CLAIM_CODE_POLL_SECONDS", "SECRETS_FILE")
 
     def setUp(self):
         self.saved = {name: getattr(testloop, name) for name in self.NAMES if hasattr(testloop, name)}
@@ -574,6 +582,7 @@ class Quick(unittest.TestCase):
         testloop.SESSIONS.clear()
         testloop.PASSWORDS.clear()
         self.default_password_file = give_password(self, PASSWORD)
+        testloop.SECRETS_FILE = os.path.join(os.path.dirname(self.default_password_file), SECRETS_NAME)
 
     def tearDown(self):
         testloop.SESSIONS.clear()
@@ -936,6 +945,87 @@ class PasswordTest(Quick):
             self.assertEqual(testloop.request(admin.host, "/api/status"), b"ok")
             sign_ins = [json.loads(call[2]) for call in admin.calls if call[:2] == ("POST", testloop.SESSION_ROUTE)]
             self.assertEqual(sign_ins, [{"password": PASSWORD}, {"password": NEW_PASSWORD}])
+
+
+class TakeOverTest(Quick):
+    """claim takes a Pi over that has the fleet user's password, on a release as on a test build, leaves one alone
+    that has the admin password, and says so where a Pi has neither, without ever showing a password."""
+
+    def write_secrets(self, text):
+        """Writes TEXT as the secrets file the tests read (testloop.SECRETS_FILE)."""
+        with open(testloop.SECRETS_FILE, "w", encoding="utf-8") as secrets:
+            secrets.write(text)
+
+    def fleet_admin(self):
+        """A stand-in admin that has the fleet user's password, which the secrets file names."""
+        self.write_secrets("OTHER=unread\nexport %s=%s\n" % (testloop.FLEET_PASSWORD_KEY, shlex.quote(FLEET_PASSWORD)))
+        admin = StandInAdmin()
+        admin.password = FLEET_PASSWORD
+        return admin
+
+    def sign_ins(self, admin):
+        """The passwords ADMIN was asked to sign in with, in order."""
+        return [json.loads(call[2])["password"] for call in admin.calls if call[:2] == ("POST", testloop.SESSION_ROUTE)]
+
+    def claim_output(self, host):
+        """What the claim command prints for HOST."""
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            testloop.run_claim(host, [])
+        return output.getvalue()
+
+    def test_a_pi_with_the_fleet_users_password_takes_the_admin_password(self):
+        with self.fleet_admin() as admin:
+            self.assertTrue(testloop.take_over(admin.host))
+            self.assertEqual(admin.password, PASSWORD)
+            self.assertEqual(self.sign_ins(admin), [PASSWORD, FLEET_PASSWORD])
+            self.assertEqual(admin.paths("POST"), [testloop.SESSION_ROUTE] * 2 + [testloop.PASSWORD_ROUTE])
+            self.assertNotIn(CLAIM_CODE_ROUTE, admin.paths("GET"))
+            # The session the admin handed out with the new password is kept: the next request signs in no more.
+            self.assertEqual(testloop.request(admin.host, "/api/status"), b"ok")
+            self.assertEqual(len(self.sign_ins(admin)), 2)
+
+    def test_a_pi_with_the_admin_password_is_left_alone_and_no_secret_is_read(self):
+        with StandInAdmin() as admin:
+            self.assertFalse(os.path.exists(testloop.SECRETS_FILE))
+            self.assertFalse(testloop.take_over(admin.host))
+            self.assertEqual(admin.password, PASSWORD)
+            self.assertEqual(admin.paths("POST"), [testloop.SESSION_ROUTE])
+
+    def test_a_pi_with_neither_password_is_named_after_two_sign_ins_without_a_password(self):
+        with self.fleet_admin() as admin:
+            admin.password = WRONG_PASSWORD
+            with self.assertRaises(testloop.TestLoopError) as raised:
+                testloop.take_over(admin.host)
+            self.assertNotIsInstance(raised.exception, testloop.Refused)
+            self.assertIn(testloop.FLEET_PASSWORD_KEY, str(raised.exception))
+            for password in (PASSWORD, FLEET_PASSWORD, WRONG_PASSWORD):
+                self.assertNotIn(password, str(raised.exception))
+            self.assertEqual(self.sign_ins(admin), [PASSWORD, FLEET_PASSWORD])
+            self.assertEqual(admin.password, WRONG_PASSWORD)
+
+    def test_a_secrets_file_without_the_key_is_named_by_its_key(self):
+        self.write_secrets("OTHER=unread\n")
+        with self.assertRaises(testloop.TestLoopError) as raised:
+            testloop.fleet_password()
+        self.assertIn(testloop.FLEET_PASSWORD_KEY, str(raised.exception))
+        self.assertNotIn("unread", str(raised.exception))
+
+    def test_a_missing_secrets_file_is_a_failed_step(self):
+        with self.assertRaises(testloop.TestLoopError) as raised:
+            testloop.fleet_password()
+        self.assertIn(testloop.SECRETS_FILE, str(raised.exception))
+
+    def test_the_claim_command_says_which_of_the_three_it_was_and_shows_no_password(self):
+        with StandInAdmin(claimed=False) as unclaimed, self.fleet_admin() as fleet, StandInAdmin() as claimed:
+            outputs = [self.claim_output(admin.host) for admin in (unclaimed, fleet, claimed)]
+            self.assertEqual(outputs,
+                             ["%s has the admin password now.\n" % unclaimed.host,
+                              "%s had the fleet user's password and has the admin password now.\n" % fleet.host,
+                              "%s has the admin password already.\n" % claimed.host])
+            self.assertEqual([admin.password for admin in (unclaimed, fleet, claimed)], [PASSWORD] * 3)
+            # A Pi just claimed is not signed in to a second time.
+            self.assertEqual(unclaimed.paths("POST"), [testloop.PASSWORD_ROUTE])
 
 
 class TypingTest(unittest.TestCase):

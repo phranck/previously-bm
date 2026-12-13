@@ -16,7 +16,8 @@ PRVSLY_ADMIN_PASSWORD_FILE names. Without either it is the first line of
 ~/.local/share/previously/test-admin-password (DEFAULT_PASSWORD_FILE),
 which holds the password the test Pis (pilock.HOSTS) take. A test that
 changes a Pi's password sets it back to that one before it releases the
-Pi's lease. A Pi that has no password yet takes it from claim.
+Pi's lease. A Pi that has no password yet, or the fleet user's, takes it
+from claim.
 
     testloop.py status HOST
     testloop.py claim HOST --who NAME
@@ -43,8 +44,13 @@ pilock.py run holds the lease for one command and gives it PILOCK_TOKEN:
 
     pilock.py run --who NAME --host next4 -- tests/pi/testloop.py run next4 --who NAME
 
-claim gives a Pi that has no password the one from the environment, with
-the claim code a test build answers for its screen.
+claim gives a Pi that has no password the admin password, with the claim
+code a test build answers for its screen. A Pi that has a password and refuses
+the admin password is taken over where it signs in with the password of the
+fleet's user, the value of SUDO_NEXT in ~/.secrets (FLEET_PASSWORD_KEY), as a
+Pi does whose card Raspberry Pi Imager wrote with that user: claim signs in
+with it and chooses the admin password, on a release as on a test build. No
+message shows either password.
 
 card shows the test card in place of the NeXT's picture, in the middle of
 a black display at a whole multiple of its size, as the Cockpit's picture
@@ -92,6 +98,7 @@ sys.path.append(os.path.join(ROOT, "scripts", "gates"))
 
 import evidence  # noqa: E402  (scripts/gates: what a run proves for the coverage gate)
 import kernel_build  # noqa: E402  (scripts/build: a kernel's banner and build, as check_card.py reads them)
+import secrets_file  # noqa: E402  (scripts/build: the Mac's ~/.secrets, read without running it)
 
 # USB HID usages of the keys this tool, tests/pi/checks.py and
 # tests/desktop/run.py press. Each is the value of its PRVSLY_USAGE_ in
@@ -395,6 +402,12 @@ PASSWORD_FILE_VARIABLE = "PRVSLY_ADMIN_PASSWORD_FILE"
 # reads it where neither variable is set, so every session signs in with the
 # same password without being told where it is.
 DEFAULT_PASSWORD_FILE = os.path.join(os.path.expanduser("~"), ".local", "share", "previously", "test-admin-password")
+# The Mac's secrets file, which holds the fleet user's password: `~/.secrets` (scripts/build/secrets_file.py).
+SECRETS_FILE = secrets_file.SECRETS_FILE
+# The key of SECRETS_FILE whose value is the password of the fleet's user, the user Raspberry Pi Imager is given for
+# the cards of the test Pis: `SUDO_NEXT`. A card written with a user starts with that user's password as the admin's
+# (PrepareFirstStartPassword() in boards/raspberry-pi/admin/first_start_card.hpp), and take_over() signs in with it.
+FLEET_PASSWORD_KEY = "SUDO_NEXT"
 # The name of the cookie that holds a session (interface/admin-http/cookie.cpp).
 SESSION_COOKIE_FIELD = "Set-Cookie"
 # The admin's route of the session, which every build has (kPathSession in
@@ -992,6 +1005,40 @@ def claim(host):
     password_body = json.dumps({"password": admin_password(), "code": claim_code(host)}).encode("utf-8")
     _, fields = exchange(host, PASSWORD_ROUTE, password_body, "POST", headers=JSON_HEADERS)
     keep_session(host, fields)
+    return True
+
+
+def fleet_password():
+    """The password of the fleet's user: the value of FLEET_PASSWORD_KEY in SECRETS_FILE
+    (secrets_file.read_secrets()). Raises TestLoopError where the file cannot be read or does not set the key, with a
+    message that names the key and never a value."""
+    try:
+        return secrets_file.read_secrets((FLEET_PASSWORD_KEY,), SECRETS_FILE)[FLEET_PASSWORD_KEY]
+    except secrets_file.SecretError as error:
+        raise TestLoopError("the fleet user's password cannot be read: %s" % error) from error
+
+
+def take_over(host):
+    """Gives HOST, whose admin has a password, the admin password where it refuses that one and signs in with the
+    fleet user's (fleet_password()), as a Pi does whose card Raspberry Pi Imager wrote with that user: signs in with
+    the fleet user's password, chooses the admin password with that session (choose_password()) and keeps the session
+    the admin hands out. No claim code is asked for, so a release is taken over as a test build is.
+
+    Returns True where HOST was taken over, and False, with nothing changed, where it signs in with the admin password
+    already. Raises TestLoopError where HOST refuses both passwords, which its admin counts as two wrong ones from this
+    Mac (REASON_PASSWORD_REFUSED), or where the fleet user's password cannot be read, after the one wrong sign-in; and
+    Refused for any other refusal."""
+    if not password_refused(host, admin_password()):
+        return False
+    try:
+        cookie = sign_in(host, fleet_password())
+    except Refused as refused:
+        if refused.reason != REASON_PASSWORD_REFUSED:
+            raise
+        raise TestLoopError("%s signs in with neither the admin password nor the fleet user's (%s in %s); its admin "
+                            "counted both as wrong passwords from this Mac"
+                            % (host, FLEET_PASSWORD_KEY, SECRETS_FILE)) from refused
+    SESSIONS[host] = choose_password(host, cookie, admin_password())
     return True
 
 
@@ -1601,8 +1648,14 @@ def save(path, data):
 
 
 def run_claim(host, rest):
-    """The claim command: gives HOST the admin password if it has none yet."""
-    print("%s has the password now." % host if claim(host) else "%s has a password already." % host)
+    """The claim command: gives HOST the admin password where it has none yet (claim()) or has the fleet user's
+    (take_over()), and says which it was, or that HOST has the admin password already."""
+    if claim(host):
+        print("%s has the admin password now." % host)
+    elif take_over(host):
+        print("%s had the fleet user's password and has the admin password now." % host)
+    else:
+        print("%s has the admin password already." % host)
 
 
 def run_log(host, rest):

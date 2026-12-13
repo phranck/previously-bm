@@ -1,6 +1,6 @@
 /**
  * @file pi_test_machine.hpp
- * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log, Wi-Fi, admin password and firmware settings files on the card, the files of a card's first start, the downloaded CD images, a fetched system's disk, the first start's system, the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`), a hold of the card by the emulator's core, a hold of the log file's writer, and a hold of the admin's own task.
+ * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log, Wi-Fi, admin password and firmware settings files on the card, the files of a card's first start, the downloaded CD images, a fetched system's disk, the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`), a hold of the card by the emulator's core, a hold of the log file's writer, and a hold of the admin's own task.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

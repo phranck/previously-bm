@@ -1,6 +1,6 @@
 /**
  * @file test_machine.hpp
- * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, the admin password, a downloaded CD image, a fetched system's disk and a copy of a disk, hash a fetched system's disk, write a test disk under a system's name, name the system a card's first start fetches, read and replace the firmware settings, read, replace and remove the files of a card's first start, record a profile, have the emulator's core hold the card, have the log file's writer wait, and keep the admin's start counter through a restart.
+ * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, the admin password, a downloaded CD image, a fetched system's disk and a copy of a disk, hash a fetched system's disk, write a test disk under a system's name, read and replace the firmware settings, read, replace and remove the files of a card's first start, record a profile, have the emulator's core hold the card, have the log file's writer wait, and keep the admin's start counter through a restart.
  *
  * The routes of a test build (`test_routes.hpp`) ask the machine through this
  * and know nothing of the emulator, so `test_routes_test.cpp` tests them on

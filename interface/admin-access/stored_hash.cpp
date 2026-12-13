@@ -13,6 +13,8 @@
 #include "core/text/span_writer.hpp"
 #include "core/text/trim.hpp"
 #include "interface/admin-crypto/scrypt.hpp"
+#include "interface/admin-crypto/sha256_crypt.hpp"
+#include "interface/admin-crypto/yescrypt.hpp"
 
 namespace prvsly::admin {
 
@@ -65,7 +67,7 @@ bool IsNumber(std::string_view field, std::uint32_t expected) {
 }  // namespace
 
 std::optional<StoredHash> ParseStoredHash(std::string_view line, crypto::ScryptCost cost) {
-  const std::optional<std::array<std::string_view, kFieldCount>> fields = SplitFields(TrimmedText(line, kLineBlanks));
+  const std::optional<std::array<std::string_view, kFieldCount>> fields = SplitFields(WithoutLineBlanks(line));
   if (!fields || fields->at(kFieldKind) != kKind || !IsNumber(fields->at(kFieldN), cost.n) || !IsNumber(fields->at(kFieldR), cost.r) ||
       !IsNumber(fields->at(kFieldP), cost.p)) {
     return std::nullopt;
@@ -75,6 +77,19 @@ std::optional<StoredHash> ParseStoredHash(std::string_view line, crypto::ScryptC
     return std::nullopt;
   }
   return stored;
+}
+
+std::string_view WithoutLineBlanks(std::string_view line) { return TrimmedText(line, kLineBlanks); }
+
+ImagerLineKind KindOfImagerLine(std::string_view line) {
+  static_assert(crypto::kSha256CryptLineBytesMax <= kImagerLineBytesMax, "kImagerLineBytesMax holds the longer of the two kinds");
+  if (crypto::IsYescryptLine(line)) {
+    return ImagerLineKind::kYescrypt;
+  }
+  if (crypto::IsSha256CryptLine(line)) {
+    return ImagerLineKind::kSha256Crypt;
+  }
+  return ImagerLineKind::kNone;
 }
 
 std::size_t FormatStoredHash(const StoredHash &stored, std::span<char> out, crypto::ScryptCost cost) {

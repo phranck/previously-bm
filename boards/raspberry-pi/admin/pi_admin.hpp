@@ -2,7 +2,7 @@
  * @file pi_admin.hpp
  * @brief The admin on the Pi, whole: its machine, its password on the card, its sessions, its attempts, its routes, its frame, its listening socket and its server.
  *
- * The password hash needs `crypto::ScryptWorkspaceBytes({})` bytes, 16 MiB, of
+ * The password hash needs `admin::PasswordWorkspaceBytes()` bytes, 16 MiB, of
  * working memory. They are taken from the heap when the admin is made. If the
  * heap has no room, the admin still runs but has no password to check, which
  * means nobody can sign in or set one (`AccessRoutes`).

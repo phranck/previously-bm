@@ -197,6 +197,11 @@ $(OBJ)/core/next/%.o: CPPFLAGS += -isystem $(ZLIB)
 # as a system's for the same reason (interface/admin-setup/).
 $(OBJ)/interface/admin-setup/%.o: CPPFLAGS += $(LZMA_SDK_INCLUDE) -isystem $(ZLIB)
 
+# The admin checks the Imager's password line with Openwall's yescrypt, in
+# Previous's library as well; its header is included as a system's for the
+# same reason (interface/admin-crypto/yescrypt.cpp).
+$(OBJ)/interface/admin-crypto/%.o: CPPFLAGS += $(YESCRYPT_INCLUDE)
+
 # The Pi's admin holds a system fetch, whose unpacker keeps the decoder's
 # state (interface/admin-setup/disk_unpacker.hpp), so its files include the
 # LZMA SDK's header too.

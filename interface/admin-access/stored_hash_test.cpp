@@ -15,9 +15,12 @@
 namespace {
 
 using prvsly::admin::FormatStoredHash;
+using prvsly::admin::ImagerLineKind;
+using prvsly::admin::KindOfImagerLine;
 using prvsly::admin::kPasswordLineBytesMax;
 using prvsly::admin::ParseStoredHash;
 using prvsly::admin::StoredHash;
+using prvsly::admin::WithoutLineBlanks;
 using prvsly::crypto::kScryptLeastCost;
 using prvsly::test::Check;
 
@@ -79,6 +82,29 @@ void TestCost() {
   Check(!ParseStoredHash(kPythonLine, kScryptLeastCost), kName, "a line at the shipped cost is refused where another cost is checked");
 }
 
+void TestImagerLines() {
+  constexpr std::string_view kYescryptLine = "$y$jB5$93rAjU5JiY1HhRZSk2aEY/$1pFZhX1GqWYGsEELfV.EfjqBfYKOopxeDF0K9DWrwoB";
+  constexpr std::string_view kSha256CryptLine = "$5$Kq3/xT.9Lm$HlofVmUzEHHq97ojYHZNEmlbJWNhADbhJr4tR2knO4B";
+  Check(KindOfImagerLine(kYescryptLine) == ImagerLineKind::kYescrypt, kName, "the Imager's yescrypt line is one of its kind");
+  Check(KindOfImagerLine(kSha256CryptLine) == ImagerLineKind::kSha256Crypt, kName, "the Imager's sha256crypt line is one of its kind");
+  Check(!ParseStoredHash(kYescryptLine) && !ParseStoredHash(kSha256CryptLine), kName, "neither is an scrypt line");
+  Check(KindOfImagerLine(kPythonLine) == ImagerLineKind::kNone && KindOfImagerLine("") == ImagerLineKind::kNone &&
+            KindOfImagerLine("whatever somebody put here") == ImagerLineKind::kNone,
+        kName, "an scrypt line, an empty text and a foreign one are no line of the Imager");
+  Check(KindOfImagerLine("$y$j9T$93rAjU5JiY1HhRZSk2aEY/$1pFZhX1GqWYGsEELfV.EfjqBfYKOopxeDF0K9DWrwoB") == ImagerLineKind::kNone &&
+            KindOfImagerLine("$y$jD5$93rAjU5JiY1HhRZSk2aEY/$1pFZhX1GqWYGsEELfV.EfjqBfYKOopxeDF0K9DWrwoB") == ImagerLineKind::kNone &&
+            KindOfImagerLine("$5$rounds=999999999$Kq3/xT.9Lm$HlofVmUzEHHq97ojYHZNEmlbJWNhADbhJr4tR2knO4B") == ImagerLineKind::kNone,
+        kName, "a line that asks for another cost is none, a huge one too");
+  Check(KindOfImagerLine("!") == ImagerLineKind::kNone && KindOfImagerLine("*") == ImagerLineKind::kNone &&
+            KindOfImagerLine("$6$Kq3/xT.9Lm$HlofVmUzEHHq97ojYHZNEmlbJWNhADbhJr4tR2knO4B") == ImagerLineKind::kNone &&
+            KindOfImagerLine("$1$Kq3/xT.9$HlofVmUzEHHq97ojYHZNE.") == ImagerLineKind::kNone,
+        kName, "a locked password and a line of another hash are none");
+  const std::string with_blanks = "  \t" + std::string(kYescryptLine) + " \r\n";
+  Check(KindOfImagerLine(with_blanks) == ImagerLineKind::kNone && WithoutLineBlanks(with_blanks) == kYescryptLine &&
+            KindOfImagerLine(WithoutLineBlanks(with_blanks)) == ImagerLineKind::kYescrypt,
+        kName, "a line is taken once the blanks and the line end around it are left out");
+}
+
 }  // namespace
 
 int main() {
@@ -86,5 +112,6 @@ int main() {
   TestRefuse();
   TestFormat();
   TestCost();
+  TestImagerLines();
   return prvsly::test::Finish();
 }

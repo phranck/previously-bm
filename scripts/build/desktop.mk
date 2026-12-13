@@ -125,6 +125,10 @@ $(OBJ)/interface/nextstep/%.o: MODULE_FLAGS += -isystem third_party/stb
 # header is included as kernel.mk gives it (interface/admin-setup/).
 $(OBJ)/interface/admin-setup/%.o $(OBJ)/boards/desktop/card-system/%.o: MODULE_FLAGS += $(LZMA_SDK_INCLUDE)
 
+# The Imager's password line is checked with Openwall's yescrypt, whose
+# header is included as kernel.mk gives it (interface/admin-crypto/yescrypt.cpp).
+$(OBJ)/interface/admin-crypto/%.o: MODULE_FLAGS += $(YESCRYPT_INCLUDE)
+
 # The simulator gives the live page's server its page where the tree has it
 # (boards/desktop/live/module.mk).
 $(OBJ)/boards/desktop/simulator/simulator.o: MODULE_FLAGS += $(boards/desktop/live.page_flag)

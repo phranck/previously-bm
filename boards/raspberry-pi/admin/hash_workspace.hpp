@@ -2,7 +2,8 @@
  * @file hash_workspace.hpp
  * @brief The working memory of the password hash, taken from the heap once.
  *
- * The hash needs `crypto::ScryptWorkspaceBytes({})` bytes, 16 MiB. The heap is
+ * The hash needs `admin::PasswordWorkspaceBytes()` bytes, 16 MiB, which hold
+ * an scrypt hash as much as the check of a yescrypt line. The heap is
  * the emulator's too, so a heap without that room is an answer here and not a
  * crash: the workspace is empty then, and the admin runs without a password to
  * check (`PiAdmin`).
@@ -28,7 +29,7 @@ public:
 
   /**
    * @brief The memory.
-   * @return `crypto::ScryptWorkspaceBytes({})` bytes of any contents; empty if the heap had no room.
+   * @return `admin::PasswordWorkspaceBytes()` bytes of any contents; empty if the heap had no room.
    */
   [[nodiscard]] std::span<std::uint8_t> Bytes() const { return {m_pBytes.get(), m_nBytes}; }
 

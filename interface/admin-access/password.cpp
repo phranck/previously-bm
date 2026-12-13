@@ -10,7 +10,10 @@
 #include "core/text/text_bytes.hpp"
 #include "core/text/utf8.hpp"
 #include "interface/admin-crypto/same_bytes.hpp"
+#include "interface/admin-crypto/sha256_crypt.hpp"
+#include "interface/admin-crypto/yescrypt.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -18,6 +21,9 @@
 namespace prvsly::admin {
 
 namespace {
+
+// sha256crypt refuses a longer password than this, so every password the admin takes has to fit.
+static_assert(kPasswordBytesMax <= crypto::kSha256CryptPasswordBytesMax);
 
 /**
  * @brief How many code points a text has, if it may be hashed at all.
@@ -38,27 +44,44 @@ std::optional<std::size_t> CodePointsUpToLongest(std::string_view typed) {
 
 }  // namespace
 
+std::size_t PasswordWorkspaceBytes(crypto::ScryptCost cost) {
+  return std::max(crypto::ScryptWorkspaceBytes(cost), crypto::kYescryptWorkspaceBytes);
+}
+
 bool Acceptable(std::string_view typed) {
   const std::optional<std::size_t> code_points = CodePointsUpToLongest(typed);
   return code_points && *code_points >= kPasswordShortest;
 }
 
 Password::Reading Password::Read() {
+  Reading reading;
   std::array<char, kPasswordLineBytesMax> line{};
   const FileRead read = m_pFile->Read(line);
   switch (read.state) {
     case FileState::kAbsent:
-      return {};
+      return reading;
     case FileState::kUnreadable:
-      return {.state = PasswordState::kLocked, .stored = {}};
+      reading.state = PasswordState::kLocked;
+      return reading;
     case FileState::kPresent:
       break;
   }
-  const std::optional<StoredHash> stored = ParseStoredHash({line.data(), read.length}, m_Cost);
-  if (!stored) {
-    return {.state = PasswordState::kLocked, .stored = {}};
+  const std::string_view text = WithoutLineBlanks({line.data(), read.length});
+  if (const std::optional<StoredHash> stored = ParseStoredHash(text, m_Cost)) {
+    reading.state = PasswordState::kClaimed;
+    reading.stored = *stored;
+    return reading;
   }
-  return {.state = PasswordState::kClaimed, .stored = *stored};
+  reading.imager = KindOfImagerLine(text);
+  if (reading.imager == ImagerLineKind::kNone) {
+    reading.state = PasswordState::kLocked;
+    return reading;
+  }
+  reading.state = PasswordState::kClaimed;
+  // KindOfImagerLine() takes no line longer than kImagerLineBytesMax.
+  std::ranges::copy(text, reading.imager_line.begin());
+  reading.imager_length = text.size();
+  return reading;
 }
 
 bool Password::Hash(std::string_view password, std::span<const std::uint8_t, kSaltBytes> salt, std::span<std::uint8_t, kHashBytes> hash) {
@@ -84,6 +107,15 @@ bool Password::Matches(std::string_view offered) {
   const Reading reading = Read();
   if (reading.state != PasswordState::kClaimed || offered.empty()) {
     return false;
+  }
+  const std::string_view imager_line{reading.imager_line.data(), reading.imager_length};
+  switch (reading.imager) {
+    case ImagerLineKind::kYescrypt:
+      return crypto::YescryptMatches(BytesOfText(offered), imager_line, m_Workspace, m_Yield);
+    case ImagerLineKind::kSha256Crypt:
+      return crypto::Sha256CryptMatches(BytesOfText(offered), imager_line, m_Yield);
+    case ImagerLineKind::kNone:
+      break;
   }
   std::array<std::uint8_t, kHashBytes> computed{};
   return Hash(offered, reading.stored.salt, computed) && crypto::SameBytes(computed, reading.stored.hash);

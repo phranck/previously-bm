@@ -11,6 +11,11 @@
  * to set a password, since taking it from anybody there would hand the machine
  * to whoever asks next. The hash takes working memory the caller gives and
  * hands the processor back now and then, so the emulator keeps its frames.
+ *
+ * The file may instead hold the password line a card's first start took over
+ * from Raspberry Pi Imager (`KindOfImagerLine()` in `stored_hash.hpp`). Such a
+ * machine is claimed as well, and the password typed into the Imager signs
+ * in. A password set here replaces it with an scrypt line.
  * Pure, so `password_test.cpp` tests it on the host.
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -24,6 +29,7 @@
 #include "interface/admin-access/stored_hash.hpp"
 #include "interface/admin-crypto/scrypt.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -40,11 +46,20 @@ inline constexpr std::size_t kPasswordLongest = 128;
 /// The most bytes a password has when every code point takes UTF-8's widest form: `512`.
 inline constexpr std::size_t kPasswordBytesMax = kPasswordLongest * kUtf8BytesMax;
 
+/**
+ * @brief The working memory a password needs.
+ * @param cost The cost its scrypt hashes are made and checked at; the shipped cost, `crypto::ScryptCost{}`, by default.
+ * @return The bytes that hold an scrypt hash at @p cost and the check of a
+ *         yescrypt line of Raspberry Pi Imager (`crypto::kYescryptWorkspaceBytes`),
+ *         whichever needs more: 16,792,703 at the shipped cost.
+ */
+[[nodiscard]] std::size_t PasswordWorkspaceBytes(crypto::ScryptCost cost = {});
+
 /// Whether the machine has a password.
 enum class PasswordState : std::uint8_t {
   kUnclaimed,  ///< There is no file; the default. Whoever asks first sets the password.
-  kClaimed,    ///< There is a file with a stored hash. Signing in and setting a password need the password.
-  kLocked,     ///< There is a file that cannot be read or is no stored hash. Signing in and setting a password are refused.
+  kClaimed,    ///< There is a file with a stored hash or a line of Raspberry Pi Imager. Signing in and setting a password need the password.
+  kLocked,     ///< There is a file that cannot be read or holds neither. Signing in and setting a password are refused.
 };
 
 /**
@@ -60,10 +75,11 @@ public:
   /**
    * @brief A password kept in a file.
    * @param file Where the line is kept; it outlives the password.
-   * @param workspace Working memory for the hash, at least
-   *        `crypto::ScryptWorkspaceBytes(cost)` bytes, 16 MiB at the shipped
-   *        cost; it outlives the password, and its contents after a call are
-   *        the password's work.
+   * @param workspace Working memory for the hash, `PasswordWorkspaceBytes(cost)`
+   *        bytes, 16 MiB at the shipped cost; it outlives the password, and
+   *        its contents after a call are the password's work. With at least
+   *        `crypto::ScryptWorkspaceBytes(cost)` bytes scrypt lines are made
+   *        and checked and a yescrypt line matches nothing.
    * @param yield What the hash calls now and then to give the processor back; none, a null pointer, is fine.
    * @param cost The cost every hash is made and checked at, which the stored line names (`stored_hash.hpp`): the
    *        shipped cost, `crypto::ScryptCost{}`, by default and on every machine; a test that does not test the hash
@@ -94,8 +110,9 @@ public:
    * @brief Whether what was typed is the password.
    * @param offered What the request carried; also empty.
    * @return `false` unless the machine is claimed and @p offered, hashed with
-   *         the stored salt, is the stored hash. The hashes are compared in
-   *         time that does not tell where they differ.
+   *         the stored salt, is the stored hash, or hashes to the stored line
+   *         of Raspberry Pi Imager. The hashes are compared in time that does
+   *         not tell where they differ.
    */
   [[nodiscard]] bool Matches(std::string_view offered);
 
@@ -103,12 +120,16 @@ private:
   /** @brief What the file held at one reading. */
   struct Reading {
     PasswordState state = PasswordState::kUnclaimed;  ///< The state; `kUnclaimed` by default.
-    StoredHash stored;                                 ///< The hash, for `kClaimed`; zeros otherwise.
+    StoredHash stored;                                 ///< The hash, for `kClaimed` with an scrypt line; zeros otherwise.
+    /// How the line is hashed, for `kClaimed` with a line of Raspberry Pi Imager; `ImagerLineKind::kNone`, the default, otherwise.
+    ImagerLineKind imager = ImagerLineKind::kNone;
+    std::array<char, kImagerLineBytesMax> imager_line{};  ///< The Imager's line, where `imager` names its kind; zeros otherwise.
+    std::size_t imager_length = 0;                        ///< The bytes of `imager_line` that are the line, from `0`, the default.
   };
 
   /**
    * @brief Reads the file.
-   * @return The state, and the stored hash if the machine is claimed.
+   * @return The state, and the stored hash or the Imager's line if the machine is claimed.
    */
   [[nodiscard]] Reading Read();
 

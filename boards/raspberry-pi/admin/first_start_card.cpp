@@ -8,6 +8,7 @@
 
 #include "boards/raspberry-pi/admin/first_start_card.hpp"
 
+#include "boards/raspberry-pi/admin/card_password_file.hpp"
 #include "boards/raspberry-pi/admin/log_source.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
@@ -19,7 +20,10 @@
 #include "core/network/first_start_network.hpp"
 #include "core/network/wifi_config.hpp"
 #include "core/settings/first_start_files.hpp"
+#include "core/settings/first_start_password.hpp"
 #include "core/settings/settings.h"
+#include "interface/admin-access/password_file.hpp"
+#include "interface/admin-access/stored_hash.hpp"
 
 #include <array>
 #include <cstddef>
@@ -34,13 +38,20 @@ namespace {
 /// The file Raspberry Pi Imager writes the network into, in the card's root:
 /// `"/network-config"`, cloud-init's (`core/network/imager_network.hpp`).
 constexpr std::string_view kImagerNetworkFile = FirstStartFilePath(FirstStartFile::kNetworkConfig);
-/// The file Raspberry Pi Imager writes the keyboard layout and the hostname
-/// into, in the card's root: `"/user-data"`, cloud-init's
-/// (`core/input/imager_keyboard.hpp`, `core/network/first_start_hostname.hpp`).
+/// The file Raspberry Pi Imager writes the keyboard layout, the hostname and
+/// the user's password line into, in the card's root: `"/user-data"`,
+/// cloud-init's (`core/input/imager_keyboard.hpp`,
+/// `core/network/first_start_hostname.hpp`,
+/// `core/settings/first_start_password.hpp`).
 constexpr std::string_view kImagerUserDataFile = FirstStartFilePath(FirstStartFile::kUserData);
 // A test build replaces a file of the first start with up to `kFirstStartFileBytesMax` bytes, so a check can put back every file the kernel reads whole.
 static_assert(input::kImagerUserDataBytesMax <= kFirstStartFileBytesMax && kImagerNetworkBytesMax <= kFirstStartFileBytesMax,
               "a test build takes every file of the first start that the kernel reads whole");
+// The first start reads every line of the Imager's that the admin checks.
+static_assert(admin::kImagerLineBytesMax <= kFirstStartPasswordBytesMax, "a password line the admin takes fits what the first start reads");
+/// What the log says after a password of the Imager's that is not taken:
+/// `", the admin shows its claim code"`.
+constexpr std::string_view kClaimCodeStays = ", the admin shows its claim code";
 /// The command line's key the Imager writes the Wi-Fi country with:
 /// `"cfg80211.ieee80211_regdom"`, which Linux's Wi-Fi reads.
 constexpr const char *kCommandLineCountry = "cfg80211.ieee80211_regdom";
@@ -60,6 +71,13 @@ std::string_view ReadSmallFile(std::string_view path, std::span<char> out) {
   }
   return {out.data(), read};
 }
+
+/**
+ * @brief The log's name for the hash of a password line of the Imager's.
+ * @param kind The kind `admin::KindOfImagerLine()` gave, not `kNone`.
+ * @return `"yescrypt"` or `"sha256crypt"`.
+ */
+std::string_view HashName(admin::ImagerLineKind kind) { return kind == admin::ImagerLineKind::kYescrypt ? "yescrypt" : "sha256crypt"; }
 
 /**
  * @brief Writes the Wi-Fi file in place of none.
@@ -159,6 +177,38 @@ void PrepareFirstStartHostname(CardSettings &settings) {
     return;
   }
   LogLine(kAdminLogSource, LogNotice) << "First start: the Pi is called " << chosen.Name();
+}
+
+void PrepareFirstStartPassword() {
+  CardPasswordFile file;
+  std::array<char, admin::kPasswordLineBytesMax> kept{};
+  std::array<char, input::kImagerUserDataBytesMax> text{};
+  const FirstStartPassword chosen =
+      ChooseFirstStartPassword(ReadSmallFile(kImagerUserDataFile, text), file.Read(kept).state != admin::FileState::kAbsent);
+  // The value stays out of the log, whatever it is: a password's hash is for the card alone.
+  switch (chosen.choice) {
+  case FirstStartPasswordChoice::kKeep:
+    return;
+  case FirstStartPasswordChoice::kNone:
+    LogLine(kAdminLogSource, LogNotice) << "First start: the card names no admin password" << kClaimCodeStays;
+    return;
+  case FirstStartPasswordChoice::kUnreadable:
+    LogLine(kAdminLogSource, LogWarning) << "First start: the password in " << kImagerUserDataFile << " cannot be read" << kClaimCodeStays;
+    return;
+  case FirstStartPasswordChoice::kTake:
+    break;
+  }
+  const admin::ImagerLineKind kind = admin::KindOfImagerLine(chosen.Line());
+  if (kind == admin::ImagerLineKind::kNone) {
+    LogLine(kAdminLogSource, LogWarning) << "First start: the password in " << kImagerUserDataFile << " is no hash the admin checks"
+                                         << kClaimCodeStays;
+    return;
+  }
+  if (!file.Replace(chosen.Line())) {
+    LogLine(kAdminLogSource, LogError) << "First start: cannot keep the admin password in " << kCardPasswordPath << kClaimCodeStays;
+    return;
+  }
+  LogLine(kAdminLogSource, LogNotice) << "First start: the admin takes the password set in Raspberry Pi Imager, a " << HashName(kind) << " hash";
 }
 
 }  // namespace prvsly

@@ -52,6 +52,10 @@ version in `docs/acknowledgments.md` and
 
 The LZMA SDK's decoder is kept as files in `third_party/lzma-sdk/`: `LzmaDec.c` and the headers it includes, unchanged from the SDK's `C/` folder. For a newer SDK, unpack its `lzma<version>.7z` from the 7-Zip release on `https://github.com/ip7z/7zip/releases`, copy those files over the kept ones, add any header `LzmaDec.c` newly includes, and update the version and the archive's SHA-256 in `third_party/lzma-sdk/README.md`, `docs/acknowledgments.md` and `card/licenses/lzma-sdk.txt`.
 
+## yescrypt
+
+Openwall's yescrypt is kept as files in `third_party/yescrypt/`, unchanged from its release archive. For a newer release, download `yescrypt-<version>.tar.gz` from `https://www.openwall.com/yescrypt/`, check it against the signature Openwall publishes beside it, copy the kept files over, and update the version and the archive's SHA-256 in `third_party/yescrypt/README.md`, `docs/acknowledgments.md` and `card/licenses/yescrypt.txt`, whose notices are the files' own headers. `patches/yescrypt/steps_hook.diff` has to apply to the new `yescrypt-opt.c`, and `interface/admin-crypto/yescrypt_test.cpp` checks the lines Openwall publishes and the working memory the check hands yescrypt (`kYescryptRegionBytes` in `interface/admin-crypto/yescrypt.hpp`).
+
 ## circle-stdlib (Circle and newlib)
 
 circle-stdlib is a submodule in `third_party/circle-stdlib`, fetched from `https://github.com/phranck/circle-stdlib.git`, whose branch `issue/179-circle-fork` carries the commit it is pinned to. Its `libs/circle` submodule points to `https://github.com/phranck/circle.git`, whose integration branch `issue/179-integration` is `rsta2/circle`'s `develop` with Previously's changes on top, one commit each: the fixes of real defects, what Previously's code needs from Circle, and the checks of Previously's own rules, which stay there. Both forks live on GitHub beside their upstreams, because the pull requests for upstream start from them. The exact commits are recorded in the submodules. Only circle-newlib still uses patch files, listed in [patches/README.md](../patches/README.md).

@@ -9,8 +9,13 @@
  * their way to something else (`kRigScryptCost` in
  * `interface/admin-frame/frame_rig.hpp`); a line with another one is not a
  * stored hash, because the memory a check needs is the cost, and a card must
- * not be able to ask for any amount of it. Pure, so `stored_hash_test.cpp`
- * tests it on the host.
+ * not be able to ask for any amount of it.
+ *
+ * The file may hold a second kind of line instead: the password line of
+ * Raspberry Pi Imager, which a card's first start takes over from the
+ * Imager's customization as it is (`KindOfImagerLine()`). The admin never
+ * writes one; a password set in the admin makes an scrypt line. Pure, so
+ * `stored_hash_test.cpp` tests it on the host.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -19,6 +24,7 @@
 #define PRVSLY_INTERFACE_ADMIN_ACCESS_STORED_HASH_HPP_
 
 #include "interface/admin-crypto/scrypt.hpp"
+#include "interface/admin-crypto/yescrypt.hpp"
 
 #include <array>
 #include <cstddef>
@@ -38,6 +44,19 @@ inline constexpr std::size_t kHashBytes = 32;
 /// The most bytes of a password line the admin reads: `256`. A line past it is no stored hash.
 inline constexpr std::size_t kPasswordLineBytesMax = 256;
 
+/**
+ * The most bytes a line of Raspberry Pi Imager has that the admin takes:
+ * `137`, a yescrypt line with the longest salt (`crypto::kYescryptLineBytesMax`).
+ */
+inline constexpr std::size_t kImagerLineBytesMax = crypto::kYescryptLineBytesMax;
+
+/** @brief How a password line of Raspberry Pi Imager is hashed. */
+enum class ImagerLineKind : std::uint8_t {
+  kNone,         ///< The text is no line of the Imager that the admin takes; the default.
+  kYescrypt,     ///< yescrypt at the Imager's setting, `$y$jB5$` (`crypto::IsYescryptLine()`), checked with `crypto::YescryptMatches()`.
+  kSha256Crypt,  ///< sha256crypt without rounds, `$5$` (`crypto::IsSha256CryptLine()`), checked with `crypto::Sha256CryptMatches()`.
+};
+
 /** @brief What a password is kept as: a salt and the hash of the password made with it. */
 struct StoredHash {
   std::array<std::uint8_t, kSaltBytes> salt{};  ///< The salt; all `0` by default.
@@ -53,6 +72,27 @@ struct StoredHash {
  *         of `kHashBytes` as lower-case hex, in six fields divided by `$`.
  */
 [[nodiscard]] std::optional<StoredHash> ParseStoredHash(std::string_view line, crypto::ScryptCost cost = {});
+
+/**
+ * @brief A line without what a file or a YAML value may have around it.
+ * @param line Any text.
+ * @return @p line without the blanks, tabs and line ends at its start and its end; a view into @p line.
+ */
+[[nodiscard]] std::string_view WithoutLineBlanks(std::string_view line);
+
+/**
+ * @brief How a password line of Raspberry Pi Imager is hashed, if the admin takes it.
+ *
+ * A line names its own cost, and the admin checks a password at one cost of
+ * each kind alone, so a line cannot ask for more time or memory than those.
+ *
+ * @param line The line, without blanks around it (`WithoutLineBlanks()`).
+ * @return `ImagerLineKind::kYescrypt` or `ImagerLineKind::kSha256Crypt` for a
+ *         line of exactly that form, at most `kImagerLineBytesMax` bytes;
+ *         `ImagerLineKind::kNone` for every other text, such as a line of
+ *         another hash, of another cost, or a locked password (`!` or `*`).
+ */
+[[nodiscard]] ImagerLineKind KindOfImagerLine(std::string_view line);
 
 /**
  * @brief Writes a stored hash as a line, without a line end.

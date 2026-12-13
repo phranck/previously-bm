@@ -32,6 +32,10 @@ The menu's text is drawn by [stb_truetype](https://github.com/nothings/stb) v1.2
 
 The admin unpacks the disk systems' 7z archives with the LZMA decoder of the [LZMA SDK](https://www.7-zip.org/sdk.html) 26.06 by Igor Pavlov. `LzmaDec.c` and the four headers it needs are kept unchanged in [`third_party/lzma-sdk/`](../third_party/lzma-sdk/), whose README names the archive they come from and its digest. The LZMA SDK is in the public domain, and its notice is in [`card/licenses/lzma-sdk.txt`](../card/licenses/lzma-sdk.txt).
 
+## yescrypt
+
+The admin checks a password set in Raspberry Pi Imager against the yescrypt line the Imager wrote, with [yescrypt](https://www.openwall.com/yescrypt/) 1.1.0 by Alexander Peslyak (Solar Designer), which builds on scrypt and SHA-256 code by Colin Percival. Its files are kept unchanged in [`third_party/yescrypt/`](../third_party/yescrypt/), whose README names the archive they come from and its digest, and [patches/README.md](../patches/README.md) describes the one patch a build applies to a copy. yescrypt is under the BSD 2-clause license, and its notices are in [`card/licenses/yescrypt.txt`](../card/licenses/yescrypt.txt).
+
 ## TeX Gyre Heros
 
 The menu's text is set in [TeX Gyre Heros](https://www.gust.org.pl/projects/e-foundry/tex-gyre/heros) 2.004, Regular and Bold, by GUST e-foundry (B. Jackowski and J. M. Nowacki), based on URW Nimbus Sans L, under the GUST Font License. The build takes the two OpenType files the admin ships, unchanged from GUST's release, out of `admin/web/fonts/`, and the kernels carry them. The license is in [`card/licenses/GUST-FONT-LICENSE.txt`](../card/licenses/GUST-FONT-LICENSE.txt).

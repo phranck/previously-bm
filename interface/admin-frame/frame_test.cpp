@@ -236,6 +236,34 @@ void TestAClaimedMachineShowsNoCode() {
   Check(!ShownCode(rig).empty(), kName, "one whose password file is removed shows the code of this start again");
 }
 
+void TestAPasswordFromTheImagerIsGuardedAsAnyOther() {
+  // The sha256crypt line Raspberry Pi Imager's code makes for "a good password", as a card's first start takes it over.
+  constexpr std::string_view kImagerLine = "$5$Kq3/xT.9Lm$HlofVmUzEHHq97ojYHZNEmlbJWNhADbhJr4tR2knO4B";
+  constexpr std::string_view kImagerPassword = "a good password";
+  Rig rig(RigOptions{.allowed = 2});
+  rig.file.Put(kImagerLine);
+  RigRequest ask;
+  ask.target = "/api/session";
+  const Reply said = Send(rig, ask);
+  Check(TrueIn(said.body, "claimed") && !TrueIn(said.body, "locked") && ShownCode(rig).empty(), kName,
+        "a machine with the Imager's password line is claimed and shows no code");
+  const Reply claim = Send(rig, RigPost("/api/password", PasswordBody(kThePassword)));
+  Check(claim.status == 403 && TextOf(claim.body, "reason") == prvsly::admin::kReasonPasswordRequired && rig.file.Content() == kImagerLine, kName,
+        "it takes no new password from a browser that is not signed in");
+  for (int guess = 0; guess < 2; ++guess) {
+    Check(Send(rig, RigPost("/api/session", PasswordBody(kWrongPassword))).status == 403, kName, "a wrong guess at the Imager's password is refused");
+  }
+  Check(Send(rig, RigPost("/api/session", PasswordBody(kImagerPassword))).status == 429, kName, "after the allowed guesses the source is stopped, also with the right password");
+  RigRequest other = RigPost("/api/session", PasswordBody(kImagerPassword));
+  other.source = kSource + 1;
+  const std::string session = Send(rig, other).Session();
+  Check(rig.sessions.Holds(session, kNow), kName, "the Imager's password signs another source in");
+  RigRequest change = RigPost("/api/password", PasswordBody(kAnotherPassword), CookieOf(session));
+  change.source = kSource + 1;
+  Check(Send(rig, change).status == 200 && rig.file.Content().starts_with("scrypt$") && rig.password.Matches(kAnotherPassword) && !rig.password.Matches(kImagerPassword), kName,
+        "a new password set there replaces the Imager's line with an scrypt line");
+}
+
 void TestAClaimedMachineTakesOneOnlyFromASignedInBrowser() {
   Rig rig;
   rig.Claim(kThePassword);
@@ -666,6 +694,7 @@ int main() {
   TestAClaimWithoutTheCodeIsRefused();
   TestGuessingTheCodeIsStopped();
   TestAClaimedMachineShowsNoCode();
+  TestAPasswordFromTheImagerIsGuardedAsAnyOther();
   TestAClaimedMachineTakesOneOnlyFromASignedInBrowser();
   TestANewPasswordSignsEveryOtherBrowserOut();
   TestWhatIsNoPasswordIsRefused();

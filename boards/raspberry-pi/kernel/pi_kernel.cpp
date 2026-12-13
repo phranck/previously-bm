@@ -309,9 +309,10 @@ bool Kernel::Start() {
   }
   StartFans();
   // A card without a settings file is on its first start. The network the Imager chose and the hostname it wrote
-  // are set before the network starts, which asks DHCP for the name and announces it, and the Cockpit types with
-  // the Imager's keyboard layout from its first opening on.
+  // are set before the network starts, which asks DHCP for the name and announces it, the Cockpit types with
+  // the Imager's keyboard layout from its first opening on, and the admin has the Imager's password before it starts.
   if (!m_Settings.FileFound()) {
+    PrepareFirstStartPassword();
     PrepareFirstStartNetwork(m_Settings);
     PrepareFirstStartKeyboard(m_Settings);
     PrepareFirstStartHostname(m_Settings);

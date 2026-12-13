@@ -6497,7 +6497,7 @@ class AdminClientTest(unittest.TestCase):
 
     def test_the_client_runs_with_the_code_of_a_start_before_the_removal_and_the_shared_password_goes_back(self):
         held = checks.check_admin_client(PI, SESSION)
-        self.assertEqual(self.calls, [("start", KERNEL_COMMIT), ("POST", checks.REMOVE_PASSWORD_ROUTE),
+        self.assertEqual(self.calls, [("start", KERNEL_COMMIT), ("POST", testloop.REMOVE_PASSWORD_ROUTE),
                                       ("client", self.CODE), ("workspace",)])
         self.assertTrue(held.startswith("client_test.py held 2 lines, its cases and 1000 requests, in "), held)
         self.assertIn("the shared password signs in to next4 again", held)

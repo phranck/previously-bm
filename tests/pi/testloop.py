@@ -288,6 +288,10 @@ CLAIM_CODE_MEMBER = "code"
 # The reason CLAIM_CODE_ROUTE gives while the screen shows no code
 # (kReasonNoClaimCode in interface/admin-test/test_routes.cpp).
 REASON_NO_CLAIM_CODE = "test.no-claim-code"
+# The test build's route that removes the admin's password file under every name a replacement leaves, with a session
+# (kPathRemovePassword in interface/admin-test/test_routes.cpp). The admin reads the file at each request, so the Pi
+# has no password from that moment and shows the claim code of its last start.
+REMOVE_PASSWORD_ROUTE = "/api/test/remove-password"
 # How long claim_code() waits for a code to show, in seconds: `5`. The admin
 # shows the code of a Pi without a password at its next look, once every
 # second (kClaimCodeLookSeconds in boards/raspberry-pi/admin/admin_task.hpp),

@@ -6,8 +6,8 @@ after each start of a series where one is asked for.
 
 Without a CHECK it runs cores, menu, info-lamps, drag, load, window and scheduler, in that
 order. network, usb, tone, admin-password, menu-keys, boink, card-hold, log-hold, listed-files,
-machine-roms, restart, restart-sign-in, address, imager-hostname, panel-place, utcp, wifi, arm-boost, cpu-clock, terminal,
-software-download, system-fetch, held-restore, admin-client, kiosk-stop, poweroff and start-guard
+machine-roms, restart, restart-sign-in, address, imager-hostname, imager-password, panel-place, utcp, wifi, arm-boost,
+cpu-clock, terminal, software-download, system-fetch, held-restore, admin-client, kiosk-stop, poweroff and start-guard
 run only where they are named:
 network and usb are for a start (--starts), tone plays two tones through the Pi's sound,
 admin-password changes the admin's password for a while, menu-keys changes and
@@ -19,6 +19,7 @@ files the admin uploads and puts them back, machine-roms changes the machine in
 previous.cfg, which starts the NeXT again, puts the file back and starts the Pi once, restart takes several
 minutes, restart-sign-in starts the Pi three times, address changes the settings file and starts the Pi three times,
 imager-hostname changes the files of the card's first start and starts the Pi twice,
+imager-password changes those files and the admin's password for a while and starts the Pi twice,
 panel-place moves the Cockpit's Startup panel and starts the Pi twice, utcp
 turns the admin's UTCP routes off for a while and puts the settings file back,
 wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice,
@@ -171,6 +172,20 @@ the Pi up to four times and leaves its admin off for five minutes.
                back as they were and the Pi started again, also where a step
                failed, after which its own name has to answer and sign in; it
                needs a test build, whose host is given with its domain, never .local
+    imager-password
+               the password of the user Raspberry Pi Imager writes into
+               user-data on the card, taken as the admin's at the Pi's first
+               start: the card's four files are changed as the hostname's check
+               changes them, with the Pi's own name and a user whose passwd is
+               the yescrypt line of a test password, and the admin's password
+               file is removed; the Pi starts again, and its admin has to have
+               a password, show no claim code, log that it took the Imager's
+               password, sign in with the test password and refuse another;
+               the sign-ins are timed while the Mac pings the Pi, as those
+               with the Pi's own password are before; the Pi's own password and
+               the four files are then put back and the Pi started again, also
+               where a step failed; it needs a test build, whose host is given
+               with its domain, never .local
     panel-place
                the Cockpit's Startup panel dragged by its title bar, which
                has to move, stay inside the picture and be the same pixel for
@@ -391,6 +406,7 @@ import urllib.request
 
 import events
 import first_start
+import first_start_password
 import pilock
 import profiler
 import profiler_recording
@@ -411,12 +427,13 @@ import client_test  # noqa: E402 - importable only once the line above has put t
 # the start logs, usb follows it, as it reads lines of the start that come before them, and scheduler is the last, as
 # its count holds what every check before it caused, a restart included.
 ALL_CHECKS = ("network", "usb", "cores", "menu", "info-lamps", "tone", "admin-password", "menu-keys", "drag", "load", "boink", "window", "card-hold",
-              "log-hold", "listed-files", "machine-roms", "restart", "restart-sign-in", "address", "imager-hostname", "panel-place", "utcp",
+              "log-hold", "listed-files", "machine-roms", "restart", "restart-sign-in", "address", "imager-hostname", "imager-password",
+              "panel-place", "utcp",
               "wifi", "arm-boost", "cpu-clock", "terminal",
               "software-download", "system-fetch", "held-restore", "admin-client", "kiosk-stop", "poweroff", "start-guard",
               "scheduler")
 # The checks that run where none is named: all but network, usb, tone, admin-password, menu-keys, boink, card-hold, log-hold, listed-files,
-# machine-roms, restart, restart-sign-in, address, imager-hostname, panel-place, utcp, wifi, arm-boost, cpu-clock, terminal, software-download,
+# machine-roms, restart, restart-sign-in, address, imager-hostname, imager-password, panel-place, utcp, wifi, arm-boost, cpu-clock, terminal, software-download,
 # system-fetch, held-restore,
 # admin-client, kiosk-stop, poweroff and start-guard. tone plays sound on the Pi, admin-password changes the admin's password for a while,
 # menu-keys changes and saves a value of each panel of the Cockpit for a while, boink runs a demo for two minutes,
@@ -427,6 +444,7 @@ ALL_CHECKS = ("network", "usb", "cores", "menu", "info-lamps", "tone", "admin-pa
 # once, restart-sign-in starts the Pi three times,
 # address changes the settings file and starts
 # the Pi three times, imager-hostname changes the files of the card's first start and starts the Pi twice,
+# imager-password changes those files and the admin's password for a while and starts the Pi twice,
 # panel-place moves the Cockpit's Startup panel and starts the Pi twice, utcp turns the UTCP routes off for a while, wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice, arm-boost changes config.txt and starts the Pi twice,
 # cpu-clock starts the NeXT two or three times at other clocks, terminal turns the NeXT's Ethernet in previous.cfg and starts the Pi twice, software-download fetches a CD image of
 # several hundred MB from archive.org, system-fetch fetches a disk system from there and starts the NeXT from it,
@@ -4742,6 +4760,56 @@ def check_imager_hostname(host, who):
     return first_start.check(host, lambda control: restart_pi(control, who, commit, False), setting_value, note)
 
 
+def sign_ins_text(seconds, pings):
+    """What timed_sign_ins() measured, as a clause: the median and the range of SECONDS, the seconds each sign-in
+    took, in milliseconds, and of PINGS, a HoldPings over the sign-ins, the longest gap between two replies, the longest
+    round trip and the pings lost."""
+    trip = "no reply" if pings.rtt_ms is None else "%d ms" % round(pings.rtt_ms)
+    return ("%d sign-ins took %d ms at the median, %d to %d ms; over them the longest gap between two ping replies was "
+            "%d ms, the longest round trip %s, and %d pings were lost"
+            % (len(seconds), round(statistics.median(seconds) * MILLISECONDS_PER_SECOND),
+               round(min(seconds) * MILLISECONDS_PER_SECOND), round(max(seconds) * MILLISECONDS_PER_SECOND),
+               round(pings.gap_ms), trip, pings.lost))
+
+
+def timed_sign_ins(host, password):
+    """Signs in to HOST with PASSWORD SIGN_INS_TIMED times, each in a session of its own that it ends again, while the
+    Mac pings HOST every PING_INTERVAL_SECONDS (Pinger), and returns what that measured, as a clause (sign_ins_text()).
+    A sign-in's time is the admin's check of the password against the line it keeps, and the request around it. The
+    pings count over the sign-ins (hold_pings()): their replies stall for as long as the check keeps the processor, so
+    a gap far below a sign-in's time shows that the check hands it back in between.
+
+    Raises testloop.Refused where the admin refuses PASSWORD, and CheckFailed where HOST answers no ping."""
+    spans, seconds = [], []
+    with Pinger(testloop.answering_address(host)[0]) as pinger:
+        pinger.wait_for(bool, "%s answered no ping" % host)
+        for _ in range(SIGN_INS_TIMED):
+            start, started = time.time(), time.monotonic()
+            cookie = testloop.sign_in(host, password)
+            seconds.append(time.monotonic() - started)
+            spans.append((start, start + seconds[-1]))
+            testloop.sign_out(host, cookie)
+        last_end = spans[-1][1]
+        replies = pinger.wait_for(lambda replies: any(sent_at(reply) > last_end for reply in replies),
+                                  "%s answered no ping sent after the last sign-in" % host)
+    return sign_ins_text(seconds, hold_pings(replies, spans, PING_INTERVAL_SECONDS))
+
+
+def check_imager_password(host, who):
+    """The password of the user Raspberry Pi Imager writes into user-data, taken as the admin's at the Pi's first start
+    (first_start_password.check()): the card's first start files changed through the test build's routes and the
+    admin's password file removed, the Pi started again (restart_pi()), the admin signing in with the password of the
+    line and refusing another, the sign-ins timed (timed_sign_ins()), and the Pi's own password (own_password_back(),
+    under WHO's lease) and the card's files put back with the Pi started once more, also where a step failed. HOST
+    needs its domain, such as next4.fritz.box.
+
+    Raises first_start.FirstStartFailed, a testloop.TestLoopError as CheckFailed is, where the check does not hold,
+    and what restart_pi() raises."""
+    commit = testloop.status(host).get("commit")
+    return first_start_password.check(host, lambda control: restart_pi(control, who, commit, False), setting_value, note,
+                                      lambda control, others: own_password_back(control, who, others), timed_sign_ins)
+
+
 def stored_place(text):
     """The value of PANEL_PLACE_KEY in TEXT, the bytes of the settings file (file_values()), or None where it holds
     none."""
@@ -5235,9 +5303,6 @@ def check_wifi(host, who):
 CLIENT_STEP = "admin-client"
 # The file in that folder that holds client_test.py's output, a line for each case and one for the requests.
 CLIENT_OUTPUT_FILE = "client_test.txt"
-# The test build's route that removes the admin's password file under every name a replacement leaves, with a session
-# (kPathRemovePassword in interface/admin-test/test_routes.cpp).
-REMOVE_PASSWORD_ROUTE = "/api/test/remove-password"
 # The requests client_test.py sends after its cases (its --requests): `1000`, the count epic #6 asks of the admin.
 CLIENT_REQUESTS = 1000
 # How long client_test.py's cases and CLIENT_REQUESTS may take apart from its stop and its restart of the NeXT, in
@@ -5262,6 +5327,8 @@ LOCKOUT_SLACK_SECONDS = 30
 # How often the check asks for a sign-in while the source is locked out, in seconds: `2`. The admin counts none of
 # those asks (testloop.REASON_TOO_MANY_ATTEMPTS).
 LOCKOUT_POLL_SECONDS = 2
+# How often timed_sign_ins() signs in: `5`, so one answer that came late does not move the median.
+SIGN_INS_TIMED = 5
 
 
 def run_client_test(host, code, output):
@@ -5290,52 +5357,95 @@ def client_lines(output, prefix):
         return [line.rstrip("\n") for line in kept if line.startswith(prefix)]
 
 
+def past_lockout(action, deadline):
+    """What ACTION returns, a function without arguments that signs in to an admin or claims it. While the admin locks
+    this Mac's source out (testloop.REASON_TOO_MANY_ATTEMPTS), which it does to a sign-in and to a claim alike, ACTION
+    is called again every LOCKOUT_POLL_SECONDS until DEADLINE, a time of time.monotonic(). The admin counts none of
+    those calls. Raises what ACTION raises for any other reason, and the lockout's testloop.Refused at the deadline."""
+    while True:
+        try:
+            return action()
+        except testloop.Refused as refused:
+            if refused.reason != testloop.REASON_TOO_MANY_ATTEMPTS or time.monotonic() >= deadline:
+                raise
+        time.sleep(LOCKOUT_POLL_SECONDS)
+
+
+def lockout_deadline():
+    """The time of time.monotonic() until which a wait that begins now asks an admin that locks this Mac's source out
+    again: LOCKOUT_SECONDS and LOCKOUT_SLACK_SECONDS from now."""
+    return time.monotonic() + LOCKOUT_SECONDS + LOCKOUT_SLACK_SECONDS
+
+
 def sign_in_with_one_of(host, passwords):
     """Signs in to HOST with the first of PASSWORDS the admin takes, trying them in their order, and returns the
     password and its session as a Cookie header (testloop.sign_in()). While the admin locks this Mac's source out
-    (testloop.REASON_TOO_MANY_ATTEMPTS) the same password is asked again every LOCKOUT_POLL_SECONDS, up to
-    LOCKOUT_SECONDS and LOCKOUT_SLACK_SECONDS from the call. A password the admin refuses counts as a wrong guess, so
-    PASSWORDS holds no more than the admin allows a source.
+    the same password is asked again (past_lockout()), up to lockout_deadline() from the call. A password the admin
+    refuses counts as a wrong guess, so PASSWORDS holds no more than the admin allows a source.
 
     Raises CheckFailed where the admin takes none of PASSWORDS, which it names by their place only, and
     testloop.Refused where it still locks the source out at the deadline or refuses for another reason."""
-    deadline = time.monotonic() + LOCKOUT_SECONDS + LOCKOUT_SLACK_SECONDS
+    deadline = lockout_deadline()
     for password in passwords:
-        while True:
-            try:
-                return password, testloop.sign_in(host, password)
-            except testloop.Refused as refused:
-                if refused.reason == testloop.REASON_PASSWORD_REFUSED:
-                    break
-                if refused.reason != testloop.REASON_TOO_MANY_ATTEMPTS or time.monotonic() >= deadline:
-                    raise
-                time.sleep(LOCKOUT_POLL_SECONDS)
+        try:
+            return password, past_lockout(lambda: testloop.sign_in(host, password), deadline)
+        except testloop.Refused as refused:
+            if refused.reason != testloop.REASON_PASSWORD_REFUSED:
+                raise
     raise CheckFailed("the admin of %s takes none of the %d passwords it may have" % (host, len(passwords)))
 
 
-def shared_password_given_back(host, who):
-    """Gives HOST's admin the shared test password again (testloop.admin_password()) after the admin-client check, and
-    says how, as a clause of the check's line. A Pi without a password is claimed with it (testloop.claim()). A Pi
-    with one is signed in to with the shared password, client_test.SECOND_PASSWORD or client_test.PASSWORD, whichever
-    it takes (sign_in_with_one_of(), under WHO's lease while the lockout lasts), and given the shared one where it had
-    another. Either way the shared password then has to sign in, and its session is kept (testloop.SESSIONS).
+def shared_password_back(host, who, others):
+    """Gives HOST's admin the shared test password again (testloop.admin_password()), whatever it has. A Pi without a
+    password is claimed with it (testloop.claim()), and the session of the claim is kept. A Pi with one is signed in to
+    with the shared password or one of OTHERS, the passwords it may have instead, whichever it takes
+    (sign_in_with_one_of()), and given the shared one where it had another; the shared password then has to sign in,
+    and its session is kept (testloop.SESSIONS). Both run under WHO's lease, kept while the admin locks this Mac's
+    source out (past_lockout()). The password a check gave HOST, or the Pi HOST stands for, for the time being
+    (testloop.PASSWORDS) is forgotten first.
 
-    Raises what testloop.claim(), sign_in_with_one_of() and testloop.choose_password() raise, and testloop.Refused
-    where the shared password does not sign in at the end."""
+    Returns the seconds until a password signed in, or None where the Pi had no password and was claimed. Raises what
+    testloop.claim(), sign_in_with_one_of() and testloop.choose_password() raise, and testloop.Refused where the shared
+    password does not sign in at the end."""
     testloop.SESSIONS.pop(host, None)
-    testloop.PASSWORDS.pop(host, None)
+    testloop.PASSWORDS.pop(testloop.leased_host(host), None)
     shared = testloop.admin_password()
-    if not testloop.claimed(host):
-        testloop.claim(host)
-        return "the shared password claimed %s again" % host
     started = time.monotonic()
     with lease_kept(host, who):
-        password, cookie = sign_in_with_one_of(host, (shared, client_test.SECOND_PASSWORD, client_test.PASSWORD))
+        if not testloop.claimed(host):
+            past_lockout(lambda: testloop.claim(host), lockout_deadline())
+            return None
+        password, cookie = sign_in_with_one_of(host, (shared,) + tuple(others))
     waited = time.monotonic() - started
     if password != shared:
         testloop.choose_password(host, cookie, shared)
     testloop.SESSIONS[host] = testloop.sign_in(host, shared)
+    return waited
+
+
+def shared_password_given_back(host, who):
+    """Gives HOST's admin the shared test password again after the admin-client check, which leaves it with none, with
+    client_test.SECOND_PASSWORD or with client_test.PASSWORD (shared_password_back(), under WHO's lease), and says how,
+    as a clause of the check's line. Raises what shared_password_back() raises."""
+    waited = shared_password_back(host, who, (client_test.SECOND_PASSWORD, client_test.PASSWORD))
+    if waited is None:
+        return "the shared password claimed %s again" % host
     return "the shared password signs in to %s again, %d s after client_test.py ended" % (host, waited)
+
+
+def own_password_back(host, who, others):
+    """Gives HOST's admin the shared test password again after a check whose first start gave it another, one of
+    OTHERS, or none. Where the admin has a password and still holds the session the check's requests carry
+    (testloop.SESSIONS), as it does through a restart Previously performs (the restart-sign-in check), the password is
+    chosen with that session (testloop.choose_password()), which needs no sign-in and so works whatever password the
+    admin has; the session the admin hands out with it is kept. Otherwise it goes back as shared_password_back() gives
+    it back, under WHO's lease. Raises what testloop.choose_password() and shared_password_back() raise."""
+    cookie = testloop.SESSIONS.get(host)
+    if cookie is not None and testloop.claimed(host) and testloop.signed_in(host, cookie):
+        testloop.PASSWORDS.pop(testloop.leased_host(host), None)
+        testloop.SESSIONS[host] = testloop.choose_password(host, cookie, testloop.admin_password())
+        return
+    shared_password_back(host, who, others)
 
 
 def shared_password_restored(host, who):
@@ -5353,7 +5463,7 @@ def check_admin_client(host, who):
 
     client_test.py needs a Pi without a password and the claim code its screen shows. The Pi is started again first
     (restart_pi()), so the code of that start is not spent: the Pi had its password then, and only a claim spends one.
-    The test build then removes the password file (REMOVE_PASSWORD_ROUTE). The admin reads the file at each request, so
+    The test build then removes the password file (testloop.REMOVE_PASSWORD_ROUTE). The admin reads the file at each request, so
     the Pi has no password from that moment, and the code is read from it (testloop.claim_code()). No session is needed
     after the removal until the shared password is back, so the check never signs in to a Pi without a password, which
     the admin would count as a wrong guess.
@@ -5373,7 +5483,7 @@ def check_admin_client(host, who):
     output = os.path.join(folder, CLIENT_OUTPUT_FILE)
     try:
         note("the admin password of %s is removed" % host)
-        testloop.request(host, REMOVE_PASSWORD_ROUTE, b"", "POST")
+        testloop.request(host, testloop.REMOVE_PASSWORD_ROUTE, b"", "POST")
         code = testloop.claim_code(host)
         note("client_test.py runs against %s" % host)
         started = time.monotonic()
@@ -7066,7 +7176,8 @@ CHECKS = {"network": check_network, "usb": check_usb, "cores": check_cores, "men
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
 # where they fail (run_check()).
 SESSION_CHECKS = {"machine-roms": check_machine_roms, "restart": check_restart, "restart-sign-in": check_restart_sign_in, "address": check_address,
-                  "imager-hostname": check_imager_hostname, "panel-place": check_panel_place, "utcp": check_utcp, "wifi": check_wifi,
+                  "imager-hostname": check_imager_hostname, "imager-password": check_imager_password,
+                  "panel-place": check_panel_place, "utcp": check_utcp, "wifi": check_wifi,
                   "arm-boost": check_arm_boost, "cpu-clock": check_cpu_clock, "terminal": check_terminal, "software-download": check_software_download,
                   "system-fetch": check_system_fetch, "held-restore": check_held_restore,
                   "admin-client": check_admin_client,

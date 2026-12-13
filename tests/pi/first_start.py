@@ -165,9 +165,10 @@ def address_label(own_name):
     return ADDRESS_LABEL_FORMAT % own_name
 
 
-def user_data_for(name):
-    """The `user-data` Raspberry Pi Imager writes for the hostname NAME, as bytes."""
-    lines = (USER_DATA_HEADER, USER_DATA_HOSTNAME_FORMAT % name, USER_DATA_HOSTS_LINE)
+def user_data_for(name, more_lines=()):
+    """The `user-data` Raspberry Pi Imager writes for the hostname NAME, as bytes, followed by MORE_LINES, the lines of
+    text another check has the Imager write after them, such as the user's (tests/pi/first_start_password.py)."""
+    lines = (USER_DATA_HEADER, USER_DATA_HOSTNAME_FORMAT % name, USER_DATA_HOSTS_LINE) + tuple(more_lines)
     return "".join(line + USER_DATA_LINE_END for line in lines).encode("ascii")
 
 
@@ -201,10 +202,11 @@ def cmdline_for(original, network):
     return text + trailing + line_end
 
 
-def planned_changes(originals, name, network):
+def planned_changes(originals, name, network, more_lines=()):
     """What the check changes on the card, in order, as (file, content) pairs where content is None for a removal: the
     command line made from the Pi's own (cmdline_for(), with NETWORK), `network-config` removed where the card has one,
-    `user-data` as Imager writes it for NAME, and `previously.cfg` removed. ORIGINALS holds the four files as read.
+    `user-data` as Imager writes it for NAME, with MORE_LINES after its own (user_data_for()), and `previously.cfg`
+    removed. ORIGINALS holds the four files as read.
     Raises FirstStartFailed where a file is longer than the route takes back (FILE_BYTES_MAX), as the check could not
     put it back, and what cmdline_for() raises."""
     for file_name in FIRST_START_FILES:
@@ -214,7 +216,7 @@ def planned_changes(originals, name, network):
     changes = [(CMDLINE_FILE, cmdline_for(originals[CMDLINE_FILE], network))]
     if originals[NETWORK_CONFIG_FILE] is not ABSENT:
         changes.append((NETWORK_CONFIG_FILE, None))
-    return changes + [(USER_DATA_FILE, user_data_for(name)), (SETTINGS_FILE, None)]
+    return changes + [(USER_DATA_FILE, user_data_for(name, more_lines)), (SETTINGS_FILE, None)]
 
 
 def restore_plan(originals):

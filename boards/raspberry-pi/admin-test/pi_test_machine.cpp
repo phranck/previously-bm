@@ -18,6 +18,7 @@
 #include "boards/raspberry-pi/storage/replaced_file.hpp"
 #include "core/concurrency/turn.hpp"
 #include "core/profiler/recording.hpp"
+#include "core/settings/first_start_files.hpp"
 #include "core/settings/settings.h"
 #include "core/storage/shared_files.hpp"
 #include "host/profiler.hpp"
@@ -33,7 +34,7 @@ namespace prvsly {
 
 namespace {
 
-/// HTTP's Service Unavailable: `503`, the answer when the card cannot remove the Wi-Fi file or the admin password, or write the firmware settings.
+/// HTTP's Service Unavailable: `503`, the answer when the card cannot remove the Wi-Fi file or the admin password, write the firmware settings, or write or remove a file of a card's first start.
 constexpr int kHttpUnavailable = 503;
 /// The refusal's reason when the card cannot remove the Wi-Fi file.
 constexpr std::string_view kWifiNotRemoved = "test.wifi-not-removed\n";
@@ -41,6 +42,10 @@ constexpr std::string_view kWifiNotRemoved = "test.wifi-not-removed\n";
 constexpr std::string_view kPasswordNotRemoved = "test.password-not-removed\n";
 /// The refusal's reason when the card cannot write new firmware settings, and the old file stays.
 constexpr std::string_view kFirmwareConfigNotWritten = "test.firmware-config-not-written\n";
+/// The refusal's reason when the card cannot write a file of a card's first start, and the old file stays.
+constexpr std::string_view kFirstStartFileNotWritten = "test.first-start-file-not-written\n";
+/// The refusal's reason when the card cannot remove one of the names of a file of a card's first start.
+constexpr std::string_view kFirstStartFileNotRemoved = "test.first-start-file-not-removed\n";
 
 /// The name the lines of a recording's start and stop carry in the log: `"profile"`, which Circle's logger writes before the line and `": "`.
 constexpr const char *kProfileLogSource = "profile";
@@ -148,6 +153,22 @@ TestApiReply PiTestMachine::ReplaceFirmwareConfig(std::string_view text) {
     return {};
   }
   return {.status = kHttpUnavailable, .text = kFirmwareConfigNotWritten};
+}
+
+admin::OpenedBody PiTestMachine::OpenFirstStartFile(FirstStartFile file) { return OpenCardFile(FirstStartFilePath(file)); }
+
+TestApiReply PiTestMachine::ReplaceFirstStartFile(FirstStartFile file, std::string_view text) {
+  if (card::WriteReplaced(FirstStartFilePath(file), text)) {
+    return {};
+  }
+  return {.status = kHttpUnavailable, .text = kFirstStartFileNotWritten};
+}
+
+TestApiReply PiTestMachine::RemoveFirstStartFile(FirstStartFile file) {
+  if (card::RemoveReplaced(FirstStartFilePath(file))) {
+    return {};
+  }
+  return {.status = kHttpUnavailable, .text = kFirstStartFileNotRemoved};
 }
 
 admin::ProfileStart PiTestMachine::StartProfile(std::uint32_t period_us) {

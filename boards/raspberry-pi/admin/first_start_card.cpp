@@ -18,6 +18,7 @@
 #include "core/network/first_start_hostname.hpp"
 #include "core/network/first_start_network.hpp"
 #include "core/network/wifi_config.hpp"
+#include "core/settings/first_start_files.hpp"
 #include "core/settings/settings.h"
 
 #include <array>
@@ -32,11 +33,14 @@ namespace {
 
 /// The file Raspberry Pi Imager writes the network into, in the card's root:
 /// `"/network-config"`, cloud-init's (`core/network/imager_network.hpp`).
-constexpr std::string_view kImagerNetworkFile = "/network-config";
+constexpr std::string_view kImagerNetworkFile = FirstStartFilePath(FirstStartFile::kNetworkConfig);
 /// The file Raspberry Pi Imager writes the keyboard layout and the hostname
 /// into, in the card's root: `"/user-data"`, cloud-init's
 /// (`core/input/imager_keyboard.hpp`, `core/network/first_start_hostname.hpp`).
-constexpr std::string_view kImagerUserDataFile = "/user-data";
+constexpr std::string_view kImagerUserDataFile = FirstStartFilePath(FirstStartFile::kUserData);
+// A test build replaces a file of the first start with up to `kFirstStartFileBytesMax` bytes, so a check can put back every file the kernel reads whole.
+static_assert(input::kImagerUserDataBytesMax <= kFirstStartFileBytesMax && kImagerNetworkBytesMax <= kFirstStartFileBytesMax,
+              "a test build takes every file of the first start that the kernel reads whole");
 /// The command line's key the Imager writes the Wi-Fi country with:
 /// `"cfg80211.ieee80211_regdom"`, which Linux's Wi-Fi reads.
 constexpr const char *kCommandLineCountry = "cfg80211.ieee80211_regdom";

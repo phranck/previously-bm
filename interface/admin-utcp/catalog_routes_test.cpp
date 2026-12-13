@@ -276,6 +276,25 @@ public:
     return {};
   }
 
+  /** @brief Has no file of a card's first start. @param file The file, which it does not look for. @return `BodyOpen::kAbsent`, the default of `OpenedBody`. */
+  [[nodiscard]] prvsly::admin::OpenedBody OpenFirstStartFile(prvsly::FirstStartFile file) override {
+    static_cast<void>(file);
+    return {};
+  }
+
+  /** @brief Writes no file of a card's first start. @param file The file, which it does not write. @param text The new file, which it does not read. @return A `200` reply. */
+  [[nodiscard]] prvsly::TestApiReply ReplaceFirstStartFile(prvsly::FirstStartFile file, std::string_view text) override {
+    static_cast<void>(file);
+    static_cast<void>(text);
+    return {};
+  }
+
+  /** @brief Removes no file of a card's first start. @param file The file, which it does not remove. @return A `200` reply. */
+  [[nodiscard]] prvsly::TestApiReply RemoveFirstStartFile(prvsly::FirstStartFile file) override {
+    static_cast<void>(file);
+    return {};
+  }
+
   /** @brief Shows no claim code. @return `std::nullopt`. */
   [[nodiscard]] std::optional<std::string_view> ClaimCode() override { return std::nullopt; }
 

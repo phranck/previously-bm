@@ -23,10 +23,10 @@ import sys
 #: in the admin's About panel.
 PRODUCT = "Previously BM"
 #: The product's release, as x.y.z.
-RELEASE = "0.2.2"
+RELEASE = "0.3.0"
 #: The Cockpit's own release, as x.y.z, raised where the code of the
 #: menu F12 opens changed since the release before.
-COCKPIT_RELEASE = "1.0.0"
+COCKPIT_RELEASE = "1.1.0"
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 # What commit() gives outside a git checkout.

@@ -1,6 +1,7 @@
 #
-# Previous, its CPU core, zlib and the LZMA SDK's decoder
-# (scripts/build/lzma_sdk.mk), built into $(B)/libprevious.a for a Pi's
+# Previous, its CPU core, zlib, the LZMA SDK's decoder
+# (scripts/build/lzma_sdk.mk) and Openwall's yescrypt
+# (scripts/build/yescrypt.mk), built into $(B)/libprevious.a for a Pi's
 # kernel (scripts/build/kernel.mk) and for the desktop simulator
 # (scripts/build/desktop.mk). Both include this after setting:
 #
@@ -31,7 +32,8 @@
 # its dependency file beside it as it is compiled
 # (scripts/build/dependencies.mk), and those files are read at the end of
 # this one. Patches in patches/previous/ are applied to a copy of the files
-# they change, $(B)/previous-patched (scripts/build/previous_patches.mk).
+# they change, $(B)/previous-patched (scripts/build/previous_patches.mk), and
+# those in patches/yescrypt/ to $(B)/yescrypt-patched.
 #
 
 include scripts/build/stamp.mk
@@ -40,6 +42,8 @@ include scripts/build/dependencies.mk
 include scripts/build/previous_flags.mk
 include scripts/build/previous_patches.mk
 include scripts/build/lzma_sdk.mk
+YESCRYPT_PATCHED_DIR := $(B)/yescrypt-patched
+include scripts/build/yescrypt.mk
 
 ZLIB := third_party/zlib
 PREVIOUS_GEN := $(B)/gen
@@ -130,12 +134,13 @@ SLIRP_FLAGS = $(PREVIOUS_FLAGS) $(PREVIOUS_SLIRP_INCLUDES) $(PREVIOUS_SLIRP_CFLA
               -include $(SOCKET_REDIRECT)
 ZLIB_FLAGS = $(PREVIOUS_BOARD_CFLAGS) $(ZLIB_CFLAGS)
 LZMA_SDK_FLAGS = $(PREVIOUS_BOARD_CFLAGS) $(LZMA_SDK_CFLAGS)
+YESCRYPT_FLAGS = $(PREVIOUS_BOARD_CFLAGS) $(YESCRYPT_CFLAGS)
 
 # The stamp every object depends on holds its flags and the patches the
 # library applies. A patch added or taken away changes which files are built
 # from the copy, and an object built from a copy before has nothing else
 # that tells it its source is now the export's.
-$(call prvsly_write_if_changed,$(PREVIOUS_FLAGS_STAMP),$(PREVIOUS_FLAGS) $(PREVIOUS_CXX_FLAGS) $(SLIRP_FLAGS) $(ZLIB_FLAGS) $(LZMA_SDK_FLAGS) $(PREVIOUS_PATCHES))
+$(call prvsly_write_if_changed,$(PREVIOUS_FLAGS_STAMP),$(PREVIOUS_FLAGS) $(PREVIOUS_CXX_FLAGS) $(SLIRP_FLAGS) $(ZLIB_FLAGS) $(LZMA_SDK_FLAGS) $(YESCRYPT_FLAGS) $(PREVIOUS_PATCHES) $(YESCRYPT_PATCHES))
 
 # The rules below need the lists, which the first reading hasn't yet.
 ifneq ($(PREVIOUS_CPUGEN_SRCS),)
@@ -144,6 +149,7 @@ PREVIOUS_PATCHED_OBJS := $(addprefix $(B)/previous/,$(patsubst %.c,%.o,$(filter 
 PREVIOUS_PATCHED_SLIRP_OBJS := $(addprefix $(B)/previous/,$(PREVIOUS_PATCHED_SLIRP:.c=.o))
 PREVIOUS_PATCHED_DIMENSION_OBJS := $(addprefix $(B)/previous/,$(PREVIOUS_PATCHED_DIMENSION:.cpp=.o))
 PREVIOUS_GEN_OBJS := $(addprefix $(PREVIOUS_GEN)/,$(PREVIOUS_CPUGEN_SRCS:.c=.o) $(PREVIOUS_CPUDEFS_SRC:.c=.o))
+YESCRYPT_OBJS := $(addprefix $(B)/yescrypt/,$(YESCRYPT_SRCS:.c=.o))
 PREVIOUS_OBJS := $(addprefix $(B)/previous/,$(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(PREVIOUS_CORE_SRCS)))) \
                  $(addprefix $(B)/previous/cpu/,$(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(PREVIOUS_CPU_SRCS)))) \
                  $(PREVIOUS_GEN_OBJS) \
@@ -153,7 +159,8 @@ PREVIOUS_OBJS := $(addprefix $(B)/previous/,$(patsubst %.c,%.o,$(patsubst %.cpp,
                  $(addprefix $(B)/previous/slirp/,$(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(PREVIOUS_SLIRP_SRCS)))) \
                  $(addprefix $(B)/previous/dimension/,$(PREVIOUS_DIMENSION_SRCS:.cpp=.o)) \
                  $(addprefix $(B)/zlib/,$(ZLIB_SRCS:.c=.o)) \
-                 $(addprefix $(B)/lzma-sdk/,$(LZMA_SDK_SRCS:.c=.o))
+                 $(addprefix $(B)/lzma-sdk/,$(LZMA_SDK_SRCS:.c=.o)) \
+                 $(YESCRYPT_OBJS)
 
 # The generators, built for this computer with its compiler.
 PREVIOUS_GENERATOR_FLAGS := -I $(PREVIOUS)/cpu -I $(PREVIOUS)/includes -I $(PRVSLY_PREVIOUS_INCLUDE)
@@ -259,6 +266,14 @@ $(B)/lzma-sdk/%.o: $(LZMA_SDK)/%.c $(PREVIOUS_FLAGS_STAMP)
 	@$(call prvsly_compile,$(PREVIOUS_CC)) $(LZMA_SDK_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
 	@$(PRVSLY_KEEP_DEPENDENCIES)
 
+# Each of yescrypt's sources, from the copy where patches/yescrypt/ changes
+# it (prvsly_yescrypt_source, scripts/build/yescrypt.mk).
+$(YESCRYPT_OBJS): $(B)/yescrypt/%.o: $(YESCRYPT_INPUTS) $(PREVIOUS_FLAGS_STAMP)
+	@mkdir -p $(dir $@)
+	@echo "  CC    $(call prvsly_yescrypt_source,$*.c)"
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(YESCRYPT_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $(call prvsly_yescrypt_source,$*.c)
+	@$(PRVSLY_KEEP_DEPENDENCIES)
+
 $(PREVIOUS_LIB): $(PREVIOUS_OBJS)
 	@echo "  AR    $@"
 	@rm -f $@
@@ -282,5 +297,6 @@ endif
 # taken as made, which builds its object again: from the copy, which the
 # object waits for, or from the export.
 $(PREVIOUS_PATCHED_DIR)/src/%: ;
+$(YESCRYPT_PATCHED_DIR)/%.c: ;
 
 endif

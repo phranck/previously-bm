@@ -1,0 +1,27 @@
+--- a/yescrypt-opt.c
++++ b/yescrypt-opt.c
+@@ -87,6 +87,8 @@
+ #include "yescrypt.h"
+ 
+ #include "yescrypt-platform.c"
++
++#include "interface/admin-crypto/yescrypt_steps.h"
+ 
+ #if __STDC_VERSION__ >= 199901L
+ /* Have restrict */
+@@ -868,6 +870,7 @@
+ 				V_j = &V[j * s];
+ 				X = Y + s;
+ 				j = blockmix_xor(Y, V_j, X, r, 0, ctx);
++				prvsly_yescrypt_two_steps();
+ 			}
+ 		}
+ 		n >>= 1;
+@@ -962,6 +965,7 @@
+ 			j = blockmix_xor_save(X, V_j, r, ctx) & (N - 1);
+ 			V_j = &V[j * s];
+ 			j = blockmix_xor_save(X, V_j, r, ctx) & (N - 1);
++			prvsly_yescrypt_two_steps();
+ 		} while (Nloop -= 2);
+ 	} else if (ctx) {
+ 		do {

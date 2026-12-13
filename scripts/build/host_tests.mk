@@ -16,6 +16,8 @@
 # compiler is given (<test>.flags), such as the folders of a vendored
 # project's headers, and which vendored C sources it links
 # (<test>.c_sources), each compiled once into $(OUT)/ with the C compiler.
+# A test that links Openwall's yescrypt names YESCRYPT_TEST_OBJECTS among its
+# sources.
 #
 # COVERAGE=1 builds them instrumented for clang's source-based coverage
 # into build/host-coverage/, for scripts/gates/coverage.py, which asks
@@ -63,6 +65,9 @@ include scripts/build/previous_patches.mk
 MAME_I860_PATCHED_DIR := $(OUT)/mame-i860-patched
 include scripts/build/mame_i860.mk
 include scripts/build/lzma_sdk.mk
+YESCRYPT_PATCHED_DIR := $(OUT)/yescrypt-patched
+include scripts/build/yescrypt.mk
+YESCRYPT_TEST_OBJECTS := $(addprefix $(OUT)/yescrypt/,$(YESCRYPT_SRCS:.c=.o))
 include scripts/build/mbedtls.mk
 include scripts/build/modules.mk
 include scripts/build/compiler_cache.mk
@@ -126,6 +131,14 @@ $(OUT)/third_party/%.o: third_party/%.c
 	@echo "  CC    $@"
 	@$(CC) -O1 -g $(LZMA_SDK_CFLAGS) $(VENDORED_CFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $<
 $(OUT)/third_party/circle-stdlib/libs/mbedtls/%.o: VENDORED_CFLAGS = $(PRVSLY_MBEDTLS_VERIFY_FLAGS)
+
+# Openwall's yescrypt, each source from this build's copy where
+# patches/yescrypt/ changes it (prvsly_yescrypt_source,
+# scripts/build/yescrypt.mk), compiled as the vendored sources above are.
+$(YESCRYPT_TEST_OBJECTS): $(OUT)/yescrypt/%.o: $(YESCRYPT_INPUTS)
+	@mkdir -p $(dir $@)
+	@echo "  CC    $@"
+	@$(CC) -O1 -g $(YESCRYPT_CFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $(call prvsly_yescrypt_source,$*.c)
 
 # The standalone core builds MAME's decoder in, from this build's patched
 # copy (scripts/build/mame_i860.mk), which its test's module.mk gives the

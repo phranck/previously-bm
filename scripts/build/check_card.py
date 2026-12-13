@@ -47,7 +47,7 @@ REQUIRED = [
     "licenses/README.txt", "licenses/previous.txt", "licenses/slirp.txt", "licenses/zlib.txt",
     "licenses/GPL-2.0.txt", "licenses/newlib.txt", "licenses/libgloss.txt",
     "licenses/GCC-Runtime.txt", "licenses/stb_truetype.txt", "licenses/GUST-FONT-LICENSE.txt", "licenses/mame-i860.txt",
-    "licenses/mbedtls.txt", "licenses/MPL-2.0.txt", "licenses/lzma-sdk.txt",
+    "licenses/mbedtls.txt", "licenses/MPL-2.0.txt", "licenses/lzma-sdk.txt", "licenses/yescrypt.txt",
     "disks/README.txt", "roms/README.txt", "roms/ND_step1_v43.BIN",
 ]
 

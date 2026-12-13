@@ -8,7 +8,8 @@
  * that a file nobody can read locks the machine rather than handing it over.
  * They are the cases of the Python service's `test_password.py`, with the
  * unreadable file changed to lock the machine, and with the lines Python
- * itself writes.
+ * itself writes. The lines of Raspberry Pi Imager are made with the Imager's
+ * own code (rpi-imager v2.1.0) for the same passwords.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -45,6 +46,12 @@ constexpr std::string_view kPythonLine =
 constexpr std::string_view kPythonUnicodeLine =
     "scrypt$16384$8$1$101112131415161718191a1b1c1d1e1f$b714af251a250ef0c0d5d3f83549967e1b4011f627803619c164cbe451fd585b";
 
+/// The yescrypt line Raspberry Pi Imager's code makes for "a good password".
+constexpr std::string_view kImagerLine = "$y$jB5$93rAjU5JiY1HhRZSk2aEY/$1pFZhX1GqWYGsEELfV.EfjqBfYKOopxeDF0K9DWrwoB";
+
+/// The sha256crypt line Raspberry Pi Imager's code makes for "a good password".
+constexpr std::string_view kOldImagerLine = "$5$Kq3/xT.9Lm$HlofVmUzEHHq97ojYHZNEmlbJWNhADbhJr4tR2knO4B";
+
 /// How often the yield was called.
 int g_yields = 0;
 
@@ -62,7 +69,7 @@ std::array<std::uint8_t, kSaltBytes> SaltFrom(std::uint8_t first) {
 
 /// The working memory every test password uses.
 std::vector<std::uint8_t> &Workspace() {
-  static std::vector<std::uint8_t> workspace(prvsly::crypto::ScryptWorkspaceBytes({}));
+  static std::vector<std::uint8_t> workspace(prvsly::admin::PasswordWorkspaceBytes());
   return workspace;
 }
 
@@ -189,6 +196,49 @@ void TestCost() {
   Check(cheap.State() == PasswordState::kLocked && !cheap.Matches(kGood), kName, "and a line at the shipped cost locks one that checks at another cost");
 }
 
+void TestImagerLines() {
+  MemoryPasswordFile file;
+  Password password(file, Workspace(), nullptr);
+  file.Put(kImagerLine);
+  Check(password.State() == PasswordState::kClaimed && password.Matches(kGood), kName, "the Imager's yescrypt line claims the machine, and its password matches");
+  Check(!password.Matches("") && !password.Matches("a good passwore") && !password.Matches("a good passwor") && !password.Matches("A good password"), kName,
+        "nothing else matches it: empty, one letter off, a prefix, another case");
+  file.Put(std::string(kImagerLine) + "\n");
+  Check(password.Matches(kGood), kName, "with a line end after it too");
+  file.Put(kOldImagerLine);
+  Check(password.State() == PasswordState::kClaimed && password.Matches(kGood) && !password.Matches("a good passwore") && !password.Matches(""), kName,
+        "the Imager's sha256crypt line claims the machine, and its password alone matches");
+  file.Put("$y$jB5$V7qMYJaNbVKOeh4PhtqPk/$41LuhnvgPdW4wzIO/siv09s1adaNtHQ/EBiZ86Gza.6");
+  Check(password.Matches("pässwörd€ünï") && !password.Matches(kGood), kName, "a password with non-ASCII characters matches the line the Imager made of it");
+  file.Put("$y$jB5$93rAjU5JiY1HhRZSk2aEY/$1pFZhX1");
+  Check(password.State() == PasswordState::kLocked && !password.Matches(kGood), kName, "a line of the Imager cut short locks the machine");
+  file.Put("$y$jD5$93rAjU5JiY1HhRZSk2aEY/$1pFZhX1GqWYGsEELfV.EfjqBfYKOopxeDF0K9DWrwoB");
+  Check(password.State() == PasswordState::kLocked && !password.Matches(kGood), kName, "a yescrypt line that asks for 64 MiB locks it");
+  file.Put("$5$rounds=999999999$Kq3/xT.9Lm$HlofVmUzEHHq97ojYHZNEmlbJWNhADbhJr4tR2knO4B");
+  Check(password.State() == PasswordState::kLocked && !password.Matches(kGood), kName, "a sha256crypt line that asks for a billion rounds locks it");
+  file.Put(kImagerLine);
+  Check(password.Set("the second one", SaltFrom(0)) && file.Content().starts_with("scrypt$") && password.Matches("the second one") && !password.Matches(kGood), kName,
+        "a new password replaces the Imager's line with an scrypt line");
+}
+
+void TestImagerLineWorkspace() {
+  MemoryPasswordFile file;
+  file.Put(kImagerLine);
+  std::vector<std::uint8_t> scrypt_only(prvsly::crypto::ScryptWorkspaceBytes({}));
+  Password small(file, scrypt_only, nullptr);
+  Check(small.State() == PasswordState::kClaimed && !small.Matches(kGood), kName, "without room for yescrypt the Imager's line stays and matches nothing");
+  g_yields = 0;
+  Password working(file, Workspace(), CountYield);
+  Check(working.Matches(kGood) && g_yields > 0, kName, "a check of the Imager's yescrypt line hands the processor back while it works");
+  file.Put(kOldImagerLine);
+  g_yields = 0;
+  Check(small.Matches(kGood), kName, "the Imager's sha256crypt line needs no room");
+  Check(working.Matches(kGood) && g_yields > 0, kName, "and its check hands the processor back as well");
+  Check(prvsly::admin::PasswordWorkspaceBytes() == prvsly::crypto::kYescryptWorkspaceBytes &&
+            prvsly::admin::PasswordWorkspaceBytes() > prvsly::crypto::ScryptWorkspaceBytes({}),
+        kName, "the working memory a password needs is yescrypt's, which is more than scrypt's");
+}
+
 }  // namespace
 
 int main() {
@@ -202,5 +252,7 @@ int main() {
   TestPythonLines();
   TestWorkspace();
   TestCost();
+  TestImagerLines();
+  TestImagerLineWorkspace();
   return prvsly::test::Finish();
 }

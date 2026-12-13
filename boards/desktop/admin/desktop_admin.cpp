@@ -15,7 +15,7 @@ namespace prvsly::desktop {
 
 DesktopAdmin::DesktopAdmin(std::string config_path, admin::LogSink &log, admin::RequestDeadlines deadlines, crypto::ScryptCost cost)
     : m_Platform(std::move(config_path)),
-      m_Workspace(crypto::ScryptWorkspaceBytes(cost)),
+      m_Workspace(admin::PasswordWorkspaceBytes(cost)),
       m_Password(m_File, m_Workspace, nullptr, cost),
       m_FolderParts{&m_Disks},
       m_Software(m_SoftwareStore, m_DiscStore, &m_Disks, {.log = &log}),

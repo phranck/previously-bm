@@ -139,6 +139,9 @@ $(YESCRYPT_TEST_OBJECTS): $(OUT)/yescrypt/%.o: $(YESCRYPT_INPUTS)
 	@mkdir -p $(dir $@)
 	@echo "  CC    $@"
 	@$(CC) -O1 -g $(YESCRYPT_CFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $(call prvsly_yescrypt_source,$*.c)
+# The check over it includes yescrypt's header as a system's, in whichever
+# test links it (interface/admin-crypto/yescrypt.cpp).
+$(OBJECTS)/%/interface/admin-crypto/yescrypt.o: CXXFLAGS += $(YESCRYPT_INCLUDE)
 
 # The standalone core builds MAME's decoder in, from this build's patched
 # copy (scripts/build/mame_i860.mk), which its test's module.mk gives the

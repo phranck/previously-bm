@@ -1,16 +1,16 @@
 /**
  * @file first_start_card.hpp
  * @brief What a card Raspberry Pi Imager wrote asks of the first start: the
- *        network the person chose and the keyboard layout the Cockpit types
- *        with.
+ *        network the person chose, the keyboard layout the Cockpit types
+ *        with and the hostname the Pi is called.
  *
  * A card's first start is a start where the card holds no settings file yet
  * (`CardSettings::FileFound()`), so the first save of a setting ends it. The
- * kernel calls both functions then, before the network starts: the Wi-Fi
+ * kernel calls these functions then, before the network starts: the Wi-Fi
  * network the Imager wrote becomes the Wi-Fi file, or else Ethernet is chosen
  * (`core/network/first_start_network.hpp`), and the settings file keeps the
- * choice and the keyboard layout. Core 0 calls them at start, before any
- * other core runs.
+ * choice, the keyboard layout and the hostname. Core 0 calls them at start,
+ * before any other core runs.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -49,6 +49,24 @@ void PrepareFirstStartNetwork(CardSettings &settings);
  * @param settings The Pi's settings, loaded.
  */
 void PrepareFirstStartKeyboard(CardSettings &settings);
+
+/**
+ * @brief Keeps the hostname the Imager wrote as the `hostname` setting
+ *        (`PRVSLY_SETTING_HOSTNAME`), where the settings have none, before
+ *        the network starts and announces the name.
+ *
+ * The Imager's `user-data` in the card's root is read
+ * (`ChooseFirstStartHostname()` in `core/network/first_start_hostname.hpp`).
+ * A name that is a hostname (`prvsly_hostname_valid()`) is kept, and the log
+ * names it. One that is none is not kept and never reaches the log, which
+ * says only that the file's hostname is none; the Pi is called
+ * `PRVSLY_SETTING_HOSTNAME_DEFAULT` then, as without a hostname in the file.
+ * A hostname in `cmdline.txt` or the settings file stays, and nothing is
+ * logged.
+ *
+ * @param settings The Pi's settings, loaded.
+ */
+void PrepareFirstStartHostname(CardSettings &settings);
 
 }  // namespace prvsly
 

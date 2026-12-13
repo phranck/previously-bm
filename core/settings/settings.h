@@ -209,7 +209,11 @@
  *
  * The Pi reads it once, as it starts, whether or not a network is chosen
  * (`ChooseHostname` in `boards/raspberry-pi/network/name.cpp`), through
- * `prvsly_hostname()`, and logs a setting that is no hostname. Its mDNS responder answers to the
+ * `prvsly_hostname()`, and logs a setting that is no hostname. A card that
+ * holds no settings file yet is on its first start, which sets it from the
+ * hostname Raspberry Pi Imager wrote, where neither `cmdline.txt` nor the
+ * settings file names one (`PrepareFirstStartHostname` in
+ * `boards/raspberry-pi/admin/first_start_card.hpp`). Its mDNS responder answers to the
  * name, or to it with `-2` and on where another host has it
  * (`core/mdns/responder.hpp`); the admin answers to the name, and the emulator's
  * `gethostname()` gives it (`prvsly_socket_gethostname` in

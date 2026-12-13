@@ -15,6 +15,7 @@
 #include "core/input/keyboard_layout.hpp"
 #include "core/input/keyboard_layout_table.hpp"
 #include "core/memory/span_at.hpp"
+#include "core/network/first_start_hostname.hpp"
 #include "core/network/first_start_network.hpp"
 #include "core/network/wifi_config.hpp"
 #include "core/settings/settings.h"
@@ -32,8 +33,9 @@ namespace {
 /// The file Raspberry Pi Imager writes the network into, in the card's root:
 /// `"/network-config"`, cloud-init's (`core/network/imager_network.hpp`).
 constexpr std::string_view kImagerNetworkFile = "/network-config";
-/// The file Raspberry Pi Imager writes the keyboard layout into, in the
-/// card's root: `"/user-data"`, cloud-init's (`core/input/imager_keyboard.hpp`).
+/// The file Raspberry Pi Imager writes the keyboard layout and the hostname
+/// into, in the card's root: `"/user-data"`, cloud-init's
+/// (`core/input/imager_keyboard.hpp`, `core/network/first_start_hostname.hpp`).
 constexpr std::string_view kImagerUserDataFile = "/user-data";
 /// The command line's key the Imager writes the Wi-Fi country with:
 /// `"cfg80211.ieee80211_regdom"`, which Linux's Wi-Fi reads.
@@ -127,6 +129,32 @@ void PrepareFirstStartKeyboard(CardSettings &settings) {
     return;
   }
   LogLine(kAdminLogSource, LogNotice) << "First start: the Cockpit types as " << chosen.shown;
+}
+
+void PrepareFirstStartHostname(CardSettings &settings) {
+  std::array<char, input::kImagerUserDataBytesMax> text{};
+  const FirstStartHostname chosen =
+      ChooseFirstStartHostname(ReadSmallFile(kImagerUserDataFile, text), settings.Text(PRVSLY_SETTING_HOSTNAME, nullptr) != nullptr);
+  switch (chosen.choice) {
+  case FirstStartHostnameChoice::kKeep:
+    return;
+  case FirstStartHostnameChoice::kNone:
+    LogLine(kAdminLogSource, LogNotice) << "First start: the card names no hostname, the Pi is called " << PRVSLY_SETTING_HOSTNAME_DEFAULT;
+    return;
+  case FirstStartHostnameChoice::kInvalid:
+    // The value stays out of the log: it is whatever the file holds, and only a
+    // name that passed the check is text the log and the network may carry.
+    LogLine(kAdminLogSource, LogWarning) << "First start: the hostname in " << kImagerUserDataFile
+                                         << " is no hostname, the Pi is called " << PRVSLY_SETTING_HOSTNAME_DEFAULT;
+    return;
+  case FirstStartHostnameChoice::kTake:
+    break;
+  }
+  if (!settings.Set(PRVSLY_SETTING_HOSTNAME, chosen.Name()) || !settings.Save()) {
+    LogLine(kAdminLogSource, LogError) << "First start: cannot keep the hostname in the settings file";
+    return;
+  }
+  LogLine(kAdminLogSource, LogNotice) << "First start: the Pi is called " << chosen.Name();
 }
 
 }  // namespace prvsly

@@ -112,6 +112,23 @@ constexpr long kSpuriousWaitEvery = 2;
 /// whole batches and a part of one.
 constexpr int kHereCycles = (6 * kRunnerBatchCycles) + 4;
 
+/**
+ * @brief Gives the calling thread's turn away until `done` holds, for `kPatience` at most.
+ * @param done What is waited for; it reads only what is given atomically.
+ * @return `true` once `done` holds; `false` after `kPatience`.
+ */
+template <typename Done>
+[[nodiscard]] bool WaitFor(Done done) {
+  const auto give_up = std::chrono::steady_clock::now() + kPatience;
+  while (!done()) {
+    if (std::chrono::steady_clock::now() > give_up) {
+      return false;
+    }
+    std::this_thread::yield();
+  }
+  return true;
+}
+
 /** @brief A wake that stays set for the next wait, as the Pi's event does for a core that was not waiting yet. */
 class Event {
 public:
@@ -168,6 +185,8 @@ public:
   long emulator_waits = 0;
   /// Whether a wait of the emulator's thread went without its wake for `kPatience`; the test's thread alone. `false` at the start.
   bool missed_wake = false;
+  /// Whether the emulator's thread has begun a wait for the loop; either thread reads it. `false` at the start, and `true` from the first wait on.
+  std::atomic<bool> emulator_waited{false};
 
   [[nodiscard]] bool Start(void (*run)(void *context), void *context) override {
     if (!available) {
@@ -188,6 +207,7 @@ public:
 
   void EmulatorWait() override {
     ++emulator_waits;
+    emulator_waited.store(true);
     if (missed_wake || (spurious_wakes && emulator_waits % kSpuriousWaitEvery == 0)) {
       return;
     }
@@ -223,6 +243,8 @@ public:
   std::atomic<bool> message_has_effect{false};
   /// Whether a message taken halts the i860, as a debugger break does; `false` by default.
   std::atomic<bool> message_halts{false};
+  /// What the loop's cycles wait for: nothing by default, and they run at once. With a flag, no cycle runs before it is set or `kPatience` has passed. A test sets this before it starts the loop.
+  const std::atomic<bool> *runs_after = nullptr;
 
   void TakeMessages() override {
     ++messages;
@@ -240,6 +262,9 @@ public:
   [[nodiscard]] bool MessageWaits() override { return message.load(); }
   [[nodiscard]] bool Halted() override { return halted.load(); }
   void RunCycles(int count) override {
+    if (runs_after != nullptr) {
+      static_cast<void>(WaitFor([this] { return runs_after->load(); }));
+    }
     for (int cycle = 0; cycle < count; ++cycle) {
       if (slow.load()) {
         std::this_thread::yield();
@@ -333,24 +358,6 @@ struct Rig {
    */
   [[nodiscard]] bool Took(long count) {
     return WaitFor([this, count] { return board.taken.load() >= count; });
-  }
-
-private:
-  /**
-   * @brief Waits until `done` holds, for `kPatience` at most.
-   * @param done What is waited for; it reads only what the runner and the board give atomically.
-   * @return `true` once `done` holds; `false` after `kPatience`.
-   */
-  template <typename Done>
-  [[nodiscard]] bool WaitFor(Done done) {
-    const auto give_up = std::chrono::steady_clock::now() + kPatience;
-    while (!done()) {
-      if (std::chrono::steady_clock::now() > give_up) {
-        return false;
-      }
-      std::this_thread::yield();
-    }
-    return true;
   }
 };
 
@@ -543,21 +550,24 @@ void TestPace() {
 
 void TestGrantWoken() {
   // An i860 that only waits rests after two batches, which leave far more than the bound outstanding: only the
-  // rest's beginning can wake the grant.
+  // rest's beginning can wake the grant. The loop's first cycle waits for the grant's wait, as two batches are over
+  // before a grant on a busy machine has looked, and a grant that finds the rest begun waits for nothing.
   Rig resting{kPaceBound};
   resting.board.works.store(false);
+  resting.board.runs_after = &resting.core.emulator_waited;
   static_cast<void>(resting.runner.Start());
   resting.Refill(kTenBatches + kPaceBound);
   const bool rested = resting.runner.Resting();
   resting.runner.Stop();
   Check(rested && resting.core.emulator_waits > 0 && !resting.core.missed_wake, kName, "a grant that waits for an i860 that begins to rest is woken as the rest begins");
 
-  // Far more than the loop runs while the test looks, so only the halt that comes meanwhile can wake the grant.
+  // Far more than the loop runs while the test looks, so only the halt can wake the grant. The halt comes once the
+  // grant waits.
   Rig halting{kPaceBound};
   halting.board.slow.store(true);
   static_cast<void>(halting.runner.Start());
   std::thread halt([&halting] {
-    std::this_thread::sleep_for(kWhilePaused);
+    static_cast<void>(WaitFor([&halting] { return halting.core.emulator_waited.load(); }));
     halting.board.halted.store(true);
   });
   halting.Refill(kEndlessBudget);

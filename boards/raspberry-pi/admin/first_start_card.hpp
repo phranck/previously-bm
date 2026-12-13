@@ -1,17 +1,16 @@
 /**
  * @file first_start_card.hpp
- * @brief The start of a card Raspberry Pi Imager wrote from a release: the
- *        system it names, the network that fetches it, and the keyboard
- *        layout the Cockpit types with.
+ * @brief What a card Raspberry Pi Imager wrote asks of the first start: the
+ *        network the person chose and the keyboard layout the Cockpit types
+ *        with.
  *
- * Such a card holds `kFirstSystemFile` (`interface/admin-disks/known_systems.hpp`),
- * which names the system the person chose in the Imager. Until the system is
- * on the card, each start is a first start: before the network starts, the
- * Wi-Fi network the Imager wrote becomes the Wi-Fi file, or else Ethernet is
- * chosen (`core/network/first_start_network.hpp`), and the settings file keeps
- * the choice, which the screen is told (`shown_first_start.hpp`). Core 0 calls these at start, before any other core runs: the
- * kernel before the network starts, and the admin as it is made, which then
- * fetches the system (`admin::FirstStart`).
+ * A card's first start is a start where the card holds no settings file yet
+ * (`CardSettings::FileFound()`), so the first save of a setting ends it. The
+ * kernel calls both functions then, before the network starts: the Wi-Fi
+ * network the Imager wrote becomes the Wi-Fi file, or else Ethernet is chosen
+ * (`core/network/first_start_network.hpp`), and the settings file keeps the
+ * choice and the keyboard layout. Core 0 calls them at start, before any
+ * other core runs.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -20,17 +19,8 @@
 #define PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_FIRST_START_CARD_HPP_
 
 #include "boards/raspberry-pi/settings/card_settings.hpp"
-#include "interface/admin-disks/known_systems.hpp"
 
 namespace prvsly {
-
-/**
- * @brief The system the card's first start fetches.
- * @return The known system the first line of `kFirstSystemFile` names;
- *         `nullptr` without the file, and for a line that names no known
- *         system, which the log hears of.
- */
-[[nodiscard]] const admin::KnownSystem *FirstStartSystem();
 
 /**
  * @brief Chooses the first start's network and keeps it in the settings
@@ -59,16 +49,6 @@ void PrepareFirstStartNetwork(CardSettings &settings);
  * @param settings The Pi's settings, loaded.
  */
 void PrepareFirstStartKeyboard(CardSettings &settings);
-
-/**
- * @brief Puts the first start's system and network for the screen
- *        (`PublishFirstStartSetting()` in `shown_first_start.hpp`), after
- *        `PrepareFirstStartNetwork()`: Wi-Fi with the name the Wi-Fi file
- *        holds where the network setting is `wifi`, Ethernet otherwise.
- * @param system The system the card names.
- * @param settings The Pi's settings, as `PrepareFirstStartNetwork()` left them.
- */
-void ShowFirstStartSetting(const admin::KnownSystem &system, CardSettings &settings);
 
 }  // namespace prvsly
 

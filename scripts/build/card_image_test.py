@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
 """Tests of card_image.py: the image's MBR, its FAT32 partition, the FAT that reaches past it, and the files in it,
-on a small card of the tests' own, and the release's layout. mtools reads the image back, as it made it.
+on a small card and a system of the tests' own, put there by a stand-in for card-system, and the release's layout.
+mtools reads the image back, as it made it.
 
     python3 scripts/build/card_image_test.py
 """
 
+import contextlib
 import filecmp
+import io
 import lzma
 import os
+import shutil
 import struct
 import tempfile
 import time
 import unittest
 
 import card_image
-import known_systems
 
 # How long the tests' images are: `67108864` bytes (64 MiB), the smallest round size whose partition holds enough
 # clusters of one sector for FAT32.
@@ -39,14 +42,36 @@ EMPTY_FOLDERS = ["disks"]
 # How long the test waits before it makes the same image again: `1.1` seconds, so the clock's second has changed and
 # an image dated by it would differ.
 SECOND_LATER = 1.1
+# What argparse ends with for a call it refuses: `2`.
+USAGE_EXIT = 2
 # The line minfo prints for a FAT32 file system.
 FAT32_LINE = 'disk type="FAT32   "'
 # The line minfo prints for the volume's label, padded to its 11 characters.
 LABEL_LINE = 'disk label="%-11s"' % card_image.VOLUME_LABEL
 # The line minfo prints for the partition's start, which the FAT's boot sector records as its hidden sectors.
 HIDDEN_LINE = "hidden sectors: %d" % card_image.PARTITION_START_SECTOR
-# The system the tests' image of one system names.
+# The system the tests' images hold.
 SYSTEM = "openstep-4.2"
+# The files the stand-in for card-system puts into the folder of a system, by their paths on the card: its disk, a
+# ROM beside the card's own file in the ROM folder, and previous.cfg.
+SYSTEM_FILES = {
+    "disks/%s.dd" % SYSTEM: bytes(range(256)) * 32,
+    "roms/Rev_3.3_v74.BIN": b"rom\n" * 64,
+    "previous.cfg": b"[Boot]\nnBootDevice = 1\n",
+}
+# The stand-in for card-system: it takes the archive, the system and the folder as card-system does, checks it was
+# given the archive named for the system, and writes SYSTEM_FILES with the system's name in the disk's.
+PROGRAM_TEXT = """#!/usr/bin/env python3
+import os, sys
+archive, system, folder = sys.argv[1:]
+if os.path.basename(archive) != system + ".7z":
+    sys.exit("card-system: not the archive of " + system)
+for name, content in %r.items():
+    path = os.path.join(folder, name.replace("%s", system))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as file:
+        file.write(content)
+""" % (SYSTEM_FILES, SYSTEM)
 
 
 class CardImageTest(unittest.TestCase):
@@ -63,12 +88,24 @@ class CardImageTest(unittest.TestCase):
                 file.write(content)
         for name in EMPTY_FOLDERS:
             os.makedirs(os.path.join(cls.card, name))
+        cls.program = os.path.join(cls.scratch.name, "card-system")
+        with open(cls.program, "w", encoding="utf-8") as file:
+            file.write(PROGRAM_TEXT)
+        os.chmod(cls.program, 0o755)
+        cls.archives = os.path.join(cls.scratch.name, "archives")
+        os.makedirs(cls.archives)
+        open(os.path.join(cls.archives, card_image.ARCHIVE_NAME % SYSTEM), "wb").close()
+        cls.system = os.path.join(cls.scratch.name, "system")
+        card_image.put_system(os.path.join(cls.archives, card_image.ARCHIVE_NAME % SYSTEM), SYSTEM, cls.system,
+                              cls.program)
         cls.raw = os.path.join(cls.scratch.name, "card.img")
         card_image.write_raw(cls.card, cls.raw, TEST_IMAGE_BYTES, TEST_LAYOUT)
-        cls.image = os.path.join(cls.scratch.name, "card.img.xz")
-        card_image.make_image(cls.card, cls.image, TEST_IMAGE_BYTES, TEST_LAYOUT)
         cls.system_raw = os.path.join(cls.scratch.name, "system.img")
-        card_image.write_raw(cls.card, cls.system_raw, TEST_IMAGE_BYTES, TEST_LAYOUT, SYSTEM)
+        card_image.write_raw(cls.card, cls.system_raw, TEST_IMAGE_BYTES, TEST_LAYOUT, cls.system)
+        cls.images = os.path.join(cls.scratch.name, "images")
+        os.makedirs(cls.images)
+        cls.made = card_image.make_images(cls.card, cls.images, cls.archives, TEST_IMAGE_BYTES, TEST_LAYOUT,
+                                          cls.program, [SYSTEM])
 
     @classmethod
     def tearDownClass(cls):
@@ -133,11 +170,23 @@ class CardImageTest(unittest.TestCase):
         self.assertGreaterEqual((partition - data_start) * card_image.SECTOR_BYTES, SYSTEM_ROOM_BYTES)
 
     def test_the_partition_holds_the_card_as_it_is(self):
-        copy = os.path.join(self.scratch.name, "copy")
+        self.assertEqual(self.differences(filecmp.dircmp(self.card, self.copied(self.raw, "copy"))), [])
+
+    def test_an_image_of_a_system_holds_the_card_and_the_system(self):
+        both = os.path.join(self.scratch.name, "both")
+        shutil.copytree(self.card, both)
+        shutil.copytree(self.system, both, dirs_exist_ok=True)
+        copy = self.copied(self.system_raw, "system-copy")
+        self.assertEqual(self.differences(filecmp.dircmp(both, copy)), [])
+        self.assertTrue(os.path.isfile(os.path.join(copy, "roms", "README.txt")))
+        self.assertTrue(os.path.isfile(os.path.join(copy, "disks", SYSTEM + ".dd")))
+
+    def copied(self, raw, name):
+        """The folder NAME in the test's folder, with every file of the partition of the unpacked image RAW."""
+        copy = os.path.join(self.scratch.name, name)
         os.makedirs(copy)
-        card_image.mtools(["mcopy", "-i", self.target(), "-s", "-n", "::/*", copy])
-        comparison = filecmp.dircmp(self.card, copy)
-        self.assertEqual(self.differences(comparison), [])
+        card_image.mtools(["mcopy", "-i", self.target(raw), "-s", "-n", "::/*", copy])
+        return copy
 
     def differences(self, comparison, prefix=""):
         """Every path COMPARISON, a filecmp.dircmp, finds on one side only or with another content, below PREFIX."""
@@ -149,7 +198,8 @@ class CardImageTest(unittest.TestCase):
         return found
 
     def test_the_compressed_image_unpacks_to_the_unpacked_one(self):
-        with lzma.open(self.image) as unpacked, open(self.raw, "rb") as raw:
+        self.assertEqual(self.made, [os.path.join(self.images, card_image.image_name(SYSTEM))])
+        with lzma.open(self.made[0]) as unpacked, open(self.system_raw, "rb") as raw:
             self.assertEqual(unpacked.read(), raw.read())
 
     def test_the_same_card_makes_the_same_image(self):
@@ -158,20 +208,35 @@ class CardImageTest(unittest.TestCase):
         card_image.write_raw(self.card, again, TEST_IMAGE_BYTES, TEST_LAYOUT)
         self.assertTrue(filecmp.cmp(self.raw, again, shallow=False))
 
-    def test_an_image_of_a_system_names_it_in_its_root(self):
-        path = "::/" + known_systems.first_system_file()
-        self.assertEqual(card_image.mtools(["mtype", "-i", self.target(self.system_raw), path]), SYSTEM + "\n")
-        listing = card_image.mtools(["mdir", "-i", self.target(), "-b", "::/"])
-        self.assertNotIn(known_systems.first_system_file(), listing.lower())
-
     def test_an_image_of_a_system_is_the_same_each_time(self):
         time.sleep(SECOND_LATER)
         again = os.path.join(self.scratch.name, "system-again.img")
-        card_image.write_raw(self.card, again, TEST_IMAGE_BYTES, TEST_LAYOUT, SYSTEM)
+        card_image.write_raw(self.card, again, TEST_IMAGE_BYTES, TEST_LAYOUT, self.system)
         self.assertTrue(filecmp.cmp(self.system_raw, again, shallow=False))
+
+    def test_an_archive_the_folder_holds_is_not_fetched(self):
+        path = os.path.join(self.archives, card_image.ARCHIVE_NAME % SYSTEM)
+        self.assertEqual(card_image.fetch_archive(SYSTEM, self.archives), path)
+
+    def test_a_missing_program_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder, self.assertRaises(card_image.ImageError):
+            card_image.put_system(os.path.join(self.archives, card_image.ARCHIVE_NAME % SYSTEM), SYSTEM, folder,
+                                  os.path.join(folder, "card-system"))
+
+    def test_a_program_that_fails_is_refused_with_its_words(self):
+        with tempfile.TemporaryDirectory() as folder, self.assertRaisesRegex(card_image.ImageError, "not the archive"):
+            card_image.put_system(os.path.join(self.archives, "other.7z"), SYSTEM, folder, self.program)
 
     def test_each_system_has_its_image_name(self):
         self.assertEqual(card_image.image_name("nextstep-3.3"), "previously-bm-nextstep-3.3.img.xz")
+
+    def test_an_option_it_does_not_know_is_refused_before_anything_is_made(self):
+        with tempfile.TemporaryDirectory() as folder:
+            images = os.path.join(folder, "images")
+            with self.assertRaises(SystemExit) as refused, contextlib.redirect_stderr(io.StringIO()):
+                card_image.main(["--help-me", images])
+            self.assertEqual(refused.exception.code, USAGE_EXIT)
+            self.assertFalse(os.path.exists(images))
 
     def test_an_empty_card_is_refused(self):
         with tempfile.TemporaryDirectory() as empty, self.assertRaises(card_image.ImageError):

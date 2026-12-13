@@ -14,13 +14,13 @@
 # and the Pi restarted into it, "workspace", NeXTSTEP up to its Workspace,
 # and "dimension", the NeXTdimension's i860 running at the Workspace.
 
+boards/desktop/card-system/card_system.cpp         desktop card_system     the program that puts a system onto a release's card image, a main with its words, which no host test calls
 boards/desktop/simulator/host_entry.cpp            desktop machines        the desktop board's calls from the emulator, in the simulator's program
 boards/desktop/simulator/mac_paths.cpp             desktop machines        the folders the simulator finds on macOS, in its program
 boards/desktop/simulator/previously_sim.cpp        desktop machines        the simulator's program, which puts the desktop board together
 boards/desktop/simulator/simulator.cpp             desktop machines        the simulator's loop around the emulator, in its program
 emulator/previous/input/input_calls.cpp            desktop keyboard        Previous's keyboard and mouse calls, which need Previous running
 emulator/previous/machine/dialog_calls.cpp         desktop missing_disk    Previous's dialogs, which need Previous running
-emulator/previous/machine/first_start.cpp          desktop machines        the wait for a card's first start in Previous's run, which asks the host whether there is one
 emulator/previous/machine/front_end.cpp            desktop menu            the front end's turn in Previous's main loop
 emulator/previous/machine/guest_zone.cpp           desktop workspace       the Pi's time zone written into the NeXT's disk image through Previous's settings; needs PRVSLY_DISK
 emulator/previous/machine/machine_settings.cpp     desktop machines        Previous's settings and ROMs on the card, which need Previous's configuration
@@ -51,7 +51,7 @@ boards/raspberry-pi/admin/card_kernel_store.cpp         pi   deploy      the ker
 boards/raspberry-pi/admin/card_password_file.cpp        pi   deploy      the admin's password on the card, through Circle's FatFs
 boards/raspberry-pi/admin/card_update_choice.cpp        pi   deploy      the choice to look for releases on its own, read from the card through Circle's FatFs at the admin's first tick
 boards/raspberry-pi/admin/circle_peer.cpp               pi   deploy      the admin's connections on Circle's sockets
-boards/raspberry-pi/admin/first_start_card.cpp       pi   deploy      the system and the network a card's first start reads from the card, through Circle's FatFs, which every start runs
+boards/raspberry-pi/admin/first_start_card.cpp       pi   deploy      the network and the keyboard layout a card's first start takes from the files Raspberry Pi Imager wrote, through Circle's FatFs, which every start runs
 boards/raspberry-pi/admin/hash_workspace.cpp            pi   deploy      the password's hash in the Pi's memory, which a session needs
 boards/raspberry-pi/admin/job_task.cpp                  pi   deploy      the admin's jobs as a Circle task
 boards/raspberry-pi/admin/kept_sessions_file.cpp        pi   restart-sign-in the sessions a restart keeps on the card, through Circle's FatFs, which only tests/pi/checks.py restart-sign-in runs, and which writes no artifact
@@ -59,7 +59,6 @@ boards/raspberry-pi/admin/pi_admin.cpp                  pi   deploy      the adm
 boards/raspberry-pi/admin/pi_board_source.cpp           pi   deploy      the Pi's readings for the admin, from Circle's devices
 boards/raspberry-pi/admin/pi_log_sink.cpp               pi   deploy      the log the admin reads, on the Pi
 boards/raspberry-pi/admin/pi_platform.cpp               pi   deploy      the admin's platform calls into Circle, the restart among them
-boards/raspberry-pi/admin/shown_first_start.cpp      pi   deploy      the first start as the kernel and the admin's core put it and the emulator's core reads it, which every start runs
 boards/raspberry-pi/admin/starts_file.cpp               pi   deploy      the count of the Pi's starts on the card, through Circle's FatFs
 boards/raspberry-pi/display/firmware.cpp                pi   workspace   the VideoCore firmware's mailbox calls
 boards/raspberry-pi/display/hdmi.cpp                    pi   workspace   the HDMI encoder's registers

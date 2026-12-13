@@ -45,11 +45,11 @@ On a Mac or on Linux, run this line in a terminal:
 curl -fsSL https://previous.li/install-bm.sh | bash
 ```
 
-It installs [Raspberry Pi Imager](https://www.raspberrypi.com/software/) where it is missing and opens it with Previously on offer. Elsewhere, download [previously-bm.rpi-imager-manifest](https://github.com/phranck/previously-bm/releases/latest/download/previously-bm.rpi-imager-manifest) from the newest release and double-click it. The Imager offers Previously once for each NeXT system, and writes the one you choose onto a card of 4 GB or more. With an Ethernet cable or the Wi-Fi settings you give the Imager, the Pi's first start fetches that system, puts its disk on the card and starts it. [Installing Previously](docs/getting-started.md) describes each step.
+It installs [Raspberry Pi Imager](https://www.raspberrypi.com/software/) where it is missing and opens it with Previously on offer. Elsewhere, download [previously-bm.rpi-imager-manifest](https://github.com/phranck/previously-bm/releases/latest/download/previously-bm.rpi-imager-manifest) from the newest release and double-click it. The Imager offers Previously once for each NeXT system, and writes the one you choose onto a card of 4 GB or more. The card holds that system with its disk and ROMs, and the Pi starts it as a NeXTcube Turbo with no network needed. [Installing Previously](docs/getting-started.md) describes each step.
 
 ## ROMs and NeXTSTEP
 
-The card image includes neither NeXT's system ROMs nor NeXTSTEP, because both are still under copyright. The first start fetches the system you chose, with ROMs for a card that has none. Your own ROMs and disk images can go onto the card as well. [card/roms.txt](card/roms.txt) says which ROM fits which machine.
+Your own ROMs and disk images can go onto the card as well. [card/roms.txt](card/roms.txt) says which ROM fits which machine.
 
 ## Documentation
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Tests of release.py: the tag, SHA256SUMS, the signature and kReleaseKey, on files and keys of the tests' own.
-Neither the Keychain nor GitHub is reached.
+"""Tests of release.py: the tag, SHA256SUMS, the signature, kReleaseKey and the images the manifest lists, on files
+and keys of the tests' own. Neither the Keychain, GitHub nor the mirror is reached.
 
     python3 scripts/build/release_test.py
 """
@@ -43,7 +43,10 @@ class ReleaseFolder(unittest.TestCase):
 
     def setUp(self):
         self.scratch = tempfile.TemporaryDirectory()
-        self.folder = self.scratch.name
+        self.folder = os.path.join(self.scratch.name, "release")
+        self.images = os.path.join(self.scratch.name, "images")
+        os.makedirs(self.folder)
+        os.makedirs(self.images)
         for name, content in KERNELS.items():
             self.write(name, content)
 
@@ -51,14 +54,14 @@ class ReleaseFolder(unittest.TestCase):
         self.scratch.cleanup()
 
     def write_image(self):
-        """Writes a card image of UNPACKED_IMAGE for every system, the manifest that lists them and the install
-        script to the folder."""
+        """Writes a card image of UNPACKED_IMAGE for every system to the folder of the images, and the manifest that
+        lists them and the install script to the release's folder."""
         for system, _ in known_systems.systems():
-            with lzma.open(os.path.join(self.folder, card_image.image_name(system)), "wb",
+            with lzma.open(os.path.join(self.images, card_image.image_name(system)), "wb",
                            format=lzma.FORMAT_XZ) as file:
                 file.write(UNPACKED_IMAGE)
         self.write(imager_manifest.MANIFEST_NAME,
-                   imager_manifest.text(imager_manifest.listing(self.folder, OFFICIAL, DATE)).encode())
+                   imager_manifest.text(imager_manifest.listing(self.images, OFFICIAL, DATE)).encode())
         self.write(release.INSTALL_SCRIPT_NAME, INSTALL_SCRIPT)
 
     def write(self, name, content):
@@ -74,13 +77,16 @@ class TagTest(unittest.TestCase):
         self.assertEqual(release.tag(), "v" + version.RELEASE)
         self.assertRegex(release.tag(), r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 
-    def test_a_release_carries_both_kernels_their_sums_a_card_image_per_system_and_the_install_script(self):
+    def test_a_release_carries_both_kernels_their_sums_the_manifest_and_the_install_script_and_no_image(self):
         self.assertEqual(release.ASSET_NAMES,
-                         ["SHA256SUMS", "SHA256SUMS.sig", "install.sh", "previously-bm-nextstep-2.2.img.xz",
-                          "previously-bm-nextstep-3.0.img.xz", "previously-bm-nextstep-3.2.img.xz",
-                          "previously-bm-nextstep-3.3.img.xz", "previously-bm-openstep-4.0.img.xz",
-                          "previously-bm-openstep-4.2.img.xz", "previously-bm.rpi-imager-manifest",
+                         ["SHA256SUMS", "SHA256SUMS.sig", "install.sh", "previously-bm.rpi-imager-manifest",
                           "previously-pi4.img", "previously-pi5.img"])
+
+    def test_the_mirror_holds_a_card_image_per_system(self):
+        self.assertEqual(sorted(release.IMAGE_NAMES),
+                         ["previously-bm-nextstep-2.2.img.xz", "previously-bm-nextstep-3.0.img.xz",
+                          "previously-bm-nextstep-3.2.img.xz", "previously-bm-nextstep-3.3.img.xz",
+                          "previously-bm-openstep-4.0.img.xz", "previously-bm-openstep-4.2.img.xz"])
 
     def test_the_install_script_is_in_the_repository(self):
         self.assertTrue(os.path.isfile(release.INSTALL_SCRIPT))
@@ -162,7 +168,7 @@ class SignatureTest(ReleaseFolder):
 
     def test_the_signature_verifies(self):
         self.assertTrue(release.verifies(self.sums, self.signature, self.public_der))
-        self.assertEqual(release.folder_problems(self.folder, self.public_der), [])
+        self.assertEqual(release.folder_problems(self.folder, self.public_der, images=self.images), [])
 
     def test_a_changed_sums_fails_the_signature(self):
         with open(self.sums, "a", encoding="ascii") as file:
@@ -174,33 +180,38 @@ class SignatureTest(ReleaseFolder):
         self.write(release.SUMS_NAME, release.sums_text(self.folder, release.KERNEL_NAMES).encode())
         self.assertFalse(release.verifies(self.sums, self.signature, self.public_der))
         self.assertIn("SHA256SUMS.sig is no signature of SHA256SUMS by kReleaseKey (interface/admin-kernel/release_key.hpp)",
-                      release.folder_problems(self.folder, self.public_der))
+                      release.folder_problems(self.folder, self.public_der, images=self.images))
 
     def test_another_key_fails_the_signature(self):
         other = release.public_key_of(release.new_private_key())
         self.assertFalse(release.verifies(self.sums, self.signature, other))
 
     def test_a_manifest_that_does_not_name_the_image_is_found(self):
-        with lzma.open(os.path.join(self.folder, card_image.image_name("nextstep-3.3")), "wb",
+        with lzma.open(os.path.join(self.images, card_image.image_name("nextstep-3.3")), "wb",
                        format=lzma.FORMAT_XZ) as file:
             file.write(b"another card image\n")
-        problems = release.folder_problems(self.folder, self.public_der)
+        problems = release.folder_problems(self.folder, self.public_der, images=self.images)
         self.assertTrue(problems)
         self.assertTrue(all(line.startswith(imager_manifest.MANIFEST_NAME) for line in problems))
+
+    def test_an_image_missing_from_the_mirror_is_found(self):
+        os.remove(os.path.join(self.images, card_image.image_name("openstep-4.0")))
+        self.assertEqual(len(release.folder_problems(self.folder, self.public_der, images=self.images)), 1)
+        self.assertEqual(len(release.folder_problems(self.folder, self.public_der)), 1)
 
     def test_a_prerelease_folder_is_checked_without_a_manifest(self):
         for name in release.ASSET_NAMES:
             if name not in release.PRERELEASE_ASSET_NAMES:
                 os.remove(os.path.join(self.folder, name))
         self.assertEqual(release.folder_problems(self.folder, self.public_der, release.PRERELEASE_ASSET_NAMES), [])
-        self.assertEqual(len(release.folder_problems(self.folder, self.public_der)), 1)
+        self.assertEqual(len(release.folder_problems(self.folder, self.public_der, images=self.images)), 1)
 
     def test_a_file_more_or_less_is_refused(self):
         self.write("nextagent", b"agent\n")
-        self.assertEqual(len(release.folder_problems(self.folder, self.public_der)), 1)
+        self.assertEqual(len(release.folder_problems(self.folder, self.public_der, images=self.images)), 1)
         os.remove(os.path.join(self.folder, "nextagent"))
         os.remove(self.signature)
-        self.assertEqual(len(release.folder_problems(self.folder, self.public_der)), 1)
+        self.assertEqual(len(release.folder_problems(self.folder, self.public_der, images=self.images)), 1)
 
 
 class PartsTest(unittest.TestCase):

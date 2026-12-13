@@ -7,11 +7,9 @@ Previously turns a Raspberry Pi into a NeXT computer. It runs on a Raspberry Pi 
 Setting up the card
 -------------------
 
-Raspberry Pi Imager writes this card from Previously's card image, with the manifest of a release at https://github.com/phranck/previously-bm/releases. The card names the NeXT system you chose in the Imager. Connect a display over HDMI, a USB keyboard and a USB mouse, and an Ethernet cable unless you gave the Imager Wi-Fi settings, then switch the Pi on.
+Raspberry Pi Imager writes this card from Previously's card image, with the manifest of a release at https://github.com/phranck/previously-bm/releases. The card holds the NeXT system you chose in the Imager: its disk in the disks folder and its ROMs in the roms folder. Connect a display over HDMI, a USB keyboard and a USB mouse, then switch the Pi on. The NeXT is a NeXTcube Turbo and starts that system from SCSI Disk 0, with no network needed. Machine... in the Cockpit chooses another NeXT.
 
-The first start fetches that system, unpacks its disk into the disks folder and starts the NeXT from it. The screen shows how far it is. Where the roms folder holds no ROM yet, the ROMs that come with the system are copied there. Until the system is on the card, every start is a first start.
-
-NeXT's system ROMs are still under copyright, so the card image holds none. roms/README.txt says which ROM fits which NeXT, should you copy your own into the roms folder. Without a disk to start from, the NeXT stays in its ROM monitor and shows the "NeXT>" prompt.
+roms/README.txt says which ROM fits which NeXT, should you copy your own into the roms folder. Without a disk to start from, the NeXT stays in its ROM monitor and shows the "NeXT>" prompt.
 
 To run another disk image, copy it into the disks folder. Press F12 to open the Cockpit, open Disks..., choose SCSI Disk 0 and pick your image with Insert Disk.... When you close the menu with F12, the NeXT starts again from that disk. New Blank Disk... in the same place creates an empty disk image to install NeXTSTEP on.
 

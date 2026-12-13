@@ -56,9 +56,9 @@ inline constexpr std::size_t kFolderNameBytes = 4096;
 
 /**
  * @brief Whether a file's name is a ROM's: `.bin` or `.rom`, in any case.
- *        The emulator's ROM search looks at no other file, and the first
- *        start copies ROMs only into a `kRomsFolder` without one that starts
- *        a NeXT (`IsDimensionRomName()`).
+ *        The emulator's ROM search looks at no other file, and the fetch of
+ *        a system copies ROMs only into a `kRomsFolder` without one that
+ *        starts a NeXT (`IsDimensionRomName()`).
  * @param name The name.
  * @return `true` if it is, `false` if not.
  */
@@ -67,8 +67,8 @@ inline constexpr std::size_t kFolderNameBytes = 4096;
 /**
  * @brief Whether a ROM's name is a NeXTdimension board's: it starts `ND_` in
  *        any case, as Previous's `ND_step1_v43.BIN`, which every card ships
- *        in `kRomsFolder`. Such a ROM starts no NeXT, so the first start
- *        copies the archive's ROMs beside it, and the emulator files it
+ *        in `kRomsFolder`. Such a ROM starts no NeXT, so the fetch of a
+ *        system copies the archive's ROMs beside it, and the emulator files it
  *        under the board (`KindOfRom()` in
  *        `emulator/previous/machine/machine_rules.hpp`).
  * @param name The name, any.

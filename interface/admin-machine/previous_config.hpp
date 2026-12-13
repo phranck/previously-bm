@@ -95,6 +95,23 @@ struct FileDescription {
  */
 [[nodiscard]] AppliedConfig ApplySettled(std::string_view text, const SettledMachine &machine);
 
+/**
+ * @brief Writes the disk the machine starts from into a configuration,
+ *        leaving everything else exactly as it stood.
+ *
+ * The disk becomes the hard disk of SCSI target `next::kStartTarget`, put in,
+ * and the machine starts from SCSI Disk (`next::BootDevice::ScsiDisk`), as the
+ * Cockpit sets them when SCSI Disk 0 gets a disk and Start From is SCSI Disk.
+ * A card image of a release holds a configuration written this way
+ * (`scripts/build/card_image.py`), so its NeXT starts its system at once.
+ *
+ * @param text The configuration's text, any bytes.
+ * @param disk The disk's path as Previous's settings hold it, from the card's
+ *        root, such as `/disks/nextstep-3.3.dd`.
+ * @return The new text, and how many lines changed.
+ */
+[[nodiscard]] AppliedConfig ApplyStartDisk(std::string_view text, std::string_view disk);
+
 }  // namespace prvsly::admin
 
 #endif  // PRVSLY_INTERFACE_ADMIN_MACHINE_PREVIOUS_CONFIG_HPP_

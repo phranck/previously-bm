@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Cuts a release of Previously on GitHub: both kernels, their digests, the digests' signature, a card image per
-known system, the Imager manifest that lists them and the script that opens the Imager with it.
+"""Cuts a release of Previously on GitHub: both kernels, their digests, the digests' signature, the Imager manifest
+that lists a card image per known system and the script that opens the Imager with it. The images themselves go to
+the own mirror on previous.li (card_mirror.py), since they hold NeXT software and ROMs.
 
     python3 scripts/build/release.py --notes-file FILE
     python3 scripts/build/release.py --publish
@@ -11,17 +12,17 @@ known system, the Imager manifest that lists them and the script that opens the 
 With --notes-file it makes the card with "make card", which runs every test and ends with
 check_card.py --release, and checks the card that way once more itself, so no release carries a test build or
 the NeXT agent of the test Pis (#587). It writes SHA256SUMS over the two kernels, signs it with the release key
-from the Mac's Keychain as SHA256SUMS.sig, makes the card's image for Raspberry Pi Imager once for each known system
-(card_image.py, known_systems.py) and the manifest that lists them (imager_manifest.py), copies the one-line
-install (INSTALL_SCRIPT) beside them, and creates the draft
-release v<RELEASE> (version.py) on phranck/previously-bm at the checked-out commit, with those files (ASSET_NAMES)
-and FILE as its body, followed by a table of the release's parts (parts_table()): the product, the Cockpit
-and the Web Admin, each with its number and whether it changed since the release before. It then downloads them
-again, compares the kernels with SHA256SUMS, checks the signature with
-the public key in the kernel's source (RELEASE_KEY_SOURCE), and checks that the manifest names each image with its
-sizes and digest. The release
-stays a draft. PRVSLY_ROMS and PRVSLY_DISK must be set, so make card leaves none of the desktop simulator's tests
-out.
+from the Mac's Keychain as SHA256SUMS.sig, makes the card's image for Raspberry Pi Imager once for each known system,
+each holding its system's disk, the ROMs and previous.cfg (card_image.py, with the archives kept in ARCHIVES_FOLDER),
+and the manifest that lists them (imager_manifest.py), copies the one-line install (INSTALL_SCRIPT) beside them,
+puts the images on the mirror (card_mirror.upload(), which keeps the latest published release's images and removes
+older ones), and creates the draft release v<RELEASE> (version.py) on phranck/previously-bm at the checked-out
+commit, with the other files (ASSET_NAMES) and FILE as its body, followed by a table of the release's parts
+(parts_table()): the product, the Cockpit and the Web Admin, each with its number and whether it changed since the
+release before. It then downloads them again, and the images from the mirror, compares the kernels with
+SHA256SUMS, checks the signature with the public key in the kernel's source (RELEASE_KEY_SOURCE), and checks that
+the manifest names each image on the mirror with its sizes and digest. The release stays a draft. PRVSLY_ROMS and
+PRVSLY_DISK must be set, so make card leaves none of the desktop simulator's tests out.
 
 --publish checks the draft v<RELEASE> the same way, from a fresh download, and publishes it only when every
 check passes and its commit is on main. Nothing else publishes a release.
@@ -38,8 +39,8 @@ VERSION without a suffix, so it never deletes a release.
 login Keychain as the generic password KEYCHAIN_SERVICE and nowhere else, and whose public half it prints as the
 bytes of kReleaseKey for RELEASE_KEY_SOURCE. It refuses where the Keychain already holds the key.
 
-Needs openssl, gh and mtools on the PATH, and gh signed in to an account that may write releases of
-phranck/previously-bm.
+Needs openssl, gh, mtools and lftp on the PATH, gh signed in to an account that may write releases of
+phranck/previously-bm, and the mirror's SFTP account in ~/.secrets (card_mirror.py).
 Only Python's standard library is needed (docs/adr/0008). docs/releasing.md says how a release is cut.
 """
 
@@ -51,6 +52,7 @@ import sys
 import tempfile
 
 import card_image
+import card_mirror
 import check_card
 import imager_manifest
 import known_systems
@@ -73,12 +75,13 @@ KERNEL_NAMES = sorted(check_card.KERNELS)
 # path in the repository and its name in a release, whose latest one is the address the one-line install fetches.
 INSTALL_SCRIPT = os.path.join(check_card.ROOT, "scripts", "install", "install.sh")
 INSTALL_SCRIPT_NAME = "install.sh"
-# Every file a release carries, which nothing else may join: the kernels, SUMS_NAME and SIGNATURE_NAME, which a Pi
-# updates itself from (#648), a card image per known system with the manifest that lists them, which Raspberry Pi
-# Imager writes a new card from (#558, #778), and INSTALL_SCRIPT_NAME, which opens the Imager with that manifest.
+# The card image per known system, which Raspberry Pi Imager writes a new card from (#558, #778, #832). They lie on
+# the mirror (card_mirror.py), never among a release's files.
 IMAGE_NAMES = [card_image.image_name(system) for system, _ in known_systems.systems()]
-ASSET_NAMES = sorted(KERNEL_NAMES + IMAGE_NAMES + [SUMS_NAME, SIGNATURE_NAME, imager_manifest.MANIFEST_NAME,
-                                                   INSTALL_SCRIPT_NAME])
+# Every file a release carries, which nothing else may join: the kernels, SUMS_NAME and SIGNATURE_NAME, which a Pi
+# updates itself from (#648), the manifest that lists the images on the mirror, and INSTALL_SCRIPT_NAME, which opens
+# the Imager with that manifest.
+ASSET_NAMES = sorted(KERNEL_NAMES + [SUMS_NAME, SIGNATURE_NAME, imager_manifest.MANIFEST_NAME, INSTALL_SCRIPT_NAME])
 # Every file a test prerelease carries: the kernels, SUMS_NAME and SIGNATURE_NAME, which a test Pi updates itself
 # from; no card image and no manifest, since a card never has a test build.
 PRERELEASE_ASSET_NAMES = sorted(KERNEL_NAMES + [SUMS_NAME, SIGNATURE_NAME])
@@ -87,6 +90,8 @@ PRERELEASE_ASSET_NAMES = sorted(KERNEL_NAMES + [SUMS_NAME, SIGNATURE_NAME])
 PRERELEASE_VERSION_PATTERN = re.compile(r"^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})-[A-Za-z0-9.-]{1,32}$")
 # Where make leaves a board's kernel: build/<board>/<the kernel's name> (scripts/build/kernel.mk).
 BUILD_FOLDER = os.path.join(check_card.ROOT, "build")
+# Where the systems' archives from the mirror are kept between releases, so a release fetches only what changed.
+ARCHIVES_FOLDER = os.path.join(BUILD_FOLDER, "system-archives")
 # A line of SUMS_NAME, as sha256sum writes it in text mode: the digest as hex, two spaces, the file's name.
 SUMS_LINE = "%s  %s\n"
 # A line of SUMS_NAME, read: 64 lowercase hex digits, two spaces, a name without a slash or a space.
@@ -414,10 +419,10 @@ def make_card():
         raise ReleaseError("The card is no release:\n" + "\n".join(problems))
 
 
-def stage(folder, private_der):
+def stage(folder, images, private_der):
     """Puts the release's files into FOLDER: the card's kernels, SUMS_NAME over them, its signature SIGNATURE_NAME
-    by PRIVATE_DER, the card's image for each known system, the Imager manifest that lists them and INSTALL_SCRIPT
-    as INSTALL_SCRIPT_NAME."""
+    by PRIVATE_DER, the Imager manifest and INSTALL_SCRIPT as INSTALL_SCRIPT_NAME; and the card's image for each
+    known system, which the manifest lists, into the folder IMAGES."""
     copies = [(os.path.join(check_card.DEFAULT_FOLDER, name), name) for name in KERNEL_NAMES]
     for source, name in copies + [(INSTALL_SCRIPT, INSTALL_SCRIPT_NAME)]:
         with open(source, "rb") as original, open(os.path.join(folder, name), "wb") as copy:
@@ -427,16 +432,16 @@ def stage(folder, private_der):
         file.write(sums_text(folder, KERNEL_NAMES))
     with open(os.path.join(folder, SIGNATURE_NAME), "wb") as file:
         file.write(sign(sums, private_der))
-    for system, _ in known_systems.systems():
-        card_image.make_image(check_card.DEFAULT_FOLDER, os.path.join(folder, card_image.image_name(system)),
-                              system=system)
-    imager_manifest.write_manifest(folder, os.path.join(folder, imager_manifest.MANIFEST_NAME))
+    os.makedirs(ARCHIVES_FOLDER, exist_ok=True)
+    card_image.make_images(check_card.DEFAULT_FOLDER, images, ARCHIVES_FOLDER)
+    imager_manifest.write_manifest(images, os.path.join(folder, imager_manifest.MANIFEST_NAME))
 
 
-def folder_problems(folder, public_der, names=ASSET_NAMES):
+def folder_problems(folder, public_der, names=ASSET_NAMES, images=None):
     """Every way the release's files in FOLDER fail: SUMS_NAME not matching the kernels, a signature that
-    PUBLIC_DER doesn't verify, a manifest that doesn't name the images as they are, or a file missing or added.
-    NAMES are the files the release carries: ASSET_NAMES, or PRERELEASE_ASSET_NAMES, which has no manifest."""
+    PUBLIC_DER doesn't verify, a manifest that doesn't name the images in the folder IMAGES as they are, or a file
+    missing or added. NAMES are the files the release carries: ASSET_NAMES, or PRERELEASE_ASSET_NAMES, which has no
+    manifest and so needs no IMAGES."""
     present = sorted(os.listdir(folder))
     if present != names:
         return ["The release carries %s, not %s" % (", ".join(present), ", ".join(names))]
@@ -447,7 +452,10 @@ def folder_problems(folder, public_der, names=ASSET_NAMES):
         problems.append("%s is no signature of %s by kReleaseKey (%s)"
                         % (SIGNATURE_NAME, SUMS_NAME, os.path.relpath(RELEASE_KEY_SOURCE, check_card.ROOT)))
     if imager_manifest.MANIFEST_NAME in names:
-        problems.extend(imager_manifest.problems(os.path.join(folder, imager_manifest.MANIFEST_NAME), folder))
+        present = sorted(os.listdir(images)) if images is not None else []
+        if present != sorted(IMAGE_NAMES):
+            return problems + ["The images are %s, not %s" % (", ".join(present), ", ".join(sorted(IMAGE_NAMES)))]
+        problems.extend(imager_manifest.problems(os.path.join(folder, imager_manifest.MANIFEST_NAME), images))
     return problems
 
 
@@ -457,12 +465,16 @@ def kernel_source_key():
         return release_key(source.read())
 
 
-def check_draft(name, names=ASSET_NAMES):
-    """Downloads the files of the release NAME into a folder of their own and raises ReleaseError with every
-    problem folder_problems() finds there, for a release that carries NAMES."""
-    with tempfile.TemporaryDirectory() as folder:
+def check_draft(name, names=ASSET_NAMES, release=version.RELEASE):
+    """Downloads the files of the release NAME into a folder of their own, and the images of the release RELEASE
+    from the mirror into another where NAMES has the manifest, and raises ReleaseError with every problem
+    folder_problems() finds there, for a release that carries NAMES."""
+    with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as images:
         gh(["release", "download", name, "--dir", folder])
-        problems = folder_problems(folder, kernel_source_key(), names)
+        problems = []
+        if imager_manifest.MANIFEST_NAME in names:
+            problems = card_mirror.read_back(IMAGE_NAMES, release, images)
+        problems += folder_problems(folder, kernel_source_key(), names, images)
     if problems:
         raise ReleaseError("The release %s does not read back:\n%s" % (name, "\n".join(problems)))
 
@@ -478,11 +490,13 @@ def draft(notes_file):
     public_der = kernel_source_key()
     make_card()
     commit = run(["git", "-C", check_card.ROOT, "rev-parse", "HEAD"]).strip()
-    with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as written:
-        stage(folder, private_der)
-        problems = folder_problems(folder, public_der)
+    with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as written, \
+            tempfile.TemporaryDirectory(dir=BUILD_FOLDER) as images:
+        stage(folder, images, private_der)
+        problems = folder_problems(folder, public_der, images=images)
         if problems:
             raise ReleaseError("The staged release fails its own check:\n" + "\n".join(problems))
+        card_mirror.upload(images, IMAGE_NAMES, version.RELEASE, [latest_release()])
         body = os.path.join(written, NOTES_NAME)
         with open(body, "w", encoding="utf-8") as file:
             file.write(notes)
@@ -490,6 +504,14 @@ def draft(notes_file):
                       "--notes-file", body] + [os.path.join(folder, asset) for asset in ASSET_NAMES]).strip()
     check_draft(name)
     return address
+
+
+def latest_release():
+    """The number of REPOSITORY's latest published release, such as `0.2.2`; None where it has none."""
+    done = subprocess.run(["gh", "release", "view", "--repo", REPOSITORY, "--json", "tagName", "--jq", ".tagName"],
+                          capture_output=True, text=True, check=False)
+    found = done.stdout.strip() if done.returncode == 0 else ""
+    return found[len(TAG_PREFIX):] if RELEASE_TAG_PATTERN.match(found) else None
 
 
 def prerelease_version(text):
@@ -585,7 +607,7 @@ def main(arguments):
         else:
             print(__doc__.strip(), file=sys.stderr)
             return 2
-    except (ReleaseError, card_image.ImageError) as error:
+    except (ReleaseError, card_image.ImageError, card_mirror.MirrorError) as error:
         print(error, file=sys.stderr)
         return 1
     return 0

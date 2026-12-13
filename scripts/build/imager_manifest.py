@@ -10,10 +10,11 @@ double-clicked, or with `--repo <URL>`, as it does the Linux version's
 previously.rpi-imager-manifest. The list has an entry for every system
 (known_systems.py) on the Pi 5 and one on the Pi 4, the default system first,
 with the boards as Raspberry Pi's own list (OFFICIAL) describes them. Each
-entry names the system's image of the release RELEASE (version.py) with the
-size and the SHA-256 the Imager checks what it wrote against. Its INIT_FORMAT
-lets the Imager write its customization as cloud-init files, of which the
-first start reads the Wi-Fi network (core/network/imager_network.hpp).
+entry names the system's image of the release RELEASE (version.py) on the own
+mirror (card_mirror.py), since the images hold NeXT software and ROMs, with
+the size and the SHA-256 the Imager checks what it wrote against. Its
+INIT_FORMAT lets the Imager write its customization as cloud-init files, of
+which the first start reads the Wi-Fi network (core/network/imager_network.hpp).
 """
 
 import datetime
@@ -25,20 +26,19 @@ import sys
 import urllib.request
 
 import card_image
+import card_mirror
 import known_systems
 import version
 
 # The name a release gives the list, beside the image (release.py). The Imager opens a file of this type as its list.
 MANIFEST_NAME = "previously-bm.rpi-imager-manifest"
-# Where a file of a release is, by the release's number and the file's name.
-RELEASE_ASSET = "https://github.com/phranck/previously-bm/releases/download/v%s/%s"
 # The boards the image starts on, by the tag Raspberry Pi's own list gives each, in the order the Imager lists them:
 # `pi5-64bit` for the Pi 5, 500 and 500+, `pi4-64bit` for the Pi 4 B and 400 (check_card.KERNELS).
 BOARD_TAGS = ["pi5-64bit", "pi4-64bit"]
 # What the Imager shows as an entry's name, with the system's name.
 NAME = "Previously with %s"
 # What the Imager shows below the name, with the release's number and the system's name.
-DESCRIPTION = "Previously %s on bare metal. The first start fetches %s."
+DESCRIPTION = "Previously %s on bare metal, with %s on a NeXTcube Turbo."
 # The Imager's customization format: `cloudinit`, which every Imager since 1.x writes as files in the card's root,
 # among them network-config with the Wi-Fi network. Imager 2 also knows `rpi-preseed`, which Imager 1 does not, and
 # an Imager drops an entry whose format it does not know.
@@ -76,7 +76,7 @@ def wanted(folder, system, release):
     the release RELEASE: the address, both sizes, the digest and INIT_FORMAT."""
     image = os.path.join(folder, card_image.image_name(system))
     size, digest = unpacked(image)
-    return {"url": RELEASE_ASSET % (release, card_image.image_name(system)), "extract_size": size,
+    return {"url": card_mirror.image_address(release, card_image.image_name(system)), "extract_size": size,
             "extract_sha256": digest, "image_download_size": os.path.getsize(image), "init_format": INIT_FORMAT}
 
 

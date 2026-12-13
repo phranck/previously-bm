@@ -1,25 +1,28 @@
 #!/usr/bin/env python3
-"""Turns a staged card into the card image Raspberry Pi Imager writes.
+"""Turns a staged card into the card images Raspberry Pi Imager writes, one for each known system.
 
-    python3 scripts/build/card_image.py [--system SYSTEM] [CARD] IMAGE
+    python3 scripts/build/card_image.py [--archives FOLDER] [CARD] IMAGES
 
-CARD is build/card, which "make card" stages, unless given. IMAGE is the
-compressed image to write, such as build/previously-bm-nextstep-3.3.img.xz.
-SYSTEM is the identifier of a known system (known_systems.py), which the
-image names in its first-system file, so the Pi fetches that system on its
-first start; without it the image names none. The image
-holds one partition, FAT32, which the Pi's firmware boots from, with every
-file of CARD in it as CARD has it (docs/getting-started.md). An MBR names
-the partition, as on the cards the Imager writes for Raspberry Pi OS. The
-FAT has entries for a partition as long as an MBR holds, so the kernel grows
-the partition and its file system to the card's end on its first start
-without moving a cluster (core/storage/card_partition.hpp). The
-image is IMAGE_BYTES long, and xz compresses it, which the Imager unpacks
-as it writes. mtools makes the file system and copies the files in, and
-Python's lzma compresses, so the Mac needs nothing else (Homebrew's mtools).
+CARD is build/card, which "make card" stages, unless given. IMAGES is the folder the compressed images go to, one
+for each known system (known_systems.py), named as image_name() says, such as previously-bm-nextstep-3.3.img.xz.
+Each image holds every file of CARD as CARD has it (docs/getting-started.md) and its system: the disk and the NeXT's
+ROMs from the own mirror's archive of it, and previous.cfg for a NeXTcube Turbo that starts that disk, which
+build/desktop/card-system (boards/desktop/card-system/, "make desktop") unpacks and writes with the Pi's own code.
+So the Pi starts the system with no network at all. The archives are taken from FOLDER where it holds them as
+<identifier>.7z, and fetched from the mirror into it otherwise (known_systems.mirror_archive()); without --archives
+they are fetched into a folder of their own each time.
+
+The image holds one partition, FAT32, which the Pi's firmware boots from. An MBR names the partition, as on the cards
+the Imager writes for Raspberry Pi OS. The FAT has entries for a partition as long as an MBR holds, so the kernel
+grows the partition and its file system to the card's end on its first start without moving a cluster
+(core/storage/card_partition.hpp). The image is IMAGE_BYTES long, and xz compresses it, which the Imager unpacks as
+it writes. mtools makes the file system and copies the files in, and Python's lzma compresses, so the Mac needs
+nothing else (Homebrew's mtools). The systems' images are made side by side, as many at once as the Mac has cores.
 """
 
+import argparse
 import collections
+import concurrent.futures
 import lzma
 import os
 import shutil
@@ -27,6 +30,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import urllib.request
 
 import check_card
 import known_systems
@@ -34,12 +38,18 @@ import known_systems
 # The name a release gives the image of one system, by the system's identifier (release.py), which the Imager
 # manifest points at (imager_manifest.py).
 IMAGE_NAME = "previously-bm-%s.img.xz"
-# The option of main() that names the system.
-SYSTEM_OPTION = "--system"
-# How long the image is once unpacked: `3758096384` bytes (3.5 GiB). It fits on every card sold as 4 GB, and leaves
-# the card's files room for one system the admin fetches, which wants `kRoomBytes` (2512774400 bytes, in
-# interface/admin-disks/known_systems.hpp) free, after both FATs (fat_sectors()) take 512 MiB of it. The Imager writes
-# the image as it is, and the kernel grows the partition to a larger card's end on its first start.
+# The option of main() that names the folder of the archives.
+ARCHIVES_OPTION = "--archives"
+# The program that puts a system onto a card's folder (boards/desktop/card-system), as "make desktop" builds it.
+PROGRAM = os.path.join(check_card.ROOT, "build", "desktop", "card-system")
+# The name of a system's archive in the folder of the archives, by the system's identifier, as the mirror names it.
+ARCHIVE_NAME = "%s.7z"
+# How long the fetch of an archive may stay silent: `60` seconds.
+FETCH_TIMEOUT_SECONDS = 60
+# How long the image is once unpacked: `3758096384` bytes (3.5 GiB). It fits on every card sold as 4 GB, and holds
+# the card's files and a system's disk, `kUnpackedBytes` (2012774400 bytes, in interface/admin-disks/known_systems.hpp)
+# at most, after both FATs (fat_sectors()) take 512 MiB of it. The Imager writes the image as it is, and the kernel
+# grows the partition to a larger card's end on its first start.
 IMAGE_BYTES = 3758096384
 # The size of a sector, in which the MBR counts: `512` bytes.
 SECTOR_BYTES = 512
@@ -162,23 +172,28 @@ def image_name(system):
     return IMAGE_NAME % system
 
 
-def write_first_system(folder, system, epoch):
-    """Writes the first-system file (known_systems.first_system_file()) naming the system SYSTEM into the folder
-    FOLDER, dated EPOCH, and returns its path. Its one line is the identifier."""
-    path = os.path.join(folder, known_systems.first_system_file())
-    with open(path, "w", encoding="utf-8") as file:
-        file.write(system + "\n")
-    os.utime(path, (epoch, epoch))
-    return path
+def copy_entries(folder, target, epoch, below=""):
+    """Copies every file and folder of the folder FOLDER into the folder BELOW of the file system mtools reach as
+    TARGET, with their times, dating what mtools would date by the time it runs by EPOCH. A folder the file system has
+    already gets the folder's entries added to it rather than a second copy."""
+    present = {line.strip().lower() for line in mtools(["mdir", "-i", target, "-b", "::/" + below], epoch).splitlines()}
+    for name in sorted(os.listdir(folder)):
+        path = os.path.join(folder, name)
+        inside = below + name
+        if os.path.isdir(path) and ("::/" + inside).lower() in present:
+            copy_entries(path, target, epoch, inside + "/")
+        else:
+            mtools(["mcopy", "-i", target, "-s", "-m", "-Q", path, "::/" + below], epoch)
 
 
 def write_raw(card, raw, image_bytes=IMAGE_BYTES, layout=LAYOUT, system=None):
     """Writes the unpacked image of the card in the folder CARD to the file RAW, IMAGE_BYTES long: the MBR, the FAT32
     file system mformat makes in the partition, laid out as LAYOUT has it, with FAT_COPIES FATs of fat_sectors() and
     reserved_sectors() before them, and every file and folder of CARD copied into its root by mcopy, with their
-    times. Where SYSTEM is given, the root also holds the first-system file naming it (write_first_system()). What
-    mtools would date by the time it runs is dated by CARD's newest file (newest_time()), so the same card always
-    makes the same image. RAW starts sparse, so the space no file takes costs nothing on the Mac's disk."""
+    times. Where SYSTEM is given, the files and folders of that folder, a system's as card-system wrote them, join
+    them, its folders' files in the card's folders of the same name. What mtools would date by the time it runs is
+    dated by CARD's newest file (newest_time()), and SYSTEM's files are dated by it too, so the same card and system
+    always make the same image. RAW starts sparse, so the space no file takes costs nothing on the Mac's disk."""
     offset = partition_offset()
     epoch = newest_time(card)
     with open(raw, "wb") as file:
@@ -194,10 +209,12 @@ def write_raw(card, raw, image_bytes=IMAGE_BYTES, layout=LAYOUT, system=None):
     entries = [os.path.join(card, name) for name in sorted(os.listdir(card))]
     if not entries:
         raise ImageError("The card in %s is empty" % card)
-    with tempfile.TemporaryDirectory() as folder:
-        if system is not None:
-            entries.append(write_first_system(folder, system, epoch))
-        mtools(["mcopy", "-i", target, "-s", "-m", "-Q"] + entries + ["::/"], epoch)
+    mtools(["mcopy", "-i", target, "-s", "-m", "-Q"] + entries + ["::/"], epoch)
+    if system is not None:
+        for parent, folders, files in os.walk(system):
+            for name in folders + files:
+                os.utime(os.path.join(parent, name), (epoch, epoch))
+        copy_entries(system, target, epoch)
 
 
 def compress(raw, image):
@@ -207,38 +224,90 @@ def compress(raw, image):
         shutil.copyfileobj(source, target, CHUNK_BYTES)
 
 
-def make_image(card, image, image_bytes=IMAGE_BYTES, layout=LAYOUT, system=None):
-    """Writes the compressed image of the card in the folder CARD to IMAGE, unpacked IMAGE_BYTES long, laid out as
-    LAYOUT has it and naming the system SYSTEM for the first start where it is given (write_raw()). The unpacked
-    image lies in a folder of its own beside IMAGE while it is made, and goes once it is compressed."""
+def put_system(archive, system, folder, program=PROGRAM):
+    """Puts the system whose identifier is SYSTEM into the folder FOLDER with PROGRAM (card-system): its disk and
+    ROMs from the mirror's archive ARCHIVE and previous.cfg. Raises ImageError where PROGRAM is missing or fails."""
+    if not os.access(program, os.X_OK):
+        raise ImageError("No %s: make desktop builds it" % program)
+    done = subprocess.run([program, archive, system, folder], capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        raise ImageError(done.stderr.strip() or "%s failed" % program)
+
+
+def fetch_archive(system, folder):
+    """The path of the archive of the system whose identifier is SYSTEM in the folder FOLDER, fetched from the own
+    mirror (known_systems.mirror_archive()) where FOLDER does not hold it yet. card-system checks the archive's size
+    and SHA-1. Raises ImageError where the fetch fails."""
+    path = os.path.join(folder, ARCHIVE_NAME % system)
+    if os.path.isfile(path):
+        return path
+    address = known_systems.mirror_archive(system)
+    partial = path + ".part"
+    try:
+        with urllib.request.urlopen(address, timeout=FETCH_TIMEOUT_SECONDS) as answer, open(partial, "wb") as file:
+            shutil.copyfileobj(answer, file, CHUNK_BYTES)
+    except OSError as error:
+        raise ImageError("Cannot fetch %s: %s" % (address, error)) from error
+    os.replace(partial, path)
+    return path
+
+
+def make_image(card, image, archive, system, image_bytes=IMAGE_BYTES, layout=LAYOUT, program=PROGRAM):
+    """Writes the compressed image of the card in the folder CARD with the system whose identifier is SYSTEM to
+    IMAGE, unpacked IMAGE_BYTES long and laid out as LAYOUT has it: PROGRAM puts the system from its archive ARCHIVE
+    into a folder (put_system()), and write_raw() copies the card and that folder in. The folder and the unpacked
+    image lie in a folder of their own beside IMAGE while it is made, and go once it is compressed."""
     with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(image))) as folder:
+        staged = os.path.join(folder, "system")
+        put_system(archive, system, staged, program)
         raw = os.path.join(folder, "card.img")
-        write_raw(card, raw, image_bytes, layout, system)
+        write_raw(card, raw, image_bytes, layout, staged)
         compress(raw, image)
 
 
+def make_images(card, images, archives, image_bytes=IMAGE_BYTES, layout=LAYOUT, program=PROGRAM, systems=None):
+    """Writes the image of the card in the folder CARD for each of SYSTEMS, the identifiers of known systems, all of
+    known_systems.systems() unless given, into the folder IMAGES as image_name() names it (make_image()). The
+    archives are taken from the folder ARCHIVES, fetched there first where it lacks one (fetch_archive()). The
+    images are made side by side, as many as the Mac has cores, since compressing one keeps one core busy. Returns
+    the images' paths in SYSTEMS' order."""
+    systems = [identifier for identifier, _ in known_systems.systems()] if systems is None else systems
+    paths = [fetch_archive(system, archives) for system in systems]
+    images_made = [os.path.join(images, image_name(system)) for system in systems]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(len(systems), os.cpu_count() or 1))) as pool:
+        made = [pool.submit(make_image, card, image, archive, system, image_bytes, layout, program)
+                for image, archive, system in zip(images_made, paths, systems)]
+        for future in made:
+            future.result()
+    return images_made
+
+
 def main(arguments):
-    """Makes the image ARGUMENTS name (see the module's docstring) and says where it is."""
-    system = None
-    if arguments[:1] == [SYSTEM_OPTION] and len(arguments) > 1:
-        system, arguments = arguments[1], arguments[2:]
-    if len(arguments) not in (1, 2):
-        print(__doc__.strip(), file=sys.stderr)
-        return 2
-    card = os.path.abspath(arguments[0] if len(arguments) == 2 else check_card.DEFAULT_FOLDER)
-    image = os.path.abspath(arguments[-1])
+    """Makes the images ARGUMENTS name (see the module's docstring) and says where they are."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(ARCHIVES_OPTION, metavar="FOLDER", help="where the systems' archives are kept")
+    parser.add_argument("card", nargs="?", default=check_card.DEFAULT_FOLDER, metavar="CARD",
+                        help="the staged card, build/card unless given")
+    parser.add_argument("images", metavar="IMAGES", help="the folder the images go to")
+    options = parser.parse_args(arguments)
+    card = os.path.abspath(options.card)
+    images = os.path.abspath(options.images)
     if not os.path.isdir(card):
         print("No card at " + card, file=sys.stderr)
         return 2
-    if system is not None and system not in (identifier for identifier, _ in known_systems.systems()):
-        print("No known system is called " + system, file=sys.stderr)
-        return 2
+    os.makedirs(images, exist_ok=True)
     try:
-        make_image(card, image, system=system)
+        if options.archives is None:
+            with tempfile.TemporaryDirectory() as fetched:
+                made = make_images(card, images, fetched)
+        else:
+            archives = os.path.abspath(options.archives)
+            os.makedirs(archives, exist_ok=True)
+            made = make_images(card, images, archives)
     except ImageError as error:
         print(error, file=sys.stderr)
         return 1
-    print("The image of %s is %s." % (card, image))
+    print("The images of %s are %s." % (card, ", ".join(made)))
     return 0
 
 

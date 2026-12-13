@@ -156,6 +156,18 @@ void TestDisks() {
         kName, "the first inserted slot decides, a folder's name is empty, and the seven slots are all there are");
 }
 
+void TestStartDisk() {
+  const prvsly::AppliedConfig applied = admin::ApplyStartDisk(Written("", "nextstation"), "/disks/nextstep-3.3.dd");
+  const Settings read = Read(applied.text);
+  Check(admin::DiskBooted(read) == "nextstep-3.3.dd" && Value(read, "HardDisk", "szImageName0") == "/disks/nextstep-3.3.dd" &&
+            Value(read, "HardDisk", "nDeviceType0") == "1" && Value(read, "HardDisk", "bDiskInserted0") == "TRUE" &&
+            Value(read, "Boot", "nBootDevice") == "1",
+        kName, "the start disk is the hard disk of the first SCSI target, which the machine starts from");
+  Check(Matching(applied.text) == "nextstation" && applied.changed == 4, kName, "the start disk leaves the machine as it was");
+  const prvsly::AppliedConfig again = admin::ApplyStartDisk(applied.text, "/disks/openstep-4.2.dd");
+  Check(admin::DiskBooted(Read(again.text)) == "openstep-4.2.dd" && again.changed == 1, kName, "another start disk takes the first one's place");
+}
+
 void TestMatching() {
   Check(Matching(Written("[System]\n", "nextstation-color")) == "nextstation-color", kName, "a file written from the catalogue is recognized");
   const std::string nitro = Written("[System]\n", "nextcube-turbo-nitro");
@@ -261,6 +273,7 @@ void TestProblems() {
 int main() {
   TestReadingAFile();
   TestDisks();
+  TestStartDisk();
   TestMatching();
   TestParsing();
   TestProblems();

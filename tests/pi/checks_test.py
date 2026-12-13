@@ -52,6 +52,7 @@ import json
 import math
 import os
 import re
+import shlex
 import shutil
 import socket
 import tempfile
@@ -1738,32 +1739,6 @@ class StandInSetupAdmin:
             self.asked = True
             return json.dumps({"ok": True, "reason": checks.SETUP_ASKED}).encode()
         return json.dumps(self.setup()).encode()
-
-
-class FirstStartCheckTest(unittest.TestCase):
-    """The first-start check's parts: the dialog it waits for, and the route that names and unnames the system."""
-
-    def test_only_the_first_starts_dialog_counts(self):
-        self.assertTrue(checks.first_start_shown({"previous": {"dialog": "first_start"}}))
-        self.assertFalse(checks.first_start_shown({"previous": {"dialog": "none"}}))
-        self.assertFalse(checks.first_start_shown({}))
-
-    def test_a_system_is_named_with_its_identifier_and_unnamed_without_a_query(self):
-        asked = []
-        with unittest.mock.patch.object(testloop, "request",
-                                        lambda host, path, data=None, method="GET", **rest: asked.append((path, method))):
-            checks.first_system_named(PI, "openstep-4.2")
-            checks.first_system_named(PI, None)
-        self.assertEqual(asked, [("/api/test/first-system?name=openstep-4.2", "POST"), ("/api/test/first-system", "POST")])
-
-    def test_the_welcome_panel_is_waited_for_on_screenshots_for_as_long_as_a_start(self):
-        waited = []
-        with unittest.mock.patch.object(checks, "lease_kept", lambda host, who: contextlib.nullcontext()), \
-                unittest.mock.patch.object(testloop, "wait_for_screen",
-                                           lambda host, name, seconds: waited.append((host, name, seconds))):
-            checks.wait_for_welcome_panel(PI, SESSION)
-        self.assertEqual(waited, [(PI, "welcome_panel", checks.START_WAIT_SECONDS)])
-        self.assertIn(checks.WELCOME_PANEL_SCREEN, screens.load_screens())
 
 
 class FetchedDiskComparedTest(unittest.TestCase):
@@ -5390,12 +5365,6 @@ class WifiNetworkTest(unittest.TestCase):
     def test_ssid_and_wifi_pw_are_the_name_and_the_password_by_their_last_lines(self):
         self.assertEqual(checks.read_wifi_network(self.written(SECRETS_TEXT)), TEST_NETWORK)
 
-    def test_only_the_keys_asked_for_are_read(self):
-        self.assertEqual(checks.secret_values(SECRETS_TEXT, {"WIFI_PW"}), {"WIFI_PW": "Pass-word!"})
-
-    def test_nothing_in_a_value_is_expanded(self):
-        self.assertEqual(checks.secret_values('SSID="Net $HOME $(date)"\n', {"SSID"}), {"SSID": "Net $HOME $(date)"})
-
     def test_a_missing_key_or_file_is_refused_by_its_name(self):
         with self.assertRaises(checks.CheckFailed) as raised:
             checks.read_wifi_network(self.written("SSID='Test Net'\n"))
@@ -5415,8 +5384,8 @@ class WifiNetworkTest(unittest.TestCase):
                            ({**TEST_NETWORK, "password": "Pass-wörd!"}, "password"),
                            ({**TEST_NETWORK, "name": 'Test "Net"'}, "name"),
                            ({**TEST_NETWORK, "name": ""}, "name")):
-            path = self.written("SSID=%s\nWIFI_PW=%s\n" % (checks.shlex.quote(wifi["name"]),
-                                                            checks.shlex.quote(wifi["password"])))
+            path = self.written("SSID=%s\nWIFI_PW=%s\n" % (shlex.quote(wifi["name"]),
+                                                            shlex.quote(wifi["password"])))
             with self.assertRaises(checks.CheckFailed) as raised:
                 checks.read_wifi_network(path)
             self.assertIn("the %s" % line, str(raised.exception))

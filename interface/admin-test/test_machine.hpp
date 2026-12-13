@@ -173,13 +173,6 @@ public:
   [[nodiscard]] virtual TestDiskMaking MakeDisk(const KnownSystem &system) = 0;
 
   /**
-   * @brief Writes or removes the card's first-system file (`kFirstSystemFile`), so a check can have the next start fetch a system as a card Raspberry Pi Imager wrote would.
-   * @param system The system the file is to name, which the route has looked up; `nullptr` removes the file.
-   * @return A `200` reply once the file names @p system, or once it is gone, also when it was already absent; otherwise the refusal.
-   */
-  [[nodiscard]] virtual TestApiReply NameFirstSystem(const KnownSystem *system) = 0;
-
-  /**
    * @brief The log as it is now, in a body of its own that no other answer is given while its connection reads it.
    * @return A body of the log's bytes, whose size is the log's size when this was called, lent until its connection gives it back (`BodyLeases`); `kAbsent` if the log cannot be read; `kBusy` if every body the machine lends is still being sent.
    */

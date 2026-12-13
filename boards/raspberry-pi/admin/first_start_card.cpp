@@ -1,6 +1,6 @@
 /**
  * @file first_start_card.cpp
- * @brief The start of a card Raspberry Pi Imager wrote: see
+ * @brief What a card Raspberry Pi Imager wrote asks of the first start: see
  *        `first_start_card.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -9,7 +9,6 @@
 #include "boards/raspberry-pi/admin/first_start_card.hpp"
 
 #include "boards/raspberry-pi/admin/log_source.hpp"
-#include "boards/raspberry-pi/admin/shown_first_start.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
 #include "core/input/imager_keyboard.hpp"
@@ -19,7 +18,6 @@
 #include "core/network/first_start_network.hpp"
 #include "core/network/wifi_config.hpp"
 #include "core/settings/settings.h"
-#include "core/text/trim.hpp"
 
 #include <array>
 #include <cstddef>
@@ -40,14 +38,6 @@ constexpr std::string_view kImagerUserDataFile = "/user-data";
 /// The command line's key the Imager writes the Wi-Fi country with:
 /// `"cfg80211.ieee80211_regdom"`, which Linux's Wi-Fi reads.
 constexpr const char *kCommandLineCountry = "cfg80211.ieee80211_regdom";
-/// The most bytes of the first-system file that are read: `64`, more than
-/// any system's identifier and its line end.
-constexpr std::size_t kFirstSystemBytesMax = 64;
-/// What ends the file's first line: `'\n'`.
-constexpr char kLineEnd = '\n';
-/// What is left out around the identifier: blanks and a Windows line's
-/// carriage return.
-constexpr std::string_view kBlanks = " \t\r";
 
 /**
  * @brief Reads a small file whole.
@@ -82,20 +72,6 @@ bool WriteWifiFile(const WifiConfig &config) {
 }
 
 }  // namespace
-
-const admin::KnownSystem *FirstStartSystem() {
-  std::array<char, kFirstSystemBytesMax> text{};
-  const std::string_view read = ReadSmallFile(admin::kFirstSystemFile, text);
-  if (read.empty()) {
-    return nullptr;
-  }
-  const std::string_view identifier = TrimmedText(read.substr(0, read.find(kLineEnd)), kBlanks);
-  const admin::KnownSystem *system = admin::FindSystem(identifier);
-  if (system == nullptr) {
-    LogLine(kAdminLogSource, LogWarning) << admin::kFirstSystemFile << " names no known system: " << identifier;
-  }
-  return system;
-}
 
 void PrepareFirstStartNetwork(CardSettings &settings) {
   std::array<char, kImagerNetworkBytesMax> imager{};
@@ -151,13 +127,6 @@ void PrepareFirstStartKeyboard(CardSettings &settings) {
     return;
   }
   LogLine(kAdminLogSource, LogNotice) << "First start: the Cockpit types as " << chosen.shown;
-}
-
-void ShowFirstStartSetting(const admin::KnownSystem &system, CardSettings &settings) {
-  const bool wifi = std::string_view{settings.Text(PRVSLY_SETTING_NETWORK, PRVSLY_SETTING_NETWORK_DEFAULT)} == PRVSLY_NETWORK_WIFI;
-  std::array<char, kWifiConfigBytesMax> text{};
-  const std::string_view file = wifi ? ReadSmallFile(PRVSLY_WIFI_CONFIG_PATH, text) : std::string_view{};
-  PublishFirstStartSetting(system, wifi, ParseWifiConfig(file).name);
 }
 
 }  // namespace prvsly

@@ -13,7 +13,6 @@ Previously is new. It is tested on a Raspberry Pi 4 B, a Pi 5 and a Pi 500, and 
 | `README.txt`, `guide.md` | A short introduction, and this guide              |
 | `config.txt`     | Raspberry Pi firmware settings: the display mode            |
 | `cmdline.txt`    | Previously's options (see Options)                              |
-| `first-system.txt` | The NeXT system chosen in Raspberry Pi Imager, which the first start fetches ([First start](getting-started.md#first-start)) |
 | `previously.cfg`     | Settings changed in the Cockpit (written by Previously)    |
 | `previously.password` | The admin password's salted scrypt hash, never the password itself (written by the admin, also for the Cockpit's Set Password...) |
 | `previously-updates.json` | Whether the admin looks for a new release on its own, `{"automatic":false}` once Preferences turns it off (written by the admin) |
@@ -40,7 +39,7 @@ Previously looks for its files on the medium the Pi started from. After a start 
 
 ## ROMs
 
-A NeXT starts from its ROM. The NeXT's system ROMs are copyrighted and not on the card image. The first start of a card Raspberry Pi Imager wrote copies the ROMs that come with the system it fetches into the card's `roms` folder where that folder holds no ROM yet ([First start](getting-started.md#first-start)). Otherwise copy images of yours into the card's `roms` folder, whose `README.txt` says which ROM fits which NeXT ([card/roms.txt](../card/roms.txt) in the source). Previously finds them by size: 64K for the NeXT Computer (ROM 0.8 to 1.2), 128K for the 68040 machines (ROM 2.x) and the Turbos (ROM 3.x, told by a name with "3." in it, as `Rev_3.3_v74.BIN`). The NeXTdimension ROM is included from [Previous 4.5 (r1858)](https://previous.nextcommunity.net/release/Previous_4.5-macOS-r1858.zip) as `ND_step1_v43.BIN`. The web admin shows its source, size and SHA-256, installs it in the card's `roms` folder if it is missing, and offers it for download. Another ROM can be chosen in the Cockpit's Machine panel: *Choose ROM...* lists the ROMs in the card's `roms` folder that start the machine the panel has chosen, each with the machines it starts, and *Choose* takes the one chosen for that machine. With a NeXTdimension enabled, its own *Choose ROM...* lists only the board's ROMs.
+A NeXT starts from its ROM. A card Raspberry Pi Imager wrote holds the ROMs that come with the system chosen there in its `roms` folder ([First start](getting-started.md#first-start)). Copy images of yours into the card's `roms` folder, whose `README.txt` says which ROM fits which NeXT ([card/roms.txt](../card/roms.txt) in the source). Previously finds them by size: 64K for the NeXT Computer (ROM 0.8 to 1.2), 128K for the 68040 machines (ROM 2.x) and the Turbos (ROM 3.x, told by a name with "3." in it, as `Rev_3.3_v74.BIN`). The NeXTdimension ROM is included from [Previous 4.5 (r1858)](https://previous.nextcommunity.net/release/Previous_4.5-macOS-r1858.zip) as `ND_step1_v43.BIN`. The web admin shows its source, size and SHA-256, installs it in the card's `roms` folder if it is missing, and offers it for download. Another ROM can be chosen in the Cockpit's Machine panel: *Choose ROM...* lists the ROMs in the card's `roms` folder that start the machine the panel has chosen, each with the machines it starts, and *Choose* takes the one chosen for that machine. With a NeXTdimension enabled, its own *Choose ROM...* lists only the board's ROMs.
 
 Without a hard disk in SCSI Disk 0, the NeXT stays in its ROM monitor at the `NeXT>` prompt, where `help` lists the monitor's commands. As soon as SCSI Disk 0 holds a hard disk (see Disks), the NeXT starts from it.
 
@@ -100,7 +99,7 @@ A settings change that needs a restart asks NeXTSTEP to shut down first. Previou
 
 ### Messages
 
-When the NeXT stops, before it starts from a disk no drive holds, and while a new card's first start fetches its system ([First start](getting-started.md#first-start)), a message says so in an attention panel on the desk, without the menu. **Return** presses the button at the right, **Tab** and the arrow keys move the keyboard's ring between the two buttons, **Space** presses the one it is on, and **F12** opens the menu.
+When the NeXT stops, and before it starts from a disk no drive holds, a message says so in an attention panel on the desk, without the menu. **Return** presses the button at the right, **Tab** and the arrow keys move the keyboard's ring between the two buttons, **Space** presses the one it is on, and **F12** opens the menu.
 
 | Message          | When | Its buttons |
 |------------------|------|-------------|
@@ -108,9 +107,6 @@ When the NeXT stops, before it starts from a disk no drive holds, and while a ne
 | CPU Halted       | The NeXT's CPU halted, as it does with another machine's ROM | Previously Menu..., which opens the Machine panel, and Restart NeXT |
 | Previous Stopped | Previous can't go on, for the reason it gives | Power Off Previously, and Restart Previously |
 | No Start Disk    | The NeXT is set to start from SCSI Disk, Optical Disk or Floppy Disk, and no drive of that kind holds a disk | Start NeXT, which starts it as it is set, and Previously Menu..., which opens the Disks panel |
-| First Start      | A new card's first start waits for the network, fetches its system or unpacks its disk, the last two with a progress bar | Power Off Previously, and Previously Menu... |
-| No Network       | The first start has neither an Ethernet cable nor Wi-Fi settings, or has not joined its Wi-Fi network within a minute | Power Off Previously, and Previously Menu..., which opens the Network panel |
-| First Start Failed | The system could not be fetched or unpacked, for the reason it gives | Power Off Previously, and Try Again, which fetches it again |
 
 ### Notifications
 
@@ -262,7 +258,7 @@ NeXTSTEP keeps its own time zone, the one you choose in its Preferences, unless 
 | `utcp`              | `0`, `1`                     | `1`      | OpenAPI and UTCP discovery and the native structured state and Previous-control endpoints in every build (the Administration panel's *UTCP*); takes effect at once |
 | `timezone`          | a zone's name, as `Europe/Berlin`, or minutes east of UTC | `Etc/UTC` | Time zone of the Pi's clock, with daylight saving for a zone's name, and of NeXTSTEP's where `timezone_nextstep` is on (the Network panel's *Time Zone*); minutes are a fixed offset, anything else UTC |
 | `timezone_nextstep` | `0`, `1`                     | `0`      | Points NeXTSTEP at its own zone file of `timezone` at each start, in place of the zone chosen in NeXTSTEP's Preferences (the Network panel's *Apply to NeXTSTEP*) |
-| `keyboard`          | `us`, `gb`, `de`, `ch`, `fr`, `it`, `es`, `se` | `us` | The keyboard layout the Cockpit's text entries type with (the Keyboard & Mouse panel's *Layout*); any other value types as `us`. A card's first start sets it from Raspberry Pi Imager's keyboard layout where it is not set. Takes effect at once |
+| `keyboard`          | `us`, `gb`, `de`, `ch`, `fr`, `it`, `es`, `se` | `us` | The keyboard layout the Cockpit's text entries type with (the Keyboard & Mouse panel's *Layout*); any other value types as `us`. A card that holds no settings file yet sets it, on its first start, from Raspberry Pi Imager's keyboard layout. Takes effect at once |
 | `usbpowerdelay`     | milliseconds                 | Circle's | Circle: wait for USB devices to power up (by default 300 ms, 510 ms behind a hub) |
 | `panel_info_at`, `panel_disks_at`, `panel_machine_at`, `panel_startup_at`, `panel_display_at`, `panel_sound_at`, `panel_keyboard_mouse_at`, `panel_network_at`, `panel_administration_at`, `panel_cooling_at` | `column,row` | none | Where the Cockpit's panel was left, as its top left corner in the menu's picture. The Cockpit writes it after the panel's title bar was dragged. Without it, or where the panel no longer fits there, the panel opens beside the menu |
 

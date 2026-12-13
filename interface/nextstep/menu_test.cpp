@@ -3,10 +3,12 @@
 //
 // Tests a menu of the kit (interface/nextstep/menu.hpp) against NeXTSTEP's
 // Workspace menu and against how WebKit lays `nx-menu` out with the kit and
-// TeX Gyre Heros (Playwright 1.64.1): its width and height, the raised cells
+// TeX Gyre Heros (Playwright 1.64.1, and 1.66.0 for the shortcuts' column):
+// its width and height, the raised cells
 // of its title and its entries row by row, the last entry ending like every
 // other, the title, cut with an ellipsis where it runs long, a lit and a
-// disabled entry, and where the words and the shortcut stand.
+// disabled entry, where the words and the shortcut stand, and the column the
+// shortcuts of a menu are centered in, the gap before it included.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -21,6 +23,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -33,6 +36,8 @@ using prvsly::nextstep::Canvas;
 using prvsly::nextstep::Color565;
 using prvsly::nextstep::DrawMenu;
 using prvsly::nextstep::EntryState;
+using prvsly::nextstep::EntryWidth;
+using prvsly::nextstep::kSides;
 using prvsly::nextstep::MenuEntry;
 using prvsly::nextstep::MenuHeight;
 using prvsly::nextstep::MenuWidth;
@@ -56,14 +61,19 @@ constexpr int kEntryCapitalBottom = 13;
 constexpr std::string_view kTitleRows = "WKKKKKKKKKKKKKKKKKKKDK";
 /// An entry's rows from the top: white, the light face, dark gray, black.
 constexpr std::string_view kEntryRows = "WLLLLLLLLLLLLLLLLLDK";
+/// The letter `kEntryRows` gives a row of the face.
+constexpr char kFaceRow = 'L';
 /// The rows of the shortcut `h` below its entry's top, as the Workspace
 /// menu's Hide has it: `5` to `13`, nine rows, the words' own size.
 constexpr int kKeyTop = 5;
 constexpr int kKeyBottom = 13;
-/// The columns between the shortcut's ink and the menu's right side, as
-/// WebKit sets it: `8` or `9`, the menu's last column not counted.
-constexpr int kKeyGapLeast = 8;
-constexpr int kKeyGapMost = 9;
+/// The columns from the end of the ink of the shortcut `h` to the menu's
+/// outer right edge: `7` or `8`. The shortcuts' column ends `8` before that
+/// edge, the entry's end inset and the cell's edge, and the `h`, centered in
+/// it and wider than it, runs over it by less than a pixel, its ink less far
+/// than its advance.
+constexpr int kKeyGapLeast = 7;
+constexpr int kKeyGapMost = 8;
 
 /** @brief A white screen of `kWidth` by `kHeight` with a menu drawn on it. */
 struct Screen : prvsly::nextstep::testing::TestScreen<kWidth, kHeight> {
@@ -100,12 +110,42 @@ struct Screen : prvsly::nextstep::testing::TestScreen<kWidth, kHeight> {
 /// Three entries as the Workspace's menu has them.
 constexpr std::array<MenuEntry, 3> kWorkspace{{{.text = "HIH"}, {.text = "Hide", .key = "h"}, {.text = "Quit", .key = "q"}}};
 
+/// Three entries of the admin's Workspace menu on a NeXTstation Turbo Color:
+/// the one that decides the menu's width, the one with the menu's narrowest
+/// shortcut and the one with its widest.
+constexpr std::array<MenuEntry, 3> kLettered{{{.text = "About NeXTstation Turbo Color", .key = "a"},
+                                              {.text = "Info", .key = "i"},
+                                              {.text = "Activity Monitor", .key = "m"}}};
+/// Which of `kLettered` decides the menu's width, has the narrowest shortcut
+/// and has the widest.
+constexpr std::size_t kWidestEntry = 0;
+constexpr std::size_t kNarrowLetter = 1;
+constexpr std::size_t kWideLetter = 2;
+/// The columns of a menu of `kLettered`, as WebKit lays the Workspace menu
+/// out at `193.25`.
+constexpr int kLetteredWidth = 193;
+/// How far two widths laid out to a fraction may differ and still be the
+/// same width: a hundredth of a pixel, far more than a `float` rounds a
+/// menu's width by and far less than anything drawn.
+constexpr float kLaidOutTolerance = 0.01F;
+/// How far the middle of a shortcut's ink may lie from the middle of its
+/// column, both doubled: `1`, half a pixel, because ink ends on whole columns
+/// and the column's middle falls on a fraction.
+constexpr float kDoubledMiddleTolerance = 1.0F;
+/// The blank columns between the ink of the widest entry's words and the ink
+/// of its shortcut, fewer than `kit::kShortcutGap`: `1` or `2`. The `a` is
+/// wider than its column and runs over the column's left side by less than a
+/// pixel, and the words' ink and the letter's each take the column they end
+/// in.
+constexpr int kGapInkLeast = 1;
+constexpr int kGapInkMost = 2;
+
 void TestSize() {
   constexpr std::array<MenuEntry, 2> kWide{{{.text = "Configure the machine and its disks", .key = "k"},
                                             {.text = "Ethernet Connected"}}};
   Check(MenuWidth(kWorkspace) == kit::kMenuWidthMin && MenuHeight(kWorkspace) == 82, kName,
         "short entries keep the least width, and the title's 22 rows and three entries are 82");
-  Check(MenuWidth(kWide) == 209, kName, "a wide entry's words and shortcut make it 209, as WebKit's 208.844 drawn");
+  Check(MenuWidth(kWide) == 218, kName, "a wide entry's words, the gap and its shortcut's column make it 218, laid out at 217.84");
 }
 
 void TestTitleBar() {
@@ -162,6 +202,68 @@ void TestText() {
   Check(right - key.right >= kKeyGapLeast && right - key.right <= kKeyGapMost, kName, "a shortcut stands at the right, its inset in");
 }
 
+/**
+ * @brief The ink on a part of an entry's face, in a menu drawn at `kLeft`,
+ *        `kTop`.
+ * @param screen The screen the menu is on.
+ * @param index The entry, from `0` at the top.
+ * @param from The part's first column.
+ * @param until The column after its last.
+ * @return Where the pixels of the entry's face rows between them differ
+ *         from the face's light gray.
+ */
+prvsly::nextstep::testing::Ink FaceInk(const Screen &screen, std::size_t index, int from, int until) {
+  const int top = kTop + kit::kMenuTitle + (kit::kRow * static_cast<int>(index));
+  return screen.InkIn({.left = from,
+                       .top = top + static_cast<int>(kEntryRows.find(kFaceRow)),
+                       .width = until - from,
+                       .height = static_cast<int>(std::ranges::count(kEntryRows, kFaceRow))},
+                      Color565(kit::kLight), Color565(kit::kBlack));
+}
+
+/**
+ * @brief A menu's shortcuts stand centered in one column at the entries'
+ *        right, and the gap before the column and the column itself are part
+ *        of the width of every entry that has a shortcut.
+ */
+void TestShortcutColumn() {
+  const auto shortcut_room = static_cast<float>(kit::kShortcutGap + kit::kShortcutColumn);
+  Check(std::ranges::all_of(kLettered,
+                            [shortcut_room](const MenuEntry &entry) {
+                              return std::abs(EntryWidth(entry) - EntryWidth({.text = entry.text}) - shortcut_room) < kLaidOutTolerance;
+                            }),
+        kName, "a shortcut widens its entry by the gap and the column, whatever its letter is");
+  Check(MenuWidth(kLettered) == kLetteredWidth, kName,
+        "the widest entry's words, the gap and the column make the menu 193, as WebKit's 193.25 drawn");
+
+  const Screen screen{"HIH", kLettered};
+  // The column ends where the entry's end inset begins, on the width as laid
+  // out.
+  const float column_right =
+      static_cast<float>(kLeft) + EntryWidth(kLettered[kWidestEntry]) - static_cast<float>(kit::kEdgeBorder + kit::kEntryInsetEnd);
+  const float doubled_middle = (static_cast<float>(kSides) * column_right) - static_cast<float>(kit::kShortcutColumn);
+  // A letter runs over its column's left side by less than half the gap, so
+  // the ink from the gap's middle on is the letter's and the ink before it
+  // the words'. The face ends before the dark gray and the black line of
+  // the cell's right side.
+  const int split = static_cast<int>(column_right) - kit::kShortcutColumn - (kit::kShortcutGap / kSides);
+  const int face_end = kLeft + kLetteredWidth - (kSides * kit::kEdgeBorder);
+  const auto off_middle = [&](std::size_t index) {
+    const prvsly::nextstep::testing::Ink key = FaceInk(screen, index, split, face_end);
+    return std::abs(static_cast<float>(key.left + key.right + 1) - doubled_middle);
+  };
+  Check(off_middle(kNarrowLetter) <= kDoubledMiddleTolerance && off_middle(kWideLetter) <= kDoubledMiddleTolerance, kName,
+        "the narrow i and the m, wider than the column, both stand centered on the column's middle");
+  const prvsly::nextstep::testing::Ink words = FaceInk(screen, kWidestEntry, kLeft + kit::kEdgeBorder, split);
+  const prvsly::nextstep::testing::Ink letter = FaceInk(screen, kWidestEntry, split, face_end);
+  const int blank = letter.left - words.right - 1;
+  Check(blank >= kit::kShortcutGap - kGapInkMost && blank <= kit::kShortcutGap - kGapInkLeast, kName,
+        "the widest entry keeps the gap between its words and its shortcut");
+  constexpr std::array<MenuEntry, 2> kPlain{{{.text = kLettered[kWidestEntry].text}, {.text = "Info", .key = "i"}}};
+  Check(MenuWidth(kPlain) == kLetteredWidth - kit::kShortcutGap - kit::kShortcutColumn, kName,
+        "an entry without a shortcut keeps no column, so a menu it decides the width of is as wide as its words need");
+}
+
 void TestStates() {
   constexpr std::array<MenuEntry, 2> kStates{{{.text = "HIH", .state = EntryState::Lit}, {.text = "HIH", .state = EntryState::Disabled}}};
   const Screen screen{"", kStates};
@@ -198,6 +300,7 @@ int main() {
   TestTitleBar();
   TestEntries();
   TestText();
+  TestShortcutColumn();
   TestStates();
   TestLongTitle();
   return prvsly::test::Finish();

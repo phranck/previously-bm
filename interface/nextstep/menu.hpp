@@ -11,8 +11,12 @@
  * white on black and cut with an ellipsis where it runs long, and each entry
  * `kit::kRow` rows tall, the last one too. Each entry has its words at the
  * left and its shortcut at the right, both at the words' size, their
- * capitals in the middle of the entry's face as NeXTSTEP's are. The menu is
- * as wide as its widest entry, and never narrower than `kit::kMenuWidthMin`.
+ * capitals in the middle of the entry's face as NeXTSTEP's are. A shortcut
+ * stands centered in a column `kit::kShortcutColumn` wide, which ends where
+ * the entry's end inset begins, so the shortcuts of a menu stand on one axis
+ * whatever their letters are, and an entry with a shortcut keeps
+ * `kit::kShortcutGap` between its words and that column. The menu is as wide
+ * as its widest entry, and never narrower than `kit::kMenuWidthMin`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -38,8 +42,9 @@ enum class EntryState {
 struct MenuEntry {
   /// Its words, UTF-8; empty by default.
   std::string_view text{};
-  /// Its shortcut, UTF-8, at the entry's right at the words' size; empty,
-  /// the default, for none.
+  /// Its shortcut, UTF-8, at the words' size, centered in the shortcuts'
+  /// column at the entry's right; empty, the default, for none, which
+  /// leaves the entry without that column and the gap before it.
   std::string_view key{};
   /// How it is drawn; `EntryState::Plain` by default.
   EntryState state = EntryState::Plain;
@@ -47,33 +52,38 @@ struct MenuEntry {
 
 /**
  * @brief How wide one entry is laid out, before its cell is put on pixels.
- * @param entry The entry; its words and shortcut decide the width.
- * @return Its width to a fraction, its cell's edges included: the words and
- *         the shortcut between the entry's insets. A menu is as wide as its
+ * @param entry The entry; its words and whether it has a shortcut decide the
+ *        width, the shortcut's letter doesn't.
+ * @return Its width to a fraction, as the kit's box model adds it up: the
+ *         cell's edge, `kit::kEntryInsetStart`, the words, for an entry with
+ *         a shortcut `kit::kShortcutGap` and `kit::kShortcutColumn`,
+ *         `kit::kEntryInsetEnd` and the cell's edge. A menu is as wide as its
  *         widest entry and a pop-up list's as its widest row (`popup.hpp`).
  */
 [[nodiscard]] float EntryWidth(const MenuEntry &entry);
 
 /**
  * @brief Draws one entry: its cell, white where it is lit, its words at the
- *        left and its shortcut at the right.
+ *        left and its shortcut centered in the shortcuts' column at the
+ *        right.
  * @param canvas Where; what falls outside it is left out.
  * @param cell The cell, `kit::kRow` tall, its raised edge on its outermost
  *        pixels.
- * @param right The inner right edge of the column of cells, to a fraction,
- *        which the shortcut ends at.
+ * @param right The inner right edge of the column of cells, to a fraction.
+ *        The shortcuts' column, `kit::kShortcutColumn` wide, ends
+ *        `kit::kEntryInsetEnd` before it, and a shortcut wider than the
+ *        column runs over both its sides alike.
  * @param entry The entry.
  */
 void DrawMenuEntry(Canvas &canvas, const Rect &cell, float right, const MenuEntry &entry);
 
 /**
  * @brief How wide a menu is drawn.
- * @param entries Its entries; their words and shortcuts decide the width,
- *        its title doesn't.
- * @return Its pixels across, the cells' edges included: the widest entry's
- *         words and shortcut between their insets, rounded to the nearest
- *         pixel as a browser lays the cells, and never fewer than
- *         `kit::kMenuWidthMin`.
+ * @param entries Its entries; their words and which of them have a shortcut
+ *        decide the width, its title doesn't.
+ * @return Its pixels across, the cells' edges included: the widest entry as
+ *         `EntryWidth()` lays it out, rounded to the nearest pixel as a
+ *         browser lays the cells, and never fewer than `kit::kMenuWidthMin`.
  */
 [[nodiscard]] int MenuWidth(std::span<const MenuEntry> entries);
 

@@ -86,8 +86,12 @@ void DrawTitle(Canvas &canvas, const Rect &cell, std::string_view title) {
 }  // namespace
 
 float EntryWidth(const MenuEntry &entry) {
-  const auto around = static_cast<float>(kit::kEntryInsetStart + kit::kEntryInsetEnd + (kSides * kit::kEdgeBorder));
-  return TextWidth(entry.text, kEntryStyle) + TextWidth(entry.key, kEntryStyle) + around;
+  // An entry with a shortcut holds the kit's box for it after its words: the
+  // gap as the box's padding and the column as its width, whatever the letter
+  // is. An entry without one has no such box.
+  const int shortcut = entry.key.empty() ? 0 : kit::kShortcutGap + kit::kShortcutColumn;
+  const auto around = static_cast<float>(kit::kEntryInsetStart + shortcut + kit::kEntryInsetEnd + (kSides * kit::kEdgeBorder));
+  return TextWidth(entry.text, kEntryStyle) + around;
 }
 
 void DrawMenuEntry(Canvas &canvas, const Rect &cell, float right, const MenuEntry &entry) {
@@ -104,7 +108,12 @@ void DrawMenuEntry(Canvas &canvas, const Rect &cell, float right, const MenuEntr
   DrawText(canvas, {.column = static_cast<float>(cell.left + kit::kEdgeBorder + kit::kEntryInsetStart), .row = baseline}, entry.text,
            words);
   if (!entry.key.empty()) {
-    const float column = right - static_cast<float>(kit::kEntryInsetEnd) - TextWidth(entry.key, words);
+    // The shortcut's column ends where the entry's end inset begins, and the
+    // letter's advance is centered on the column's middle, as the kit's
+    // `nx-menu-item .key` centers it, so a letter wider than the column runs
+    // over both its sides alike.
+    const float middle = right - static_cast<float>(kit::kEntryInsetEnd) - (static_cast<float>(kit::kShortcutColumn) / static_cast<float>(kSides));
+    const float column = middle - (TextWidth(entry.key, words) / static_cast<float>(kSides));
     DrawText(canvas, {.column = column, .row = baseline}, entry.key, words);
   }
 }

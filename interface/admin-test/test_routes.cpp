@@ -9,6 +9,7 @@
 
 #include "core/numbers/whole_number.hpp"
 #include "core/profiler/recording.hpp"
+#include "core/settings/first_start_files.hpp"
 #include "core/text/hex_text.hpp"
 #include "interface/admin-disks/known_systems.hpp"
 #include "interface/admin-frame/platform.hpp"
@@ -49,6 +50,8 @@ constexpr std::string_view kPathProfileStart = "/api/test/profile-start";  ///< 
 constexpr std::string_view kPathProfileStop = "/api/test/profile-stop";    ///< `POST`: stops the profile.
 constexpr std::string_view kPathProfile = "/api/test/profile";             ///< `GET`: the stopped recording.
 constexpr std::string_view kPathFirmwareConfig = "/api/test/firmware-config";  ///< `GET`: the card's `config.txt`; `POST`: replaces it.
+constexpr std::string_view kPathFirstStartFile = "/api/test/first-start-file";  ///< `GET`: a file of a card's first start; `POST`: replaces it.
+constexpr std::string_view kPathRemoveFirstStartFile = "/api/test/remove-first-start-file";  ///< `POST`: removes a file of a card's first start.
 constexpr std::string_view kPathCardHold = "/api/test/card-hold";          ///< `POST`: has the emulator's core hold the card.
 constexpr std::string_view kPathLogHold = "/api/test/log-hold";            ///< `POST`: has the core that writes the log file wait before its next piece.
 constexpr std::string_view kPathAdminHold = "/api/test/admin-hold";        ///< `POST`: holds the admin's own task before it answers.
@@ -61,7 +64,7 @@ constexpr std::string_view kKeySha1 = "sha1";                 ///< The key of a 
 constexpr std::string_view kKeyFrom = "from";                 ///< The key of where a digest's reading goes on from, in its query.
 constexpr std::string_view kKeyRead = "read";                 ///< The key of the disk's bytes a digest read so far, in its answer.
 constexpr std::string_view kKeyOf = "of";                     ///< The key of the disk's size, in a digest's answer.
-constexpr std::string_view kKeyName = "name";                 ///< The key of what a removal removes, or a test disk is made for, in its query: the image's file name for a disc or a copy, the system's identifier for a system and a test disk.
+constexpr std::string_view kKeyName = "name";                 ///< The key of what a removal removes, a test disk is made for, or a file of a card's first start is asked by, in its query: the image's file name for a disc or a copy, the system's identifier for a system and a test disk, the file's name for a file of the first start.
 constexpr std::string_view kKeyPeriodUs = "period_us";        ///< The key of the time between two samples, in the query of a start and in a stop's answer.
 constexpr std::string_view kKeyMs = "ms";                     ///< The key of how long the card, the log file's writer or the admin is held, in the query of a hold.
 constexpr std::string_view kKeySecondsHeld = "seconds_held";  ///< The key of the seconds a stopped recording holds, in a stop's answer.
@@ -71,7 +74,7 @@ constexpr std::string_view kKeyBytesWritten = "bytes_written";  ///< The key of 
 constexpr std::string_view kKeyRecordsOverwritten = "records_overwritten";  ///< The key of the records that gave way to newer ones, in a core's figures.
 
 constexpr std::string_view kTypeScreen = "image/x-portable-pixmap";  ///< The content type of the screen.
-constexpr std::string_view kTypeText = "text/plain; charset=utf-8";  ///< The content type of the log and of the firmware settings.
+constexpr std::string_view kTypeText = "text/plain; charset=utf-8";  ///< The content type of the log, of the firmware settings and of a file of a card's first start.
 constexpr std::string_view kTypeProfile = "application/octet-stream";  ///< The content type of a recording.
 
 /// What stands between two parameters of a query: `&`. The profile's routes take one parameter at most.
@@ -167,6 +170,12 @@ constexpr std::string_view kReasonFirmwareConfigBody = "test.firmware-config-bod
 constexpr std::string_view kReasonFirmwareConfigNotReady = "test.firmware-config-not-ready";
 /// The reason of firmware settings the card cannot open: answered `503`.
 constexpr std::string_view kReasonFirmwareConfigUnreadable = "test.firmware-config-unreadable";
+/// The reason of a request for a file of a card's first start with a query of another parameter than one `name`, and of a `GET` or a removal with a body: answered `400`.
+constexpr std::string_view kReasonFirstStartFileQuery = "test.first-start-file-query";
+/// The reason of a name that is none of the first start's files (`FindFirstStartFile()`): answered `400`.
+constexpr std::string_view kReasonFirstStartFileName = "test.first-start-file-name";
+/// The reason of a `GET` of a file of a card's first start that the card does not hold or cannot open: answered `404`.
+constexpr std::string_view kReasonNoFirstStartFile = "test.no-first-start-file";
 /// The reason of a hold of the card with a body, or with a query of another parameter than one `ms`: answered `400`.
 constexpr std::string_view kReasonCardHoldQuery = "test.card-hold-query";
 /// The reason of an `ms` that is not one to `kHoldDigitsMax` decimal digits of a number from `kCardHoldMsMin` to `kCardHoldMsMax`: answered `400`.
@@ -375,10 +384,10 @@ RouteAccess TestRoutes::AccessOf(http::Method method, std::string_view path) con
   if (method == http::Method::kGet && path == kPathClaimCode) {
     return RouteAccess::kPublic;
   }
-  const bool is_get = method == http::Method::kGet && (path == kPathScreen || path == kPathLog || path == kPathProfile || path == kPathFirmwareConfig || path == kPathSystemDigest);
+  const bool is_get = method == http::Method::kGet && (path == kPathScreen || path == kPathLog || path == kPathProfile || path == kPathFirmwareConfig || path == kPathSystemDigest || path == kPathFirstStartFile);
   const bool is_post = method == http::Method::kPost && (path == kPathKey || path == kPathMouse || path == kPathCard || path == kPathRemoveWifi || path == kPathRemovePassword || path == kPathRemoveDisc || path == kPathRemoveSystem || path == kPathRemoveBackup || path == kPathMakeDisk ||
                                                          path == kPathProfileStart || path == kPathProfileStop || path == kPathFirmwareConfig || path == kPathCardHold || path == kPathLogHold || path == kPathAdminHold ||
-                                                         path == kPathRestartKeepingStarts);
+                                                         path == kPathRestartKeepingStarts || path == kPathFirstStartFile || path == kPathRemoveFirstStartFile);
   return is_get || is_post ? RouteAccess::kSession : RouteAccess::kNone;
 }
 
@@ -550,6 +559,59 @@ void TestRoutes::ReplaceFirmwareConfig(const Request &request, Answer &answer) {
     return;
   }
   Respond(m_pMachine->ReplaceFirmwareConfig(request.body), answer);
+}
+
+std::optional<FirstStartFile> TestRoutes::FirstStartFileAsked(const Request &request, bool takes_body, Answer &answer) {
+  const std::optional<std::string_view> value = OnlyValue(request.head->query, kKeyName);
+  if (!value || (!takes_body && !request.body.empty())) {
+    answer.Refuse(http::kStatusBadRequest, kReasonFirstStartFileQuery);
+    return std::nullopt;
+  }
+  // The name is looked up decoded and whole, so it names one of the four files and no path to another.
+  const std::optional<FirstStartFile> file = FindFirstStartFile(http::FormDecoded(*value));
+  if (!file) {
+    answer.Refuse(http::kStatusBadRequest, kReasonFirstStartFileName);
+  }
+  return file;
+}
+
+void TestRoutes::ShowFirstStartFile(const Request &request, Answer &answer) {
+  const std::optional<FirstStartFile> file = FirstStartFileAsked(request, false, answer);
+  if (!file) {
+    return;
+  }
+  const OpenedBody opened = m_pMachine->OpenFirstStartFile(*file);
+  switch (opened.outcome) {
+    case BodyOpen::kOpened:
+      answer.SetSource(*opened.body, kTypeText);
+      break;
+    case BodyOpen::kAbsent:
+      answer.Refuse(http::kStatusNotFound, kReasonNoFirstStartFile);
+      break;
+    case BodyOpen::kBusy:
+      answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
+      break;
+  }
+}
+
+void TestRoutes::ReplaceFirstStartFile(const Request &request, Answer &answer) {
+  const std::optional<FirstStartFile> file = FirstStartFileAsked(request, true, answer);
+  if (!file) {
+    return;
+  }
+  if (request.body.size() > kFirstStartFileBytesMax) {
+    answer.Refuse(http::kStatusContentTooLarge, kReasonTooLarge);
+    return;
+  }
+  Respond(m_pMachine->ReplaceFirstStartFile(*file, request.body), answer);
+}
+
+void TestRoutes::RemoveFirstStartFile(const Request &request, Answer &answer) {
+  const std::optional<FirstStartFile> file = FirstStartFileAsked(request, false, answer);
+  if (!file) {
+    return;
+  }
+  Respond(m_pMachine->RemoveFirstStartFile(*file), answer);
 }
 
 void TestRoutes::RemovePassword(const Request &request, Answer &answer) {
@@ -791,6 +853,12 @@ void TestRoutes::Handle(const Request &request, Answer &answer) {
     ReplaceFirmwareConfig(request, answer);
   } else if (path == kPathFirmwareConfig) {
     ShowFirmwareConfig(request, answer);
+  } else if (path == kPathFirstStartFile && request.head->method == http::Method::kPost) {
+    ReplaceFirstStartFile(request, answer);
+  } else if (path == kPathFirstStartFile) {
+    ShowFirstStartFile(request, answer);
+  } else if (path == kPathRemoveFirstStartFile) {
+    RemoveFirstStartFile(request, answer);
   } else if (path == kPathCardHold) {
     HoldCard(request, answer);
   } else if (path == kPathLogHold) {

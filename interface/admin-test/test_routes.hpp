@@ -1,6 +1,6 @@
 /**
  * @file test_routes.hpp
- * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, of the admin password, of a downloaded CD image, of a fetched system's disk and of a copy of a disk, the SHA-1 of a fetched system's disk, a test disk written under a system's name, the firmware settings read and replaced, a profile started, stopped and handed over, a hold of the card by the emulator's core, a hold of the log file's writer, and a restart that keeps the admin's start counter.
+ * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, of the admin password, of a downloaded CD image, of a fetched system's disk and of a copy of a disk, the SHA-1 of a fetched system's disk, a test disk written under a system's name, the firmware settings read and replaced, the files of a card's first start read, replaced and removed, a profile started, stopped and handed over, a hold of the card by the emulator's core, a hold of the log file's writer, and a restart that keeps the admin's start counter.
  *
  * They let anyone signed in operate NeXTSTEP, so a release never has them
  * (`docs/adr/0007`). Every route needs a session; the
@@ -27,6 +27,9 @@
  * | `GET /api/test/claim-code`            | `{"code":"..."}`, the claim code the screen shows (`TestMachine::ClaimCode()`); without a session. |
  * | `GET /api/test/firmware-config`       | The card's `config.txt` as plain text (`TestMachine::OpenFirmwareConfig()`). |
  * | `POST /api/test/firmware-config`      | Replaces `config.txt` with the body (`TestMachine::ReplaceFirmwareConfig()`). |
+ * | `GET /api/test/first-start-file?name` | A file of a card's first start as plain text (`TestMachine::OpenFirstStartFile()`). |
+ * | `POST /api/test/first-start-file?name` | Replaces that file with the body (`TestMachine::ReplaceFirstStartFile()`). |
+ * | `POST /api/test/remove-first-start-file?name` | Removes that file (`TestMachine::RemoveFirstStartFile()`). |
  * | `POST /api/test/profile-start?period_us` | Starts a profile, in place of a stopped one (`TestMachine::StartProfile()`). |
  * | `POST /api/test/profile-stop`         | Stops the profile and answers its figures (`TestMachine::StopProfile()`). |
  * | `GET /api/test/profile`               | The stopped recording as `application/octet-stream` (`TestMachine::OpenProfile()`). |
@@ -162,6 +165,30 @@
  * | `503`  | `kReasonBodiesBusy`                | A `GET` while every body of the machine is lent.       |
  * | `503`  | the machine's reason               | A file the card could not write; the old one stays.    |
  *
+ * The files of a card's first start are the four in the card's root that
+ * decide what it does (`core/settings/first_start_files.hpp`): `user-data`
+ * and `network-config`, which Raspberry Pi Imager writes, `cmdline.txt`, and
+ * the settings file, `previously.cfg`, without which a start is a first
+ * start. A check keeps the machine's own four, writes those of the first
+ * start it wants, restarts, and puts the machine's own back, so it needs
+ * nobody at the machine. The admin of a release has no route that reads or
+ * writes them, the settings file apart (`/api/file/settings`). `name` is the
+ * file's name, decoded as for a disc, and names exactly one of the four, so
+ * no request reaches another file. A new file is the request's body, at most
+ * `kFirstStartFileBytesMax` bytes, and an empty body writes an empty file.
+ * The answers hold what the card holds: a Wi-Fi password in `network-config`
+ * and a password hash in `user-data` among it, which is one more reason a
+ * release has none of these routes. The refusals:
+ *
+ * | Status | Reason                              | When                                                  |
+ * |--------|-------------------------------------|-------------------------------------------------------|
+ * | `400`  | `test.first-start-file-query`       | A query of another parameter than one `name`, and a `GET` or a removal with a body. |
+ * | `400`  | `test.first-start-file-name`        | A name that is none of the four (`FindFirstStartFile()`). |
+ * | `404`  | `test.no-first-start-file`          | A `GET` of a file the card does not hold or cannot open. |
+ * | `413`  | `kReasonTooLarge`                   | A body of more than `kFirstStartFileBytesMax` bytes.  |
+ * | `503`  | `kReasonBodiesBusy`                 | A `GET` while every body of the machine is lent.      |
+ * | `503`  | the machine's reason                | A file the card could not write, and then the old one stays, or could not remove. |
+ *
  * A hold of the card has the emulator's core take the card's lock at its next
  * wait and keep it for `ms` milliseconds, as a long read of a disk image keeps
  * it, so the test loop can check that the Pi answers on its network
@@ -228,6 +255,7 @@
 #include "interface/admin-frame/routes.hpp"
 #include "interface/admin-test/test_machine.hpp"
 
+#include <optional>
 #include <string_view>
 
 namespace prvsly::admin {
@@ -367,6 +395,36 @@ private:
    * @param answer Where the answer goes: `{"ok":true}` once the body is the file, or a refusal of the file's table.
    */
   void ReplaceFirmwareConfig(const Request &request, Answer &answer);
+
+  /**
+   * @brief The file of a card's first start a request names, or the refusal of the request.
+   * @param request The request, whose query is one `name`.
+   * @param takes_body Whether the route takes a body: `true` for a replacement, `false` for a `GET` and a removal.
+   * @param answer Where the refusal goes where the request is none to take: `400` with `test.first-start-file-query` for a query of another parameter than one `name` and for a body the route does not take, `400` with `test.first-start-file-name` for a name that is none of the four.
+   * @return The file; `std::nullopt` once the request is refused.
+   */
+  static std::optional<FirstStartFile> FirstStartFileAsked(const Request &request, bool takes_body, Answer &answer);
+
+  /**
+   * @brief Answers `GET /api/test/first-start-file?name`.
+   * @param request The request, whose query is one `name` and which has no body.
+   * @param answer Where the answer goes: the file as its body, or a refusal of the file's table.
+   */
+  void ShowFirstStartFile(const Request &request, Answer &answer);
+
+  /**
+   * @brief Answers `POST /api/test/first-start-file?name`.
+   * @param request The request, whose query is one `name` and whose body is the new file.
+   * @param answer Where the answer goes: `{"ok":true}` once the body is the file, or a refusal of the file's table.
+   */
+  void ReplaceFirstStartFile(const Request &request, Answer &answer);
+
+  /**
+   * @brief Answers `POST /api/test/remove-first-start-file?name`.
+   * @param request The request, whose query is one `name` and which has no body.
+   * @param answer Where the answer goes: `{"ok":true}` once the file is gone, also when the card held none, or a refusal of the file's table.
+   */
+  void RemoveFirstStartFile(const Request &request, Answer &answer);
 
   /**
    * @brief Answers `POST /api/test/card-hold?ms`.

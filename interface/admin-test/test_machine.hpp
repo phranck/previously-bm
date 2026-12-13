@@ -1,6 +1,6 @@
 /**
  * @file test_machine.hpp
- * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, the admin password, a downloaded CD image, a fetched system's disk and a copy of a disk, hash a fetched system's disk, write a test disk under a system's name, name the system a card's first start fetches, read and replace the firmware settings, record a profile, have the emulator's core hold the card, have the log file's writer wait, and keep the admin's start counter through a restart.
+ * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, the admin password, a downloaded CD image, a fetched system's disk and a copy of a disk, hash a fetched system's disk, write a test disk under a system's name, read and replace the firmware settings, read, replace and remove the files of a card's first start, record a profile, have the emulator's core hold the card, have the log file's writer wait, and keep the admin's start counter through a restart.
  *
  * The routes of a test build (`test_routes.hpp`) ask the machine through this
  * and know nothing of the emulator, so `test_routes_test.cpp` tests them on
@@ -13,6 +13,7 @@
 #define PRVSLY_INTERFACE_ADMIN_TEST_TEST_MACHINE_HPP_
 
 #include "core/profiler/recording_bytes.hpp"
+#include "core/settings/first_start_files.hpp"
 #include "interface/admin-frame/body_leases.hpp"
 #include "interface/admin-software/disc_store.hpp"
 #include "interface/admin-test/system_digest.hpp"
@@ -191,6 +192,28 @@ public:
    * @return A `200` reply once @p text is the file; otherwise the refusal, and then the old file stays.
    */
   [[nodiscard]] virtual TestApiReply ReplaceFirmwareConfig(std::string_view text) = 0;
+
+  /**
+   * @brief A file of a card's first start as it is now (`core/settings/first_start_files.hpp`), in a body of its own that no other answer is given while its connection reads it, so a check keeps the machine's own file before it runs a first start.
+   * @param file The file, which the route has looked up by its name.
+   * @return A body of the file's bytes, whose size is the file's size when this was called, lent until its connection gives it back (`BodyLeases`); `kAbsent` for a file the card does not hold or cannot open; `kBusy` if every body the machine lends is still being sent.
+   */
+  [[nodiscard]] virtual OpenedBody OpenFirstStartFile(FirstStartFile file) = 0;
+
+  /**
+   * @brief Replaces a file of a card's first start whole, or writes it where the card holds none, so the next start reads the new text.
+   * @param file The file, which the route has looked up by its name.
+   * @param text The new file, which the route has checked: at most `kFirstStartFileBytesMax` bytes; empty for an empty file.
+   * @return A `200` reply once @p text is the file; otherwise the refusal, and then the old file stays.
+   */
+  [[nodiscard]] virtual TestApiReply ReplaceFirstStartFile(FirstStartFile file, std::string_view text) = 0;
+
+  /**
+   * @brief Removes a file of a card's first start, so the next start finds none: without the settings file it is a first start.
+   * @param file The file, which the route has looked up by its name.
+   * @return A `200` reply once the file is gone under every name a replacement leaves, also when it was already absent; otherwise the refusal.
+   */
+  [[nodiscard]] virtual TestApiReply RemoveFirstStartFile(FirstStartFile file) = 0;
 
   /**
    * @brief The claim code the machine shows on its screen while the admin has no password, so the test loop claims a test Pi as somebody at its screen would.

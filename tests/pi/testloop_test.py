@@ -170,6 +170,12 @@ LEASED_PI = "next4"
 LEASED_PI_FULL_NAME = "next4.fritz.box"
 # An address, which names no test Pi pilock.py leases.
 PI_ADDRESS = "192.168.178.44"
+# The hosts a check reaches the Pi LEASED_PI_FULL_NAME by besides that name: a label for the address it kept
+# (testloop.FIXED_ADDRESSES), and the name the Pi took.
+KEPT_ADDRESS_HOST = "next4.at-its-address"
+RENAMED_HOST = "imager-next4.fritz.box"
+# The address a label is kept for in the tests, which no resolver gives and nothing listens at.
+KEPT_ADDRESS = ("192.0.2.4", 8810)
 # The session the lease tests act for, and another one that holds the Pi instead.
 SESSION = "testloop-test-session"
 OTHER_SESSION = "another session"
@@ -1311,6 +1317,79 @@ class LeaseTest(Leased):
             testloop.wait_for_screen(LEASED_PI, "workspace", LEASE_WAIT_SECONDS)
         self.assertLess(time.monotonic() - started, LEASE_WAIT_SECONDS)
         self.assertEqual(looked_up, [])
+
+
+class AliasTest(Leased):
+    """A check that reaches a Pi by another host than the one it was given (testloop.ALIASES), such as the name the Pi
+    took, acts under the lease and the password of the Pi that host stands for, and a label kept for the Pi's address
+    (testloop.FIXED_ADDRESSES) is reached at that address without a resolver."""
+
+    def setUp(self):
+        super().setUp()
+        for table in (testloop.ALIASES, testloop.FIXED_ADDRESSES, testloop.ANSWERING):
+            table.clear()
+            self.addCleanup(table.clear)
+
+    def test_a_host_stands_for_itself_unless_an_alias_names_another(self):
+        self.assertEqual(testloop.leased_host(LEASED_PI_FULL_NAME), LEASED_PI_FULL_NAME)
+        testloop.ALIASES[RENAMED_HOST] = LEASED_PI_FULL_NAME
+        self.assertEqual(testloop.leased_host(RENAMED_HOST), LEASED_PI_FULL_NAME)
+
+    def test_a_renamed_host_is_refused_without_the_lease_and_goes_through_with_it(self):
+        testloop.ALIASES[RENAMED_HOST] = LEASED_PI_FULL_NAME
+        testloop.LEASES[LEASED_PI_FULL_NAME] = SESSION
+        with ResettingServer(resets=0) as server:
+            testloop.FIXED_ADDRESSES[RENAMED_HOST] = ("127.0.0.1", port_of(server))
+            with self.assertRaises(testloop.NoLease):
+                testloop.exchange(RENAMED_HOST, "/api/status")
+            self.assertEqual(server.requests, 0)
+            self.hold(SESSION)
+            self.assertEqual(testloop.exchange(RENAMED_HOST, "/api/status")[0], b"ok")
+            self.assertEqual(server.requests, 1)
+
+    def test_a_renamed_host_of_a_pi_held_by_another_session_is_refused(self):
+        testloop.ALIASES[RENAMED_HOST] = LEASED_PI_FULL_NAME
+        testloop.LEASES[LEASED_PI_FULL_NAME] = SESSION
+        self.hold(OTHER_SESSION)
+        with ResettingServer(resets=0) as server:
+            testloop.FIXED_ADDRESSES[RENAMED_HOST] = ("127.0.0.1", port_of(server))
+            with self.assertRaises(testloop.NoLease) as raised:
+                testloop.exchange(RENAMED_HOST, "/api/status")
+            self.assertIn(OTHER_SESSION, str(raised.exception))
+            self.assertEqual(server.requests, 0)
+
+    def test_a_host_that_stands_for_no_test_pi_is_refused(self):
+        testloop.ALIASES[RENAMED_HOST] = PI_ADDRESS
+        self.hold(SESSION)
+        with self.assertRaises(testloop.NoLease):
+            testloop.require_lease(RENAMED_HOST, SESSION)
+
+    def test_a_host_that_is_no_alias_is_asked_for_the_lease_it_has_always_been(self):
+        self.hold(SESSION)
+        testloop.require_lease(LEASED_PI_FULL_NAME, SESSION)
+        with self.assertRaises(testloop.NoLease):
+            testloop.require_lease(RENAMED_HOST, SESSION)
+
+    def test_a_session_on_a_renamed_host_signs_in_with_the_password_given_for_the_pi_it_stands_for(self):
+        testloop.ALIASES[RENAMED_HOST] = LEASED_PI_FULL_NAME
+        testloop.PASSWORDS[LEASED_PI_FULL_NAME] = NEW_PASSWORD
+        with StandInAdmin() as admin:
+            admin.password = NEW_PASSWORD
+            testloop.FIXED_ADDRESSES[RENAMED_HOST] = ("127.0.0.1", int(admin.host.rpartition(":")[2]))
+            cookie = testloop.another_session(RENAMED_HOST)
+            self.assertTrue(testloop.signed_in(RENAMED_HOST, cookie))
+
+    def test_a_kept_address_is_returned_without_asking_the_resolver(self):
+        testloop.FIXED_ADDRESSES[KEPT_ADDRESS_HOST] = KEPT_ADDRESS
+        with unittest.mock.patch.object(testloop.socket, "getaddrinfo", side_effect=OSError("not asked")) as resolver:
+            self.assertEqual(testloop.addresses(KEPT_ADDRESS_HOST), [KEPT_ADDRESS])
+        resolver.assert_not_called()
+
+    def test_a_label_without_a_kept_address_is_resolved_as_any_host(self):
+        with unittest.mock.patch.object(testloop.socket, "getaddrinfo", side_effect=OSError("not asked")) as resolver:
+            with self.assertRaises(OSError):
+                testloop.addresses(KEPT_ADDRESS_HOST)
+        resolver.assert_called()
 
 
 class PowerPanelTest(Quick):

@@ -446,6 +446,15 @@ PASSWORDS = {}
 # request to it needs (require_lease()); empty at the start, and for a caller
 # that imports this module and holds no lease, such as tests/pi/dialogwatch.py.
 LEASES = {}
+# Each host a check reaches a Pi by other than the one it was given, such as the name the Pi takes for a while or the
+# address it had, to the host it stands for (leased_host()); empty at the start. A request to such a host needs the
+# lease of the Pi it stands for, and signs in with the password a check has given that Pi (PASSWORDS). The check
+# removes its entries again once it has no use for them (tests/pi/first_start.py).
+ALIASES = {}
+# Each host a check names by a label of its own to the (address, port) it reaches the Pi at, which addresses() gives
+# without asking the resolver, so a Pi whose name the router no longer answers for is still reached; empty at the start.
+# The address stays in this table, in memory, and in no message.
+FIXED_ADDRESSES = {}
 # Each host as the requests were given it, to the AnswerRecord that every attempt of a request to it is added to
 # (exchange()); empty at the start, so nothing is recorded until a check sets one, as the wifi check does
 # (tests/pi/checks.py check_wifi()).
@@ -560,8 +569,11 @@ def resolve(name, port):
 
 def addresses(host):
     """The (address, port) pairs HOST, a name or an address with an optional
-    :PORT, resolves to, in the order the resolver gives them. Raises OSError
-    if it resolves to none or not within RESOLVE_TIMEOUT_SECONDS."""
+    :PORT, resolves to, in the order the resolver gives them; the one
+    FIXED_ADDRESSES names for HOST, without asking the resolver. Raises
+    OSError if it resolves to none or not within RESOLVE_TIMEOUT_SECONDS."""
+    if host in FIXED_ADDRESSES:
+        return [FIXED_ADDRESSES[host]]
     name, port = split_port(host)
     return [info[4][:2] for info in resolve(name, port)]
 
@@ -727,14 +739,21 @@ def read_answer(response, deadline, seconds, attempt):
     return body
 
 
+def leased_host(host):
+    """The host whose Pi's lease a request to HOST needs: the host HOST stands for where ALIASES names one, and HOST
+    itself otherwise."""
+    return ALIASES.get(host, host)
+
+
 def require_lease(host, who):
     """Raises NoLease unless WHO and PILOCK_TOKEN hold the lease of HOST with
     time left. The exit code is EXIT_NO_WHO without WHO, and EXIT_NO_LEASE for
-    a host outside pilock.HOSTS, an expired lease, or a name or token mismatch."""
+    a host outside pilock.HOSTS, an expired lease, or a name or token mismatch.
+    A host in ALIASES needs the lease of the Pi it stands for (leased_host())."""
     if who is None:
         raise NoLease(EXIT_NO_WHO, "a command that reaches %s needs %s NAME, the session that holds its lease "
                                    "in tests/pi/pilock.py; nothing was sent" % (host, WHO_OPTION))
-    name = pilock.pi_name(split_port(host)[0])
+    name = pilock.pi_name(split_port(leased_host(host))[0])
     if name is None:
         raise NoLease(EXIT_NO_LEASE, "%s names none of the test Pis tests/pi/pilock.py leases (%s); name the Pi "
                                      "by one of them; nothing was sent" % (host, ", ".join(pilock.HOSTS)))
@@ -788,9 +807,10 @@ def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None,
     Raises Refused on an HTTP error, and NoAnswer on a failed connection once
     the request is not, or no longer, repeated. HOST is reached at the
     address of it that answers (answering()). HEADERS are sent besides.
-    Where main() acts on HOST for a session (LEASES), every attempt first
-    checks that the session still holds the Pi's lease, and raises NoLease
-    before anything reaches HOST when not. Where a check keeps a record of
+    Where main() acts on HOST for a session (LEASES, or the host HOST stands
+    for in ALIASES), every attempt first checks that the session still holds
+    the Pi's lease, and raises NoLease before anything reaches HOST when not.
+    Where a check keeps a record of
     HOST's answers (RECORDS), every attempt is added to it with the timing of
     its head and of each piece of its body, and how it ended.
     """
@@ -801,8 +821,8 @@ def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None,
     deadline = time.monotonic() + RETRY_SECONDS
     pause = RETRY_PAUSE_FIRST_SECONDS
     while True:
-        if host in LEASES:
-            require_lease(host, LEASES[host])
+        if leased_host(host) in LEASES:
+            require_lease(host, LEASES[leased_host(host)])
         answer_deadline = time.monotonic() + answer_seconds
         attempt = RECORDS[host].begin(method, path) if host in RECORDS else AnswerAttempt(method, path)
         try:
@@ -910,8 +930,9 @@ def choose_password(host, cookie, password):
 
 def session(host):
     """The Cookie header of HOST's session, signing in the first time with
-    the password a check has given HOST for the time being (PASSWORDS), or
-    else with the admin password (admin_password()). Raises Refused where
+    the password a check has given HOST, or the host it stands for in ALIASES,
+    for the time being (PASSWORDS), or else with the admin password
+    (admin_password()). Raises Refused where
     the admin refuses the password; it is not tried twice, since the admin
     locks a source out that guesses wrong too often."""
     if host not in SESSIONS:
@@ -950,7 +971,7 @@ def claim_code(host):
 def another_session(host):
     """A new session on HOST as a Cookie header, signed in with the password session() signs in with, and not kept in
     SESSIONS, so that ending it leaves session() signed in. Raises Refused where the admin refuses the password."""
-    return sign_in(host, PASSWORDS.get(host) or admin_password())
+    return sign_in(host, PASSWORDS.get(leased_host(host)) or admin_password())
 
 
 def sign_out(host, cookie):

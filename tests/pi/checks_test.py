@@ -4579,6 +4579,26 @@ class LeaseTest(unittest.TestCase):
         self.assertIs(raised.exception, lost)
 
 
+class AliasLeaseTest(unittest.TestCase):
+    """A host that stands for a test Pi in testloop.ALIASES, such as the name the imager-hostname check gives the Pi,
+    extends the lease of that Pi."""
+
+    ALIAS_HOST = "imager-next4.fritz.box"
+    OWN_HOST = "next4.fritz.box"
+
+    def test_the_lease_extended_is_that_of_the_pi_the_host_stands_for(self):
+        with unittest.mock.patch.dict(testloop.ALIASES, {self.ALIAS_HOST: self.OWN_HOST}), \
+                unittest.mock.patch.object(pilock, "extend", return_value=True) as extend:
+            checks.extend_lease(self.ALIAS_HOST, SESSION)
+        self.assertEqual(extend.call_args.args[1], PI)
+
+    def test_a_host_that_stands_for_no_pi_extends_no_lease(self):
+        with unittest.mock.patch.object(pilock, "extend", return_value=True) as extend, \
+                self.assertRaises(testloop.NoLease):
+            checks.extend_lease(self.ALIAS_HOST, SESSION)
+        extend.assert_not_called()
+
+
 class TitleBarTest(unittest.TestCase):
     """The File Viewer's title bar and its height are found on the screen."""
 

@@ -204,7 +204,7 @@ Wi-Fi needs the files in the `firmware` folder, which `make card` puts on the ca
 
 Once the Pi has an address and the admin listens, the web UI's notification shows the address at the top right of the NeXT's picture for 3 seconds (`http://192.168.1.50:8810/ opens it from any browser on the network.`, or `http://192.168.1.50:8080/` on port 8080), and the log says the port. Open that address in a browser.
 
-The Pi can also be reached by its name, whatever address it gets: `previously.local`, unless `hostname=` in `cmdline.txt` gives it another one. With `hostname=studio` it is `studio.local`. A name has 2 to 30 letters, digits and hyphens, and it neither starts nor ends with a hyphen. When another device on the network already answers to the name, the Pi takes `studio-2.local` instead. The log shows the name it answers to.
+The Pi can also be reached by its name, whatever address it gets: `previously.local`, unless `hostname=` in `cmdline.txt` gives it another one. With `hostname=studio` it is `studio.local`. A card that holds no settings file yet takes, on its first start, the hostname set in Raspberry Pi Imager's customization and keeps it as `hostname=` in `previously.cfg`, unless `cmdline.txt` names one. A name has 2 to 30 letters, digits and hyphens, and it neither starts nor ends with a hyphen. A hostname of the Imager that is no such name is not taken, and the log says so. When another device on the network already answers to the name, the Pi takes `studio-2.local` instead. The log shows the name it answers to.
 
 The admin answers to that name and to the name under the domain the router gives the Pi through DHCP, such as `studio.fritz.box`. It refuses a name under any other domain.
 

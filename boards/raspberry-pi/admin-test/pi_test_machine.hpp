@@ -1,6 +1,6 @@
 /**
  * @file pi_test_machine.hpp
- * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log, Wi-Fi, admin password and firmware settings files on the card, the downloaded CD images, a fetched system's disk, the first start's system, the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`), a hold of the card by the emulator's core, a hold of the log file's writer, and a hold of the admin's own task.
+ * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log, Wi-Fi, admin password and firmware settings files on the card, the files of a card's first start, the downloaded CD images, a fetched system's disk, the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`), a hold of the card by the emulator's core, a hold of the log file's writer, and a hold of the admin's own task.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -153,6 +153,28 @@ public:
   [[nodiscard]] TestApiReply ReplaceFirmwareConfig(std::string_view text) override;
 
   /**
+   * @brief A file of a card's first start as it is now, in a body of its own that no other answer is given while its connection reads it.
+   * @param file The file, as the route looked it up.
+   * @return A body over `FirstStartFilePath()` of the size the file has now, lent until its connection gives it back; `kAbsent` if the card holds none or cannot open it; `kBusy` if `admin::kBodiesPerConnection` bodies are lent, the log's and the firmware settings' included.
+   */
+  [[nodiscard]] admin::OpenedBody OpenFirstStartFile(FirstStartFile file) override;
+
+  /**
+   * @brief Replaces a file of a card's first start on the card whole, through `card::WriteReplaced()`, which holds the turn at the shared files.
+   * @param file The file, as the route looked it up.
+   * @param text The new file, as the route checked it.
+   * @return A `200` reply once @p text is the file at `FirstStartFilePath()`; `503 test.first-start-file-not-written` if the card refused a step, and then the old file stays.
+   */
+  [[nodiscard]] TestApiReply ReplaceFirstStartFile(FirstStartFile file, std::string_view text) override;
+
+  /**
+   * @brief Removes a file of a card's first start from the card, through `card::RemoveReplaced()`, which holds the turn at the shared files.
+   * @param file The file, as the route looked it up.
+   * @return A `200` reply once none of the names of `FirstStartFilePath()` is left, also when none was there; `503 test.first-start-file-not-removed` if the card refused a removal.
+   */
+  [[nodiscard]] TestApiReply RemoveFirstStartFile(FirstStartFile file) override;
+
+  /**
    * @brief The claim code the Pi shows on its screen.
    * @return The digits the source the constructor was given copies, in the machine's own copy, which the next call replaces; `std::nullopt` where it copies none.
    */
@@ -215,7 +237,7 @@ private:
    */
   [[nodiscard]] admin::OpenedBody OpenCardFile(std::string_view path);
 
-  Bodies m_Bodies;  ///< The log's and the firmware settings' bodies lent to answers; none lent at the start.
+  Bodies m_Bodies;  ///< The bodies of the log, of the firmware settings and of the files of a card's first start lent to answers; none lent at the start.
   ClaimCodeSource m_ClaimCode;  ///< Where the claim code is read, from the constructor; never null.
   StartsKeeper m_KeepStarts;    ///< What keeps the start counter through the next reset, from the constructor; never null.
   admin::DiscStore *m_pDiscs;   ///< The Discs folder, from the constructor; never null.

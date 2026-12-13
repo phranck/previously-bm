@@ -6,7 +6,7 @@ after each start of a series where one is asked for.
 
 Without a CHECK it runs cores, menu, info-lamps, drag, load, window and scheduler, in that
 order. network, usb, tone, admin-password, menu-keys, boink, card-hold, log-hold, listed-files,
-machine-roms, restart, restart-sign-in, address, panel-place, utcp, wifi, arm-boost, cpu-clock, terminal,
+machine-roms, restart, restart-sign-in, address, imager-hostname, panel-place, utcp, wifi, arm-boost, cpu-clock, terminal,
 software-download, system-fetch, held-restore, admin-client, kiosk-stop, poweroff and start-guard
 run only where they are named:
 network and usb are for a start (--starts), tone plays two tones through the Pi's sound,
@@ -18,6 +18,7 @@ writes the log file wait for seconds at a time while the profiler records, liste
 files the admin uploads and puts them back, machine-roms changes the machine in
 previous.cfg, which starts the NeXT again, puts the file back and starts the Pi once, restart takes several
 minutes, restart-sign-in starts the Pi three times, address changes the settings file and starts the Pi three times,
+imager-hostname changes the files of the card's first start and starts the Pi twice,
 panel-place moves the Cockpit's Startup panel and starts the Pi twice, utcp
 turns the admin's UTCP routes off for a while and puts the settings file back,
 wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice,
@@ -155,6 +156,21 @@ the Pi up to four times and leaves its admin off for five minutes.
                notification, with admin_address=0 it posts none; the Pi's own
                settings file is then put back and the Pi started again, also
                where a step failed; it needs a Pi whose admin has a password
+    imager-hostname
+               the hostname Raspberry Pi Imager writes into user-data on the
+               card, taken at the Pi's first start: the card's four files
+               (cmdline.txt, network-config, user-data, previously.cfg) are read
+               through the test build's routes, cmdline.txt loses its hostname=
+               options, network-config and previously.cfg are removed and
+               user-data is written as Imager writes it for imager-NAME, NAME
+               being the Pi's name; the Pi starts again, and imager-NAME with
+               the domain of the host given has to answer GET /api/pi with the
+               same model, sign in with the Pi's own admin password, hold
+               hostname=imager-NAME in previously.cfg and the log's line
+               saying the Pi is called imager-NAME; the four files are then put
+               back as they were and the Pi started again, also where a step
+               failed, after which its own name has to answer and sign in; it
+               needs a test build, whose host is given with its domain, never .local
     panel-place
                the Cockpit's Startup panel dragged by its title bar, which
                has to move, stay inside the picture and be the same pixel for
@@ -374,6 +390,7 @@ import urllib.parse
 import urllib.request
 
 import events
+import first_start
 import pilock
 import profiler
 import profiler_recording
@@ -394,12 +411,12 @@ import client_test  # noqa: E402 - importable only once the line above has put t
 # the start logs, usb follows it, as it reads lines of the start that come before them, and scheduler is the last, as
 # its count holds what every check before it caused, a restart included.
 ALL_CHECKS = ("network", "usb", "cores", "menu", "info-lamps", "tone", "admin-password", "menu-keys", "drag", "load", "boink", "window", "card-hold",
-              "log-hold", "listed-files", "machine-roms", "restart", "restart-sign-in", "address", "panel-place", "utcp",
+              "log-hold", "listed-files", "machine-roms", "restart", "restart-sign-in", "address", "imager-hostname", "panel-place", "utcp",
               "wifi", "arm-boost", "cpu-clock", "terminal",
               "software-download", "system-fetch", "held-restore", "admin-client", "kiosk-stop", "poweroff", "start-guard",
               "scheduler")
 # The checks that run where none is named: all but network, usb, tone, admin-password, menu-keys, boink, card-hold, log-hold, listed-files,
-# machine-roms, restart, restart-sign-in, address, panel-place, utcp, wifi, arm-boost, cpu-clock, terminal, software-download,
+# machine-roms, restart, restart-sign-in, address, imager-hostname, panel-place, utcp, wifi, arm-boost, cpu-clock, terminal, software-download,
 # system-fetch, held-restore,
 # admin-client, kiosk-stop, poweroff and start-guard. tone plays sound on the Pi, admin-password changes the admin's password for a while,
 # menu-keys changes and saves a value of each panel of the Cockpit for a while, boink runs a demo for two minutes,
@@ -409,7 +426,8 @@ ALL_CHECKS = ("network", "usb", "cores", "menu", "info-lamps", "tone", "admin-pa
 # machine-roms changes the machine in previous.cfg, which starts the NeXT again, puts the file back and starts the Pi
 # once, restart-sign-in starts the Pi three times,
 # address changes the settings file and starts
-# the Pi three times, panel-place moves the Cockpit's Startup panel and starts the Pi twice, utcp turns the UTCP routes off for a while, wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice, arm-boost changes config.txt and starts the Pi twice,
+# the Pi three times, imager-hostname changes the files of the card's first start and starts the Pi twice,
+# panel-place moves the Cockpit's Startup panel and starts the Pi twice, utcp turns the UTCP routes off for a while, wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice, arm-boost changes config.txt and starts the Pi twice,
 # cpu-clock starts the NeXT two or three times at other clocks, terminal turns the NeXT's Ethernet in previous.cfg and starts the Pi twice, software-download fetches a CD image of
 # several hundred MB from archive.org, system-fetch fetches a disk system from there and starts the NeXT from it,
 # held-restore writes a test disk, copies it and puts it into a drive, admin-client removes the admin's password, starts the NeXT again and locks this Mac out of the admin for five
@@ -4712,6 +4730,18 @@ def check_address(host, who):
         ADDRESS_SETTING, SETTING_ON, counts[SETTING_ON], ADDRESS_SETTING, SETTING_OFF)
 
 
+def check_imager_hostname(host, who):
+    """The hostname Raspberry Pi Imager writes into user-data, taken at the Pi's first start (first_start.check()): the
+    card's first start files changed through the test build's routes, the Pi started again (restart_pi()), the Pi
+    answering under the new name, and the card's files put back with the Pi started once more, also where a step
+    failed. HOST needs its domain, such as next4.fritz.box.
+
+    Raises first_start.FirstStartFailed, a testloop.TestLoopError as CheckFailed is, where the check does not hold,
+    and what restart_pi() raises."""
+    commit = testloop.status(host).get("commit")
+    return first_start.check(host, lambda control: restart_pi(control, who, commit, False), setting_value, note)
+
+
 def stored_place(text):
     """The value of PANEL_PLACE_KEY in TEXT, the bytes of the settings file (file_values()), or None where it holds
     none."""
@@ -6971,9 +7001,9 @@ def restart_pi(host, who, commit, quiet, kernel=None):
 # The command.
 
 def extend_lease(host, who):
-    """Gives WHO's lease of HOST MAX_LEASE_MINUTES more from now. Raises testloop.NoLease where WHO and
-    PILOCK_TOKEN no longer hold it."""
-    name = pilock.pi_name(testloop.split_port(host)[0])
+    """Gives WHO's lease of HOST, or of the Pi HOST stands for (testloop.leased_host()), MAX_LEASE_MINUTES more from
+    now. Raises testloop.NoLease where WHO and PILOCK_TOKEN no longer hold it."""
+    name = pilock.pi_name(testloop.split_port(testloop.leased_host(host))[0])
     token = os.environ.get(pilock.TOKEN_VARIABLE)
     if name is None or not pilock.extend(pilock.LOCK_ROOT, name, who, token, pilock.MAX_LEASE_MINUTES):
         testloop.require_lease(host, who)
@@ -7036,7 +7066,7 @@ CHECKS = {"network": check_network, "usb": check_usb, "cores": check_cores, "men
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
 # where they fail (run_check()).
 SESSION_CHECKS = {"machine-roms": check_machine_roms, "restart": check_restart, "restart-sign-in": check_restart_sign_in, "address": check_address,
-                  "panel-place": check_panel_place, "utcp": check_utcp, "wifi": check_wifi,
+                  "imager-hostname": check_imager_hostname, "panel-place": check_panel_place, "utcp": check_utcp, "wifi": check_wifi,
                   "arm-boost": check_arm_boost, "cpu-clock": check_cpu_clock, "terminal": check_terminal, "software-download": check_software_download,
                   "system-fetch": check_system_fetch, "held-restore": check_held_restore,
                   "admin-client": check_admin_client,

@@ -11,6 +11,7 @@
 
 #include "core/profiler/recording.hpp"
 #include "core/profiler/recording_bytes.hpp"
+#include "core/settings/first_start_files.hpp"
 #include "core/testing/allocation_failure.hpp"
 #include "core/testing/check.hpp"
 #include "interface/admin-frame/body_source.hpp"
@@ -48,6 +49,7 @@ using prvsly::admin::ProfileStopped;
 using prvsly::admin::Request;
 using prvsly::admin::RouteAccess;
 using prvsly::admin::DiskFileRemoval;
+using prvsly::FirstStartFile;
 using prvsly::admin::TestDiskMaking;
 using prvsly::admin::TestMachine;
 using prvsly::admin::TestRoutes;
@@ -65,6 +67,8 @@ constexpr std::array<unsigned char, 4> kCubePpmBytes{'P', '6', 0x11, 0x22};
 constexpr std::string_view kConfigBytes = "[all]\n#os_prefix=kernel\n";
 /// A new `config.txt` with the layout a kernel install needs: one prefix line, turned off as `card/config.txt` ships it.
 constexpr std::string_view kReadyConfig = "[pi4]\narm_boost=1\n[all]\n#os_prefix=kernel\ncmdline=/cmdline.txt\n";
+/// What the fake machine's files of a card's first start hold.
+constexpr std::string_view kFirstStartBytes = "#cloud-config\nhostname: \"next5\"\n";
 
 /// The digest the fake machine's disks hash to: bytes `0x00` to `0x13`, whose hexadecimal digits are `kDigestDigits`.
 constexpr prvsly::crypto::Sha1Digest kDigest{0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13};
@@ -94,6 +98,9 @@ public:
   bool config_readable = true;                                  ///< Whether `OpenFirmwareConfig()` gives the file; `true` by default.
   TestApiReply config_reply{};                                  ///< What `ReplaceFirmwareConfig()` gives; `200` by default.
   std::string config_written;                                   ///< The text the last `ReplaceFirmwareConfig()` was given; empty at the start.
+  bool first_start_file_held = true;                            ///< Whether `OpenFirstStartFile()` gives the file; `true` by default, `false` as for a card that holds none.
+  TestApiReply first_start_reply{};                             ///< What `ReplaceFirstStartFile()` and `RemoveFirstStartFile()` give; `200` by default.
+  std::optional<std::string> first_start_written;               ///< The text the last `ReplaceFirstStartFile()` was given; none at the start.
   std::optional<std::string_view> claim_code{"12345678"};       ///< What `ClaimCode()` gives; a code by default.
   ProfileStart start_outcome = ProfileStart::kStarted;          ///< What `StartProfile()` gives; `kStarted` by default.
   /// What `StopProfile()` gives; by default a stopped recording of `kStoppedPeriodUs`, with two of the machine's cores.
@@ -250,6 +257,40 @@ public:
     return config_reply;
   }
 
+  /**
+   * @brief A file of a card's first start, in a body of its own that holds a copy of it.
+   * @param file The file, kept in `asked` by its name.
+   * @return A body of `kFirstStartBytes`; `kAbsent` if `first_start_file_held` is not set; `kBusy` if `kBodiesPerConnection` bodies are lent, the log's included.
+   */
+  prvsly::admin::OpenedBody OpenFirstStartFile(FirstStartFile file) override {
+    asked = "first-start-file:" + std::string(prvsly::FirstStartFileName(file));
+    if (!first_start_file_held) {
+      return {.body = nullptr, .outcome = prvsly::admin::BodyOpen::kAbsent};
+    }
+    Bodies::Lease *lease = m_Bodies.Take();
+    if (lease == nullptr) {
+      return {.body = nullptr, .outcome = prvsly::admin::BodyOpen::kBusy};
+    }
+    if (!lease->Held().Assign(kFirstStartBytes)) {
+      lease->Release();
+      return {.body = nullptr, .outcome = prvsly::admin::BodyOpen::kBusy};
+    }
+    return {.body = lease, .outcome = prvsly::admin::BodyOpen::kOpened};
+  }
+
+  /** @brief Replaces a file of a card's first start. @param file The file, kept in `asked` by its name. @param text The new file, kept in `first_start_written`. @return `first_start_reply`. */
+  TestApiReply ReplaceFirstStartFile(FirstStartFile file, std::string_view text) override {
+    asked = "replace-first-start-file:" + std::string(prvsly::FirstStartFileName(file));
+    first_start_written = std::string(text);
+    return first_start_reply;
+  }
+
+  /** @brief Removes a file of a card's first start. @param file The file, kept in `asked` by its name. @return `first_start_reply`. */
+  TestApiReply RemoveFirstStartFile(FirstStartFile file) override {
+    asked = "remove-first-start-file:" + std::string(prvsly::FirstStartFileName(file));
+    return first_start_reply;
+  }
+
   /** @brief The claim code the machine shows. @return `claim_code`. */
   std::optional<std::string_view> ClaimCode() override { return claim_code; }
 
@@ -366,7 +407,7 @@ private:
   /// The bodies the machine lends, one per connection the admin keeps.
   using Bodies = prvsly::admin::BodyLeases<prvsly::admin::HeldBytesBody, prvsly::admin::kBodiesPerConnection>;
 
-  Bodies m_Bodies;                                            ///< The log's and the firmware settings' bodies lent to answers; none lent at the start.
+  Bodies m_Bodies;                                            ///< The bodies of the log, of the firmware settings and of the files of a card's first start lent to answers; none lent at the start.
   bool m_bLarge = false;                                      ///< Whether screens and logs are large; `false` by default.
   unsigned m_nCalls = 0;                                      ///< The calls of `Screen()` and `OpenLog()` since `SetLarge()`; `0` by default.
   std::array<unsigned char, kLargeBytes> m_Capture{};         ///< The one buffer of large screens; all `0` by default.
@@ -788,6 +829,94 @@ void TestReplacingTheFirmwareSettings() {
   Check(refused.answer.Status() == 503 && refused.answer.Reason() == "test.firmware-config-not-written", kName, "a file the card could not write is refused with the machine's reason");
 }
 
+void TestReadingAFirstStartFile() {
+  Rig rig;
+  const std::string path = "/api/test/first-start-file";
+  Check(rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kSession, kName,
+        "a file of a card's first start is read with GET and replaced with POST, both for a session");
+  for (const prvsly::FirstStartFilePlace &place : prvsly::kFirstStartFiles) {
+    const std::string name(prvsly::FirstStartFileName(place.file));
+    Served shown;
+    Serve(rig.routes, Method::kGet, path + "?name=" + name, {}, shown);
+    std::string read(kFirstStartBytes.size() + 1, '\0');
+    Check(shown.answer.Status() == 200 && shown.answer.Source() != nullptr && rig.machine.asked == "first-start-file:" + name && shown.Has("Content-Type: text/plain; charset=utf-8") &&
+              shown.Has("Content-Length: " + std::to_string(kFirstStartBytes.size())),
+          kName, "each of the four files is answered as plain text of its size");
+    Check(shown.answer.Source()->Read(0, read) == kFirstStartBytes.size() && read.substr(0, kFirstStartBytes.size()) == kFirstStartBytes, kName, "which reads the file's bytes");
+    shown.answer.Source()->Release();
+  }
+  Served decoded;
+  Serve(rig.routes, Method::kGet, path + "?name=user%2Ddata", {}, decoded);
+  Check(decoded.answer.Status() == 200 && rig.machine.asked == "first-start-file:user-data", kName, "the name is decoded as a form writes it");
+  decoded.answer.Source()->Release();
+  const std::array<std::string_view, 9> others{"name=", "name=config.txt", "name=%2Fuser-data", "name=..%2Fuser-data", "name=User-Data", "name=user-data.old", "name=previously.password", "name=wifi.txt", "name=disks%2Fuser-data"};
+  for (const std::string_view query : others) {
+    Check(RefusedUnasked(rig, Method::kGet, path + "?" + std::string(query), {}, 400, "test.first-start-file-name"), kName,
+          "an empty name, a path, another case and any other file of the card are refused, and the card never hears of them");
+  }
+  const std::array<std::string_view, 4> other_queries{"", "file=user-data", "name=user-data&name=cmdline.txt", "id=1&name=user-data"};
+  for (const std::string_view query : other_queries) {
+    Check(RefusedUnasked(rig, Method::kGet, path + "?" + std::string(query), {}, 400, "test.first-start-file-query"), kName, "no name, another key and a second parameter are refused");
+  }
+  Check(RefusedUnasked(rig, Method::kGet, path + "?name=user-data", "x", 400, "test.first-start-file-query"), kName, "a read with a body is refused");
+  rig.machine.first_start_file_held = false;
+  Check(RefusedByMachine(rig, Method::kGet, path + "?name=network-config", 404, "test.no-first-start-file"), kName, "a file the card does not hold is not found");
+  Rig busy;
+  std::array<Served, prvsly::admin::kBodiesPerConnection> held{};
+  for (Served &served : held) {
+    Serve(busy.routes, Method::kGet, path + "?name=cmdline.txt", {}, served);
+  }
+  Check(held.back().answer.Status() == 200 && RefusedByMachine(busy, Method::kGet, path + "?name=cmdline.txt", 503, prvsly::admin::kReasonBodiesBusy), kName,
+        "a read while every body of the machine is lent is busy");
+}
+
+void TestReplacingAFirstStartFile() {
+  Rig rig;
+  const std::string path = "/api/test/first-start-file";
+  for (const prvsly::FirstStartFilePlace &place : prvsly::kFirstStartFiles) {
+    const std::string name(prvsly::FirstStartFileName(place.file));
+    Served replaced;
+    Serve(rig.routes, Method::kPost, path + "?name=" + name, kFirstStartBytes, replaced);
+    Check(replaced.answer.Status() == 200 && replaced.Has("{\"ok\":true}") && rig.machine.asked == "replace-first-start-file:" + name && rig.machine.first_start_written == kFirstStartBytes, kName,
+          "a new text for each of the four files goes to the machine whole, and is answered ok");
+  }
+  Served emptied;
+  Serve(rig.routes, Method::kPost, path + "?name=cmdline.txt", {}, emptied);
+  Check(emptied.answer.Status() == 200 && rig.machine.asked == "replace-first-start-file:cmdline.txt" && rig.machine.first_start_written == std::string(), kName, "an empty body writes an empty file");
+  const std::string largest(prvsly::kFirstStartFileBytesMax, '#');
+  Served at_the_limit;
+  Serve(rig.routes, Method::kPost, path + "?name=user-data", largest, at_the_limit);
+  Check(at_the_limit.answer.Status() == 200 && rig.machine.first_start_written == largest, kName, "a file of the most bytes is taken");
+  Check(RefusedUnasked(rig, Method::kPost, path + "?name=user-data", largest + "#", 413, prvsly::admin::kReasonTooLarge), kName, "a file of one byte more is too large, and the card never hears of it");
+  Check(RefusedUnasked(rig, Method::kPost, path + "?name=config.txt", kFirstStartBytes, 400, "test.first-start-file-name"), kName, "a name that is none of the four is refused, and nothing is written");
+  Check(RefusedUnasked(rig, Method::kPost, path, kFirstStartBytes, 400, "test.first-start-file-query"), kName, "a replacement without a name is refused");
+  Check(RefusedUnasked(rig, Method::kPost, path + "?name=user-data&name=cmdline.txt", kFirstStartBytes, 400, "test.first-start-file-query"), kName, "and one with a second parameter");
+  rig.machine.first_start_reply = {.status = 503, .text = "test.first-start-file-not-written\n"};
+  Served refused;
+  Serve(rig.routes, Method::kPost, path + "?name=user-data", kFirstStartBytes, refused);
+  Check(refused.answer.Status() == 503 && refused.answer.Reason() == "test.first-start-file-not-written", kName, "a file the card could not write is refused with the machine's reason");
+}
+
+void TestRemovingAFirstStartFile() {
+  Rig rig;
+  const std::string path = "/api/test/remove-first-start-file";
+  Check(rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kNone, kName,
+        "removing a file of a card's first start is for a session, with POST only");
+  for (const prvsly::FirstStartFilePlace &place : prvsly::kFirstStartFiles) {
+    const std::string name(prvsly::FirstStartFileName(place.file));
+    Served removed;
+    Serve(rig.routes, Method::kPost, path + "?name=" + name, {}, removed);
+    Check(removed.answer.Status() == 200 && removed.Has("{\"ok\":true}") && rig.machine.asked == "remove-first-start-file:" + name, kName,
+          "each of the four files goes to the machine, and its removal is answered ok");
+  }
+  Check(RefusedUnasked(rig, Method::kPost, path + "?name=config.txt", {}, 400, "test.first-start-file-name"), kName, "a name that is none of the four is refused, and nothing is removed");
+  Check(RefusedUnasked(rig, Method::kPost, path + "?name=..%2Fprevious.cfg", {}, 400, "test.first-start-file-name"), kName, "a path to another file neither");
+  Check(RefusedUnasked(rig, Method::kPost, path, {}, 400, "test.first-start-file-query"), kName, "a removal without a name is refused");
+  Check(RefusedUnasked(rig, Method::kPost, path + "?name=user-data", "x", 400, "test.first-start-file-query"), kName, "a removal with a body is refused");
+  rig.machine.first_start_reply = {.status = 503, .text = "test.first-start-file-not-removed\n"};
+  Check(RefusedByMachine(rig, Method::kPost, path + "?name=previously.cfg", 503, "test.first-start-file-not-removed"), kName, "a file the card would not remove is refused with the machine's reason");
+}
+
 void TestStartingAProfile() {
   Rig rig;
   const std::string start = "/api/test/profile-start";
@@ -1064,6 +1193,9 @@ int main() {
   TestMakingATestDisk();
   TestReadingTheFirmwareSettings();
   TestReplacingTheFirmwareSettings();
+  TestReadingAFirstStartFile();
+  TestReplacingAFirstStartFile();
+  TestRemovingAFirstStartFile();
   TestHoldingTheCard();
   TestHoldingTheLog();
   TestHoldingTheAdmin();

@@ -24,16 +24,10 @@ constexpr std::string_view kHostnameKey = "hostname:";
 /**
  * @brief Whether a line is the hostname's.
  * @param line A line of `user-data`.
- * @return `true` for a line that is not indented and starts with
- *         `kHostnameKey`, followed by a blank or nothing, as YAML ends a key.
+ * @return `true` for a line that is not indented and starts with the key
+ *         `kHostnameKey` (`StartsWithYamlKey()`).
  */
-bool IsHostnameLine(const YamlLine &line) {
-  if (line.indent != 0 || !line.text.starts_with(kHostnameKey)) {
-    return false;
-  }
-  const std::string_view after = line.text.substr(kHostnameKey.size());
-  return after.empty() || kYamlBlanks.find(after.front()) != std::string_view::npos;
-}
+bool IsHostnameLine(const YamlLine &line) { return line.indent == 0 && StartsWithYamlKey(line.text, kHostnameKey); }
 
 }  // namespace
 

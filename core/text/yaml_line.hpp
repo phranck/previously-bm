@@ -6,7 +6,8 @@
  *        escapes.
  *
  * The Wi-Fi network (`core/network/imager_network.hpp`), the keyboard
- * layout (`core/input/imager_keyboard.hpp`) and the admin password
+ * layout (`core/input/imager_keyboard.hpp`), the hostname
+ * (`core/network/first_start_hostname.hpp`) and the admin password
  * (`core/settings/first_start_password.hpp`) the Imager wrote are read with
  * it. A double-quoted value takes YAML's escapes; `\xHH` gives the byte, as
  * the Imager writes a name that is not UTF-8 one byte at a time. Pure

@@ -2,15 +2,15 @@
  * @file first_start_card.hpp
  * @brief What a card Raspberry Pi Imager wrote asks of the first start: the
  *        network the person chose, the keyboard layout the Cockpit types
- *        with and the hostname the Pi is called.
+ *        with, the hostname the Pi is called and the admin's password.
  *
  * A card's first start is a start where the card holds no settings file yet
  * (`CardSettings::FileFound()`), so the first save of a setting ends it. The
  * kernel calls these functions then, before the network starts: the Wi-Fi
  * network the Imager wrote becomes the Wi-Fi file, or else Ethernet is chosen
- * (`core/network/first_start_network.hpp`), and the settings file keeps the
- * choice, the keyboard layout and the hostname. Core 0 calls them at start,
- * before any other core runs.
+ * (`core/network/first_start_network.hpp`), the settings file keeps the
+ * choice, the keyboard layout and the hostname, and the password file keeps
+ * the password line. Core 0 calls them at start, before any other core runs.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -67,6 +67,23 @@ void PrepareFirstStartKeyboard(CardSettings &settings);
  * @param settings The Pi's settings, loaded.
  */
 void PrepareFirstStartHostname(CardSettings &settings);
+
+/**
+ * @brief Keeps the password line the Imager wrote as the admin's password
+ *        (`kCardPasswordPath`), where the card has no password file, before
+ *        the admin starts, so it asks for that password from its first
+ *        request and shows no claim code.
+ *
+ * The Imager's `user-data` in the card's root is read
+ * (`ChooseFirstStartPassword()` in `core/settings/first_start_password.hpp`).
+ * A line the admin checks (`admin::KindOfImagerLine()`) becomes the password
+ * file as it is, and the log names the kind of its hash. Without a line, with
+ * one that cannot be read or with one of another hash or cost, no file is
+ * written, the admin starts without a password and shows its claim code, and
+ * the log says which of the three it was. A password file on the card stays,
+ * and nothing is logged. The log never holds the line.
+ */
+void PrepareFirstStartPassword();
 
 }  // namespace prvsly
 

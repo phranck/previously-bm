@@ -19,7 +19,8 @@ puts the images on the mirror (card_mirror.upload(), which keeps the latest publ
 older ones), and creates the draft release v<RELEASE> (version.py) on phranck/previously-bm at the checked-out
 commit, with the other files (ASSET_NAMES) and FILE as its body, followed by a table of the release's parts
 (parts_table()): the product, the Cockpit and the Web Admin, each with its number and whether it changed since the
-release before. It then downloads them again, and the images from the mirror, compares the kernels with
+release before. It refuses a commit whose Web Admin pin is not the commit of the tag of the Web Admin's number
+(pin_problem()). It then downloads them again, and the images from the mirror, compares the kernels with
 SHA256SUMS, checks the signature with the public key in the kernel's source (RELEASE_KEY_SOURCE), and checks that
 the manifest names each image on the mirror with its sizes and digest. The release stays a draft. PRVSLY_ROMS and
 PRVSLY_DISK must be set, so make card leaves none of the desktop simulator's tests out.
@@ -199,18 +200,40 @@ def file_at(folder, commit, path):
     return done.stdout if done.returncode == 0 else None
 
 
+def admin_pin(commit):
+    """The full hash of the Web Admin's commit that COMMIT pins as ADMIN_SUBMODULE; None where it pins none."""
+    pinned = subprocess.run(["git", "-C", check_card.ROOT, "rev-parse", "--verify", "--quiet",
+                             "%s:%s" % (commit, ADMIN_SUBMODULE)], capture_output=True, text=True, check=False)
+    return pinned.stdout.strip() if pinned.returncode == 0 else None
+
+
 def parts(commit):
     """The release's parts at COMMIT, as pairs of a name and a number, the number None where COMMIT has none: the
     product (version.PRODUCT's name, whatever COMMIT calls it), COCKPIT_PART and WEB_ADMIN_PART, the last read from
     the Web Admin's commit COMMIT pins, and None where COMMIT pins none."""
     product_release, cockpit_release = version_numbers(file_at(check_card.ROOT, commit, VERSION_FILE) or "")
-    pinned = subprocess.run(["git", "-C", check_card.ROOT, "rev-parse", "--verify", "--quiet",
-                             "%s:%s" % (commit, ADMIN_SUBMODULE)], capture_output=True, text=True, check=False)
+    pinned = admin_pin(commit)
     interface = None
-    if pinned.returncode == 0:
-        interface = interface_number(file_at(os.path.join(check_card.ROOT, ADMIN_SUBMODULE), pinned.stdout.strip(),
+    if pinned is not None:
+        interface = interface_number(file_at(os.path.join(check_card.ROOT, ADMIN_SUBMODULE), pinned,
                                              INTERFACE_VERSION_FILE))
     return [(version.PRODUCT, product_release), (COCKPIT_PART, cockpit_release), (WEB_ADMIN_PART, interface)]
+
+
+def pin_problem(folder, pinned, number):
+    """Why the Web Admin's commit PINNED in the repository at FOLDER is no release of NUMBER, the number its
+    INTERFACE_VERSION_FILE holds, as a line for people; None where PINNED is the commit of its tag v<NUMBER>. A pin
+    moved past that tag carries changes the number does not name, so the parts table would call them unchanged."""
+    expected = tag(number)
+    found = subprocess.run(["git", "-C", folder, "rev-parse", "--verify", "--quiet", expected + "^{commit}"],
+                           capture_output=True, text=True, check=False)
+    if found.returncode != 0:
+        return "%s has no tag %s for the Web Admin %s it pins (fetch its tags, or tag the pinned commit)" % (
+            ADMIN_SUBMODULE, expected, number)
+    if found.stdout.strip() != pinned:
+        return "The Web Admin's pin %s is not its tag %s (%s): number and tag the changes, then pin the tag" % (
+            pinned, expected, found.stdout.strip())
+    return None
 
 
 def previous_release(tags, release=version.RELEASE):
@@ -244,13 +267,16 @@ def notes_with_parts(notes, table):
 
 def release_notes(notes_file):
     """The text of NOTES_FILE with the table of the parts at HEAD against the release before (parts_table()).
-    Raises ReleaseError where HEAD lacks a part's number."""
+    Raises ReleaseError where HEAD lacks a part's number or pins a Web Admin off its number's tag (pin_problem())."""
     with open(notes_file, encoding="utf-8") as file:
         notes = file.read()
     now = parts("HEAD")
     missing = [name for name, number in now if number is None]
     if missing:
         raise ReleaseError("HEAD has no number for %s" % ", ".join(missing))
+    problem = pin_problem(os.path.join(check_card.ROOT, ADMIN_SUBMODULE), admin_pin("HEAD"), dict(now)[WEB_ADMIN_PART])
+    if problem:
+        raise ReleaseError(problem)
     tags = run(["git", "-C", check_card.ROOT, "tag", "--merged", "HEAD", "--list", TAG_PREFIX + "*"]).split()
     before_tag = previous_release(tags)
     before = parts(before_tag) if before_tag else None

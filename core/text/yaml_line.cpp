@@ -203,6 +203,14 @@ YamlLine TakeYamlLine(std::string_view &rest) {
   return {.indent = first == std::string_view::npos ? raw.size() : first, .text = TrimmedText(raw, kYamlBlanks)};
 }
 
+bool StartsWithYamlKey(std::string_view line, std::string_view key) {
+  if (!line.starts_with(key)) {
+    return false;
+  }
+  const std::string_view after = line.substr(key.size());
+  return after.empty() || kYamlBlanks.find(after.front()) != std::string_view::npos;
+}
+
 std::string_view YamlValueAfter(std::string_view line, std::string_view key) {
   return TrimmedText(line.substr(key.size()), kYamlBlanks);
 }

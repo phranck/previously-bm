@@ -5,11 +5,12 @@
  *        text, a key's value, and a value in double quotes with YAML's
  *        escapes.
  *
- * The Wi-Fi network (`core/network/imager_network.hpp`) and the keyboard
- * layout (`core/input/imager_keyboard.hpp`) the Imager wrote are read with
+ * The Wi-Fi network (`core/network/imager_network.hpp`), the keyboard
+ * layout (`core/input/imager_keyboard.hpp`) and the admin password
+ * (`core/settings/first_start_password.hpp`) the Imager wrote are read with
  * it. A double-quoted value takes YAML's escapes; `\xHH` gives the byte, as
  * the Imager writes a name that is not UTF-8 one byte at a time. Pure
- * computation, the host tests of both readers cover it.
+ * computation, the host tests of its readers cover it.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -42,6 +43,16 @@ struct YamlLine {
  * @return The line; a line of blanks alone has empty text.
  */
 [[nodiscard]] YamlLine TakeYamlLine(std::string_view &rest);
+
+/**
+ * @brief Whether a line's text starts with a key.
+ * @param line The line's text.
+ * @param key The key, with its colon.
+ * @return `true` where @p line starts with @p key and a blank or nothing
+ *         follows, as YAML ends a key; `false` for `"key:value"`, which YAML
+ *         reads as one word.
+ */
+[[nodiscard]] bool StartsWithYamlKey(std::string_view line, std::string_view key);
 
 /**
  * @brief The value after a key on a line.

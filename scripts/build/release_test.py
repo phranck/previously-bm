@@ -8,6 +8,7 @@ and keys of the tests' own. Neither the Keychain, GitHub nor the mirror is reach
 import hashlib
 import lzma
 import os
+import subprocess
 import tempfile
 import unittest
 
@@ -36,6 +37,8 @@ UNCOMPRESSED_POINT = 0x04
 # The length of such a key: `91` bytes, P256_KEY_PREFIX, the marker and two coordinates of 32 bytes
 # (`kReleaseKeyBytes` in interface/admin-kernel/release_key.hpp).
 P256_KEY_BYTES = 91
+# The tag of the stand-in Web Admin's release in PinnedRepository.
+PINNED_TAG = "v1.1.0"
 
 
 class ReleaseFolder(unittest.TestCase):
@@ -70,6 +73,34 @@ class ReleaseFolder(unittest.TestCase):
         with open(path, "wb") as file:
             file.write(content)
         return path
+
+
+class PinnedRepository:
+    """A git repository of the test's own standing in for the Web Admin's: a commit tagged PINNED_TAG, `tagged`,
+    and a commit after it, `later`. Used as a context manager, which removes it."""
+
+    def __enter__(self):
+        self.scratch = tempfile.TemporaryDirectory()
+        self.folder = self.scratch.name
+        self.git("init", "--quiet")
+        self.tagged = self.commit("version 1.1.0")
+        self.git("tag", PINNED_TAG)
+        self.later = self.commit("a fix after the tag")
+        return self
+
+    def __exit__(self, *exception):
+        self.scratch.cleanup()
+
+    def git(self, *arguments):
+        """What git ARGUMENTS in the repository writes to its standard output, with an author of the test's own."""
+        return subprocess.run(["git", "-C", self.folder, "-c", "user.name=test", "-c", "user.email=test@example.com",
+                               "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"] + list(arguments),
+                              capture_output=True, text=True, check=True).stdout
+
+    def commit(self, message):
+        """Makes an empty commit with MESSAGE and gives its full hash."""
+        self.git("commit", "--quiet", "--allow-empty", "--message", message)
+        return self.git("rev-parse", "HEAD").strip()
 
 
 class TagTest(unittest.TestCase):
@@ -257,6 +288,20 @@ class PartsTest(unittest.TestCase):
                          "| Previously BM | 0.2.1 |\n"
                          "| Cockpit | 1.0.0 |\n"
                          "| Web Admin | 1.1.0 |\n")
+
+    def test_a_web_admin_pinned_on_its_numbers_tag_passes(self):
+        with PinnedRepository() as repository:
+            self.assertIsNone(release.pin_problem(repository.folder, repository.tagged, "1.1.0"))
+
+    def test_a_web_admin_pinned_past_its_numbers_tag_is_refused(self):
+        with PinnedRepository() as repository:
+            problem = release.pin_problem(repository.folder, repository.later, "1.1.0")
+        self.assertIn("is not its tag v1.1.0", problem)
+
+    def test_a_web_admin_whose_number_has_no_tag_is_refused(self):
+        with PinnedRepository() as repository:
+            problem = release.pin_problem(repository.folder, repository.tagged, "1.2.0")
+        self.assertIn("has no tag v1.2.0", problem)
 
     def test_the_notes_end_with_the_table(self):
         self.assertEqual(release.notes_with_parts("What is new.\n", "| table |\n"), "What is new.\n\n| table |\n")

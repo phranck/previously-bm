@@ -1,0 +1,66 @@
+--- a/src/scsi.c
++++ b/src/scsi.c
+@@ -18,2 +18,8 @@
+ #include "scsi.h"
++#if defined(RASPPI) || defined(PRVSLY_EMMC_TEST)
++extern unsigned prvsly_native_blocks(unsigned id, const char *path);
++extern bool prvsly_native_io(unsigned id, unsigned lba, unsigned blocks, uint8_t *data, bool write);
++static bool native_disk[ESP_MAX_DEVS];
++#endif
++
+ #include "file.h"
+@@ -158,2 +164,13 @@
+     scsi_gather.blocks = 0;
++#if defined(RASPPI) || defined(PRVSLY_EMMC_TEST)
++    if (native_disk[target]) {
++        if (!prvsly_native_io(target, scsi_gather.lba, blocks, scsi_gather.data, true)) {
++            SCSIdisk[target].status = STAT_CHECK_COND;
++            SCSIdisk[target].sense.key = SK_MEDIA;
++            SCSIdisk[target].sense.code = SC_WRITE_FAULT;
++            SCSIbus.phase = PHASE_ST;
++        }
++        return;
++    }
++#endif
+     File_Write(scsi_gather.data, blocks * SCSIdisk[target].blocksize,
+@@ -632,2 +649,13 @@
+         scsi_read_run.blocks = 0;
++#if defined(RASPPI) || defined(PRVSLY_EMMC_TEST)
++        if (native_disk[target]) {
++            if (!prvsly_native_io(target, lba, blocks, scsi_read_run.data, false)) {
++                SCSIdisk[target].status = STAT_CHECK_COND;
++                SCSIdisk[target].sense.key = SK_MEDIA;
++                SCSIdisk[target].sense.code = SC_NO_SECTOR;
++                SCSIbus.phase = PHASE_ST;
++                return;
++            }
++        } else
++#endif
+         if (!File_Read(scsi_read_run.data, blocks * blocksize, ((uint64_t)lba) * blocksize, SCSIdisk[target].dsk)) {
+@@ -661,2 +689,6 @@
+             scsi_read_block(target);
++            if (SCSIdisk[target].status == STAT_CHECK_COND) {
++                scsi_buffer.size = scsi_buffer.limit = 0;
++                return;
++            }
+         }
+@@ -1181,2 +1213,13 @@
+     SCSIdisk[i].blocksize = (SCSIdisk[i].devtype == SD_CD) ? SCSI_CD_BLOCK : SCSI_BLOCKSIZE;
++#if defined(RASPPI) || defined(PRVSLY_EMMC_TEST)
++    unsigned sectors = prvsly_native_blocks(i, ConfigureParams.SCSI.target[i].szImageName);
++    native_disk[i] = sectors && SCSIdisk[i].devtype == SD_HARDDISK;
++    if (native_disk[i]) {
++        SCSIdisk[i].size = (uint64_t)sectors * SCSI_BLOCKSIZE;
++        SCSIdisk[i].known = -1;
++        SCSIdisk[i].shadow = NULL;
++        SCSIdisk[i].readonly = ConfigureParams.SCSI.target[i].bWriteProtected;
++        return;
++    }
++#endif
+     SCSIdisk[i].known = SCSI_LookupDisk(i); /* Sets size and blocksize */
+@@ -1220,2 +1263,5 @@
+     }
++#if defined(RASPPI) || defined(PRVSLY_EMMC_TEST)
++    native_disk[i] = false;
++#endif
+     SCSIdisk[i].dsk = File_Close(SCSIdisk[i].dsk);

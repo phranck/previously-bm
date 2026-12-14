@@ -25,6 +25,7 @@
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_STORAGE_CARD_DEVICES_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_STORAGE_CARD_DEVICES_HPP_
 
+#include "core/storage/boot_medium.hpp"
 #include "host/system.h"
 
 #include <array>
@@ -33,20 +34,6 @@
 #include <span>
 
 namespace prvsly::card {
-
-/** @brief The storage the card's files can be on. */
-enum class Device {
-  /// The SD card in the board's own slot, or in a Lite's carrier board:
-  /// Circle's `CEMMCDevice::SDCardOnBoard`, volume `kSdVolume`.
-  SdCard,
-  /// A Compute Module's eMMC: Circle's `CEMMCDevice::EmbeddedMMC`, volume
-  /// `kSdVolume`, since Circle names it `emmc1` as it names the SD card.
-  EmbeddedMmc,
-  /// The first USB mass storage device, a stick or an SSD: Circle's
-  /// `umsd1`, volume `kUsbVolume`. Circle's USB stack creates it, so the
-  /// kernel starts USB before it looks for it.
-  UsbDrive,
-};
 
 /// The bootloader's `boot-mode` for the SD card, or a Compute Module's eMMC:
 /// `1`, `SD CARD` in the `BOOT_ORDER` table of the Raspberry Pi
@@ -113,15 +100,13 @@ constexpr const char *VolumeOf(Device device) { return device == Device::UsbDriv
  *        it (`Kernel::GrowPartition()` in
  *        `boards/raspberry-pi/kernel/pi_kernel.cpp`).
  *
- * Raspberry Pi Imager writes the release's card image onto the board's own
- * storage, the SD card or a Compute Module's eMMC. A USB drive belongs to the
- * person using it, so the kernel reads and writes none of its sectors, its
- * partition table included.
+ * Keep the unallocated tail of an eMMC available for explicit allocation in
+ * the Cockpit. Never resize a USB drive.
  *
  * @param device The storage.
- * @return `true` for the SD card and the eMMC; `false` for the USB drive.
+ * @return Whether this is the SD card, including a Lite's carrier slot.
  */
-constexpr bool GrowsPartition(Device device) { return device != Device::UsbDrive; }
+constexpr bool GrowsPartition(Device device) { return device == Device::SdCard; }
 
 }  // namespace prvsly::card
 

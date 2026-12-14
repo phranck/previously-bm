@@ -25,6 +25,8 @@
 #include <vector>
 
 #include "core/storage/card_partition.hpp"
+#include "core/storage/emmc_runtime.hpp"
+#include "core/storage/little_endian.hpp"
 #include "core/storage/memory_card.hpp"
 #include "core/testing/check.hpp"
 
@@ -208,6 +210,34 @@ void TestStopped() {
   Check(finishes, kName, "the next grow ends with the card's clusters and the file as before");
 }
 
+prvsly::emmc::Region second{};
+/// Mount the release and the new bounded FAT32 volume at the same time.
+void TestEmmc() {
+  using namespace prvsly;
+  constexpr unsigned start = 3584 * emmc::unit;
+  MemoryCard card(start + 512 * emmc::unit);
+  test::FormatMemoryCard(card, {8192, start - 8192, 64, 8192, 524288});
+  auto m = card.At(0);
+  PutLittleEndian(m, 440, 0x50525653U);
+  PutLittleEndian(m, 446, 0xffffff00U);
+  PutLittleEndian(m, 450, 0xffffff0cU);
+  auto b = card.At(8192);
+  PutLittleEndian(b, 67, 0x50525653U);
+  Check(card.Write(0,m) && card.Write(8192,b) && card.Write(8198,b), kName, "release geometry");
+  FATFS first{}, data{};
+  Check(Mount(card,first) && WriteFile(kKept,kKeptBytes), kName, "boot file");
+  auto p = emmc::Inspect(card).Offer(0,0,0).value();
+  Check(emmc::Apply(card,p,0),kName,"create FAT32");
+  second = p.Partition();
+  constexpr auto path = "SD2:/second.dd";
+  Check(f_mount(&data,"SD2:",1)==FR_OK && WriteFile(path,kKeptBytes),kName,"write SD2 image");
+  Check(f_mount(nullptr,"SD2:",0)==FR_OK && f_mount(&data,"SD2:",1)==FR_OK &&
+        HoldsPattern(path,kKeptBytes) && HoldsPattern(kKept,kKeptBytes) &&
+        emmc::Inspect(card).state==emmc::State::Ready,kName,"both files survive remount");
+  static_cast<void>(f_mount(nullptr,"SD2:",0));
+  Unmount();
+}
+
 }  // namespace
 
 /**
@@ -217,6 +247,7 @@ void TestStopped() {
 int main() {
   TestGrown();
   TestStopped();
+  TestEmmc();
   return prvsly::test::Finish();
 }
 
@@ -235,7 +266,8 @@ DSTATUS disk_status(BYTE /*pdrv*/) { return 0; }
  * @param count How many.
  * @return `RES_OK`, or `RES_ERROR` where the card fails.
  */
-DRESULT disk_read(BYTE /*pdrv*/, BYTE *buff, LBA_t sector, UINT count) {
+DRESULT disk_read(BYTE drive, BYTE *buff, LBA_t sector, UINT count) {
+  if (drive == 1) return prvsly::emmc::Read(*g_card, second, sector, {buff, count*kCardSectorBytes}) ? RES_OK : RES_ERROR;
   return g_card->Read(sector, std::span{buff, std::size_t{count} * kCardSectorBytes}) ? RES_OK : RES_ERROR;
 }
 
@@ -246,7 +278,8 @@ DRESULT disk_read(BYTE /*pdrv*/, BYTE *buff, LBA_t sector, UINT count) {
  * @param count How many.
  * @return `RES_OK`, or `RES_ERROR` where the card fails.
  */
-DRESULT disk_write(BYTE /*pdrv*/, const BYTE *buff, LBA_t sector, UINT count) {
+DRESULT disk_write(BYTE drive, const BYTE *buff, LBA_t sector, UINT count) {
+  if (drive == 1) return prvsly::emmc::Write(*g_card, second, sector, {buff, count*kCardSectorBytes}) ? RES_OK : RES_ERROR;
   return g_card->Write(sector, std::span{buff, std::size_t{count} * kCardSectorBytes}) ? RES_OK : RES_ERROR;
 }
 

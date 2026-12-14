@@ -25,7 +25,7 @@ namespace {
 constexpr std::array<std::reference_wrapper<const PanelLayout>, kPanelCount> kPanelLayouts{
     generated::kInfo,          generated::kDisks,   generated::kMachine,        generated::kStartup,
     generated::kDisplay,       generated::kSound,   generated::kKeyboardMouse,  generated::kNetwork,
-    generated::kAdministration, generated::kCooling};
+    generated::kAdministration, generated::kCooling, generated::kEmmcMultiple};
 
 /// A pixel's middle, half a pixel in from its edges.
 constexpr float kPixelMiddle = 0.5F;
@@ -91,6 +91,8 @@ const PanelLayout &QuestionLayout(Action action) {
   // old password stops working and every browser signs in again; where its
   // two entries differ, it says so in an alert instead (#819).
   switch (action) {
+    case Action::ApplyEmmc:
+      return generated::kQuestionApplyEmmc;
     case Action::RestartNext:
       return generated::kQuestionRestartNext;
     case Action::RestartPreviously:

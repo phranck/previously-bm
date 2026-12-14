@@ -803,8 +803,9 @@ void DrawPart(Canvas &canvas, const Scene &scene, const Part &part) {
  * @param question What it asks or says.
  * @param acting_focused Whether the acting button has the focus rather than
  *        the safe one.
+ * @param subtitle Confirmed storage type or SCSI IDs, empty for standard questions.
  */
-void DrawQuestion(Canvas &canvas, const PanelLayout &layout, const Question &question, bool acting_focused) {
+void DrawQuestion(Canvas &canvas, const PanelLayout &layout, const Question &question, bool acting_focused, std::string_view subtitle = {}) {
   nextstep::DrawAttentionPanel(canvas, Snapped(layout.frame));
   std::size_t line = 0;
   for (const Part &part : layout.parts) {
@@ -818,6 +819,17 @@ void DrawQuestion(Canvas &canvas, const PanelLayout &layout, const Question &que
       shown.text = question.name;
     } else if (part.kind == PartKind::Line) {
       shown.text = line++ == 0 ? question.text : question.warning;
+      if (question.action == Action::ApplyEmmc) {
+        auto rest = shown.text;
+        while (!rest.empty()) {
+          const auto words = nextstep::NextLine(rest, {}, shown.box.width);
+          DrawWords(canvas, shown.box, {.text = words});
+          shown.box.top += kit::kLine;
+        }
+        continue;
+      }
+    } else if (part.kind == PartKind::Subtitle && !subtitle.empty()) {
+      shown.text = subtitle;
     }
     DrawAttentionPart(canvas, shown);
   }
@@ -1086,8 +1098,12 @@ void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const Men
   const Scene scene{.panel = input.KeyPanel().value_or(PanelId::Info), .input = &input, .values = &values, .texts = &texts};
   nextstep::Canvas attention = AttentionCanvas(canvas);
   if (const std::optional<Action> asking = input.Asking()) {
-    if (const std::optional<Question> question = QuestionFor(*asking)) {
-      DrawQuestion(attention, QuestionLayout(*asking), *question, input.ActingFocused());
+    if (std::optional<Question> question = QuestionFor(*asking)) {
+      if (*asking == Action::ApplyEmmc) {
+        question->text = values.Text(Setting::EmmcUsed);
+      }
+      DrawQuestion(attention, QuestionLayout(*asking), *question, input.ActingFocused(),
+                   *asking == Action::ApplyEmmc ? values.Text(Setting::EmmcIds) : std::string_view{});
     }
   }
   // New Blank Disk... has closed as it writes, and its panel stays up

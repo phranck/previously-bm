@@ -6,11 +6,11 @@
  * The structure is the menu phranck approved on October 30, 2026, with the
  * Administration panel he approved on November 20, 2026, the Cooling panel
  * of #258 and the Keyboard & Mouse panel of #800
- * (`docs/f12-mockup/desk.html`): a menu of fourteen entries at the upper
- * left, ten of which open a panel beside it, and one of which, Restart NeXT,
+ * (`docs/f12-mockup/desk.html`): a menu of up to fifteen entries at the upper
+ * left, eleven of which open a panel beside it, and one of which, Restart NeXT,
  * asks an attention panel first, as the Disks panel's Eject does. The
  * Cooling entry is there only on a board with a fan connector
- * (`Shown::FanConnector`), so the menu shows thirteen elsewhere. Each
+ * (`Shown::FanConnector`), and eMMC-Memory only on mounted eMMC. Each
  * control names the value it reads and writes (`Setting`)
  * and what a change does (`Effect`), and leaves where the value lives to the
  * menu's panels in the kernel (P068), which bind each `Setting` to Previous's
@@ -199,11 +199,20 @@ enum class Setting : std::uint8_t {
   /// in steps of 5 and always below `FanOnTemp` (`PRVSLY_SETTING_FAN_OFF_TEMP`);
   /// the last.
   FanOffTemp,
+  EmmcMode,     ///< FAT32, one native disk or several.
+  EmmcSize,     ///< Index into the tested disk sizes.
+  EmmcCount,    ///< Number of disks minus two.
+  EmmcCapacity, ///< Physical capacity.
+  EmmcStart,    ///< Previously including the leading gap.
+  EmmcFree,     ///< Unallocated space.
+  EmmcIds,      ///< Assigned SCSI targets.
+  EmmcUsed,     ///< Size of the new partition.
+  EmmcLeft,     ///< Unallocated after the previewed change.
 };
 
 /// How many values `Setting` names, `None` included: one more than its last,
-/// `FanOffTemp`. A table of every value has this many rows.
-constexpr std::size_t kSettings = static_cast<std::size_t>(Setting::FanOffTemp) + 1;
+/// `EmmcLeft`. A table of every value has this many rows.
+constexpr std::size_t kSettings = static_cast<std::size_t>(Setting::EmmcLeft) + 1;
 
 /** @brief What a button or a menu entry does. */
 enum class Action : std::uint8_t {
@@ -224,6 +233,8 @@ enum class Action : std::uint8_t {
   /// The alert Set Password... shows in place of its question where the two
   /// entries differ; its OK closes it and does nothing more.
   AdminPasswordsDiffer,
+  ApplyEmmc,    ///< Confirm allocation.
+  CancelEmmc,   ///< Close without allocating.
 };
 
 /**
@@ -247,6 +258,9 @@ enum class Shown : std::uint8_t {
   /// On a board with a fan connector, a Pi 5 or a CM5 (`prvsly_fan_connector()`):
   /// the Cooling panel's menu entry (`Entry::shown`).
   FanConnector,
+  Embedded,     ///< Mounted eMMC only.
+  Native,       ///< Either native mode.
+  Multiple,     ///< More than one native disk.
 };
 
 /** @brief When a control can be used; it is drawn disabled otherwise. */
@@ -281,6 +295,8 @@ enum class Enabled : std::uint8_t {
   /// `admin::kPasswordShortest` code points (`AdminPasswordsLongEnough()` in
   /// `admin_password.hpp`): Set Password....
   AdminPasswordLength,
+  CanChoose,    ///< Unallocated eMMC space.
+  CanApply,     ///< A feasible preview.
 };
 
 /** @brief One control: a reading, a switch, a choice, an entry or a button. */
@@ -330,7 +346,7 @@ struct Group {
   std::span<const Control> controls{};  ///< Its controls, in order; none by default.
 };
 
-/** @brief The panels, in the menu's order. */
+/** @brief The panels, in stable ID order. */
 enum class PanelId : std::uint8_t {
   Info,     ///< What this is and how it runs.
   Disks,    ///< Every drive the NeXT has, and what is in it.
@@ -349,11 +365,12 @@ enum class PanelId : std::uint8_t {
   /// off at, only on a board
   /// with a fan connector (`Shown::FanConnector`); the last.
   Cooling,
+  Emmc,         ///< eMMC-Memory.
 };
 
-/// How many panels `PanelId` names: one more than its last, `Cooling`.
+/// How many panels `PanelId` names: one more than its last, `Emmc`.
 /// A table of every panel's layout has this many rows (`Panels()`).
-constexpr std::size_t kPanelCount = static_cast<std::size_t>(PanelId::Cooling) + 1;
+constexpr std::size_t kPanelCount = static_cast<std::size_t>(PanelId::Emmc) + 1;
 
 /**
  * @brief One panel: its groups and its buttons. Its notes, the one under the
@@ -373,7 +390,7 @@ struct Entry {
   std::optional<PanelId> opens{};  ///< The panel it opens; none for an action.
   Action action = Action::None;    ///< What it does when it opens none; nothing by default.
   /// When it is in the menu: `Shown::Always`, the default, or
-  /// `Shown::FanConnector` for Cooling. An entry left out takes no room, so
+  /// `Shown::FanConnector` or `Shown::Embedded` for optional hardware. An entry left out takes no room, so
   /// the entries under it move up (`ShownEntriesOf()` in `menu_input.hpp`).
   Shown shown = Shown::Always;
 };
@@ -412,14 +429,14 @@ constexpr std::size_t kEntryCount = kPanelCount + kActingEntries;
 
 /**
  * @brief The menu's entries, from the top.
- * @return The `kEntryCount` entries: the panels from Info to Cooling,
+ * @return The `kEntryCount` entries: Info followed by the panels in alphabetical order,
  *         Restart NeXT, Restart Previously, Power Off and Hide, whether each
  *         is shown or not (`Entry::shown`).
  */
 std::span<const Entry> Entries();
 
 /**
- * @brief The panels, in the menu's order.
+ * @brief The panels, in stable ID order.
  * @return The `kPanelCount` panels, `PanelId`'s order.
  */
 std::span<const Panel> Panels();

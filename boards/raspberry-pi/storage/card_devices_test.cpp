@@ -139,11 +139,11 @@ struct ExpectedGrowth {
 /// coverage gate as `kExpectedVolumes` is.
 constexpr ExpectedGrowth kExpectedGrowths[] = {
     {Device::SdCard, true, "the SD card's partition grows"},
-    {Device::EmbeddedMmc, true, "the eMMC's partition grows"},
+    {Device::EmbeddedMmc, false, "the eMMC keeps its unallocated space"},
     {Device::UsbDrive, false, "a USB drive is never grown, its partition table untouched"},
 };
 
-/** @brief The kernel grows the partition on the SD card and the eMMC, and never on a USB drive. */
+/** @brief The kernel grows the partition on the SD card alone. */
 void TestGrowth() {
   for (const ExpectedGrowth &expected : kExpectedGrowths) {
     Check(GrowsPartition(expected.device) == expected.grows, kName, expected.what);

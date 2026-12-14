@@ -158,7 +158,7 @@ layout.menu = await page.evaluate(() => {
   const items = [...menu.querySelectorAll('nx-menu-item')];
   return { frame: box(menu), entries: items.map(box), words: items.map((item) => item.textContent.trim().replace(/\s+/g, ' ')) };
 });
-for (const panel of ['Info', 'Disks', 'Machine', 'Startup', 'Display', 'Sound', 'KeyboardMouse', 'Network', 'Administration', 'Cooling']) {
+for (const panel of ['Info', 'Disks', 'Machine', 'Startup', 'Display', 'Sound', 'KeyboardMouse', 'Network', 'Administration', 'Cooling', 'Emmc']) {
   await open(`f12-${panel.toLowerCase()}`);
   if (panel === 'Machine') {
     // A cube without the board: its switch is shown, its group is not.
@@ -166,6 +166,11 @@ for (const panel of ['Info', 'Disks', 'Machine', 'Startup', 'Display', 'Sound', 
   }
   await page.waitForTimeout(250);
   layout.panels[panel] = await parts(`nx-window[data-f12="${panel}"]`);
+}
+for (const [mode, name] of [[1, 'EmmcSingle'], [2, 'EmmcMultiple'], [3, 'EmmcFull']]) {
+  await page.evaluate(mode => mode === 3 ? previewEmmc(true) : document.querySelectorAll('input[name="use"]')[mode].click(), mode);
+  await page.waitForTimeout(250);
+  layout.panels[name] = await parts('nx-window[data-f12="Emmc"]');
 }
 // The Disks panel showing an optical drive: Drive Connected in place of the kinds.
 await open('f12-disks');
@@ -209,6 +214,15 @@ const reload = async () => {
 // Restart NeXT's, Restart Previously's and Power Off's, Eject's in the Disks
 // panel and Set Password...'s in the Administration panel.
 layout.questions = {};
+await reload();
+await open('f12-emmc');
+await page.waitForTimeout(250);
+await page.evaluate(() => {
+  document.querySelectorAll('input[name="use"]')[2].click();
+  document.getElementById('emmc-apply').click();
+});
+await page.waitForTimeout(250);
+layout.questions['apply-emmc'] = await parts('nx-ask .panel');
 for (const entry of ['restart-next', 'restart-previously', 'power-off']) {
   await reload();
   await open(entry);

@@ -8,6 +8,8 @@
 #include "interface/f12/menu_input.hpp"
 
 #include "core/cooling/fan_policy.hpp"
+#include "core/storage/boot_medium.hpp"
+#include "prvsly_f12_layout.hpp"
 #include "core/input/usages.h"
 #include "core/memory/span_at.hpp"
 #include "interface/f12/admin_password.hpp"
@@ -203,6 +205,12 @@ bool IsShown(const Control &control, const MenuValues &values) {
       return values.On(Setting::Dimension);
     case Shown::ArmBoost:
       return values.ArmBoostChoice();
+    case Shown::Embedded:
+      return card::mounted_device == card::Device::EmbeddedMmc;
+    case Shown::Native:
+      return values.On(Setting::EmmcMode) && values.Choice(Setting::EmmcMode) > 0;
+    case Shown::Multiple:
+      return values.On(Setting::EmmcMode) && values.Choice(Setting::EmmcMode) == 2;
     case Shown::FanConnector:
       return values.FanChoice();
     case Shown::Always:
@@ -234,6 +242,12 @@ ShownEntries ShownEntriesOf(const MenuValues &values) {
 }
 
 const PanelLayout &ShownLayoutOf(PanelId panel, const MenuValues &values) {
+  if (panel == PanelId::Emmc) {
+    if (!values.On(Setting::EmmcMode)) return generated::kEmmcFull;
+    if (values.Choice(Setting::EmmcMode) == 2) return generated::kEmmcMultiple;
+    if (values.Choice(Setting::EmmcMode) == 1) return generated::kEmmcSingle;
+    return generated::kEmmc;
+  }
   const auto shown = [&values](Shown when) { return IsShown(Control{.shown = when}, values); };
   return LayoutOf(panel, {.other_drive = shown(Shown::OtherDrive),
                           .dimension = shown(Shown::Dimension),
@@ -243,6 +257,10 @@ const PanelLayout &ShownLayoutOf(PanelId panel, const MenuValues &values) {
 
 bool IsEnabled(const Control &control, const MenuValues &values) {
   switch (control.enabled) {
+    case Enabled::CanChoose:
+      return values.On(Setting::EmmcMode) && !values.On(Setting::EmmcIds);
+    case Enabled::CanApply:
+      return values.On(Setting::EmmcUsed);
     case Enabled::DiskInDrive:
       return values.DiskInDrive();
     case Enabled::BlankDiskDrive:
@@ -448,6 +466,7 @@ void MenuInput::FollowKey() {
 }
 
 Outcome MenuInput::Press(Action action) {
+  if (action == Action::CancelEmmc) return Close(PanelId::Emmc);
   if (action == Action::SetAdminPassword &&
       ValidateAdminPassword(m_pValues->Text(Setting::AdminPassword), m_pValues->Text(Setting::AdminPasswordAgain)) ==
           AdminPasswordProblem::kMismatch) {

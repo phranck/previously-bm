@@ -577,7 +577,49 @@ constexpr std::array kCoolingGroups{
 
 // --- The panels, the menu and its questions ---------------------------------
 
-/// The panels, in the menu's order.
+/// Choices for the unallocated tail.
+constexpr std::array<std::string_view, 3> kEmmcModes{"Disk Images (FAT32)", "One NeXT Disk", "Multiple NeXT Disks"};
+/// Guest capacities in the order of emmc::sizes.
+constexpr std::array<std::string_view, 3> kEmmcSizes{"512 MiB", "1,024 MiB", "2,047 MiB"};
+/// Counts for multiple disks.
+constexpr std::array<std::string_view, 6> kEmmcCounts{"2", "3", "4", "5", "6", "7"};
+/// Device geometry readings.
+constexpr std::array kCapacity{Control{.label = "Capacity", .setting = Setting::EmmcCapacity},
+                               Control{.label = "Previously", .setting = Setting::EmmcStart},
+                               Control{.label = "Unallocated", .setting = Setting::EmmcFree}};
+/// Choice of data partition type.
+constexpr std::array kUse{
+    Control{.kind = Kind::Radio, .setting = Setting::EmmcMode, .options = kEmmcModes, .enabled = Enabled::CanChoose}};
+/// Native disk options and resulting allocation.
+constexpr std::array kPreview{Control{.kind = Kind::PopUp,
+                                      .label = "Disk Size",
+                                      .setting = Setting::EmmcSize,
+                                      .options = kEmmcSizes,
+                                      .shown = Shown::Native,
+                                      .enabled = Enabled::CanChoose},
+                              Control{.kind = Kind::PopUp,
+                                      .label = "Number of Disks",
+                                      .setting = Setting::EmmcCount,
+                                      .options = kEmmcCounts,
+                                      .shown = Shown::Multiple,
+                                      .enabled = Enabled::CanChoose},
+                              Control{.label = "SCSI Disks", .setting = Setting::EmmcIds, .shown = Shown::Native},
+                              Control{.label = "Allocated", .setting = Setting::EmmcUsed},
+                              Control{.label = "Remaining", .setting = Setting::EmmcLeft}};
+/// Sections of the eMMC panel.
+constexpr std::array kEmmcGroups{Group{.legend = "eMMC", .controls = kCapacity},
+                                 Group{.legend = "Use Unallocated Space", .controls = kUse},
+                                 Group{.legend = "Preview", .controls = kPreview}};
+/// Close or request confirmation.
+constexpr std::array kEmmcButtons{
+    Control{.kind = Kind::Button, .label = "Cancel", .effect = Effect::Action, .action = Action::CancelEmmc},
+    Control{.kind = Kind::Button,
+            .label = "Apply...",
+            .effect = Effect::Action,
+            .action = Action::ApplyEmmc,
+            .enabled = Enabled::CanApply}};
+
+/// The panels in stable ID order.
 constexpr std::array kPanels{
     Panel{.id = PanelId::Info, .title = "Info", .groups = kInfoGroups},
     Panel{.id = PanelId::Disks, .title = "Disks", .groups = kDisksGroups, .buttons = kDisksButtons},
@@ -589,21 +631,23 @@ constexpr std::array kPanels{
     Panel{.id = PanelId::Network, .title = "Network", .groups = kNetworkGroups},
     Panel{.id = PanelId::Administration, .title = "Administration", .groups = kAdministrationGroups},
     Panel{.id = PanelId::Cooling, .title = "Cooling", .groups = kCoolingGroups},
+    Panel{.id = PanelId::Emmc, .title = "eMMC-Memory", .groups = kEmmcGroups, .buttons = kEmmcButtons},
 };
 static_assert(kPanels.size() == kPanelCount, "a panel for each PanelId, in its order");
 
 /// The menu's entries, from the top.
 constexpr std::array kEntries{
     Entry{.label = "Info...", .opens = PanelId::Info},
-    Entry{.label = "Disks...", .opens = PanelId::Disks},
-    Entry{.label = "Machine...", .opens = PanelId::Machine},
-    Entry{.label = "Startup...", .opens = PanelId::Startup},
-    Entry{.label = "Display...", .opens = PanelId::Display},
-    Entry{.label = "Sound...", .opens = PanelId::Sound},
-    Entry{.label = "Keyboard & Mouse...", .opens = PanelId::KeyboardMouse},
-    Entry{.label = "Network...", .opens = PanelId::Network},
     Entry{.label = "Administration...", .opens = PanelId::Administration},
     Entry{.label = "Cooling...", .opens = PanelId::Cooling, .shown = Shown::FanConnector},
+    Entry{.label = "Disks...", .opens = PanelId::Disks},
+    Entry{.label = "Display...", .opens = PanelId::Display},
+    Entry{.label = "eMMC-Memory...", .opens = PanelId::Emmc, .shown = Shown::Embedded},
+    Entry{.label = "Keyboard & Mouse...", .opens = PanelId::KeyboardMouse},
+    Entry{.label = "Machine...", .opens = PanelId::Machine},
+    Entry{.label = "Network...", .opens = PanelId::Network},
+    Entry{.label = "Sound...", .opens = PanelId::Sound},
+    Entry{.label = "Startup...", .opens = PanelId::Startup},
     Entry{.label = "Restart NeXT", .action = Action::RestartNext},
     Entry{.label = "Restart Previously", .action = Action::RestartPreviously},
     Entry{.label = "Power Off", .action = Action::PowerOff},

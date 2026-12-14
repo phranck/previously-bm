@@ -70,34 +70,33 @@ std::optional<f12::Control> Changing(f12::Setting setting) {
   return count == 1 ? found : std::nullopt;
 }
 
-/// The place of the menu's first entry that acts, Restart NeXT: `10`, after the ten that open a panel.
-constexpr std::size_t kFirstActing = 10;
-/// The place of its last entry, Hide: `13`.
-constexpr std::size_t kLastEntry = 13;
+/// The place of the menu's first entry that acts, Restart NeXT: `11`, after the eleven that open a panel.
+constexpr std::size_t kFirstActing = 11;
+/// The place of its last entry, Hide: `14`.
+constexpr std::size_t kLastEntry = 14;
 
-/** @brief The menu's entries in the mockup's order, Administration... and Cooling... between Network... and Restart NeXT. */
+/** @brief Alphabetical panel entries keep stable panel identities. */
 void TestEntries() {
-  constexpr std::array<std::string_view, 14> kLabels{"Info...",           "Disks...",          "Machine...",
-                                                     "Startup...",        "Display...",        "Sound...",
-                                                     "Keyboard & Mouse...", "Network...",      "Administration...",
-                                                     "Cooling...",        "Restart NeXT",      "Restart Previously",
-                                                     "Power Off",         "Hide"};
+  constexpr std::array<std::string_view, 15> kLabels{
+      "Info...", "Administration...", "Cooling...", "Disks...", "Display...", "eMMC-Memory...", "Keyboard & Mouse...",
+      "Machine...", "Network...", "Sound...", "Startup...", "Restart NeXT", "Restart Previously", "Power Off", "Hide"};
   const auto entries = f12::Entries();
   Check(entries.size() == kLabels.size() &&
             std::ranges::equal(entries, kLabels, {}, &f12::Entry::label),
-        kName, "fourteen entries, as the mockup has them");
+        kName, "fifteen entries, as the mockup has them");
   bool panels_in_order = true;
   for (std::size_t at = 0; at < f12::Panels().size(); at++) {
-    panels_in_order = panels_in_order && entries[at].opens == f12::Panels()[at].id &&
-                      f12::PanelOf(f12::Panels()[at].id).id == f12::Panels()[at].id;
+    panels_in_order = panels_in_order && entries[at].opens &&
+                      f12::PanelOf(*entries[at].opens).id == *entries[at].opens;
   }
-  Check(f12::Panels().size() == kFirstActing && panels_in_order && entries[kFirstActing - 1].opens == f12::PanelId::Cooling,
-        kName, "the first ten open the ten panels, in order, Cooling the last of them");
-  const auto only_cooling_hides = [](const f12::Entry &entry) {
+  Check(f12::Panels().size() == kFirstActing && panels_in_order && entries[kFirstActing - 1].opens == f12::PanelId::Startup,
+        kName, "the first eleven open panels, ending with Startup");
+  const auto visibility = [](const f12::Entry &entry) {
+    if (entry.opens == f12::PanelId::Emmc) { return entry.shown == f12::Shown::Embedded; }
     return entry.shown == (entry.opens == f12::PanelId::Cooling ? f12::Shown::FanConnector : f12::Shown::Always);
   };
-  Check(std::ranges::all_of(entries, only_cooling_hides), kName,
-        "the Cooling entry stands only on a board with a fan connector, every other always");
+  Check(std::ranges::all_of(entries, visibility), kName,
+        "Cooling and eMMC-Memory depend on hardware");
   Check(entries[kFirstActing].action == f12::Action::RestartNext && entries[kFirstActing + 1].action == f12::Action::RestartPreviously &&
             entries[kFirstActing + 2].action == f12::Action::PowerOff && entries[kLastEntry].action == f12::Action::Hide &&
             !entries[kFirstActing].opens && !entries[kLastEntry].opens,
@@ -219,7 +218,7 @@ void TestOnePlaceEach() {
   for (std::size_t value = static_cast<std::size_t>(f12::Setting::Machine); value < f12::kSettings; value++) {
     const auto setting = static_cast<f12::Setting>(value);
     // The machine is a reading too: the board and its model choose it.
-    const bool reading_only = setting == f12::Setting::Machine || setting == f12::Setting::Product || setting == f12::Setting::Version || setting == f12::Setting::Speed ||
+    const bool reading_only = setting >= f12::Setting::EmmcCapacity || setting == f12::Setting::Machine || setting == f12::Setting::Product || setting == f12::Setting::Version || setting == f12::Setting::Speed ||
                               setting == f12::Setting::Display || setting == f12::Setting::Address ||
                               setting == f12::Setting::Board || setting == f12::Setting::CockpitVersion || setting == f12::Setting::DriveDisk ||
                               setting == f12::Setting::SoundPlaying || setting == f12::Setting::DimensionProcessor ||
@@ -353,11 +352,13 @@ void TestEnabled() {
     const bool cpu_clock = control.setting == f12::Setting::CpuClock;
     const bool set_password = control.kind == f12::Kind::Button && control.action == f12::Action::SetAdminPassword;
     only_the_expected = only_the_expected && (control.enabled == f12::Enabled::Always) !=
-                                                 (disk_buttons || protection || boot_seconds || fan_temps || cpu_clock || set_password);
+                                                 (disk_buttons || protection || boot_seconds || fan_temps || cpu_clock || set_password ||
+                                                  (control.setting >= f12::Setting::EmmcMode && control.setting <= f12::Setting::EmmcCount) ||
+                                                  control.action == f12::Action::ApplyEmmc);
   });
   Check(only_the_expected, kName,
         "only Eject, New Blank Disk..., Write Protected, the boot screen's Duration, the fan's temperatures, the CPU clock and Set "
-        "Password... name a condition; UTCP is available in every build");
+        "Password... and allocation controls name a condition; UTCP is available in every build");
   const std::optional<f12::Control> clock = Changing(f12::Setting::CpuClock);
   Check(clock && clock->enabled == f12::Enabled::FixedSpeed && clock->effect == f12::Effect::RestartsNext, kName,
         "the CPU clock wants a fixed speed and restarts the NeXT");

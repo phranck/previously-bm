@@ -9,12 +9,14 @@
 #include "emulator/previous/machine/card_folders.hpp"
 
 #include "core/next/next_images.hpp"
+#include "core/storage/emmc_runtime.hpp"
 #include "core/text/copy_text.hpp"
 #include "emulator/previous/machine/machine_rules.hpp"
 #include "emulator/previous/machine/next_machine.h"
 
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -32,7 +34,11 @@ constexpr char kHidden = '.';
 
 CardRows::CardRows(std::string_view folder) {
   std::array<char, FILENAME_MAX> folder_path{};
-  if (folder.size() >= m_Folder.size() || CardPath(prvsly_next_card_root(), folder, "", folder_path) == 0) {
+  if (emmc::medium.images && (folder == "eMMC:" || folder.starts_with("eMMC:/"))) {
+    folder.remove_prefix(std::min(folder.size(), std::string_view{"eMMC:/"}.size()));
+    m_Root = "SD2:/";
+  }
+  if (folder.size() >= m_Folder.size() || CardPath(m_Root.empty() ? prvsly_next_card_root() : m_Root, folder, "", folder_path) == 0) {
     return;
   }
   CopyText(folder, m_Folder);
@@ -52,7 +58,7 @@ bool CardRows::Next(CardRow &row) {
   while (const dirent *entry = readdir(m_pDirectory)) {
     const std::string_view name{static_cast<const char *>(entry->d_name)};
     std::array<char, FILENAME_MAX> path{};
-    if (name.starts_with(kHidden) || CardPath(prvsly_next_card_root(), m_Folder.data(), name, path) == 0) {
+    if (name.starts_with(kHidden) || CardPath(m_Root.empty() ? prvsly_next_card_root() : m_Root, m_Folder.data(), name, path) == 0) {
       continue;
     }
     struct stat status {};
@@ -71,6 +77,9 @@ bool ReadCardFolder(std::string_view folder, next::CardFolder &out) {
   CardRows rows{folder};
   if (!rows.Opened()) {
     return false;
+  }
+  if (folder.empty() && emmc::medium.images) {
+    static_cast<void>(out.Add("eMMC:", true));
   }
   CardRow row;
   while (rows.Next(row)) {

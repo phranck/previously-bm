@@ -186,7 +186,7 @@ $(CIRCLE_FATFS_TESTS): $(OUT)/tests/circle/%: tests/circle/%.cpp $(CIRCLE_FATFS_
 # card_partition.cpp and mounts it with Circle's real FatFs, through the disk
 # layer the test defines itself, so it links neither the FAT16 volume nor
 # Circle's diskio.cpp.
-CIRCLE_CARD_PARTITION_SOURCES := core/storage/card_partition.cpp core/storage/memory_card.cpp
+CIRCLE_CARD_PARTITION_SOURCES := core/storage/emmc.cpp core/storage/card_partition.cpp core/storage/memory_card.cpp
 
 $(OUT)/tests/circle/fatfs_card_partition_test: tests/circle/fatfs_card_partition_test.cpp $(CIRCLE_CARD_PARTITION_SOURCES) \
                                                $(CIRCLE_FATFS_OBJECTS) core/storage/card_partition.hpp \

@@ -799,9 +799,9 @@ class FanSettingsTest(unittest.TestCase):
                          [testloop.USAGE_TAB, testloop.USAGE_LEFT, testloop.USAGE_LEFT, testloop.USAGE_TAB,
                           testloop.USAGE_UP, testloop.USAGE_TAB])
 
-    def test_the_keys_to_cooling_go_up_from_hide_and_open_it(self):
+    def test_the_keys_to_cooling_go_down_from_info_and_open_it(self):
         self.assertEqual(checks.keys_to_cooling(),
-                         [testloop.USAGE_UP] * testloop.UPS_TO_COOLING + [testloop.USAGE_RETURN])
+                         [testloop.USAGE_DOWN] * 3 + [testloop.USAGE_RETURN])
 
     def test_the_settings_are_the_headers(self):
         with open(SETTINGS_HEADER, encoding="utf-8") as header:
@@ -2832,8 +2832,8 @@ class KeyWindowTest(unittest.TestCase):
                                         testloop.USAGE_F10, testloop.USAGE_F10,
                                         [testloop.USAGE_F10, testloop.USAGE_UP, testloop.USAGE_RETURN],
                                         testloop.USAGE_ESCAPE, "escape until closed"])
-        self.assertEqual(self.clicked, [(screens.menu_entry_middle(testloop.ENTRY_MACHINE), checks.POINTER_SLACK),
-                                        (screens.menu_entry_middle(testloop.ENTRY_STARTUP), checks.POINTER_SLACK),
+        self.assertEqual(self.clicked, [(screens.menu_entry_middle(testloop.downs_to(testloop.ENTRY_MACHINE) - 1), checks.POINTER_SLACK),
+                                        (screens.menu_entry_middle(testloop.downs_to(testloop.ENTRY_STARTUP) - 1), checks.POINTER_SLACK),
                                         (checks.uncovered_middle(MACHINE_FRAME, STARTUP_FRAME), checks.CLICK_SLACK),
                                         (checks.close_button_middle(MACHINE_FRAME), checks.CLICK_SLACK)])
         self.assertIn("Startup and Machine open at once", text)
@@ -2875,8 +2875,8 @@ class KeyWindowTest(unittest.TestCase):
 
     def test_an_entry_s_middle_lies_inside_its_row_of_the_layout(self):
         with open(screens.LAYOUT_FILE, encoding="utf-8") as layout_file:
-            left, top, width, height = json.load(layout_file)["menu"]["entries"][testloop.ENTRY_MACHINE]
-        x, y = screens.menu_entry_middle(testloop.ENTRY_MACHINE)
+            left, top, width, height = json.load(layout_file)["menu"]["entries"][testloop.downs_to(testloop.ENTRY_MACHINE) - 1]
+        x, y = screens.menu_entry_middle(testloop.downs_to(testloop.ENTRY_MACHINE) - 1)
         self.assertTrue(left < x < left + width and top < y < top + height, (x, y))
 
     def test_a_kit_measure_is_read_in_pixels_and_an_unknown_one_raises(self):

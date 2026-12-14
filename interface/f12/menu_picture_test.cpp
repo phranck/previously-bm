@@ -72,14 +72,14 @@ using prvsly::test::Check;
 
 constexpr const char *kName = "cockpit picture";
 /// The entries' places, as `f12::Entries()` lists them.
-constexpr int kDisks = 1;
-constexpr int kMachine = 2;       ///< As `kDisks`.
-constexpr int kStartup = 3;       ///< As `kDisks`.
+constexpr int kDisks = 3;
+constexpr int kMachine = 7;       ///< As `kDisks`.
+constexpr int kStartup = 10;       ///< As `kDisks`.
 constexpr int kDisplay = 4;       ///< As `kDisks`.
-constexpr int kNetwork = 7;       ///< As `kDisks`.
-constexpr int kAdministration = 8;  ///< As `kDisks`.
-constexpr int kCooling = 9;       ///< As `kDisks`, shown only on a board with a fan connector.
-constexpr int kRestartNext = 10;  ///< As `kDisks`.
+constexpr int kNetwork = 8;       ///< As `kDisks`.
+constexpr int kAdministration = 1;  ///< As `kDisks`.
+constexpr int kCooling = 2;       ///< As `kDisks`, shown only on a board with a fan connector.
+constexpr int kRestartNext = 11;  ///< As `kDisks`.
 /// The first optical drive's row in the Disks panel's list.
 constexpr int kOpticalDrive = 7;
 /// How many rows of sizes New Blank Disk... shows at once: the list's view is 116 pixels high.
@@ -214,7 +214,7 @@ void Press(f12::MenuInput &input, unsigned usage) { input.Key({.usage = usage});
  * @param entry The entry's place.
  */
 void OpenEntry(f12::MenuInput &input, int entry) {
-  while (input.Lit() != entry) {
+  for (std::size_t n = 0; n < f12::kEntryCount && input.Lit() != entry; ++n) {
     Press(input, PRVSLY_USAGE_DOWN);
   }
   Press(input, PRVSLY_USAGE_RETURN);
@@ -251,7 +251,7 @@ void TestCooling() {
   f12::MenuInput input(values);
   input.Open();
   const auto rows = f12::MenuEntryBoxes();
-  const f12::Box last = rows.back();
+  const f12::Box last = rows[rows.size() - 2];
   const Picture without = Draw(input, values);
   values.SetFanChoice(true);
   const Picture with = Draw(input, values);

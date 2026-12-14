@@ -60,7 +60,9 @@ CUSTOM_TESTS += tests/circle/timer_counter_wrap_test tests/circle/heap_large_blo
 # because tests/circle/red_run.py builds only the tests of this folder. The
 # hub test checks that a failed request on one hub port is logged and survived
 # (lib/usb/usbstandardhub.cpp, #687).
-CIRCLE_UNITTESTS := $(CIRCLE_SOURCES)/unittest/usb-hub-port-errors/run.py
+# The storage test checks direct and buffered USB reads and writes at the kernel boundary.
+CIRCLE_UNITTESTS := $(CIRCLE_SOURCES)/unittest/usb-hub-port-errors/run.py \
+                    $(CIRCLE_SOURCES)/unittest/usb-mass-dma/run.py
 
 # The counter tests use Circle's real timer.h, not the monotonic timer stub
 # used by the TCP tests. The other stand-ins provide only what timer.cpp needs

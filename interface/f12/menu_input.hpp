@@ -177,18 +177,16 @@ struct ShownEntries {
   /**
    * @brief Where an entry stands in the menu as it is drawn.
    * @param entry Its index in `Entries()`, any.
-   * @return Its row from the top, from `0`, which is the row of
-   *         `MenuEntryBoxes()` it takes; none for an entry not there now and
-   *         for `kNoEntry`.
+   * @return Its visible command index from zero, excluding separators.
+   *         None for a hidden entry or `kNoEntry`.
    */
   [[nodiscard]] std::optional<std::size_t> RowOf(int entry) const;
 };
 
 /**
  * @brief The menu's entries that are there now (`IsShown()`), which the
- *        arrow keys walk, a click lands on and the picture draws, one row of
- *        `MenuEntryBoxes()` each from the top, so an entry left out takes no
- *        room.
+ *        arrow keys walk, a click lands on and the picture draws.
+ *        Separators take space only in the picture.
  * @param values The values.
  * @return Them, in `Entries()`'s order.
  */

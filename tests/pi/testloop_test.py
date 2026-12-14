@@ -1887,6 +1887,19 @@ class KernelValuesTest(unittest.TestCase):
         with self.assertRaises(testloop.TestLoopError):
             testloop.downs_to(testloop.ENTRY_EMMC, False, False)
 
+    def test_clicks_follow_the_command_across_both_gaps(self):
+        menu = testloop.screens.layout_menu()
+        for fan in (True, False):
+            for embedded in (True, False):
+                omitted = 0
+                for entry, (left, top, width, height) in enumerate(menu["entries"]):
+                    if (entry == testloop.ENTRY_COOLING and not fan) or (entry == testloop.ENTRY_EMMC and not embedded):
+                        omitted += height
+                        continue
+                    self.assertEqual(testloop.menu_entry_middle(entry, fan, embedded),
+                                     (testloop.screens.layout_pixel(left + width / 2),
+                                      testloop.screens.layout_pixel(top + height / 2 - omitted)))
+
     def test_the_downs_count_the_rows_that_show(self):
         self.assertEqual(testloop.downs_to(testloop.ENTRY_ADMINISTRATION), testloop.ENTRY_ADMINISTRATION + 1)
         self.assertEqual(testloop.downs_to(testloop.ENTRY_ADMINISTRATION, True), testloop.ENTRY_ADMINISTRATION + 1)

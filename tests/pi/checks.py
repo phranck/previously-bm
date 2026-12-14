@@ -84,7 +84,7 @@ the Pi up to four times and leaves its admin off for five minutes.
                nothing else, and the key window closed by Escape and by its
                close button, the other then the key window with its entry
                lit; F10 taking the keys from Startup to the menu and back,
-               and F10, Up and Return opening the Machine panel over it with
+               and F10, the arrow keys and Return opening the Machine panel over it with
                the keyboard alone; and Hide closing the menu, with the Pi and the NeXT not
                started again;
                both files are then put back where a save wrote them otherwise,
@@ -3301,13 +3301,13 @@ def check_key_window(host):
     The menu is opened alone with its pointer home (open_menu_with_pointer_home()) and Startup opened with the keys
     (testloop.keys_to_open()): the picture ALONE. A click on Machine... opens the Machine panel in front of it, and
     Escape closes the Machine panel and leaves Startup the key window, its entry lit: ALONE again. Escape closes
-    Startup, Up lights Machine... and Return opens the Machine panel alone: MACHINE, whose panel and menu have to be
+    Startup, moving up lights Machine... and Return opens the Machine panel alone: MACHINE, whose panel and menu have to be
     what the click showed. A click on Startup... brings Startup to the front over it: Startup and the menu have to be as
     in ALONE. A click into the part of the Machine panel Startup leaves uncovered (uncovered_middle()) brings the
     Machine panel to the front and does nothing else, as NeXTSTEP's first click into a window that is not the key
     window: its panel and the menu as in MACHINE. A click on its close button closes it and leaves Startup the key
     window: ALONE again. F10 takes the keys from Startup to the menu, which changes the picture, and F10 again gives
-    them back: ALONE again. F10, Up and Return then open the Machine panel over Startup with the keyboard alone, which
+    them back: ALONE again. F10, the arrow keys and Return then open the Machine panel over Startup with the keyboard alone, which
     has to be the picture the click on Machine... showed, and Escape closes it: ALONE again. Escapes close the menu
     (escape_until_closed()). Only the panel in front and the menu are
     compared where the other panel may show beside it, and each comparison leaves the pointer's boxes out
@@ -3325,13 +3325,15 @@ def check_key_window(host):
     width, height, _ = screens.picture(alone)
     whole = (0, 0, width, height)
     startup = panel_frame(alone)
-    machine_entry = click_at(host, screens.menu_entry_middle(testloop.downs_to(testloop.ENTRY_MACHINE) - 1), folder)
+    machine_entry = click_at(host, testloop.menu_entry_middle(testloop.ENTRY_MACHINE), folder)
     over = changed_steady_picture(host, alone, "the Machine panel over Startup")
     testloop.key(host, testloop.USAGE_ESCAPE)
     require_same(alone, changed_steady_picture(host, over, "Startup after Escape"), whole, [home, machine_entry], folder,
                  "Escape did not close the Machine panel and leave Startup the key window with its entry lit")
     testloop.key(host, testloop.USAGE_ESCAPE)
-    press_keys(host, [testloop.USAGE_UP, testloop.USAGE_RETURN])
+    steps = testloop.downs_to(testloop.ENTRY_STARTUP) - testloop.downs_to(testloop.ENTRY_MACHINE)
+    to_machine = [testloop.USAGE_UP] * steps + [testloop.USAGE_RETURN]
+    press_keys(host, to_machine)
     machine = changed_steady_picture(host, alone, "the Machine panel alone")
     frame = panel_frame(machine)
     into_target = None if startup is None or frame is None else uncovered_middle(frame, startup)
@@ -3340,7 +3342,7 @@ def check_key_window(host):
                           % (startup, frame))
     require_same_in(over, machine, [frame, menu_box], [machine_entry], folder,
                     "the Machine panel a click on its entry opened over Startup is not the one Return opens alone")
-    startup_entry = click_at(host, screens.menu_entry_middle(testloop.downs_to(testloop.ENTRY_STARTUP) - 1), folder)
+    startup_entry = click_at(host, testloop.menu_entry_middle(testloop.ENTRY_STARTUP), folder)
     behind = changed_steady_picture(host, machine, "Startup over the Machine panel")
     require_same_in(alone, behind, [startup, menu_box], [home, machine_entry, startup_entry], folder,
                     "Startup brought to the front over the Machine panel is not as it is alone")
@@ -3356,10 +3358,10 @@ def check_key_window(host):
     testloop.key(host, testloop.USAGE_F10)
     require_same(alone, changed_steady_picture(host, in_menu, "Startup after F10 from the menu"), whole, [home, closed],
                  folder, "F10 from the menu did not give the keys back to Startup")
-    press_keys(host, [testloop.USAGE_F10, testloop.USAGE_UP, testloop.USAGE_RETURN])
-    keyed = changed_steady_picture(host, alone, "the Machine panel over Startup after F10, Up and Return")
+    press_keys(host, [testloop.USAGE_F10] + to_machine)
+    keyed = changed_steady_picture(host, alone, "the Machine panel over Startup after F10, the arrow keys and Return")
     require_same(over, keyed, whole, [machine_entry, closed], folder,
-                 "the Machine panel F10, Up and Return opened over Startup is not the one a click on its entry opened")
+                 "the Machine panel F10, the arrow keys and Return opened over Startup is not the one a click on its entry opened")
     testloop.key(host, testloop.USAGE_ESCAPE)
     require_same(alone, changed_steady_picture(host, keyed, "Startup after Escape from the Machine panel"), whole,
                  [home, closed], folder, "Escape did not close the Machine panel F10 opened and leave Startup the key window")
@@ -3367,7 +3369,7 @@ def check_key_window(host):
     shutil.rmtree(folder)
     return ("Startup and Machine open at once: a click on an entry and into the panel behind brought it to the front, "
             "its first click doing nothing else, Escape and the close button closed the key window and left the other "
-            "the key window with its entry lit, F10 took the keys to the menu and back, and F10, Up and Return opened "
+            "the key window with its entry lit, F10 took the keys to the menu and back, and F10, the arrow keys and Return opened "
             "the Machine panel over Startup with the keyboard alone")
 
 

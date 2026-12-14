@@ -377,6 +377,28 @@ void TestBootUpdate() {
   ServeBoot(same, archive);
   Check(same.Install().changed && same.signature.checked_sums == same.sums && same.store.placed == NewKernel(), kName,
         "matching firmware with a local prefix and boost still takes the existing kernel path");
+  // v0.2.0 and v0.2.1 used the same firmware, with the old name in a comment.
+  for (const bool windows : {false, true}) {
+    Rig older;
+    older.card.files = same.card.files;
+    auto &text = older.card.files.at("/config.txt");
+    text.replace(text.find("The Cockpit's"), std::string_view{"The Cockpit's"}.size(), "The F12 menu's");
+    if (windows) {
+      for (auto pos = text.find('\n'); pos != std::string::npos; pos = text.find('\n', pos + 2)) {
+        text.insert(pos, "\r");
+      }
+    }
+    const auto original = older.card.files;
+    ServeBoot(older, archive);
+    Check(older.Install().changed && older.store.placed == NewKernel() && older.card.files == original, kName,
+          "historical comments and line endings do not require a firmware switch");
+  }
+  Rig missing_tree;
+  missing_tree.card.files = same.card.files;
+  missing_tree.card.files.erase("/kernel/bcm2711-rpi-4-b.dtb");
+  ServeBoot(missing_tree, archive);
+  Check(missing_tree.Install().failure.reason == kReasonBootSwitchUnavailable && missing_tree.KernelStayed(), kName,
+        "an incomplete tree in the prefix cannot pass as matching firmware");
   Rig stale;
   stale.card.files = same.card.files;
   stale.card.files.at("/kernel/bcm2712-rpi-500.dtb").front() ^= 1;

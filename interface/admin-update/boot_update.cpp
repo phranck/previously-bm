@@ -9,6 +9,7 @@
 
 #include "interface/admin-disks/disk_reasons.hpp"
 #include "interface/admin-kernel/arm_boost.hpp"
+#include "interface/admin-kernel/config_lines.hpp"
 #include "interface/admin-kernel/kernel_place.hpp"
 #include "interface/admin-kernel/prefix_switch.hpp"
 #include "interface/admin-update/release_update.hpp"
@@ -265,6 +266,23 @@ bool Matches(DiskStore &card, const std::string &path, const Inventory &files, s
   return hash.Finish() == files.digests.at(index);
 }
 
+/**
+ * @brief Ignore descriptions and line endings, retaining sections, directive order and the switch location.
+ * @param config Validated configuration with the prefix turned off.
+ * @return The lines that can affect this or the next boot.
+ */
+std::string BootDirectives(std::string_view config) {
+  std::string lines;
+  EachConfigLine(config, [&lines](ConfigLine line) {
+    if (!line.text.empty() && (!line.text.starts_with('#') || line.text == kPrefixLineOff)) {
+      lines.append(line.text);
+      lines.push_back('\n');
+    }
+    return false;
+  });
+  return lines;
+}
+
 /** @brief Compare both possible kernel slots' dependencies. @param card Mounted volume. @param files Inventory.
  * @return Whether the kernel-only switch can keep the installed firmware. */
 bool Unchanged(DiskStore &card, const Inventory &files) {
@@ -325,7 +343,7 @@ JobFailure CheckBootUpdate(const BootRelease &release, fetch::Transport &transpo
   const auto original = Settings(*card, kConfigPath);
   auto local = original;
   const auto boost = ArmBoostOf(local);
-  if (!CardConfigReady(local) || !boost || !ArmBoostOf(files.config)) {
+  if (!CardConfigReady(local) || local.find('\0') != std::string::npos || !boost || !ArmBoostOf(files.config)) {
     return Failed(kReasonNotWhatWasExpected, kConfig);
   }
   if (const auto prefix = PrefixLineEdit(local, false)) {
@@ -334,7 +352,7 @@ JobFailure CheckBootUpdate(const BootRelease &release, fetch::Transport &transpo
   if (const auto edit = ArmBoostLineEdit(files.config, *boost)) {
     files.config.replace(edit->offset, edit->bytes.size(), edit->bytes);
   }
-  if (local == files.config && Unchanged(*card, files)) {
+  if (BootDirectives(local) == BootDirectives(files.config) && Unchanged(*card, files)) {
     return {};
   }
   if (isolated == nullptr) {

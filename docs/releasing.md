@@ -6,11 +6,20 @@ A release of Previously is a release on [phranck/previously-bm](https://github.c
 |---|---|
 | `previously-pi4.img` | The kernel for the Pi 4 B and Pi 400, a release build |
 | `previously-pi5.img` | The kernel for the Pi 5, Pi 500 and Pi 500+, a release build |
-| `SHA256SUMS` | One line per kernel, its SHA-256 as hex, two spaces and its name, as `sha256sum` writes it |
+| `previously-boot.tar` | Boot files for both boards with their licences |
+| `SHA256SUMS` | One line per kernel and one for the boot archive, its SHA-256 as hex, two spaces and its name, as `sha256sum` writes it |
 | `SHA256SUMS.sig` | The signature of `SHA256SUMS`'s bytes: ECDSA on the curve P-256 over their SHA-256, DER-encoded |
 | `previously-bm.rpi-imager-manifest` | The list Raspberry Pi Imager opens, with an entry for the Pi 5 and one for the Pi 4 for each system, NeXTSTEP 3.3 first. Each names its system's card image of this release on the mirror, its sizes and the SHA-256 the Imager checks it against, and its description reads "Previously <release> on bare metal, with <system> on a NeXTcube Turbo." (`scripts/build/imager_manifest.py`) |
 
 A Pi installs a kernel only where `SHA256SUMS.sig` verifies with the public key compiled into its kernel and the kernel it downloaded has the digest `SHA256SUMS` lists for it.
+
+## Boot files
+
+`scripts/build/boot_archive.py` writes an uncompressed USTAR archive with sorted regular files, fixed permissions and zero timestamps. A release takes the bytes from the checked card. A test prerelease uses the same inputs directly from the build and the pinned firmware cache. The one archive keeps paths such as `overlays/bcm2712d0.dtbo` out of `SHA256SUMS`. Existing kernels reject a slash anywhere in a listed name.
+
+The archive contains the board-specific entries of `scripts/build/firmware.json` (the Pi 4's matched `start4.elf` and `fixup4.dat`, both families' device trees, overlays and notices), Circle's Pi 4 ARM stub, `LICENSE.txt` and the stock `config.txt`. See [acknowledgments](acknowledgments.md) for sources and licences. The Pi 5's EEPROM, Wi-Fi firmware, local settings, `cmdline.txt`, ROMs and disks are outside this update.
+
+The current admin still installs only the kernel. Keep releases compatible with the installed boot files until switching the complete set has passed the hardware checks. Never unpack the archive over a running card. Existing drafts made without the archive fail this script's exact asset check. Verify such drafts with the release tooling at their own commit.
 
 ## The card images on the mirror
 
@@ -44,7 +53,7 @@ The release is cut on the Mac that holds the key, from a clean checkout of `main
 PRVSLY_DISK=/path/to/nextstep-3.3.dd PRVSLY_ROMS=/path/to/your/roms python3 scripts/build/release.py --notes-file NOTES.md
 ```
 
-The script makes the card with `make card`, which runs every test and ends with `scripts/build/check_card.py --release`, and then checks the card that way once more itself. So a release never carries a test build, a kernel built from uncommitted files, or the NeXT agent of the test Pis. `PRVSLY_DISK` and `PRVSLY_ROMS` have to be set, so none of the desktop simulator's tests is left out. The script then writes `SHA256SUMS` over the two kernels, signs it with the key from the Keychain, makes the card image of `build/card` for each system, and writes the Imager manifest for them with the boards as Raspberry Pi's own list describes them. It takes the systems' archives from `build/system-archives`, and fetches into it any that are missing, so a second run fetches nothing. The six images are made side by side. It checks the files itself, puts the images on the mirror, creates the draft release `v<RELEASE>` at the checked-out commit, titled `Previously <RELEASE>`, with `NOTES.md` as its body and the other files attached. Under the notes it adds a table of the release's parts: Previously BM, the Cockpit and the Web Admin, each with its number and, against the release tag before, whether it changed. The script refuses a commit that pins a Web Admin without a number. It also refuses a pin that is not the commit of the Web Admin's tag for its number, such as `v1.1.1` for 1.1.1, because a pin past that tag carries changes the number does not name, and the table would call them unchanged. Last, it downloads the files again into a new folder, and the images from the mirror, compares the kernels with `SHA256SUMS`, verifies the signature with `kReleaseKey`, and checks that the manifest names each image with its sizes and its SHA-256. It prints the draft's address once all of that passed. A draft already there under the tag is refused, so a second run needs the old draft deleted first.
+The script makes the card with `make card`, which runs every test and ends with `scripts/build/check_card.py --release`, and then checks the card that way once more itself. So a release never carries a test build, a kernel built from uncommitted files, or the NeXT agent of the test Pis. `PRVSLY_DISK` and `PRVSLY_ROMS` have to be set, so none of the desktop simulator's tests is left out. The script then writes `SHA256SUMS` over the two kernels and the boot archive, signs it with the key from the Keychain, makes the card image of `build/card` for each system, and writes the Imager manifest for them with the boards as Raspberry Pi's own list describes them. It takes the systems' archives from `build/system-archives`, and fetches into it any that are missing, so a second run fetches nothing. The six images are made side by side. It checks the files itself, puts the images on the mirror, creates the draft release `v<RELEASE>` at the checked-out commit, titled `Previously <RELEASE>`, with `NOTES.md` as its body and the other files attached. Under the notes it adds a table of the release's parts: Previously BM, the Cockpit and the Web Admin, each with its number and, against the release tag before, whether it changed. The script refuses a commit that pins a Web Admin without a number. It also refuses a pin that is not the commit of the Web Admin's tag for its number, such as `v1.1.1` for 1.1.1, because a pin past that tag carries changes the number does not name, and the table would call them unchanged. Last, it downloads the files again into a new folder, and the images from the mirror, compares the kernels and boot archive with `SHA256SUMS`, verifies the signature with `kReleaseKey`, and checks that the manifest names each image with its sizes and its SHA-256. It prints the draft's address once all of that passed. A draft already there under the tag is refused, so a second run needs the old draft deleted first.
 
 The draft stays a draft. Its notes can be edited on GitHub. Once they are final,
 
@@ -62,7 +71,7 @@ A test build of the kernel also takes prereleases when it looks for a new releas
 python3 scripts/build/release.py --prerelease 0.2.1-test --notes-file NOTES.md
 ```
 
-builds both kernels as test builds that report `0.2.1-test`, writes and signs `SHA256SUMS` over them, and publishes them at once as the prerelease `v0.2.1-test` at the checked-out commit. A prerelease carries only the two kernels, `SHA256SUMS` and `SHA256SUMS.sig`. Its version needs a suffix after the number, so it never takes the tag of a release. The script checks the four files it downloads again as it checks a draft.
+builds both kernels as test builds that report `0.2.1-test`, writes and signs `SHA256SUMS` over them and the boot archive, and publishes them at once as the prerelease `v0.2.1-test` at the checked-out commit. A prerelease carries only the two kernels, `previously-boot.tar`, `SHA256SUMS` and `SHA256SUMS.sig`. Its version needs a suffix after the number, so it never takes the tag of a release. The script checks the five files it downloads again as it checks a draft.
 
 ```bash
 python3 scripts/build/release.py --delete-prerelease 0.2.1-test

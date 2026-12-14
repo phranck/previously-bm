@@ -16,13 +16,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace prvsly {
 
 namespace {
-
-/// The root of the card, before a file's name: `"/"`.
-constexpr std::string_view kCardRoot = "/";
 
 /// The bytes the digest reads back at a time: `4096`, eight of the card's sectors.
 constexpr std::size_t kDigestChunkBytes = 4096;
@@ -91,6 +89,9 @@ std::string_view PathInto(std::string_view folder, std::string_view name, std::s
 /** @brief Checks that the prefix folder has each device tree the root lists. */
 class DeviceTreeCheck final : public card::ListVisitor {
 public:
+  /// @brief Check the selected second slot. @param path Its directory.
+  explicit DeviceTreeCheck(std::string_view path) : m_Path(path) {}
+
   /**
    * @brief Looks for one entry of the root in the prefix folder, if it is a device tree.
    * @param entry The root's entry.
@@ -102,7 +103,7 @@ public:
       return true;
     }
     TextLine path;
-    path << kKernelPrefixFolder << name;
+    path << m_Path << name;
     m_bReady = card::Stat(path.View(), nullptr) == card::Result::Ok;
     return m_bReady;
   }
@@ -111,6 +112,7 @@ public:
   [[nodiscard]] bool Ready() const { return m_bReady; }
 
 private:
+  std::string_view m_Path;  ///< The destination folder.
   bool m_bReady = true;  ///< Whether every device tree seen is there; `true` at the start.
 };
 
@@ -148,8 +150,8 @@ std::optional<crypto::Sha256Digest> CardKernelFiles::Digest(std::string_view pat
 admin::PrefixState CardKernelFiles::Prefix() { return m_Switch.State(); }
 
 bool CardKernelFiles::DeviceTreesReady() {
-  DeviceTreeCheck check;
-  return card::List(std::string_view{}, check) == card::Result::Ok && check.Ready();
+  DeviceTreeCheck check(m_Alternate);
+  return card::List(m_Base == "/" ? std::string_view{} : std::string_view{m_Base}, check) == card::Result::Ok && check.Ready();
 }
 
 bool CardKernelFiles::ConfigReady() { return m_Switch.Ready(); }
@@ -158,16 +160,31 @@ bool CardKernelFiles::NamePrefix() { return m_Switch.Name(); }
 
 bool CardKernelFiles::UnnamePrefix() { return m_Switch.Unname(); }
 
-CardKernelStore::CardKernelStore()
-    : m_Paths{.root = PathInto(kCardRoot, kBoardKernelName, {}, m_Root),
-              .root_incoming = PathInto(kCardRoot, kBoardKernelName, card::kNewSuffix, m_RootIncoming),
-              .preferred = PathInto(kKernelPrefixFolder, kBoardKernelName, {}, m_Preferred),
-              .preferred_incoming = PathInto(kKernelPrefixFolder, kBoardKernelName, card::kNewSuffix, m_PreferredIncoming)} {}
+CardKernelStore::CardKernelStore() = default;
+
+bool CardKernelStore::Resolve() {
+  std::vector<char> room(admin::kConfigBytesMax);
+  const auto config = m_Files.ReadWhole(admin::kConfigPath, room);
+  if (!config) {
+    return false;
+  }
+  const std::string folder{admin::BootFolder(*config)};
+  m_Files.m_Base = folder.empty() ? "/" : "/" + folder + "a/";
+  m_Files.m_Alternate = folder.empty() ? "/kernel/" : "/" + folder + "b/";
+  m_Paths = {.root = PathInto(m_Files.m_Base, kBoardKernelName, {}, m_Root),
+              .root_incoming = PathInto(m_Files.m_Base, kBoardKernelName, card::kNewSuffix, m_RootIncoming),
+              .preferred = PathInto(m_Files.m_Alternate, kBoardKernelName, {}, m_Preferred),
+              .preferred_incoming = PathInto(m_Files.m_Alternate, kBoardKernelName, card::kNewSuffix, m_PreferredIncoming)};
+  return true;
+}
 
 std::string_view CardKernelStore::Incoming() const { return m_Target == admin::KernelSlot::kPreferred ? m_Paths.preferred_incoming : m_Paths.root_incoming; }
 
 bool CardKernelStore::Begin() {
   static_cast<void>(m_File.Close());
+  if (!Resolve()) {
+    return false;
+  }
   m_Target = admin::TargetSlot(m_Files, m_Paths);
   // Refused before the upload, so a card without the layout is never written to; PutKernelInPlace() asks again before the switch.
   if (!m_Files.ConfigReady()) {
@@ -216,7 +233,7 @@ bool CardKernelStore::Commit() {
 }
 
 bool CardKernelStore::KernelStartable() {
-  if (admin::KernelStartable(m_Files, m_Paths, m_Installed)) {
+  if (Resolve() && admin::KernelStartable(m_Files, m_Paths, m_Installed)) {
     return true;
   }
   LogLine(kAdminLogSource, LogError) << "No restart: config.txt starts " << StartedKernel() << ", which is missing or not the kernel installed";
@@ -233,7 +250,12 @@ void LogKernelPlace() {
   store.LogPlace();
 }
 
-std::string_view CardKernelStore::StartedKernel() { return admin::BootedSlot(m_Files, m_Paths) == admin::KernelSlot::kPreferred ? m_Paths.preferred : m_Paths.root; }
+std::string_view CardKernelStore::StartedKernel() {
+  if (!Resolve()) {
+    return {};
+  }
+  return admin::BootedSlot(m_Files, m_Paths) == admin::KernelSlot::kPreferred ? m_Paths.preferred : m_Paths.root;
+}
 
 void CardKernelStore::Discard() {
   static_cast<void>(m_File.Close());

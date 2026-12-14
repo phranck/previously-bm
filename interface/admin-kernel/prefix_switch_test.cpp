@@ -63,6 +63,20 @@ void TestAPrefixNoInstallMade() {
   Check(prefix.State() == PrefixState::kKernelFolder && prefix.Name(), kName, "a config.txt that names kernel/ already is named");
 }
 
+void TestGeneration() {
+  MemoryConfig card;
+  const std::string config = "start_file=pv000123/start4.elf\nfixup_file=pv000123/fixup4.dat\nos_prefix=pv000123/a/\n";
+  auto &text = card.files[std::string(kConfigPath)];
+  text = config;
+  PrefixSwitch prefix(card);
+  Check(prefix.Ready() && prefix.State() == PrefixState::kNone && prefix.Unname() && prefix.Name() && prefix.Name() &&
+            text.ends_with("pv000123/b/\n") && prefix.Unname() && text == config, kName, "kernel uploads switch one byte within the same firmware generation");
+  for (const auto name : {"pv000124/a/", "pv000123/c/", "pv00012./a/", "pv000123/a/\nos_prefix=pv000123/b/"}) {
+    text = config.substr(0, config.find("pv000123/a/")) + name + "\n";
+    Check(!prefix.Ready(), kName, "unrelated or ambiguous generation paths do not grant writes");
+  }
+}
+
 void TestALineAcrossTwoSectors() {
   // A comment line of one sector's bytes but the last, so the prefix line starts in the first sector and ends in the second.
   MemoryConfig card;
@@ -79,6 +93,7 @@ int main() {
   TestTheLineIsTurnedBothWays();
   TestACardWithoutTheLineIsNotChanged();
   TestAPrefixNoInstallMade();
+  TestGeneration();
   TestALineAcrossTwoSectors();
   return prvsly::test::Finish();
 }

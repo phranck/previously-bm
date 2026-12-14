@@ -23,7 +23,7 @@ import sys
 #: in the admin's About panel.
 PRODUCT = "Previously BM"
 #: The product's release, as x.y.z.
-RELEASE = "0.4.0"
+RELEASE = "0.4.1"
 #: The Cockpit's own release, as x.y.z, raised where the code of the
 #: menu F12 opens changed since the release before.
 COCKPIT_RELEASE = "1.1.1"

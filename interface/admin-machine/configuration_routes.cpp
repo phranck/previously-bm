@@ -463,7 +463,7 @@ void ConfigurationRoutes::WriteStatus(json::Writer &body) const {
   WriteReady(body, m_pSystems, configured);
 }
 
-void ConfigurationRoutes::AnswerSettled(std::string_view query, Answer &answer) {
+void ConfigurationRoutes::AnswerSettled(std::string_view query, Answer &answer) const {
   const std::optional<std::string> kind = Chosen(query, kQueryKind);
   const std::optional<std::string> dimensions = Chosen(query, kQueryDimensions);
   const std::optional<std::string> mhz = Chosen(query, kQueryMhz);
@@ -498,7 +498,7 @@ void ConfigurationRoutes::AnswerSettled(std::string_view query, Answer &answer) 
   body.EndObject();
   body.Key(kKeyOffers);
   body.BeginObject();
-  WriteOffers(body, OffersOf(machine));
+  WriteOffers(body, OffersOf(machine, m_ArmMegahertz));
   body.EndObject();
   body.EndObject();
 }

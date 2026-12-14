@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace prvsly::nextstep {
 
@@ -40,6 +41,28 @@ float LaidOutWidth(std::span<const MenuEntry> entries) {
     widest = std::max(widest, EntryWidth(entry));
   }
   return widest;
+}
+
+/**
+ * @brief Measures the gap before a visible command.
+ * @param entries The visible commands in keyboard order.
+ * @param index The command's zero-based position in entries.
+ * @return The kit separator height at a group boundary, zero elsewhere.
+ */
+int GapBefore(std::span<const MenuEntry> entries, std::size_t index) {
+  return index != 0 && At(entries, index).starts_group ? kit::kMenuSeparatorHeight : 0;
+}
+
+/**
+ * @brief Continues the raised cells' sides through the gap without horizontal edges.
+ * @param canvas The menu's drawing surface.
+ * @param gap The full-width strip between adjacent groups.
+ */
+void DrawSeparator(Canvas &canvas, const Rect &gap) {
+  canvas.Fill(gap, Color565(kit::kMenuSeparatorFace));
+  Canvas sides = canvas.Clipped(gap);
+  DrawEdge(sides, {.left = gap.left, .top = gap.top - kEdgeLines, .width = gap.width, .height = gap.height + (kSides * kEdgeLines)},
+           Edge::Raised);
 }
 
 /**
@@ -120,16 +143,46 @@ void DrawMenuEntry(Canvas &canvas, const Rect &cell, float right, const MenuEntr
 
 int MenuWidth(std::span<const MenuEntry> entries) { return static_cast<int>(std::lround(LaidOutWidth(entries))); }
 
-int MenuHeight(std::span<const MenuEntry> entries) { return kit::kMenuTitle + (kit::kRow * static_cast<int>(entries.size())); }
+int MenuHeight(std::span<const MenuEntry> entries) {
+  int height = kit::kMenuTitle;
+  for (std::size_t index = 0; index < entries.size(); ++index) {
+    height += GapBefore(entries, index) + kit::kRow;
+  }
+  return height;
+}
+
+std::optional<std::size_t> MenuEntryAt(const Rect &menu, std::span<const MenuEntry> entries, Point pixel) {
+  if (pixel.column < menu.left || pixel.column >= menu.left + menu.width || pixel.row >= menu.top + menu.height) {
+    return std::nullopt;
+  }
+  int top = menu.top + kit::kMenuTitle;
+  for (std::size_t index = 0; index < entries.size(); ++index) {
+    top += GapBefore(entries, index);
+    if (pixel.row < top) {
+      return std::nullopt;
+    }
+    top += kit::kRow;
+    if (pixel.row < top) {
+      return index;
+    }
+  }
+  return std::nullopt;
+}
 
 void DrawMenu(Canvas &canvas, Point top_left, std::string_view title, std::span<const MenuEntry> entries) {
   const int width = MenuWidth(entries);
   DrawTitle(canvas, {.left = top_left.column, .top = top_left.row, .width = width, .height = kit::kMenuTitle}, title);
   // Text is placed on the width as laid out, the cells on the width as drawn.
   const float right = static_cast<float>(top_left.column) + LaidOutWidth(entries) - static_cast<float>(kit::kEdgeBorder);
+  int top = top_left.row + kit::kMenuTitle;
   for (std::size_t index = 0; index < entries.size(); ++index) {
-    const int top = top_left.row + kit::kMenuTitle + (kit::kRow * static_cast<int>(index));
+    const int gap = GapBefore(entries, index);
+    if (gap > 0) {
+      DrawSeparator(canvas, {.left = top_left.column, .top = top, .width = width, .height = gap});
+      top += gap;
+    }
     DrawMenuEntry(canvas, {.left = top_left.column, .top = top, .width = width, .height = kit::kRow}, right, At(entries, index));
+    top += kit::kRow;
   }
 }
 

@@ -4912,6 +4912,981 @@
     }
    ]
   },
+  "Emmc": {
+   "frame": [
+    140,
+    8,
+    628,
+    273
+   ],
+   "title": "eMMC-Memory",
+   "parts": [
+    {
+     "kind": "group",
+     "box": [
+      149,
+      39,
+      300,
+      88
+     ],
+     "text": "eMMC",
+     "key": "",
+     "legend": [
+      275.328,
+      39,
+      47.328,
+      16
+     ]
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      57,
+      68.031,
+      16
+     ],
+     "text": "Capacity"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      237.031,
+      57,
+      199.969,
+      16
+     ],
+     "key": "EmmcCapacity",
+     "text": "29,824 MiB"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      78,
+      68.031,
+      16
+     ],
+     "text": "Previously"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      237.031,
+      78,
+      199.969,
+      16
+     ],
+     "key": "EmmcStart",
+     "text": "3,584 MiB"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      99,
+      68.031,
+      16
+     ],
+     "text": "Unallocated"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      237.031,
+      99,
+      199.969,
+      16
+     ],
+     "key": "EmmcFree",
+     "text": "26,240 MiB"
+    },
+    {
+     "kind": "group",
+     "box": [
+      459,
+      39,
+      300,
+      88
+     ],
+     "text": "Use Unallocated Space",
+     "key": "",
+     "legend": [
+      540.422,
+      39,
+      137.156,
+      16
+     ]
+    },
+    {
+     "kind": "radio",
+     "box": [
+      471,
+      57,
+      276,
+      16
+     ],
+     "key": "EmmcMode:0",
+     "text": "Disk Images (FAT32)"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      471,
+      76,
+      276,
+      16
+     ],
+     "key": "EmmcMode:1",
+     "text": "One NeXT Disk"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      471,
+      95,
+      276,
+      16
+     ],
+     "key": "EmmcMode:2",
+     "text": "Multiple NeXT Disks"
+    },
+    {
+     "kind": "group",
+     "box": [
+      149,
+      137,
+      610,
+      67
+     ],
+     "text": "Preview",
+     "key": "",
+     "legend": [
+      426.859,
+      137,
+      54.266,
+      16
+     ]
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      155,
+      70.156,
+      16
+     ],
+     "text": "Disk Images"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      239.156,
+      155,
+      507.844,
+      16
+     ],
+     "key": "EmmcUsed",
+     "text": "26,240 MiB"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      176,
+      70.156,
+      16
+     ],
+     "text": "Remaining"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      239.156,
+      176,
+      507.844,
+      16
+     ],
+     "key": "EmmcLeft",
+     "text": "0 MiB"
+    },
+    {
+     "kind": "note",
+     "box": [
+      149,
+      212,
+      610,
+      16
+     ],
+     "key": "EmmcMode",
+     "text": "After Previously restarts, use Disks to create or open images on the new FAT32 volume."
+    },
+    {
+     "kind": "button",
+     "box": [
+      614.516,
+      247,
+      67.359,
+      25
+     ],
+     "key": "CancelEmmc",
+     "text": "Cancel"
+    },
+    {
+     "kind": "button",
+     "box": [
+      689.875,
+      247,
+      69.125,
+      25
+     ],
+     "key": "ApplyEmmc",
+     "text": "Apply..."
+    }
+   ]
+  },
+  "EmmcSingle": {
+   "frame": [
+    140,
+    8,
+    628,
+    329
+   ],
+   "title": "eMMC-Memory",
+   "parts": [
+    {
+     "kind": "group",
+     "box": [
+      149,
+      39,
+      300,
+      88
+     ],
+     "text": "eMMC",
+     "key": "",
+     "legend": [
+      275.328,
+      39,
+      47.328,
+      16
+     ]
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      57,
+      68.031,
+      16
+     ],
+     "text": "Capacity"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      237.031,
+      57,
+      199.969,
+      16
+     ],
+     "key": "EmmcCapacity",
+     "text": "29,824 MiB"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      78,
+      68.031,
+      16
+     ],
+     "text": "Previously"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      237.031,
+      78,
+      199.969,
+      16
+     ],
+     "key": "EmmcStart",
+     "text": "3,584 MiB"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      99,
+      68.031,
+      16
+     ],
+     "text": "Unallocated"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      237.031,
+      99,
+      199.969,
+      16
+     ],
+     "key": "EmmcFree",
+     "text": "26,240 MiB"
+    },
+    {
+     "kind": "group",
+     "box": [
+      459,
+      39,
+      300,
+      88
+     ],
+     "text": "Use Unallocated Space",
+     "key": "",
+     "legend": [
+      540.422,
+      39,
+      137.156,
+      16
+     ]
+    },
+    {
+     "kind": "radio",
+     "box": [
+      471,
+      57,
+      276,
+      16
+     ],
+     "key": "EmmcMode:0",
+     "text": "Disk Images (FAT32)"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      471,
+      76,
+      276,
+      16
+     ],
+     "key": "EmmcMode:1",
+     "text": "One NeXT Disk"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      471,
+      95,
+      276,
+      16
+     ],
+     "key": "EmmcMode:2",
+     "text": "Multiple NeXT Disks"
+    },
+    {
+     "kind": "group",
+     "box": [
+      149,
+      137,
+      610,
+      123
+     ],
+     "text": "Preview",
+     "key": "",
+     "legend": [
+      426.859,
+      137,
+      54.266,
+      16
+     ]
+    },
+    {
+     "kind": "label",
+     "box": [
+      161,
+      159.5,
+      52.703,
+      16
+     ],
+     "text": "Disk Size"
+    },
+    {
+     "kind": "popup",
+     "box": [
+      221.703,
+      155,
+      107.031,
+      25
+     ],
+     "key": "EmmcSize"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      190,
+      61.359,
+      16
+     ],
+     "text": "SCSI Disk"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      230.359,
+      190,
+      516.641,
+      16
+     ],
+     "key": "EmmcIds",
+     "text": "1"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      211,
+      61.359,
+      16
+     ],
+     "text": "Allocated"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      230.359,
+      211,
+      516.641,
+      16
+     ],
+     "key": "EmmcUsed",
+     "text": "2,048 MiB"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      232,
+      61.359,
+      16
+     ],
+     "text": "Remaining"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      230.359,
+      232,
+      516.641,
+      16
+     ],
+     "key": "EmmcLeft",
+     "text": "24,192 MiB"
+    },
+    {
+     "kind": "note",
+     "box": [
+      149,
+      268,
+      610,
+      16
+     ],
+     "key": "EmmcMode",
+     "text": "Initialize the new disks in NeXTSTEP after Previously restarts. Allocation includes 1 MiB for disk information."
+    },
+    {
+     "kind": "button",
+     "box": [
+      614.516,
+      303,
+      67.359,
+      25
+     ],
+     "key": "CancelEmmc",
+     "text": "Cancel"
+    },
+    {
+     "kind": "button",
+     "box": [
+      689.875,
+      303,
+      69.125,
+      25
+     ],
+     "key": "ApplyEmmc",
+     "text": "Apply..."
+    }
+   ]
+  },
+  "EmmcMultiple": {
+   "frame": [
+    140,
+    8,
+    628,
+    329
+   ],
+   "title": "eMMC-Memory",
+   "parts": [
+    {
+     "kind": "group",
+     "box": [
+      149,
+      39,
+      300,
+      88
+     ],
+     "text": "eMMC",
+     "key": "",
+     "legend": [
+      275.328,
+      39,
+      47.328,
+      16
+     ]
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      57,
+      68.031,
+      16
+     ],
+     "text": "Capacity"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      237.031,
+      57,
+      199.969,
+      16
+     ],
+     "key": "EmmcCapacity",
+     "text": "29,824 MiB"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      78,
+      68.031,
+      16
+     ],
+     "text": "Previously"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      237.031,
+      78,
+      199.969,
+      16
+     ],
+     "key": "EmmcStart",
+     "text": "3,584 MiB"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      99,
+      68.031,
+      16
+     ],
+     "text": "Unallocated"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      237.031,
+      99,
+      199.969,
+      16
+     ],
+     "key": "EmmcFree",
+     "text": "26,240 MiB"
+    },
+    {
+     "kind": "group",
+     "box": [
+      459,
+      39,
+      300,
+      88
+     ],
+     "text": "Use Unallocated Space",
+     "key": "",
+     "legend": [
+      540.422,
+      39,
+      137.156,
+      16
+     ]
+    },
+    {
+     "kind": "radio",
+     "box": [
+      471,
+      57,
+      276,
+      16
+     ],
+     "key": "EmmcMode:0",
+     "text": "Disk Images (FAT32)"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      471,
+      76,
+      276,
+      16
+     ],
+     "key": "EmmcMode:1",
+     "text": "One NeXT Disk"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      471,
+      95,
+      276,
+      16
+     ],
+     "key": "EmmcMode:2",
+     "text": "Multiple NeXT Disks"
+    },
+    {
+     "kind": "group",
+     "box": [
+      149,
+      137,
+      610,
+      123
+     ],
+     "text": "Preview",
+     "key": "",
+     "legend": [
+      426.859,
+      137,
+      54.266,
+      16
+     ]
+    },
+    {
+     "kind": "label",
+     "box": [
+      161,
+      159.5,
+      52.703,
+      16
+     ],
+     "text": "Disk Size"
+    },
+    {
+     "kind": "popup",
+     "box": [
+      221.703,
+      155,
+      107.031,
+      25
+     ],
+     "key": "EmmcSize"
+    },
+    {
+     "kind": "label",
+     "box": [
+      459,
+      159.5,
+      95.359,
+      16
+     ],
+     "text": "Number of Disks"
+    },
+    {
+     "kind": "popup",
+     "box": [
+      562.359,
+      155,
+      100,
+      25
+     ],
+     "key": "EmmcCount"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      190,
+      63.25,
+      16
+     ],
+     "text": "SCSI Disks"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      232.25,
+      190,
+      514.75,
+      16
+     ],
+     "key": "EmmcIds",
+     "text": "1, 2, 3, 4"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      211,
+      63.25,
+      16
+     ],
+     "text": "Allocated"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      232.25,
+      211,
+      514.75,
+      16
+     ],
+     "key": "EmmcUsed",
+     "text": "8,189 MiB"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      232,
+      63.25,
+      16
+     ],
+     "text": "Remaining"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      232.25,
+      232,
+      514.75,
+      16
+     ],
+     "key": "EmmcLeft",
+     "text": "18,051 MiB"
+    },
+    {
+     "kind": "note",
+     "box": [
+      149,
+      268,
+      610,
+      16
+     ],
+     "key": "EmmcMode",
+     "text": "Initialize the new disks in NeXTSTEP after Previously restarts. Allocation includes 1 MiB for disk information."
+    },
+    {
+     "kind": "button",
+     "box": [
+      614.516,
+      303,
+      67.359,
+      25
+     ],
+     "key": "CancelEmmc",
+     "text": "Cancel"
+    },
+    {
+     "kind": "button",
+     "box": [
+      689.875,
+      303,
+      69.125,
+      25
+     ],
+     "key": "ApplyEmmc",
+     "text": "Apply..."
+    }
+   ]
+  },
+  "EmmcFull": {
+   "frame": [
+    140,
+    8,
+    628,
+    196
+   ],
+   "title": "eMMC-Memory",
+   "parts": [
+    {
+     "kind": "group",
+     "box": [
+      149,
+      39,
+      300,
+      88
+     ],
+     "text": "eMMC",
+     "key": "",
+     "legend": [
+      275.328,
+      39,
+      47.328,
+      16
+     ]
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      57,
+      68.031,
+      16
+     ],
+     "text": "Capacity"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      237.031,
+      57,
+      199.969,
+      16
+     ],
+     "key": "EmmcCapacity",
+     "text": "29,824 MiB"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      78,
+      68.031,
+      16
+     ],
+     "text": "Previously"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      237.031,
+      78,
+      199.969,
+      16
+     ],
+     "key": "EmmcStart",
+     "text": "29,824 MiB"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      161,
+      99,
+      68.031,
+      16
+     ],
+     "text": "Unallocated"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      237.031,
+      99,
+      199.969,
+      16
+     ],
+     "key": "EmmcFree",
+     "text": "0 MiB"
+    },
+    {
+     "kind": "group",
+     "box": [
+      459,
+      39,
+      300,
+      88
+     ],
+     "text": "Use Unallocated Space",
+     "key": "",
+     "legend": [
+      540.422,
+      39,
+      137.156,
+      16
+     ]
+    },
+    {
+     "kind": "radio",
+     "box": [
+      471,
+      57,
+      276,
+      16
+     ],
+     "key": "EmmcMode:0",
+     "text": "Disk Images (FAT32)"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      471,
+      76,
+      276,
+      16
+     ],
+     "key": "EmmcMode:1",
+     "text": "One NeXT Disk"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      471,
+      95,
+      276,
+      16
+     ],
+     "key": "EmmcMode:2",
+     "text": "Multiple NeXT Disks"
+    },
+    {
+     "kind": "note",
+     "box": [
+      149,
+      135,
+      610,
+      16
+     ],
+     "key": "EmmcMode",
+     "text": "The start partition already covers the entire eMMC. Previously cannot shrink it. You can still add disk images in Disks."
+    },
+    {
+     "kind": "button",
+     "box": [
+      614.516,
+      170,
+      67.359,
+      25
+     ],
+     "key": "CancelEmmc",
+     "text": "Cancel"
+    },
+    {
+     "kind": "button",
+     "box": [
+      689.875,
+      170,
+      69.125,
+      25
+     ],
+     "key": "ApplyEmmc",
+     "text": "Apply..."
+    }
+   ]
+  },
   "DisksOtherDrive": {
    "frame": [
     140,
@@ -7151,7 +8126,7 @@
    8,
    8,
    124.469,
-   302
+   330
   ],
   "entries": [
    [
@@ -7162,94 +8137,101 @@
    ],
    [
     8,
-    50,
+    54,
     124.469,
     20
    ],
    [
     8,
-    70,
+    74,
     124.469,
     20
    ],
    [
     8,
-    90,
+    94,
     124.469,
     20
    ],
    [
     8,
-    110,
+    114,
     124.469,
     20
    ],
    [
     8,
-    130,
+    134,
     124.469,
     20
    ],
    [
     8,
-    150,
+    154,
     124.469,
     20
    ],
    [
     8,
-    170,
+    174,
     124.469,
     20
    ],
    [
     8,
-    190,
+    194,
     124.469,
     20
    ],
    [
     8,
-    210,
+    214,
     124.469,
     20
    ],
    [
     8,
-    230,
+    234,
     124.469,
     20
    ],
    [
     8,
-    250,
+    258,
     124.469,
     20
    ],
    [
     8,
-    270,
+    278,
     124.469,
     20
    ],
    [
     8,
-    290,
+    298,
+    124.469,
+    20
+   ],
+   [
+    8,
+    318,
     124.469,
     20
    ]
   ],
   "words": [
    "Info...",
-   "Disks...",
-   "Machine...",
-   "Startup...",
-   "Display...",
-   "Sound...",
-   "Keyboard & Mouse...",
-   "Network...",
    "Administration...",
    "Cooling...",
+   "Disks...",
+   "Display...",
+   "eMMC-Memory...",
+   "Keyboard & Mouse...",
+   "Machine...",
+   "Network...",
+   "Sound...",
+   "Startup...",
    "Restart NeXT",
    "Restart Previously",
    "Power Off",
@@ -7257,6 +8239,98 @@
   ]
  },
  "questions": {
+  "apply-emmc": {
+   "frame": [
+    185,
+    60,
+    430,
+    246
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "winchester"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      103,
+      157.922,
+      15.984
+     ],
+     "text": "Create eMMC Storage"
+    },
+    {
+     "kind": "subtitle",
+     "box": [
+      262,
+      122.984,
+      157.922,
+      16
+     ],
+     "text": "SCSI disks 1, 2, 3, 4"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      145
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      32
+     ],
+     "text": "Previously will use 8,189 MiB of unallocated space on the eMMC. Each disk will hold 2,047 MiB."
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      215,
+      400,
+      32
+     ],
+     "text": "The start partition stays intact. NeXTSTEP shuts down and Previously restarts."
+    },
+    {
+     "kind": "button",
+     "box": [
+      458.922,
+      266,
+      67.359,
+      25
+     ],
+     "key": "",
+     "text": "Cancel"
+    },
+    {
+     "kind": "button",
+     "box": [
+      534.281,
+      266,
+      65.719,
+      25
+     ],
+     "key": "",
+     "text": "Create"
+    }
+   ]
+  },
   "restart-next": {
    "frame": [
     185,

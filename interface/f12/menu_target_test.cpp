@@ -26,6 +26,8 @@
 #include "interface/f12/panel_place.hpp"
 #include "interface/f12/test_layout.hpp"
 
+#include "core/input/usages.h"
+#include "core/storage/boot_medium.hpp"
 #include "core/network/time_zone_table.hpp"
 #include "core/testing/check.hpp"
 #include "interface/nextstep/browser.hpp"
@@ -50,14 +52,14 @@ using prvsly::test::Check;
 
 constexpr const char *kName = "cockpit target";
 /// The entries' places, as `f12::Entries()` lists them.
-constexpr int kDisks = 1;
-constexpr int kMachine = 2;      ///< As `kDisks`.
-constexpr int kStartup = 3;      ///< As `kDisks`.
+constexpr int kDisks = 3;
+constexpr int kMachine = 7;      ///< As `kDisks`.
+constexpr int kStartup = 10;      ///< As `kDisks`.
 constexpr int kDisplay = 4;      ///< As `kMachine`.
-constexpr int kNetwork = 7;      ///< As `kMachine`.
-constexpr int kAdministration = 8;  ///< As `kMachine`.
-constexpr int kCooling = 9;      ///< As `kMachine`, shown only on a board with a fan connector.
-constexpr int kRestartNext = 10;  ///< As `kMachine`.
+constexpr int kNetwork = 8;      ///< As `kMachine`.
+constexpr int kAdministration = 1;  ///< As `kMachine`.
+constexpr int kCooling = 2;      ///< As `kMachine`, shown only on a board with a fan connector.
+constexpr int kRestartNext = 11;  ///< As `kMachine`.
 /// The memory slider's last step, its fifth.
 constexpr int kLastMemory = 4;
 /// The first optical drive's row in the Disks panel's list.
@@ -89,7 +91,11 @@ prvsly::nextstep::Point MovedIn(prvsly::nextstep::Point pixel, f12::MenuSize are
  * @return The middle of its row's box in the mockup's picture.
  */
 prvsly::nextstep::Point EntryMiddle(const f12::MenuValues &values, int entry) {
-  return Middle(f12::MenuEntryBoxes()[*f12::ShownEntriesOf(values).RowOf(entry)]);
+  const auto index = static_cast<std::size_t>(entry);
+  const auto omitted = index - *f12::ShownEntriesOf(values).RowOf(entry);
+  auto middle = Middle(f12::MenuEntryBoxes()[index]);
+  middle.row -= static_cast<int>(omitted) * kit::kRow;
+  return middle;
 }
 
 /**
@@ -106,17 +112,53 @@ void TestEntries() {
   f12::MenuValues values;
   f12::MenuInput input(values);
   input.Open();
-  const f12::Target target = f12::TargetAt(input, values, kMockup, Middle(f12::MenuEntryBoxes()[kMachine]));
+  const f12::Target target = f12::TargetAt(input, values, kMockup, EntryMiddle(values, kMachine));
   Check(target.kind == f12::Target::Kind::Entry && target.entry == kMachine, kName, "a click on an entry lands on it");
   Check(f12::TargetAt(input, values, kMockup, {.column = 799, .row = 599}).kind == f12::Target::Kind::None, kName,
         "one on the desk lands on nothing");
   const prvsly::nextstep::Point cooling_row = Middle(f12::MenuEntryBoxes()[kCooling]);
-  Check(f12::TargetAt(input, values, kMockup, cooling_row).entry == kRestartNext, kName,
-        "without a fan connector the row under Administration is Restart NeXT's");
+  Check(f12::TargetAt(input, values, kMockup, cooling_row).entry == kDisks, kName,
+        "without a fan connector the row under Administration is Disks'");
   values.SetFanChoice(true);
   Check(f12::TargetAt(input, values, kMockup, cooling_row).entry == kCooling &&
             f12::TargetAt(input, values, kMockup, EntryMiddle(values, kRestartNext)).entry == kRestartNext,
-        kName, "with one it is Cooling's, and Restart NeXT's the row under it");
+        kName, "with one it is Cooling's, and Restart NeXT remains reachable");
+}
+
+void TestMenuGroups() {
+  using prvsly::card::Device;
+  const auto saved = prvsly::card::mounted_device;
+  for (const auto device : {Device::SdCard, Device::EmbeddedMmc}) {
+    prvsly::card::mounted_device = device;
+    for (const bool fan : {false, true}) {
+      f12::MenuValues values;
+      values.SetFanChoice(fan);
+      f12::MenuInput input(values);
+      input.Open();
+      const auto shown = f12::ShownEntriesOf(values);
+      bool aligned = true;
+      for (std::size_t row = 0; row < shown.count; ++row) {
+        const auto entry = static_cast<int>(shown.indexes.at(row));
+        input.Key({.usage = PRVSLY_USAGE_DOWN});
+        const auto middle = EntryMiddle(values, entry);
+        const int top = middle.row - kit::kRow / 2;
+        const auto target = [&](int y) {
+          return f12::TargetAt(input, values, kMockup, {.column = middle.column, .row = y});
+        };
+        aligned = aligned && input.Lit() == entry && target(top).entry == entry && target(top + kit::kRow - 1).entry == entry;
+        if (entry == kAdministration || entry == kRestartNext) {
+          for (int y = top - kit::kMenuSeparatorHeight; y < top; ++y) {
+            const auto gap = target(y);
+            aligned = aligned && gap.kind == f12::Target::Kind::None && input.Click(gap).kind == f12::Outcome::Kind::None &&
+                      input.Lit() == entry && !input.KeyPanel() && !input.Asking();
+          }
+        }
+      }
+      input.Key({.usage = PRVSLY_USAGE_DOWN});
+      Check(aligned && input.Lit() == 0, kName, "keyboard and pointer agree across both gaps for every fan and eMMC combination");
+    }
+  }
+  prvsly::card::mounted_device = saved;
 }
 
 void TestControls() {
@@ -307,7 +349,7 @@ void TestLargerPicture() {
   f12::MenuValues values;
   f12::MenuInput input(values);
   input.Open();
-  Check(f12::TargetAt(input, values, kLargest, Middle(f12::MenuEntryBoxes()[kMachine])).entry == kMachine, kName,
+  Check(f12::TargetAt(input, values, kLargest, EntryMiddle(values, kMachine)).entry == kMachine, kName,
         "in a larger picture the menu's entries stay where the mockup puts them");
   Open(input, values, kNetwork);
   const auto scan =
@@ -332,8 +374,8 @@ void TestPopUpList() {
   Check(row.kind == f12::Target::Kind::PopUpRow && row.option == 2 &&
             f12::DragTargetAt(input, values, kMockup, third).option == 2,
         kName, "a pixel on its third row lands on that row, pressed or dragged over");
-  const f12::Target off = f12::TargetAt(input, values, kMockup, Middle(f12::MenuEntryBoxes()[kMachine]));
-  Check(!f12::Contains(shown->list, Middle(f12::MenuEntryBoxes()[kMachine])) && off.kind == f12::Target::Kind::PopUpRow && off.option == -1,
+  const f12::Target off = f12::TargetAt(input, values, kMockup, EntryMiddle(values, kMachine));
+  Check(!f12::Contains(shown->list, EntryMiddle(values, kMachine)) && off.kind == f12::Target::Kind::PopUpRow && off.option == -1,
         kName, "and one off it, on the menu's entry, on no row rather than on the entry");
 }
 
@@ -554,6 +596,7 @@ void TestNewBlankDisk() {
 
 int main() {
   TestEntries();
+  TestMenuGroups();
   TestControls();
   TestMoreControls();
   TestShown();

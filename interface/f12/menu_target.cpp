@@ -14,6 +14,7 @@
 #include "interface/f12/panel_place.hpp"
 #include "interface/f12/zone_map.hpp"
 #include "interface/nextstep/browser.hpp"
+#include "interface/nextstep/menu.hpp"
 #include "interface/nextstep/popup.hpp"
 #include "interface/nextstep/scrolled_list.hpp"
 #include "interface/nextstep/slider.hpp"
@@ -355,14 +356,14 @@ Target TargetAt(const MenuInput &input, const MenuValues &values, MenuSize area,
       return *target;
     }
   }
-  // The entries there now stand one a row from the top, so a row's box is
-  // the entry shown at that row, and the rows past the last shown are none.
-  const std::span<const Box> rows = MenuEntryBoxes();
+  const auto menu = Snapped(MenuFrame());
+  if (!Contains(menu, pixel)) {
+    return {};
+  }
   const ShownEntries shown = ShownEntriesOf(values);
-  for (std::size_t row = 0; row < rows.size() && row < shown.count; ++row) {
-    if (Contains(At(rows, row), pixel)) {
-      return {.kind = Target::Kind::Entry, .entry = static_cast<int>(At(std::span{shown.indexes}, row))};
-    }
+  const auto entries = MenuRows(shown, input.Lit());
+  if (const auto row = nextstep::MenuEntryAt(menu, std::span{entries}.first(shown.count), pixel)) {
+    return {.kind = Target::Kind::Entry, .entry = static_cast<int>(At(std::span{shown.indexes}, *row))};
   }
   return {};
 }

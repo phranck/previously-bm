@@ -29,6 +29,7 @@
 #include "core/next/next_browser.hpp"
 #include "interface/nextstep/browser.hpp"
 #include "interface/nextstep/canvas.hpp"
+#include "interface/nextstep/menu.hpp"
 
 #include <array>
 #include <cstddef>
@@ -187,6 +188,14 @@ struct PopUpShown {
  * @return The list; none while no list is up.
  */
 std::optional<PopUpShown> PopUpShownOf(const MenuInput &input, const MenuValues &values, MenuSize area);
+
+/**
+ * @brief The same grouped rows for drawing and hit testing.
+ * @param shown The commands in keyboard order.
+ * @param lit The selected command in Entries(), or kNoEntry.
+ * @return The first shown.count rows hold the visible commands.
+ */
+std::array<nextstep::MenuEntry, kEntryCount> MenuRows(const ShownEntries &shown, int lit);
 
 /**
  * @brief Draws the menu as it stands.

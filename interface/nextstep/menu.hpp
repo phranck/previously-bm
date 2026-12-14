@@ -26,6 +26,8 @@
 
 #include "interface/nextstep/canvas.hpp"
 
+#include <cstddef>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -48,6 +50,9 @@ struct MenuEntry {
   std::string_view key{};
   /// How it is drawn; `EntryState::Plain` by default.
   EntryState state = EntryState::Plain;
+  /// Start a group after a kit separator, ignored on the first visible entry.
+  /// A gap has no entry of its own, so it has no shortcut or selection index.
+  bool starts_group = false;
 };
 
 /**
@@ -91,9 +96,18 @@ void DrawMenuEntry(Canvas &canvas, const Rect &cell, float right, const MenuEntr
  * @brief How tall a menu is drawn.
  * @param entries Its entries.
  * @return Its pixels down: the title bar, `kit::kMenuTitle` tall, and each
- *         entry `kit::kRow` tall.
+ *         entry `kit::kRow` tall, plus `kit::kMenuSeparatorHeight` between groups.
  */
 [[nodiscard]] int MenuHeight(std::span<const MenuEntry> entries);
+
+/**
+ * @brief Finds the entry under a press or hover.
+ * @param menu The drawn menu's rectangle, including its title.
+ * @param entries The visible entries, in keyboard order.
+ * @param pixel Where the pointer is.
+ * @return The entry index, or none outside the cells, including in a gap.
+ */
+[[nodiscard]] std::optional<std::size_t> MenuEntryAt(const Rect &menu, std::span<const MenuEntry> entries, Point pixel);
 
 /**
  * @brief Draws a menu, `MenuWidth()` by `MenuHeight()`.

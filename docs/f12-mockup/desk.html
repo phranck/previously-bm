@@ -109,18 +109,18 @@
 
 <nx-menu data-f12="menu" name="f12-menu" title="Previously" x="8" y="8">
   <nx-menu-item opens="f12-info">Info...</nx-menu-item>
-  <nx-menu-item opens="f12-disks">Disks...</nx-menu-item>
-  <nx-menu-item opens="f12-machine">Machine...</nx-menu-item>
-  <nx-menu-item opens="f12-startup">Startup...</nx-menu-item>
-  <nx-menu-item opens="f12-display">Display...</nx-menu-item>
-  <nx-menu-item opens="f12-sound">Sound...</nx-menu-item>
-  <nx-menu-item opens="f12-keyboardmouse">Keyboard &amp; Mouse...</nx-menu-item>
-  <nx-menu-item opens="f12-network">Network...</nx-menu-item>
+  <nx-menu-separator></nx-menu-separator>
   <nx-menu-item opens="f12-administration">Administration...</nx-menu-item>
-  <!-- Only on a board with a fan connector, a Pi 5 and a CM5
-       (prvsly_fan_connector in host/system.h); elsewhere the entries below
-       move up by one. -->
   <nx-menu-item opens="f12-cooling">Cooling...</nx-menu-item>
+  <nx-menu-item opens="f12-disks">Disks...</nx-menu-item>
+  <nx-menu-item opens="f12-display">Display...</nx-menu-item>
+  <nx-menu-item opens="f12-emmc">eMMC-Memory...</nx-menu-item>
+  <nx-menu-item opens="f12-keyboardmouse">Keyboard &amp; Mouse...</nx-menu-item>
+  <nx-menu-item opens="f12-machine">Machine...</nx-menu-item>
+  <nx-menu-item opens="f12-network">Network...</nx-menu-item>
+  <nx-menu-item opens="f12-sound">Sound...</nx-menu-item>
+  <nx-menu-item opens="f12-startup">Startup...</nx-menu-item>
+  <nx-menu-separator></nx-menu-separator>
   <nx-menu-item name="restart-next">Restart NeXT</nx-menu-item>
   <nx-menu-item name="restart-previously">Restart Previously</nx-menu-item>
   <nx-menu-item name="power-off">Power Off</nx-menu-item>
@@ -504,6 +504,41 @@
   </fieldset>
 </nx-window>
 
+<nx-window name="f12-emmc" data-f12="Emmc" title="eMMC-Memory" fixed x="164" y="8" w="628" closed>
+  <div class="stack">
+    <div class="columns">
+      <fieldset class="group"><legend>eMMC</legend>
+        <div class="fields">
+          <nx-row><label>Capacity</label><nx-field data-f12="EmmcCapacity">29,824 MiB</nx-field></nx-row>
+          <nx-row><label>Previously</label><nx-field data-f12="EmmcStart">3,584 MiB</nx-field></nx-row>
+          <nx-row><label>Unallocated</label><nx-field data-f12="EmmcFree">26,240 MiB</nx-field></nx-row>
+        </div>
+      </fieldset>
+      <fieldset class="group"><legend>Use Unallocated Space</legend>
+        <div class="one-column">
+          <label class="two-state"><input type="radio" class="radio" name="use" data-f12="EmmcMode:0" checked><span>Disk Images (FAT32)</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="use" data-f12="EmmcMode:1"><span>One NeXT Disk</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="use" data-f12="EmmcMode:2"><span>Multiple NeXT Disks</span></label>
+        </div>
+      </fieldset>
+    </div>
+    <fieldset class="group" id="emmc-preview"><legend>Preview</legend>
+      <div class="stack">
+        <div class="columns" id="emmc-options">
+          <div class="pair"><b>Disk Size</b><nx-popup data-f12="EmmcSize" id="disk-size"></nx-popup></div>
+          <div class="pair" id="emmc-count"><b>Number of Disks</b><nx-popup data-f12="EmmcCount" id="disk-count"></nx-popup></div>
+        </div>
+        <div class="fields">
+          <nx-row id="emmc-ids"><label>SCSI Disks</label><nx-field data-f12="EmmcIds"></nx-field></nx-row>
+          <nx-row><label id="emmc-used">Disk Images</label><nx-field data-f12="EmmcUsed"></nx-field></nx-row>
+          <nx-row><label>Remaining</label><nx-field data-f12="EmmcLeft"></nx-field></nx-row>
+        </div>
+      </div>
+    </fieldset>
+  </div>
+  <p class="note" data-f12="EmmcMode" id="emmc-note"></p>
+  <div class="buttons"><button data-f12="CancelEmmc" id="emmc-cancel">Cancel</button><button data-f12="ApplyEmmc" id="emmc-apply">Apply...</button></div>
+</nx-window>
 <nx-ask id="ask"></nx-ask>
 
 <script type="module">
@@ -873,7 +908,7 @@ const PANEL_GAP = 8;
 for (const panel of document.querySelectorAll("nx-window[fixed]")) {
   panel.style.left = `${Math.round(menu.getBoundingClientRect().right) + PANEL_GAP}px`;
 }
-let lit = 1;
+let lit = entries.findIndex(entry => entry.getAttribute("opens") === "f12-disks");
 function light(at) {
   lit = (at + entries.length) % entries.length;
   entries.forEach((entry, each) => entry.toggleAttribute("lit", each === lit));
@@ -919,6 +954,45 @@ document.addEventListener("click", (event) => {
 }, true);
 
 const ask = byId("ask");
+const emmc = document.querySelector('[name="f12-emmc"]');
+const emmcModes = [...emmc.querySelectorAll("input")];
+const emmcField = (key, text) => { emmc.querySelector('[data-f12="Emmc' + key + '"]').textContent = text; };
+const mib = value => value.toLocaleString("en-US") + " MiB";
+let diskSize = 2047, diskCount = 4;
+const previewEmmc = window.previewEmmc = (full = false) => {
+  const mode = emmcModes.findIndex(input => input.checked);
+  const count = mode === 2 ? diskCount : mode;
+  const used = count ? count * diskSize + 1 : 26240;
+  emmcModes.forEach(input => { input.disabled = full; });
+  byId("emmc-apply").disabled = full;
+  byId("emmc-preview").hidden = full;
+  byId("emmc-options").hidden = !mode;
+  byId("emmc-count").hidden = mode !== 2;
+  byId("emmc-ids").hidden = !mode;
+  byId("emmc-ids").querySelector("label").textContent = mode === 2 ? "SCSI Disks" : "SCSI Disk";
+  byId("emmc-used").textContent = mode ? "Allocated" : "Disk Images";
+  emmcField("Ids", [1,2,3,4,6].slice(0,count).join(", "));
+  emmcField("Start", mib(full ? 29824 : 3584));
+  emmcField("Free", mib(full ? 0 : 26240));
+  emmcField("Used", mib(used));
+  emmcField("Left", mib(26240 - used));
+  byId("emmc-note").textContent = full
+    ? "The start partition already covers the entire eMMC. Previously cannot shrink it. You can still add disk images in Disks."
+    : mode ? "Initialize the new disks in NeXTSTEP after Previously restarts. Allocation includes 1 MiB for disk information."
+    : "After Previously restarts, use Disks to create or open images on the new FAT32 volume.";
+  byId("emmc-apply").onclick = () => ask.ask({name:"Create eMMC Storage", icon:"winchester",
+    subtitle:count ? "SCSI disks " + [1,2,3,4,6].slice(0,count).join(", ") : "Disk Images (FAT32)",
+    text:["Previously will use " + mib(used) + " of unallocated space on the eMMC." + (count ? " Each disk will hold " + mib(diskSize) + "." : ""),
+          "The start partition stays intact. NeXTSTEP shuts down and Previously restarts."],
+    confirm:"Create", cancel:"Cancel", dangerous:true});
+};
+emmcModes.forEach(input => input.onchange = () => previewEmmc());
+byId("emmc-cancel").onclick = () => emmc.close();
+byId("disk-size").offer([512,1024,2047].map(value => ({label:mib(value),value})), diskSize);
+byId("disk-count").offer([2,3,4,5].map(value => ({label:String(value),value})), diskCount);
+byId("disk-size").addEventListener("nx-pick", event => { diskSize = Number(event.detail.value); previewEmmc(); });
+byId("disk-count").addEventListener("nx-pick", event => { diskCount = Number(event.detail.value); previewEmmc(); });
+previewEmmc();
 /* Restart NeXT asks first, as it switches the NeXT off and on at once.
    Restart Previously and Power Off ask first too, and NeXTSTEP then shuts
    down before Previously restarts or the Pi switches off (P158). Their words
@@ -1198,7 +1272,7 @@ addEventListener("message", ({ data }) => {
     ask.ask(MESSAGES[data.message]);
   }
 });
-light(1);
+light(lit);
 </script>
 </body>
 </html>

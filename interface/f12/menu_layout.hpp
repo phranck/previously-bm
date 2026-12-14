@@ -170,9 +170,8 @@ Box MenuFrame();
 
 /**
  * @brief Where each entry of the menu stands, every entry shown.
- * @return Their rows, in `Entries()`'s order. Where an entry is left out,
- *         the entries shown take these rows from the top
- *         (`ShownEntriesOf()` in `menu_input.hpp`).
+ * @return The full mockup's boxes in `Entries()` order. The spaces between
+ *         boxes mark group boundaries before optional commands are removed.
  */
 std::span<const Box> MenuEntryBoxes();
 

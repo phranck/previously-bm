@@ -803,8 +803,9 @@ void DrawPart(Canvas &canvas, const Scene &scene, const Part &part) {
  * @param question What it asks or says.
  * @param acting_focused Whether the acting button has the focus rather than
  *        the safe one.
+ * @param subtitle Confirmed storage type or SCSI IDs, empty for standard questions.
  */
-void DrawQuestion(Canvas &canvas, const PanelLayout &layout, const Question &question, bool acting_focused) {
+void DrawQuestion(Canvas &canvas, const PanelLayout &layout, const Question &question, bool acting_focused, std::string_view subtitle = {}) {
   nextstep::DrawAttentionPanel(canvas, Snapped(layout.frame));
   std::size_t line = 0;
   for (const Part &part : layout.parts) {
@@ -818,6 +819,17 @@ void DrawQuestion(Canvas &canvas, const PanelLayout &layout, const Question &que
       shown.text = question.name;
     } else if (part.kind == PartKind::Line) {
       shown.text = line++ == 0 ? question.text : question.warning;
+      if (question.action == Action::ApplyEmmc) {
+        auto rest = shown.text;
+        while (!rest.empty()) {
+          const auto words = nextstep::NextLine(rest, {}, shown.box.width);
+          DrawWords(canvas, shown.box, {.text = words});
+          shown.box.top += kit::kLine;
+        }
+        continue;
+      }
+    } else if (part.kind == PartKind::Subtitle && !subtitle.empty()) {
+      shown.text = subtitle;
     }
     DrawAttentionPart(canvas, shown);
   }
@@ -1060,19 +1072,26 @@ void DrawPanel(nextstep::Canvas &canvas, const Scene &scene) {
 
 }  // namespace
 
+std::array<nextstep::MenuEntry, kEntryCount> MenuRows(const ShownEntries &shown, int lit) {
+  std::array<nextstep::MenuEntry, kEntryCount> entries{};
+  const auto boxes = MenuEntryBoxes();
+  for (std::size_t row = 0; row < shown.count; ++row) {
+    const std::size_t index = At(std::span{shown.indexes}, row);
+    // Read each boundary in the full mockup before collapsing optional rows.
+    // A missing Cooling or eMMC command cannot move the gap to another command.
+    const bool group = index != 0 && At(boxes, index).top > At(boxes, index - 1).top + At(boxes, index - 1).height;
+    At(std::span{entries}, row) = {.text = At(Entries(), index).label,
+                                   .state = static_cast<int>(index) == lit ? nextstep::EntryState::Lit : nextstep::EntryState::Plain,
+                                   .starts_group = group};
+  }
+  return entries;
+}
+
 void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const MenuValues &values, const MenuTexts &texts) {
   canvas.Fill({.left = 0, .top = 0, .width = canvas.Width(), .height = canvas.Height()}, Color565(kit::kDesktop));
 
-  // Only the entries there now, one row each, so the menu's window is as
-  // tall as they need and an entry left out takes no room.
-  std::array<nextstep::MenuEntry, kEntryCount> entries{};
   const ShownEntries shown = ShownEntriesOf(values);
-  for (std::size_t row = 0; row < shown.count; row++) {
-    const std::size_t index = At(std::span{shown.indexes}, row);
-    At(std::span{entries}, row) = {.text = At(Entries(), index).label,
-                                   .state = static_cast<int>(index) == input.Lit() ? nextstep::EntryState::Lit
-                                                                                   : nextstep::EntryState::Plain};
-  }
+  const auto entries = MenuRows(shown, input.Lit());
   nextstep::DrawMenu(canvas, TopLeft(MenuFrame()), kProductName, std::span{entries}.first(shown.count));
 
   // Back to front, so the key window covers the others where they overlap.
@@ -1086,8 +1105,12 @@ void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const Men
   const Scene scene{.panel = input.KeyPanel().value_or(PanelId::Info), .input = &input, .values = &values, .texts = &texts};
   nextstep::Canvas attention = AttentionCanvas(canvas);
   if (const std::optional<Action> asking = input.Asking()) {
-    if (const std::optional<Question> question = QuestionFor(*asking)) {
-      DrawQuestion(attention, QuestionLayout(*asking), *question, input.ActingFocused());
+    if (std::optional<Question> question = QuestionFor(*asking)) {
+      if (*asking == Action::ApplyEmmc) {
+        question->text = values.Text(Setting::EmmcUsed);
+      }
+      DrawQuestion(attention, QuestionLayout(*asking), *question, input.ActingFocused(),
+                   *asking == Action::ApplyEmmc ? values.Text(Setting::EmmcIds) : std::string_view{});
     }
   }
   // New Blank Disk... has closed as it writes, and its panel stays up

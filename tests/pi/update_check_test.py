@@ -5,8 +5,17 @@
 """
 
 import unittest
+from unittest import mock
 
 import update_check
+
+
+class LeaseTest(unittest.TestCase):
+    def test_cm4_extends_next4(self):
+        with mock.patch.object(update_check.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            update_check.extend_lease("nextcm4.local", "tester")
+            self.assertEqual(run.call_args.args[0][2:4], ["extend", "next4"])
 
 
 class FailureTest(unittest.TestCase):

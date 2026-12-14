@@ -41,6 +41,7 @@
 #include "host/system.h"
 #include "interface/boot/boot_settings.hpp"
 #include "interface/f12/front/front_picture.hpp"
+#include "interface/f12/front/emmc_panel.hpp"
 #include "interface/admin-board/live_readings.hpp"
 #include "interface/f12/admin_password.hpp"
 #include "interface/f12/administration/administration_panel.hpp"
@@ -118,6 +119,9 @@ struct Menu {
   /// opens, which it writes back with the NeXT's settings as it closes; the
   /// defaults at the start.
   machine::Drives drives{};
+  /// Only a plan actually presented in the confirmation can be accepted.
+  std::optional<emmc::Plan> displayed;
+  bool progress_shown = false; ///< Whether the allocator owns the display.
   /// The ROM Choose ROM... chose for the machine the Machine panel has
   /// chosen, its path from the card's root, which the menu writes back with
   /// the NeXT's settings as it closes; empty, none, at the start, as the menu
@@ -291,6 +295,14 @@ void Draw(std::string_view writing = {}) {
   prvsly_network_status(status.data(), static_cast<unsigned>(status.size()));
 
   MenuTexts texts;
+  EmmcPreview preview;
+  s_Menu.displayed.reset();
+  if (s_Menu.input.Windows().IsOpen(PanelId::Emmc)) {
+    preview.Show(s_Menu.values, s_Menu.drives, texts);
+    if (s_Menu.input.Asking() == Action::ApplyEmmc) {
+      s_Menu.displayed = preview.plan;
+    }
+  }
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Product)) = PRVSLY_PRODUCT;
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Version)) = PRVSLY_VERSION;
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::CockpitVersion)) = PRVSLY_COCKPIT_VERSION;
@@ -432,6 +444,84 @@ Next PollAdminPassword() {
   return Next::Draw;
 }
 
+
+
+/// Keep the display, mouse and Escape responsive while the guest is off.
+/// Do not re-enter the machine request loop during a storage transaction.
+/// @param formatting True during FAT preparation, false for the blank scan.
+/// @param percent Completion of this phase.
+/// @return Whether to keep going.
+bool EmmcProgress(bool formatting, unsigned percent) {
+  auto &picture = ThePicture();
+  static double next = 0;
+  constexpr double refresh = 0.1;
+  constexpr unsigned complete = 100;
+
+  const double now = prvsly_time();
+  if (!formatting && percent == 0 && !s_Menu.progress_shown) {
+    next = 0;
+  }
+  int usage = 0;
+  int pressed = 0;
+  while (prvsly_key_event(&usage, &pressed)) {
+    if (pressed && usage == PRVSLY_USAGE_ESCAPE) {
+      return false;
+    }
+  }
+  if (now < next && percent != complete) {
+    return true;
+  }
+  next = now + refresh;
+  TextLine progress;
+  progress << (formatting ? "Preparing storage " : "Checking unallocated space ") << percent << "%";
+  const auto &layout = QuestionLayout(Action::RestartPreviously);
+  const Question question{
+      .name = "eMMC-Memory", .text = progress.View(), .warning = "Press Escape to cancel.", .confirm = "Cancel", .safe = {}};
+  auto canvas = picture.Canvas();
+  DrawMessagePicture(canvas, layout, question, true);
+  if (!s_Menu.progress_shown) {
+    picture.Show();
+    s_Menu.progress_shown = true;
+  }
+  const auto click = picture.TakeClick();
+  picture.DrawPointer();
+  FrontPicture::Present();
+  const auto offset = AttentionOffset(picture.Area());
+  if (click && Contains(QuestionButtonsOf(layout, question).acting,
+                        {.column = click->column - offset.column, .row = click->row - offset.row})) {
+    return false;
+  }
+  return true;
+}
+
+/// Release the display after reporting any failure.
+/// @param success Whether the partition was published.
+void EmmcFinished(bool success) {
+  s_Menu.progress_shown = false;
+  auto &picture = ThePicture();
+  if (!success) {
+    auto canvas = picture.Canvas();
+    DrawMessagePicture(canvas, QuestionLayout(Action::RestartPreviously),
+                       {.name = "Check eMMC Storage",
+                        .text = "Creation stopped. Check the layout before retrying.",
+                        .warning = "Restart Previously to inspect the eMMC.",
+                        .confirm = "OK",
+                        .safe = {}},
+                       true);
+    picture.Show();
+    const auto until = prvsly_time() + 5.0;
+    while (prvsly_time() < until) {
+      int usage = 0;
+      int pressed = 0;
+      if (picture.TakeClick() || (prvsly_key_event(&usage, &pressed) && pressed)) {
+        break;
+      }
+      FrontPicture::Present();
+    }
+  }
+  picture.Hide();
+}
+
 /**
  * @brief Takes what a button or an answered question asks.
  * @param action The action.
@@ -451,6 +541,19 @@ Next PollAdminPassword() {
  */
 Next Act(Action action) {
   switch (action) {
+    case Action::ApplyEmmc: {
+      MenuTexts texts;
+      EmmcPreview preview;
+      preview.Show(s_Menu.values, s_Menu.drives, texts);
+      if (!preview.plan || preview.plan != s_Menu.displayed || !emmc::medium.allocate) {
+        return Next::Draw;
+      }
+      emmc::medium.confirmed = preview.plan;
+      emmc::medium.progress = EmmcProgress;
+      emmc::medium.finished = EmmcFinished;
+      s_Menu.closing = Action::RestartPreviously;
+      return Next::Close;
+    }
     case Action::Eject:
       EjectDisk(s_Menu.values, s_Menu.drives);
       return Next::Draw;
@@ -893,6 +996,8 @@ void RunMenu(std::optional<PanelId> panel) {
     return;
   }
   // Before a panel is shown, which shows Cooling only with its entry.
+  s_Menu.values.SetChoice(Setting::EmmcSize, 2);
+  s_Menu.values.SetChoice(Setting::EmmcCount, 2);
   s_Menu.values.SetFanChoice(prvsly_fan_connector() != 0);
   if (panel) {
     s_Menu.input.Show(*panel);

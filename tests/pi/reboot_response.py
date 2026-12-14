@@ -3,7 +3,7 @@
 
 Usage: python3 tests/pi/reboot_response.py HOST RUN_DIR
 
-HOST is one of the test Pis tests/pi/pilock.py leases (pilock.HOSTS).
+HOST is one of the test Pis tests/pi/pilock.py leases (pilock.HOSTS) or a CM4 name sharing next4.
 
 The whole answer must reach the client before the Pi resets. The client reads
 the answer to its end and closes the connection, and only then does the Pi's
@@ -268,7 +268,7 @@ def safe_error(error):
 
 
 def release(host, token):
-    holder = pilock.release(pilock.LOCK_ROOT, host, WHO, token)
+    holder = pilock.release(pilock.LOCK_ROOT, pilock.pi_name(host), WHO, token)
     if holder is not None:
         raise Failure("the lease release was refused")
     testloop.LEASES.pop(host, None)
@@ -277,10 +277,11 @@ def release(host, token):
 
 
 def main(arguments):
-    if len(arguments) != 2 or arguments[0] not in pilock.HOSTS:
+    if len(arguments) != 2 or arguments[0] not in pilock.HOSTS + pilock.CM4_HOSTS:
         print(__doc__.strip())
         return 2
     host, run_dir = arguments
+    slot = pilock.pi_name(host)
     run_dir = os.path.abspath(run_dir)
     if os.path.lexists(run_dir) and (
             not os.path.isdir(run_dir) or os.path.islink(run_dir) or os.listdir(run_dir)):
@@ -293,11 +294,11 @@ def main(arguments):
     timeline = None
     try:
         causes = server_lines()
-        lease = pilock.acquire_lease(pilock.LOCK_ROOT, WHO, host, 15.0, 120.0)
+        lease = pilock.acquire_lease(pilock.LOCK_ROOT, WHO, slot, 15.0, 120.0)
         if lease is None:
             raise Failure("the requested Pi was not free within the lease wait")
         acquired_host, token = lease
-        if acquired_host != host:
+        if acquired_host != slot:
             raise Failure("pilock returned a different host")
         os.environ[pilock.TOKEN_VARIABLE] = token
         testloop.LEASES[host] = WHO

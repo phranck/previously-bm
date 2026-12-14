@@ -127,13 +127,13 @@ class FirstStartFailed(testloop.TestLoopError):
 
 
 def own_name_of(host):
-    """The name of the test Pi HOST names, as tests/pi/pilock.py has it (pilock.pi_name()), such as `next4`. Raises
-    FirstStartFailed where HOST names none."""
-    name = pilock.pi_name(testloop.split_port(host)[0])
-    if name is None:
+    """The Pi's own first label, even when it shares another Pi's lease.
+    Raises FirstStartFailed where HOST names no test Pi."""
+    name = testloop.split_port(host)[0]
+    if pilock.pi_name(name) is None:
         raise FirstStartFailed("%s names none of the test Pis (%s), so the check has no name to build its own from"
                                % (host, ", ".join(pilock.HOSTS)))
-    return name
+    return name.partition(".")[0]
 
 
 def choose_test_name(own_name):

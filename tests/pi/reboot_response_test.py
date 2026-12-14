@@ -182,7 +182,7 @@ class FakePi:
         return "\n".join(self.log) + "\n"
 
     def patches(self):
-        """The patches that put this Pi and a free lease in place of the real ones."""
+        """The patches that put this Pi in place of the real one."""
         return [
             mock.patch.object(testloop, "status", self.status),
             mock.patch.object(testloop, "request", self.request),
@@ -190,15 +190,13 @@ class FakePi:
             mock.patch.object(testloop, "system_state", lambda host: WORKSPACE_STATE),
             mock.patch.object(testloop, "screenshot", lambda host: b"P6"),
             mock.patch.object(testloop, "wait_for_screen", lambda host, name, seconds: b"P6"),
-            mock.patch.object(pilock, "acquire_lease", lambda *arguments: (HOST, LEASE_TOKEN)),
-            mock.patch.object(pilock, "release", lambda *arguments: None),
         ]
 
 
 class MainTest(unittest.TestCase):
     """The result main() writes from the order it read."""
 
-    def run_main(self, log):
+    def run_main(self, log, host=HOST):
         """main() against a FakePi with LOG; returns its exit code and result.json."""
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -207,12 +205,21 @@ class MainTest(unittest.TestCase):
             for patch in FakePi(log).patches():
                 stack.enter_context(patch)
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
-            code = reboot_response.main([HOST, run_dir])
+            acquire = stack.enter_context(mock.patch.object(pilock, "acquire_lease", return_value=(HOST, LEASE_TOKEN)))
+            release = stack.enter_context(mock.patch.object(pilock, "release", return_value=None))
+            code = reboot_response.main([host, run_dir])
+            self.assertEqual(acquire.call_args.args[2], HOST)
+            self.assertEqual(release.call_args.args[1], HOST)
+            self.assertNotIn(host, testloop.LEASES)
         with open(os.path.join(run_dir, "result.json"), encoding="utf-8") as result:
             report = json.load(result)
         with open(os.path.join(run_dir, "timeline.json"), encoding="utf-8") as saved:
             self.assertEqual(json.load(saved)["segment"], timeline(log)["segment"])
         return code, report
+
+    def test_cm4_restarts_by_its_own_name_under_the_next4_lease(self):
+        code, report = self.run_main(IN_ORDER, "nextcm4.fritz.box")
+        self.assertEqual((code, report["host"]), (0, "nextcm4.fritz.box"))
 
     def test_an_answer_before_the_reset_is_reported(self):
         code, report = self.run_main(IN_ORDER)

@@ -799,9 +799,9 @@ class FanSettingsTest(unittest.TestCase):
                          [testloop.USAGE_TAB, testloop.USAGE_LEFT, testloop.USAGE_LEFT, testloop.USAGE_TAB,
                           testloop.USAGE_UP, testloop.USAGE_TAB])
 
-    def test_the_keys_to_cooling_go_up_from_hide_and_open_it(self):
+    def test_the_keys_to_cooling_go_down_from_info_and_open_it(self):
         self.assertEqual(checks.keys_to_cooling(),
-                         [testloop.USAGE_UP] * testloop.UPS_TO_COOLING + [testloop.USAGE_RETURN])
+                         [testloop.USAGE_DOWN] * 3 + [testloop.USAGE_RETURN])
 
     def test_the_settings_are_the_headers(self):
         with open(SETTINGS_HEADER, encoding="utf-8") as header:
@@ -2766,7 +2766,7 @@ NEXT5_MACHINE_FRAME = (340, 40, 968, 581)
 # The pictures check_key_window() takes in turn once each has changed: Startup alone, the Machine panel over it, Startup
 # after Escape, the Machine panel alone, Startup over it, the Machine panel in front again, Startup after the close
 # button, Startup with the keys in the menu after F10, Startup after F10 back, the Machine panel over Startup after F10,
-# Up and Return, and Startup after Escape from it.
+# the arrow keys and Return, and Startup after Escape from it.
 KEY_WINDOW_PICTURES = (b"alone", b"over", b"escaped", b"machine", b"behind", b"front", b"closed", b"in_menu", b"back",
                        b"keyed", b"unkeyed")
 # Where the stand-in pointer's tip ends after each click of check_key_window(), in turn.
@@ -2828,21 +2828,21 @@ class KeyWindowTest(unittest.TestCase):
                                          ((alone, whole), (closed, whole)), ((alone, whole), (back, whole)),
                                          ((over, whole), (keyed, whole)), ((alone, whole), (unkeyed, whole))])
         self.assertEqual(self.pressed, [testloop.keys_to_open(testloop.ENTRY_STARTUP), testloop.USAGE_ESCAPE,
-                                        testloop.USAGE_ESCAPE, [testloop.USAGE_UP, testloop.USAGE_RETURN],
+                                        testloop.USAGE_ESCAPE, [testloop.USAGE_UP] * 3 + [testloop.USAGE_RETURN],
                                         testloop.USAGE_F10, testloop.USAGE_F10,
-                                        [testloop.USAGE_F10, testloop.USAGE_UP, testloop.USAGE_RETURN],
+                                        [testloop.USAGE_F10] + [testloop.USAGE_UP] * 3 + [testloop.USAGE_RETURN],
                                         testloop.USAGE_ESCAPE, "escape until closed"])
-        self.assertEqual(self.clicked, [(screens.menu_entry_middle(testloop.ENTRY_MACHINE), checks.POINTER_SLACK),
-                                        (screens.menu_entry_middle(testloop.ENTRY_STARTUP), checks.POINTER_SLACK),
+        self.assertEqual(self.clicked, [(testloop.menu_entry_middle(testloop.ENTRY_MACHINE), checks.POINTER_SLACK),
+                                        (testloop.menu_entry_middle(testloop.ENTRY_STARTUP), checks.POINTER_SLACK),
                                         (checks.uncovered_middle(MACHINE_FRAME, STARTUP_FRAME), checks.CLICK_SLACK),
                                         (checks.close_button_middle(MACHINE_FRAME), checks.CLICK_SLACK)])
         self.assertIn("Startup and Machine open at once", text)
-        self.assertIn("F10, Up and Return opened the Machine panel over Startup with the keyboard alone", text)
+        self.assertIn("F10, the arrow keys and Return opened the Machine panel over Startup with the keyboard alone", text)
         self.assertFalse(os.path.exists(self.folder))
 
     def test_a_machine_panel_f10_opened_unlike_the_clicked_one_fails_and_keeps_the_pictures(self):
         self.differing = 10
-        with self.assertRaisesRegex(checks.CheckFailed, "the Machine panel F10, Up and Return opened over Startup is not"):
+        with self.assertRaisesRegex(checks.CheckFailed, "the Machine panel F10, the arrow keys and Return opened over Startup is not"):
             self.run_check()
         self.assertTrue(os.path.isdir(self.folder))
 
@@ -2875,8 +2875,8 @@ class KeyWindowTest(unittest.TestCase):
 
     def test_an_entry_s_middle_lies_inside_its_row_of_the_layout(self):
         with open(screens.LAYOUT_FILE, encoding="utf-8") as layout_file:
-            left, top, width, height = json.load(layout_file)["menu"]["entries"][testloop.ENTRY_MACHINE]
-        x, y = screens.menu_entry_middle(testloop.ENTRY_MACHINE)
+            left, top, width, height = json.load(layout_file)["menu"]["entries"][testloop.downs_to(testloop.ENTRY_MACHINE) - 1]
+        x, y = testloop.menu_entry_middle(testloop.ENTRY_MACHINE)
         self.assertTrue(left < x < left + width and top < y < top + height, (x, y))
 
     def test_a_kit_measure_is_read_in_pixels_and_an_unknown_one_raises(self):
@@ -4591,6 +4591,12 @@ class AliasLeaseTest(unittest.TestCase):
                 unittest.mock.patch.object(pilock, "extend", return_value=True) as extend:
             checks.extend_lease(self.ALIAS_HOST, SESSION)
         self.assertEqual(extend.call_args.args[1], PI)
+
+    def test_cm4_renews_next4_under_both_names(self):
+        for host in ("nextcm4.local", "nextcm4.fritz.box"):
+            with unittest.mock.patch.object(pilock, "extend", return_value=True) as extend:
+                checks.extend_lease(host, SESSION)
+                self.assertEqual(extend.call_args.args[1], "next4")
 
     def test_a_host_that_stands_for_no_pi_extends_no_lease(self):
         with unittest.mock.patch.object(pilock, "extend", return_value=True) as extend, \

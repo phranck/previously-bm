@@ -252,7 +252,7 @@ def picture_size(ppm):
 def boot_from_scsi_keys(frame):
     """The keys, from FRAME on, that open the Cockpit's Startup panel, choose
     SCSI Disk in its Start From (the right arrow from ROM Monitor), and close
-    the menu again 70 frames after FRAME."""
+    the menu again one menu step after the right arrow."""
     return menu_keys(frame, ENTRY_STARTUP, [USAGE_RIGHT])
 
 

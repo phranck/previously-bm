@@ -389,6 +389,10 @@ Kernel::CardOpening Kernel::OpenCard(std::span<const card::Device> devices) {
     }
     GrowPartition(device);
     if (card::Mount(m_FileSystem, device) == card::Result::Ok) {
+      card::mounted_device = device;
+      if (device == card::Device::EmbeddedMmc && m_Emmc.has_value()) {
+        card::OpenEmmc(m_Emmc.value());
+      }
       LogLine(kKernelLogSource, LogNotice) << "Card on the " << StorageName(device);
       return CardOpening::Mounted;
     }

@@ -1,6 +1,6 @@
 /**
  * @file web_address_test.cpp
- * @brief Tests the web UI's address as the screen shows it (`web_address.hpp`): HTTP's own port left out, the admin's port and its fallback named, and a buffer too small.
+ * @brief Tests the web UI's address as the screen shows it (`web_address.hpp`): HTTP's own port left out, the admin's port named, and a buffer too small.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -10,7 +10,6 @@
 
 #include <array>
 #include <cstddef>
-#include <string>
 #include <string_view>
 
 namespace {
@@ -29,9 +28,7 @@ constexpr std::size_t kSmallBytes = 10;
 void TestPorts() {
   std::array<char, kBufferBytes> out{};
   Check(WebAddress(kHost, prvsly::kHttpPort, out) == "http://10.0.0.159/", kName, "HTTP's own port 80 is left out, as a browser takes it");
-  Check(WebAddress(kHost, prvsly::kAdminFallbackPort, out) == "http://10.0.0.159:8080/", kName, "the fallback port 8080 is named, so the address opens the admin there");
-  const std::string admin = "http://10.0.0.159:" + std::to_string(prvsly::kAdminPort) + "/";
-  Check(WebAddress(kHost, prvsly::kAdminPort, out) == admin, kName, "the admin's own port is named, as it is not HTTP's own");
+  Check(WebAddress(kHost, prvsly::kAdminPort, out) == "http://10.0.0.159:8810/", kName, "the admin's own port is named, as it is not HTTP's own");
   Check(WebAddress("previously.local", prvsly::kHttpPort, out) == "http://previously.local/", kName, "a name stands as an address does");
 }
 

@@ -394,8 +394,7 @@ REBOOT_ROUTE = "/api/reboot"
 # after until a connection to it fails.
 CONNECT_PROBE_SECONDS = 2
 # The admin's port where the host names none: 8810, which the Pi's admin
-# listens on (kAdminPort in core/network/web_address.hpp). A Pi whose admin
-# had to fall back is named with :8080.
+# listens on (kAdminPort in core/network/web_address.hpp).
 DEFAULT_ADMIN_PORT = 8810
 # Where the admin's password is read from: the variable holds it, or the file
 # the second names holds it on its first line (admin_password()).

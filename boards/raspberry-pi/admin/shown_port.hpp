@@ -2,11 +2,8 @@
  * @file shown_port.hpp
  * @brief The port the admin listens on, as the Pi shows it: the admin's task puts it here, the emulator's front end reads it.
  *
- * The admin listens on the first of `kAdminPorts` it can have
- * (`AdminTask::Run()`). The front end shows the web UI's address with that
- * port (`ShowNetworkAddress` in `emulator/previous/machine/front_end.cpp`,
- * through `prvsly_admin_port()`), so an admin that took its fallback port is
- * found at the address on the screen. The task runs on the admin's core and
+ * The front end shows the web address once the admin listens on port 8810.
+ * The task runs on the admin's core and
  * the front end on the emulator's, so the port is an atomic that each side
  * reads and writes whole.
  *
@@ -25,7 +22,7 @@ inline constexpr std::uint16_t kNoAdminPort = 0;
 
 /**
  * @brief Puts the port the admin listens on.
- * @param port The port, `kAdminPort` or `kAdminFallbackPort` in `core/network/web_address.hpp`; `kNoAdminPort` takes it away.
+ * @param port The port, `kAdminPort` in `core/network/web_address.hpp`; `kNoAdminPort` takes it away.
  */
 void PublishAdminPort(std::uint16_t port);
 

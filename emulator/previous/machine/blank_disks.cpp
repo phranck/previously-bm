@@ -9,6 +9,7 @@
 #include "emulator/previous/machine/blank_disks.hpp"
 
 #include "core/next/next_folder.hpp"
+#include "core/storage/emmc_runtime.hpp"
 #include "core/storage/open_file.hpp"
 #include "core/text/text_line.hpp"
 #include "emulator/previous/machine/machine_rules.hpp"
@@ -127,7 +128,7 @@ bool WriteZeros(OpenFile &file, const Writing &writing, std::uint64_t total) {
 }  // namespace
 
 BlankOutcome MakeBlankDisk(const next::BlankDisk &blank, std::span<char> path, BlankProgress progress, void *context) {
-  const std::string_view root = prvsly_next_card_root();
+  const std::string_view root = emmc::medium.images ? "SD2:/" : prvsly_next_card_root();
   std::array<char, next::kCardPathBytes> folder{};
   if (CardPath(root, next::kDisksFolder, "", folder) == 0) {
     return BlankOutcome::NotCreated;

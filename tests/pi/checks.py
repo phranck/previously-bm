@@ -921,10 +921,10 @@ CURSOR_LOOK_EVERY_SECONDS = 0.5
 # How long the menu and tone checks wait for the Cockpit to show and to close, in seconds: `120`.
 MENU_WAIT_SECONDS = 120
 # The most Escapes that close the Cockpit wherever F12 opened it: one for each panel that may be open, Info to
-# Cooling..., each closing the key window, and one out of the menu (MenuInput::PanelKey() and MenuInput::MenuKey() in
+# Startup..., each closing the key window, and one out of the menu (MenuInput::PanelKey() and MenuInput::MenuKey() in
 # interface/f12/menu_input.cpp). F12 opens the menu with the panels left open or alone, never with a question or a
 # chooser in front (MenuInput::Open() there).
-ESCAPES_TO_CLOSE_MAX = testloop.ENTRY_COOLING + 2
+ESCAPES_TO_CLOSE_MAX = testloop.ENTRY_STARTUP + 2
 # How long escape_until_closed() waits after each Escape for the state to say the menu closed, in seconds: `3`, and how
 # often it reads the state meanwhile: `0.25`. The menu takes a key within its next round, a frame or two.
 ESCAPE_WAIT_SECONDS = 3
@@ -2727,12 +2727,8 @@ def fan_text(fan):
 
 
 def keys_to_cooling():
-    """The keys, as USB HID usages in the order they are pressed, that open the Cooling panel from the Cockpit shown
-    alone with no entry lit, on a board with a fan connector: testloop.UPS_TO_COOLING Ups, which light Cooling..., and
-    Return, which opens the panel with the focus on its first control, the radio buttons Fan (MenuInput::OpenLit() in
-    interface/f12/menu_input.cpp, kFan in interface/f12/menu_structure.cpp). On a board without one the same keys open
-    the Administration panel with the focus on its switch Activate Web UI."""
-    return [testloop.USAGE_UP] * testloop.UPS_TO_COOLING + [testloop.USAGE_RETURN]
+    """Open Cooling, or Disks at the same row on boards without a fan."""
+    return testloop.keys_to_open(testloop.ENTRY_COOLING, True)
 
 
 def mode_key(mode):
@@ -2785,7 +2781,7 @@ def cooling_text(host):
     The panel shows only on a board with a fan connector, which the model /api/status names says
     (testloop.fan_connector()). There the fan's settings are turned one step (turned_fan(), keys_to_fan()) and back
     again, and the settings file has to say each (shown_fan()). On any other board the keys that open Cooling... there
-    open the Administration panel (keys_to_cooling()), and the key that would turn the mode (mode_key()) has to leave
+    open the Disks panel (keys_to_cooling()), and the key that would turn the mode (mode_key()) has to leave
     the file's fan settings as they were. Each turn opens and closes the menu (turn_fan()). Settings the panel takes at
     once also go to the kernel then, so the second turn sets back what it uses, and the Pi's own settings file is then
     put back over HTTP, also where a step failed. Raises CheckFailed where the file does not say what the keys set, or
@@ -3329,7 +3325,7 @@ def check_key_window(host):
     width, height, _ = screens.picture(alone)
     whole = (0, 0, width, height)
     startup = panel_frame(alone)
-    machine_entry = click_at(host, screens.menu_entry_middle(testloop.ENTRY_MACHINE), folder)
+    machine_entry = click_at(host, screens.menu_entry_middle(testloop.downs_to(testloop.ENTRY_MACHINE) - 1), folder)
     over = changed_steady_picture(host, alone, "the Machine panel over Startup")
     testloop.key(host, testloop.USAGE_ESCAPE)
     require_same(alone, changed_steady_picture(host, over, "Startup after Escape"), whole, [home, machine_entry], folder,
@@ -3344,7 +3340,7 @@ def check_key_window(host):
                           % (startup, frame))
     require_same_in(over, machine, [frame, menu_box], [machine_entry], folder,
                     "the Machine panel a click on its entry opened over Startup is not the one Return opens alone")
-    startup_entry = click_at(host, screens.menu_entry_middle(testloop.ENTRY_STARTUP), folder)
+    startup_entry = click_at(host, screens.menu_entry_middle(testloop.downs_to(testloop.ENTRY_STARTUP) - 1), folder)
     behind = changed_steady_picture(host, machine, "Startup over the Machine panel")
     require_same_in(alone, behind, [startup, menu_box], [home, machine_entry, startup_entry], folder,
                     "Startup brought to the front over the Machine panel is not as it is alone")

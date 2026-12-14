@@ -146,7 +146,7 @@ ENTRY_LABELS = (("ENTRY_INFO", "Info..."), ("ENTRY_DISKS", "Disks..."), ("ENTRY_
                 ("ENTRY_STARTUP", "Startup..."), ("ENTRY_DISPLAY", "Display..."), ("ENTRY_SOUND", "Sound..."),
                 ("ENTRY_KEYBOARD_MOUSE", "Keyboard & Mouse..."),
                 ("ENTRY_NETWORK", "Network..."), ("ENTRY_ADMINISTRATION", "Administration..."),
-                ("ENTRY_COOLING", "Cooling..."), ("ENTRY_RESTART_NEXT", "Restart NeXT"),
+                ("ENTRY_EMMC", "eMMC-Memory..."), ("ENTRY_COOLING", "Cooling..."), ("ENTRY_RESTART_NEXT", "Restart NeXT"),
                 ("ENTRY_RESTART_PREVIOUSLY", "Restart Previously"), ("ENTRY_POWER_OFF", "Power Off"), ("ENTRY_HIDE", "Hide"))
 # Models /api/status names that have no fan connector although their names start like one that has: the Pi 500 and
 # the CM5 Lite (ShownBoardName() in boards/raspberry-pi/kernel/shown_board_name.hpp).
@@ -1841,22 +1841,28 @@ class KernelValuesTest(unittest.TestCase):
         for name, label in ENTRY_LABELS:
             with self.subTest(entry=name):
                 self.assertEqual(labels[getattr(testloop, name)], label)
-        self.assertEqual(len(labels) - testloop.ENTRY_COOLING, testloop.UPS_TO_COOLING)
+        self.assertEqual(len(labels), len(ENTRY_LABELS))
+        for fan in (True, False):
+            for embedded in (True, False):
+                self.assertEqual(testloop.downs_to(testloop.ENTRY_STARTUP, fan, embedded),
+                                 testloop.ENTRY_STARTUP - 1 + fan + embedded)
+        with self.assertRaises(testloop.TestLoopError):
+            testloop.downs_to(testloop.ENTRY_EMMC, False, False)
 
     def test_the_downs_count_the_rows_that_show(self):
         self.assertEqual(testloop.downs_to(testloop.ENTRY_ADMINISTRATION), testloop.ENTRY_ADMINISTRATION + 1)
         self.assertEqual(testloop.downs_to(testloop.ENTRY_ADMINISTRATION, True), testloop.ENTRY_ADMINISTRATION + 1)
         self.assertEqual(testloop.downs_to(testloop.ENTRY_COOLING, True), testloop.ENTRY_COOLING + 1)
-        self.assertEqual(testloop.downs_to(testloop.ENTRY_RESTART_NEXT, True), testloop.ENTRY_RESTART_NEXT + 1)
-        self.assertEqual(testloop.downs_to(testloop.ENTRY_RESTART_NEXT), testloop.ENTRY_RESTART_NEXT)
+        self.assertEqual(testloop.downs_to(testloop.ENTRY_RESTART_NEXT, True), testloop.ENTRY_RESTART_NEXT)
+        self.assertEqual(testloop.downs_to(testloop.ENTRY_RESTART_NEXT), testloop.ENTRY_RESTART_NEXT - 1)
         with self.assertRaises(testloop.TestLoopError):
             testloop.downs_to(testloop.ENTRY_COOLING)
 
     def test_the_keys_to_an_entry_count_the_cooling_row(self):
         self.assertEqual(testloop.keys_to_open(testloop.ENTRY_HIDE, True),
-                         [testloop.USAGE_DOWN] * (testloop.ENTRY_HIDE + 1) + [testloop.USAGE_RETURN])
-        self.assertEqual(testloop.keys_to_open(testloop.ENTRY_HIDE),
                          [testloop.USAGE_DOWN] * testloop.ENTRY_HIDE + [testloop.USAGE_RETURN])
+        self.assertEqual(testloop.keys_to_open(testloop.ENTRY_HIDE),
+                         [testloop.USAGE_DOWN] * (testloop.ENTRY_HIDE - 1) + [testloop.USAGE_RETURN])
 
     def test_only_the_fan_boards_have_a_fan_connector(self):
         for model in testloop.FAN_CONNECTOR_MODELS:

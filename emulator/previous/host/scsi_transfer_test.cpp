@@ -22,6 +22,8 @@
 // This file is part of Previously. See LICENSE for licensing details.
 //
 
+#include "core/storage/emmc_runtime.hpp"
+#include "core/storage/memory_card.hpp"
 #include "core/testing/check.hpp"
 
 #include <cstddef>
@@ -46,6 +48,9 @@ uint8_t prvsly_test_written_byte(int64_t offset);
 namespace {
 
 using prvsly::test::Check;
+namespace emmc = prvsly::emmc;
+/// No native targets are assigned during the file-backed tests.
+prvsly::test::MemoryCard card(9000 * emmc::unit);
 
 /// The SCSI initiator's ID the test selects the disk from: `7`.
 constexpr uint8_t kInitiator = 7;
@@ -144,6 +149,19 @@ constexpr int64_t kLeastWait = 100;
 }  // namespace
 
 extern "C" {
+
+/// The existing test fixture always names its disk scsi-test.img.
+/// Bind that one name to the assigned target on the disposable card.
+unsigned prvsly_native_blocks(unsigned id, const char *path) {
+  return id < emmc::paths.size() && std::string_view{path} == "scsi-test.img" ? emmc::Native(id, emmc::paths.at(id)).length : 0;
+}
+
+/// Transfer from the actual patched SCSI controller to the sparse card.
+bool prvsly_native_io(unsigned id, unsigned lba, unsigned blocks, uint8_t *data, bool write) {
+  const auto region = emmc::Native(id, emmc::paths.at(id));
+  const auto bytes = blocks * prvsly::kCardSectorBytes;
+  return write ? emmc::Write(card, region, lba, {data, bytes}) : emmc::Read(card, region, lba, {data, bytes});
+}
 
 /** Marks the beginning of a SCSI write in this test. */
 void host_scsi_write_begin(void) { ++s_ScsiWriteBegins; }
@@ -559,6 +577,28 @@ void TestModeledWaitsReachTheHook() {
   Check(s_ScsiTimesModeled == before + 2, name, "each once");
 }
 
+/// Two targets write different block patterns at the same guest address.
+void TestNativeTargets() {
+  emmc::medium.layout = {emmc::State::Ready, {9000 * emmc::unit, 3584 * emmc::unit, 2047, 3}};
+  constexpr std::array<uint8_t, 2> targets{0, 1};
+  for (auto id : targets) {
+    prvsly_test_attach_hard_disk(id, kDiskBlocks * kBlockBytes);
+    Check(!SCSIdisk_Select(kInitiator, id), "native", "select disk for writing");
+    WriteCommand(0, 2);
+    SendBlocks(10U + id, 2);
+    Check(SCSIdisk_Send_Status() == kStatusGood, "native", "write succeeds");
+    SCSI_Eject(id);
+  }
+  for (auto id : targets) {
+    prvsly_test_attach_hard_disk(id, kDiskBlocks * kBlockBytes);
+    Check(!SCSIdisk_Select(kInitiator, id), "native", "select reinserted disk");
+    TenCommand(kReadTen, 0, 2);
+    Check(ReceivedAsRead(10U + id, 2), "native", "independent guest LBA zero survives reinsertion");
+    SCSI_Eject(id);
+  }
+  emmc::medium = {};
+}
+
 }  // namespace
 
 int main() {
@@ -578,5 +618,6 @@ int main() {
   TestEachReadCommandReadsAnew();
   TestAReadOverTheEnd();
   TestModeledWaitsReachTheHook();
+  TestNativeTargets();
   return prvsly::test::Finish();
 }

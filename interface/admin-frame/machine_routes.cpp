@@ -6,6 +6,7 @@
  */
 
 #include "interface/admin-frame/machine_routes.hpp"
+#include "core/storage/boot_medium.hpp"
 
 namespace prvsly::admin {
 
@@ -44,6 +45,12 @@ void MachineRoutes::WriteStatus(json::Writer &body) const {
   const MachineFacts facts = m_pPlatform->Facts();
   body.Key(kKeyModel);
   body.String(facts.model);
+  if (facts.test_build) {
+    // The test driver needs the actual mounted medium. CM Lite and USB
+    // starts cannot be distinguished from eMMC by the model alone.
+    body.Key("emmc_mounted");
+    body.Bool(card::mounted_device == card::Device::EmbeddedMmc);
+  }
   body.Key(kKeyCommit);
   body.String(facts.commit);
   body.Key(kKeyTestBuild);

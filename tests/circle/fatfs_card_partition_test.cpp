@@ -8,6 +8,9 @@
  * reads back the same after it and after every stopped grow; the grown volume counts the card's clusters and holds a
  * file larger than the free room before.
  *
+ * The boot file tests also interrupt FatFs at each disk write, then remount without its cached state.
+ * They test file isolation only, never the Pi's choice of a boot partition.
+ *
  *   make -f scripts/build/host_tests.mk test
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -17,11 +20,13 @@
 
 #include <diskio.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "core/storage/card_partition.hpp"
@@ -105,7 +110,7 @@ bool HoldsPattern(const char *path, std::size_t bytes) {
   FIL file{};
   UINT got = 0;
   const bool ok = f_open(&file, path, FA_READ) == FR_OK &&
-                  f_read(&file, read.data(), static_cast<UINT>(bytes), &got) == FR_OK && got == bytes;
+                  f_size(&file) == bytes && f_read(&file, read.data(), static_cast<UINT>(bytes), &got) == FR_OK && got == bytes;
   return f_close(&file) == FR_OK && ok && read == Pattern(bytes);
 }
 
@@ -208,6 +213,86 @@ void TestStopped() {
   Check(finishes, kName, "the next grow ends with the card's clusters and the file as before");
 }
 
+/// Files that must agree at boot, including an overlay in a subdirectory.
+constexpr std::array kBootFiles{"start4.elf", "fixup4.dat", "armstub8-rpi4.bin", "bcm2711-rpi-4-b.dtb", "bcm2712-rpi-5-b.dtb",
+                                "bcm2712-rpi-500.dtb", "overlays/bcm2712d0.dtbo", "config.txt", "previously-pi4.img", "previously-pi5.img"};
+/// The root and a separate staging folder, with no switch between them.
+constexpr const char *kRoot = "SD:/";
+constexpr const char *kStaging = "SD:/candidate/";
+/// Distinct generations, both with full and partial sectors.
+constexpr std::size_t kOldBytes = kCardSectorBytes + 1;
+constexpr std::size_t kNewBytes = 2 * kCardSectorBytes + 1;
+
+/**
+ * @brief Writes or verifies a generation, varying the length per file to detect a mix-up.
+ * @param folder The root or the staging folder.
+ * @param bytes The first file's length.
+ * @param operation The write or readback check.
+ * @return Whether all files passed.
+ */
+bool BootSet(const char *folder, std::size_t bytes, bool (*operation)(const char *, std::size_t)) {
+  for (const char *name : kBootFiles) {
+    const std::string path = std::string{folder} + name;
+    if (!operation(path.c_str(), bytes)) {
+      return false;
+    }
+    ++bytes;
+  }
+  return true;
+}
+
+/**
+ * @brief Checks whether the old set stays readable across all interrupted writes.
+ * @param original The formatted card with the old set.
+ * @param folder Where the candidate is written.
+ * @return Whether the entire old set survived every cut.
+ */
+bool SurvivesCuts(const MemoryCard &original, const char *folder) {
+  MemoryCard complete = original;
+  FATFS volume{};
+  Check(Mount(complete, volume) && BootSet(folder, kNewBytes, WriteFile), kName, "a complete candidate can be written");
+  Unmount();
+  const unsigned writes = complete.Writes() - original.Writes();
+  Check(writes > 0 && Mount(complete, volume) && BootSet(folder, kNewBytes, HoldsPattern), kName, "the complete candidate reads back");
+  Unmount();
+  bool survived = true;
+  bool reached = true;
+  for (unsigned allowed = 0; allowed < writes; ++allowed) {
+    MemoryCard cut = original;
+    if (!Mount(cut, volume)) {
+      reached = false;
+      Unmount();
+      break;
+    }
+    cut.StopAfter(allowed);
+    static_cast<void>(BootSet(folder, kNewBytes, WriteFile));
+    Unmount();
+    reached = reached && cut.Writes() - original.Writes() == allowed;
+    cut.StopAfter(std::nullopt);
+    FATFS fresh{};
+    const bool intact = Mount(cut, fresh) && BootSet(kRoot, kOldBytes, HoldsPattern);
+    Unmount();
+    survived = survived && intact;
+  }
+  Check(reached, kName, "every requested write boundary was reached");
+  return survived;
+}
+
+/** @brief A direct overwrite can lose the old set. Staging elsewhere must preserve it at every write boundary. */
+void TestBootFileCuts() {
+  MemoryCard card(kCardSectors);
+  prvsly::test::FormatMemoryCard(card, {.partition_sectors = kImageSectors, .fat_sectors = kFatSectors});
+  FATFS volume{};
+  const bool ready = Mount(card, volume) && f_mkdir("SD:/overlays") == FR_OK && f_mkdir("SD:/candidate") == FR_OK &&
+                     f_mkdir("SD:/candidate/overlays") == FR_OK && BootSet(kRoot, kOldBytes, WriteFile);
+  Unmount();
+  Check(ready, kName, "the original boot set is on the card");
+  if (ready) {
+    Check(!SurvivesCuts(card, kRoot), kName, "a cut during an in-place update loses the old boot set");
+    Check(SurvivesCuts(card, kStaging), kName, "after each interrupted staging write the original boot files read back");
+  }
+}
+
 }  // namespace
 
 /**
@@ -217,6 +302,7 @@ void TestStopped() {
 int main() {
   TestGrown();
   TestStopped();
+  TestBootFileCuts();
   return prvsly::test::Finish();
 }
 

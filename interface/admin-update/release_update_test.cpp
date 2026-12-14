@@ -207,6 +207,18 @@ void TestNoRestartWithoutAStartableKernel() {
         "where the start check fails, the machine is not restarted and the install ends kernel.not-startable");
 }
 
+/** @brief Existing kernel-only clients must still verify the entire new signed list, including the archive line. */
+void TestSignedBootArchiveCompatibility() {
+  Rig rig;
+  rig.sums = HexDigest("pi4") + "  previously-pi4.img\n" + rig.sums + HexDigest("boot") + "  previously-boot.tar\n";
+  rig.transport.answers[std::string{kFolder} + "SHA256SUMS"] = OkResponse(rig.sums);
+  rig.SetList(R"([{"tag_name":"v1.3.0","assets":[)" + Asset("previously-pi4.img", 3) + "," + Asset(kKernelName, NewKernel().size()) + "," +
+              Asset("previously-boot.tar", 4) + "," + Asset("SHA256SUMS", rig.sums.size()) + "," + Asset("SHA256SUMS.sig", 3) + "]}]");
+  const JobRecord &record = rig.Install();
+  Check(record.changed && rig.signature.checked_sums == rig.sums && rig.store.placed == NewKernel(), kName,
+        "an extra signed boot archive leaves the kernel update readable");
+}
+
 /** @brief Checks a kernel whose digest is not the one the signed list names. */
 void TestABadDigest() {
   Rig rig;
@@ -343,6 +355,7 @@ void TestTheWatch() {
 int main() {
   TestAnInstallThatGoesThrough();
   TestNoRestartWithoutAStartableKernel();
+  TestSignedBootArchiveCompatibility();
   TestABadDigest();
   TestABadSignature();
   TestAListWithoutThisKernel();

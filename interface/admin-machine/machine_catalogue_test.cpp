@@ -191,8 +191,10 @@ void TestClocks() {
     kept = kept && clock(false, mhz) == mhz && clock(true, mhz) == mhz;
   }
   Check(kept, kName, "the four slower clocks survive a change of board");
-  Check(Holds(admin::ClocksFor(false), {16, 20, 25, 33}) && Holds(admin::ClocksFor(true), {16, 20, 25, 33, 40}), kName,
-        "the fastest clock is offered only with a turbo board");
+  Check(Holds(admin::ClocksFor(0), {16, 20, 25, 33}) && Holds(admin::ClocksFor(1799), {16, 20, 25, 33}) &&
+            Holds(admin::ClocksFor(1800), {16, 20, 25, 33, 40}) && Holds(admin::ClocksFor(2399), {16, 20, 25, 33, 40}) &&
+            Holds(admin::ClocksFor(2400), {16, 20, 25, 33, 40, 50, 60, 80}),
+        kName, "the editor adds the Cockpit steps at the same ARM thresholds");
 }
 
 void TestBanks() {

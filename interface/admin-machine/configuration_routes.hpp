@@ -69,10 +69,11 @@ public:
    * @param systems What the status asks whether a system's disk is on the machine (`DiskRoutes`); it outlives the routes. `nullptr` by default, which answers that none is.
    * @param after The parts whose folders the tree's root holds after Machines, in order, such as `SoftwareRoutes`; kept like @p folders. None by default.
    * @param emulator What starts the NeXT with a machine written into `previous.cfg`; it outlives the routes. `nullptr` by default, which writes the machine and starts nothing.
+   * @param arm_megahertz Highest ARM clock in MHz, or zero when unknown.
    */
   explicit ConfigurationRoutes(MachineStore &store, std::span<FolderPart *const> folders = {}, InstalledSystems *systems = nullptr,
-                               std::span<FolderPart *const> after = {}, EmulatorSource *emulator = nullptr)
-      : m_pStore(&store), m_Folders(folders), m_pSystems(systems), m_After(after), m_pEmulator(emulator) {}
+                               std::span<FolderPart *const> after = {}, EmulatorSource *emulator = nullptr, unsigned arm_megahertz = 0)
+      : m_pStore(&store), m_Folders(folders), m_pSystems(systems), m_After(after), m_pEmulator(emulator), m_ArmMegahertz(arm_megahertz) {}
 
   /**
    * @brief Which routes the set has.
@@ -127,7 +128,7 @@ private:
    * @param query The request's query.
    * @param answer Where the answer goes.
    */
-  static void AnswerSettled(std::string_view query, Answer &answer);
+  void AnswerSettled(std::string_view query, Answer &answer) const;
 
   /**
    * @brief Answers `GET /api/files` with the tree made now, through a body lent to the answer (`SendJson()`).
@@ -166,6 +167,7 @@ private:
   InstalledSystems *m_pSystems;              ///< Whether a system's disk is on the machine; `nullptr` by default, which answers that none is.
   std::span<FolderPart *const> m_After;      ///< The parts whose folders come after Machines; none by default.
   EmulatorSource *m_pEmulator;               ///< What starts the NeXT with a machine written; `nullptr` by default, which starts nothing.
+  unsigned m_ArmMegahertz;                  ///< Highest ARM clock in MHz, zero when unknown.
   BodyLeases<JsonBody, kTreesKept> m_Trees{};  ///< The bodies the trees are written into; none lent at the start.
 };
 

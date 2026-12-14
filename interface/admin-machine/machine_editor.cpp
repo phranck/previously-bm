@@ -78,14 +78,14 @@ SettledMachine Drafted(const Draft &draft) {
   return Settle(totalled);
 }
 
-Offers OffersOf(const SettledMachine &settled) {
+Offers OffersOf(const SettledMachine &settled, unsigned arm_megahertz) {
   const Machine &machine = settled.Get();
   Offers offers{
       .turbo = machine.kind != MachineType::kNextComputer,
       .colour = machine.kind == MachineType::kNextStation,
       .dimension_slots = TakesADimension(machine.kind) ? std::span<const std::int64_t>{kDimensionSlots} : std::span<const std::int64_t>{},
       .dimension_memory = kDimensionMemory,
-      .clocks = ClocksFor(machine.turbo),
+      .clocks = ClocksFor(arm_megahertz),
       .memory = MemoryTotalsOf(machine.kind, machine.turbo, machine.colour),
       .banks = BankSizes(machine.kind, machine.turbo, machine.colour),
       .dsps = kDsps,

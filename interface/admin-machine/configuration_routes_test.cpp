@@ -57,11 +57,11 @@ constexpr std::string_view kPythonSavedFile =
     "      \"dsp\": \"none\",\n      \"dsp_memory\": 96,\n      \"floppy\": true,\n      \"optical\": false,\n      \"ethernet\": true,\n      \"socket\": \"twisted-pair\",\n"
     "      \"printer\": true\n    }\n  ]\n}\n";
 
-/// The Python admin's answer to `GET /api/machine/settled?kind=2&turbo=1&colour=1&mhz=33&banks=32%2C32%2C32%2C32&dsp=with-rom&dsp_memory=96&floppy=1&ethernet=1&socket=twisted-pair`.
-constexpr std::string_view kPythonSettledStation =
+/// With no ARM speed known, the answer to `GET /api/machine/settled?kind=2&turbo=1&colour=1&mhz=33&banks=32%2C32%2C32%2C32&dsp=with-rom&dsp_memory=96&floppy=1&ethernet=1&socket=twisted-pair`.
+constexpr std::string_view kSettledStation =
     R"({"configuration":{"kind":2,"turbo":true,"mhz":33,"colour":true,"dimensions":[0,0,0],"banks":[32,32,32,32],"dsp":"with-rom","dsp_memory":96,"floppy":true,"optical":false,"ethernet":true,"socket":"twisted-pair","printer":false},)"
     R"("machine":{"kind":2,"model":"NeXTstation","enclosure":"station","turbo":true,"colour":true,"nitro":false,"dimension":false,"cpu":"68040","mhz":33,"memory_mb":128,"banks":[32,32,32,32],"rtc":"MCCS1850","scsi":"NCR53C90A","nbic":false},)"
-    R"("offers":{"kinds":[{"kind":0,"model":"NeXT Computer"},{"kind":1,"model":"NeXTcube"},{"kind":2,"model":"NeXTstation"}],"turbo":true,"colour":true,"dimension_slots":[],"dimension_memory":[4,16,32,64],"clocks":[16,20,25,33,40],"memory":[8,16,32,64,128],"banks":[[8,32],[0,2,8,32],[0,2,8,32],[0,2,8,32]],"dsps":["none","plain","with-rom"],"dsp_memory":[24,96],"floppy":true,"optical":false,"ethernet":true,"printer":true,"sockets":["thin-wire","twisted-pair"]}})";
+    R"("offers":{"kinds":[{"kind":0,"model":"NeXT Computer"},{"kind":1,"model":"NeXTcube"},{"kind":2,"model":"NeXTstation"}],"turbo":true,"colour":true,"dimension_slots":[],"dimension_memory":[4,16,32,64],"clocks":[16,20,25,33],"memory":[8,16,32,64,128],"banks":[[8,32],[0,2,8,32],[0,2,8,32],[0,2,8,32]],"dsps":["none","plain","with-rom"],"dsp_memory":[24,96],"floppy":true,"optical":false,"ethernet":true,"printer":true,"sockets":["thin-wire","twisted-pair"]}})";
 
 /// The Python admin's answer to `GET /api/machine/settled` with no query.
 constexpr std::string_view kPythonSettledEmpty =
@@ -116,7 +116,8 @@ struct Served {
 struct Rig {
   MemoryMachineStore store;                                  ///< Where both files are.
   prvsly::admin::FixedEmulator emulator;                     ///< What a machine written starts.
-  ConfigurationRoutes routes{store, {}, nullptr, {}, &emulator};  ///< The routes.
+  unsigned arm_megahertz = 0;                               ///< Highest ARM clock on the test host.
+  ConfigurationRoutes routes{store, {}, nullptr, {}, &emulator, arm_megahertz};  ///< The routes.
 };
 
 /**
@@ -192,13 +193,18 @@ void TestTheSettledDraft() {
   Rig rig;
   Served station;
   Serve(rig, Method::kGet, "/api/machine/settled?kind=2&turbo=1&colour=1&mhz=33&banks=32%2C32%2C32%2C32&dsp=with-rom&dsp_memory=96&floppy=1&ethernet=1&socket=twisted-pair", {}, station);
-  Check(station.answer.Status() == 200 && station.json == kPythonSettledStation, kName, "a draft settles into what the Python admin answers, the values decoded");
+  Check(station.answer.Status() == 200 && station.json == kSettledStation, kName, "a Turbo board alone does not unlock 40 MHz");
   Served empty;
   Serve(rig, Method::kGet, "/api/machine/settled", {}, empty);
   Check(empty.json == kPythonSettledEmpty, kName, "a draft of nothing is the Python admin's machine of nothing");
   Served cube;
   Serve(rig, Method::kGet, "/api/machine/settled?kind=1&dimensions=16%2C0%2C64&memory=32&floppy=1&optical=1&printer=1", {}, cube);
   Check(cube.json == kPythonSettledCube, kName, "boards in slots and a total of memory settle as the Python admin settles them");
+  Rig fast{.arm_megahertz = 2400};
+  Served overclocked;
+  Serve(fast, Method::kGet, "/api/machine/settled?kind=1&mhz=80", {}, overclocked);
+  Check(overclocked.Has(R"("clocks":[16,20,25,33,40,50,60,80])") && overclocked.Has(R"("mhz":80)") && overclocked.Has(R"("nitro":false)"),
+        kName, "a fast Pi offers and keeps 80 MHz without a Turbo board");
   Served blank;
   Serve(rig, Method::kGet, "/api/machine/settled?kind=&turbo=yes&banks=", {}, blank);
   Check(blank.json == kPythonSettledEmpty, kName, "an empty value is none, and a flag is on only for 1");

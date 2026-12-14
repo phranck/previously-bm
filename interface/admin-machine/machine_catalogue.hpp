@@ -84,12 +84,8 @@ inline constexpr std::int64_t kPlainMhz = next::kPlainMegahertz;
 /// What a machine with a turbo board runs at where nothing else was chosen,
 /// in megahertz: `next::kTurboMegahertz`, `33`.
 inline constexpr std::int64_t kTurboMhz = next::kTurboMegahertz;
-/// The clocks a machine can run at, slowest first, in megahertz, from the CPU
-/// clock group of Previous's `src/gui-sdl/dlgAdvanced.c`: `16`, `20`, `25`
-/// and `33` for every machine, and `kNitroMhz` last, for a turbo board only.
-inline constexpr std::array<std::int64_t, 5> kClocks{16, 20, kPlainMhz, kTurboMhz, kNitroMhz};
-/// How many of `kClocks` a machine without a turbo board is offered: `4`.
-inline constexpr std::size_t kClocksWithoutTurbo = 4;
+/// Previous's standard choices, available on every host.
+inline constexpr std::array<std::int64_t, 4> kBaseClocks{16, 20, kPlainMhz, kTurboMhz};
 
 /**
  * @brief What the DSP is: a 56001 with or without its bootstrap ROM, or none.

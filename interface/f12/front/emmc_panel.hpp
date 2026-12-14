@@ -16,15 +16,18 @@
 
 namespace prvsly::f12 {
 /// MiB as shown by the Kit, with thousands separated by commas.
+/// @param n A capacity in whole MiB.
+/// @return Formatted capacity.
 inline TextLine MiB(unsigned n) {
   TextLine text;
-  if (n >= 1000) {
-    text << n / 1000 << ',';
-    n %= 1000;
-    if (n < 100) {
+  constexpr unsigned thousands = 1000, hundreds = 100, tens = 10;
+  if (n >= thousands) {
+    text << n / thousands << ',';
+    n %= thousands;
+    if (n < hundreds) {
       text << '0';
     }
-    if (n < 10) {
+    if (n < tens) {
       text << '0';
     }
   }
@@ -33,8 +36,18 @@ inline TextLine MiB(unsigned n) {
 }
 /// One frame's preview, retained until the frame is drawn.
 struct EmmcPreview {
-  TextLine capacity, start, free, ids, used, left, note;
-  std::optional<emmc::Plan> plan;
+  TextLine capacity; ///< Device capacity.
+  TextLine start; ///< Space through the end of the start partition.
+  TextLine free; ///< Remaining whole MiB.
+  TextLine ids; ///< Selected targets.
+  TextLine used; ///< Size of the new partition.
+  TextLine left; ///< Remaining capacity after creation.
+  TextLine note; ///< Availability or recovery guidance.
+  std::optional<emmc::Plan> plan; ///< Exact layout behind the displayed readings.
+  /// Compute all controls and readings for a fresh frame.
+  /// @param v Current choices and confirmation text.
+  /// @param drives Pending drive configuration.
+  /// @param texts Borrowed readings for this frame.
   void Show(MenuValues &v, const machine::Drives &drives, MenuTexts &texts) {
     const auto &l = emmc::medium.layout;
     const auto &p = l.plan;
@@ -98,7 +111,7 @@ struct EmmcPreview {
     }
     v.SetOn(Setting::EmmcUsed, plan.has_value());
     if (plan) {
-      for (unsigned i = 0; i < 7; ++i) {
+      for (unsigned i = 0; i < next::kScsiTargets; ++i) {
         if (plan->targets & (1U << i)) {
           if (!ids.View().empty()) {
             ids << ", ";

@@ -577,14 +577,20 @@ constexpr std::array kCoolingGroups{
 
 // --- The panels, the menu and its questions ---------------------------------
 
+/// Choices for the unallocated tail.
 constexpr std::array<std::string_view, 3> kEmmcModes{"Disk Images (FAT32)", "One NeXT Disk", "Multiple NeXT Disks"};
+/// Guest capacities in the order of emmc::sizes.
 constexpr std::array<std::string_view, 3> kEmmcSizes{"512 MiB", "1,024 MiB", "2,047 MiB"};
+/// Counts for multiple disks.
 constexpr std::array<std::string_view, 6> kEmmcCounts{"2", "3", "4", "5", "6", "7"};
+/// Device geometry readings.
 constexpr std::array kCapacity{Control{.label = "Capacity", .setting = Setting::EmmcCapacity},
                                Control{.label = "Previously", .setting = Setting::EmmcStart},
                                Control{.label = "Unallocated", .setting = Setting::EmmcFree}};
+/// Choice of data partition type.
 constexpr std::array kUse{
     Control{.kind = Kind::Radio, .setting = Setting::EmmcMode, .options = kEmmcModes, .enabled = Enabled::CanChoose}};
+/// Native disk options and resulting allocation.
 constexpr std::array kPreview{Control{.kind = Kind::PopUp,
                                       .label = "Disk Size",
                                       .setting = Setting::EmmcSize,
@@ -600,9 +606,11 @@ constexpr std::array kPreview{Control{.kind = Kind::PopUp,
                               Control{.label = "SCSI Disks", .setting = Setting::EmmcIds, .shown = Shown::Native},
                               Control{.label = "Allocated", .setting = Setting::EmmcUsed},
                               Control{.label = "Remaining", .setting = Setting::EmmcLeft}};
+/// Sections of the eMMC panel.
 constexpr std::array kEmmcGroups{Group{.legend = "eMMC", .controls = kCapacity},
                                  Group{.legend = "Use Unallocated Space", .controls = kUse},
                                  Group{.legend = "Preview", .controls = kPreview}};
+/// Close or request confirmation.
 constexpr std::array kEmmcButtons{
     Control{.kind = Kind::Button, .label = "Cancel", .effect = Effect::Action, .action = Action::CancelEmmc},
     Control{.kind = Kind::Button,

@@ -15,6 +15,23 @@ The signed payload is described in [Releasing](releasing.md). The admin still in
 
 For host qualification, an explicit `BootStage` supplies an exclusive directory. A second transfer must match the first inventory and signed digest. The job hashes each closed file on readback, mirrors each tree into `kernel/`, copies the local command line, applies the local boost to stock settings and streams the signed kernel for this board into the root. Other configuration differences retain the exact original in `local-config.txt` for reconciliation. No such generation is approved to boot. A write failure discards only this job's directory. Failed cleanup is reported separately. Even complete staging ends with the switch unavailable, with no change flag or restart.
 
+## Offline partition fixture
+
+Run `make -f scripts/build/host_tests.mk python/scripts/build/boot_trial_test.py` with mtools installed. Each test uses new regular files in a private temporary directory and removes only its own directory. To retain a verified simulation for inspection, run `python3 scripts/build/boot_trial.py --active A` or `--active B`. Each invocation prints a new directory containing `simulation.img`, the detached `candidate.fat` and `layout.json` with sector offsets and SHA-256 digests. The tool accepts no device or existing image. Never flash this simulation. It uses synthetic binary payloads and cannot boot.
+
+The layout adapts the [Raspberry Pi partition trial example](https://www.raspberrypi.com/documentation/computers/config_txt.html#autoboot-txt) to a bare-metal experiment with one shared data partition. All four primary MBR entries are used. Each FAT32 volume spans 81,920 sectors of 512 bytes.
+
+| Entry | First sector | Role |
+| --- | ---: | --- |
+| 1 | 8192 | Fixed `autoboot.txt` with `tryboot_a_b=1` and default and trial selections |
+| 2 | 90112 | A with its own config, command line, firmware and kernels |
+| 3 | 172032 | B with the same inventory and distinct contents |
+| 4 | 253952 | Shared disposable settings and disk data |
+
+The fixture checks the exact MBR, FAT geometry, paths and bytes. It transfers a complete candidate volume into the inactive extent. Interruptions at byte offsets cover metadata, both FATs and file data. The test hashes the entire protected area, including the selector, active volume and data partition, before retrying. These are host file writes. They do not model controller persistence or prove safe promotion.
+
+**Kernel constraint.** `card::Mount` in `boards/raspberry-pi/storage/card.cpp` mounts by device. With `FF_MULTI_PARTITION=0`, Circle FatFs scans for the first FAT volume. On this fixture it opens the selector at sector 8192. The current kernel therefore cannot use this layout for a device trial. Explicit boot and data volume binding, independent of the existing eMMC disk mapping, must precede any such test.
+
 ## Measurement candidate
 
 Use the [documented partition trial](https://www.raspberrypi.com/documentation/computers/config_txt.html#autoboot-txt) on disposable media first. Keep a separate initial FAT partition with the selector, two independent FAT boot partitions A and B, and shared disposable application data. Map data and boot volumes explicitly. Verify the device identity, geometry, non-overlap, actual boot partition and trial state before any write. Never target a fallback mount. This is a new test layout. A migration for existing single-partition cards is unresolved.

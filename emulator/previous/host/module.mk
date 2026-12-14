@@ -4,7 +4,7 @@ MODULES += emulator/previous/host
 emulator/previous/host.interface := emulator/previous/host/prefix.h emulator/previous/host/ethernet_reading.h
 emulator/previous/host.sources := emulator/previous/host/host_calls.cpp emulator/previous/host/temporary_file.cpp
 emulator/previous/host.depends := emulator/previous/profile host
-emulator/previous/host.test_depends := core/testing third_party/previous/src/includes/file.h
+emulator/previous/host.test_depends := core/storage core/testing third_party/previous/src/includes/file.h
 emulator/previous/host.tests := emulator/previous/host/host_calls_test emulator/previous/host/prefix_test
 emulator/previous/host/host_calls_test.sources := emulator/previous/host/host_calls_test.cpp emulator/previous/host/host_calls.cpp emulator/previous/host/temporary_file.cpp emulator/previous/profile/profile.cpp
 emulator/previous/host/prefix_test.sources := emulator/previous/host/prefix_test.cpp
@@ -32,9 +32,10 @@ SCSI_TEST_COPY := $(OUT)/emulator/previous/host/previous
 SCSI_TEST_SCSI_C := $(SCSI_TEST_COPY)/src/scsi.c
 SCSI_TEST_INCLUDES := -include $(PRVSLY_PREVIOUS_PREFIX) $(PREVIOUS_SOURCE_INCLUDES) -iquote .
 SCSI_TEST_FLAGS := $(PREVIOUS_CFLAGS) -DPRVSLY_TEST_API=1 $(SCSI_TEST_INCLUDES)
-SCSI_TEST_SCSI_FLAGS := $(SCSI_TEST_FLAGS) -Dsetvbuf=prvsly_test_setvbuf
+SCSI_TEST_SCSI_FLAGS := $(SCSI_TEST_FLAGS) -DPRVSLY_EMMC_TEST -Dsetvbuf=prvsly_test_setvbuf
 SCSI_TEST_STUBS_FLAGS := -std=gnu11 -Wall -Werror $(SCSI_TEST_INCLUDES)
 SCSI_TEST_OBJECTS := $(OUT)/emulator/previous/host/scsi.o $(OUT)/emulator/previous/host/scsi_test_stubs.o
+SCSI_TEST_STORAGE := core/storage/emmc.cpp core/storage/memory_card.cpp
 CUSTOM_TESTS += emulator/previous/host/scsi_transfer_test
 
 $(SCSI_TEST_SCSI_C): $(call prvsly_patched_copy_inputs,$(SCSI_TEST_COPY),scsi.c,$(SCSI_TEST_PATCHES))
@@ -49,9 +50,9 @@ $(OUT)/emulator/previous/host/scsi_test_stubs.o: emulator/previous/host/scsi_tes
 	$(CC) $(SCSI_TEST_STUBS_FLAGS) -c -o $@ $<
 
 $(OUT)/emulator/previous/host/scsi_transfer_test: emulator/previous/host/scsi_transfer_test.cpp $(SCSI_TEST_OBJECTS) \
-                                                  core/testing/check.hpp
+                                                  core/testing/check.hpp $(SCSI_TEST_STORAGE) core/storage/emmc_runtime.hpp core/storage/emmc.hpp
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -isystem third_party/previous/src/includes -o $@ $< $(SCSI_TEST_OBJECTS)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -isystem third_party/previous/src/includes -o $@ $< $(SCSI_TEST_OBJECTS) $(SCSI_TEST_STORAGE)
 
 # File_Write() itself runs here, from the same patched copy as the Pi build.
 # Probes replace fwrite() and fflush(), failing them or calling the real ones.

@@ -71,6 +71,23 @@ int main() {
             !Apply(d, p, 35),
         "refuse invalid or stale targets");
   Check(l.Offer(0, 0, 0)->Partition().length == 26240 * unit, "align down");
+  auto large = Card(4096 * unit);
+  const auto images = Inspect(large).Offer(0, 0, 0).value();
+  static unsigned scans = 0;
+  static unsigned formats = 0;
+  const auto cancel = [](bool formatting, unsigned percent) {
+    if (formatting) {
+      ++formats;
+      return percent < 50;
+    }
+    ++scans;
+    return true;
+  };
+  Check(!Apply(large, images, 0, cancel) && scans == 1024 && formats > 100 &&
+            Inspect(large).state == State::Interrupted && !Inspect(large).Offer(0, 512, 1),
+        "4 GiB scan yields every 4 MiB, formatting can stop, no alternate layout");
+  Check(Apply(large, images, 0) && Inspect(large).state == State::Ready,
+        "explicit recovery after cancellation during FAT initialization");
   auto pair = Card(1025 * unit);
   auto pair_plan = Inspect(pair).Offer(1, 512, 2).value();
   Check(!Apply(pair, pair_plan, 1, [](bool, unsigned) { return false; }) &&

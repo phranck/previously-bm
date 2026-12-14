@@ -6,9 +6,11 @@
  */
 
 #include "core/testing/check.hpp"
+#include "core/testing/file_text.hpp"
 #include "core/testing/hex_string.hpp"
 #include "interface/admin-crypto/sha256.hpp"
 #include "interface/admin-disks/disk_reasons.hpp"
+#include "interface/admin-disks/memory_disk_store.hpp"
 #include "interface/admin-fetch/memory_transport.hpp"
 #include "interface/admin-frame/fixed_platform.hpp"
 #include "interface/admin-frame/reasons.hpp"
@@ -16,10 +18,17 @@
 #include "interface/admin-kernel/memory_kernel_store.hpp"
 #include "interface/admin-update/release_update.hpp"
 
+#include <array>
 #include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -142,11 +151,17 @@ struct Rig {
   FakeSignature signature{};                   ///< The release key's check; verifies by default.
   FakeStartCheck start_check{};                ///< The check before the restart; passes by default.
   std::string sums = HexDigest(NewKernel()) + "  " + std::string{kKernelName} + "\n";  ///< The release's `SHA256SUMS`, naming the new kernel's digest.
-  /// The update under test.
-  ReleaseUpdate update{platform, ReleaseUpdating{.transport = &transport, .signature = &signature, .kernel = &blocks, .start_check = &start_check, .kernel_name = kKernelName}};
+  prvsly::admin::MemoryDiskStore card{};  ///< Read-only installed files.
+  ReleaseUpdate update;                   ///< The update under test.
 
   /** @brief GitHub with release 1.3.0, whose kernel is redirected to GitHub's storage, and the older 1.2.0. */
-  Rig() {
+  explicit Rig(prvsly::admin::BootStage *stage = nullptr)
+      : update(platform, ReleaseUpdating{.transport = &transport, .signature = &signature, .card = &card, .isolated = stage, .kernel = &blocks,
+                                         .start_check = &start_check, .kernel_name = kKernelName}) {
+    std::string config = prvsly::test::FileText("card/config.txt");
+    config.replace(config.find("arm_boost=1"), 11, "arm_boost=0");
+    card.Put("/config.txt", config);
+    card.Put("/cmdline.txt", "hostname=local-test\n");
     SetList(R"([{"tag_name":")" + std::string{kNewTag} + R"(","body":"New.","assets":[)" + Asset(kKernelName, NewKernel().size()) + "," + Asset("SHA256SUMS", sums.size()) + "," +
             Asset("SHA256SUMS.sig", 3) + R"(]},{"tag_name":"v1.2.0","assets":[]}])");
     transport.answers[std::string{kFolder} + "SHA256SUMS"] = OkResponse(sums);
@@ -207,16 +222,270 @@ void TestNoRestartWithoutAStartableKernel() {
         "where the start check fails, the machine is not restarted and the install ends kernel.not-startable");
 }
 
-/** @brief Existing kernel-only clients must still verify the entire new signed list, including the archive line. */
-void TestSignedBootArchiveCompatibility() {
-  Rig rig;
-  rig.sums = HexDigest("pi4") + "  previously-pi4.img\n" + rig.sums + HexDigest("boot") + "  previously-boot.tar\n";
+/// The archive made with the actual Python writer, larger than one TLS record.
+const std::string &BootFixture() {
+  static const std::string bytes = prvsly::test::FileText(PRVSLY_BOOT_FIXTURE);
+  return bytes;
+}
+
+/// An independent on-disk generation under an exclusively created directory.
+class Scratch final : public prvsly::admin::BootStage {
+public:
+  ~Scratch() override {
+    refuse_cleanup = false;
+    static_cast<void>(Discard());
+  }
+
+  std::optional<std::uint64_t> FreeBytes() override { return free_bytes; }
+
+  bool Begin() override {
+    ++begins;
+    if (!folder.empty()) {
+      return false;
+    }
+    char path[] = "build/boot-stage-XXXXXX";
+    if (mkdtemp(path) == nullptr) {
+      return false;
+    }
+    folder = path;
+    if (on_begin) {
+      on_begin();
+    }
+    std::filesystem::create_directory(folder / "overlays");
+    std::filesystem::create_directory(folder / "kernel");
+    return true;
+  }
+
+  bool Open(std::string_view name) override {
+    current = folder / name;
+    file = std::fopen(current.c_str(), "wbx");
+    return file != nullptr;
+  }
+
+  bool Write(std::span<const char> bytes) override {
+    largest = std::max(largest, bytes.size());
+    const auto count = writes++ == stop ? bytes.size() / 2 : bytes.size();
+    return std::fwrite(bytes.data(), 1, count, file) == bytes.size();
+  }
+
+  std::optional<prvsly::crypto::Sha256Digest> ReadBack() override {
+    if (std::fclose(std::exchange(file, nullptr)) != 0) {
+      return std::nullopt;
+    }
+    return Digest();
+  }
+
+  std::optional<prvsly::crypto::Sha256Digest> MirrorTree(std::string_view name) override {
+    current = folder / "kernel" / name;
+    std::error_code error;
+    if (!std::filesystem::copy_file(folder / name, current, error)) {
+      return std::nullopt;
+    }
+    return Digest();
+  }
+
+  std::optional<prvsly::crypto::Sha256Digest> Digest() {
+    if (current.lexically_relative(folder) == damage) {
+      std::ofstream(current, std::ios::app) << "damage";
+    }
+    std::ifstream input(current, std::ios::binary);
+    std::array<char, 4096> bytes{};
+    prvsly::crypto::Sha256 hash;
+    while (input) {
+      input.read(bytes.data(), bytes.size());
+      hash.Update({reinterpret_cast<const std::uint8_t *>(bytes.data()), static_cast<std::size_t>(input.gcount())});
+    }
+    if (!input.eof() || input.bad()) {
+      return std::nullopt;
+    }
+    return hash.Finish();
+  }
+
+  bool Discard() override {
+    if (file != nullptr) {
+      std::fclose(std::exchange(file, nullptr));
+    }
+    if (refuse_cleanup) {
+      return false;
+    }
+    if (!folder.empty()) {
+      std::filesystem::remove_all(folder);
+      folder.clear();
+    }
+    return true;
+  }
+
+  std::function<void()> on_begin{};
+  bool refuse_cleanup = false;
+  std::filesystem::path folder{};
+  std::filesystem::path current{};
+  std::FILE *file = nullptr;
+  std::optional<std::uint64_t> free_bytes = 1024 * 1024;
+  std::optional<unsigned> stop{};
+  std::string damage{};
+  unsigned writes = 0;
+  unsigned begins = 0;
+  std::size_t largest = 0;
+};
+
+/** @brief Serve a boot release through the ordinary update job. */
+void ServeBoot(Rig &rig, const std::string &bytes, bool listed = true, bool signed_boot = true, bool duplicate = false) {
+  rig.sums = HexDigest("pi4") + "  previously-pi4.img\n" + HexDigest(NewKernel()) + "  " + std::string{kKernelName} + "\n";
+  if (signed_boot) {
+    rig.sums += HexDigest(bytes) + "  previously-boot.tar\n";
+  }
   rig.transport.answers[std::string{kFolder} + "SHA256SUMS"] = OkResponse(rig.sums);
+  rig.transport.answers[std::string{kFolder} + "previously-boot.tar"] = OkResponse(bytes);
+  const auto boot = Asset("previously-boot.tar", bytes.size()) + ",";
   rig.SetList(R"([{"tag_name":"v1.3.0","assets":[)" + Asset("previously-pi4.img", 3) + "," + Asset(kKernelName, NewKernel().size()) + "," +
-              Asset("previously-boot.tar", 4) + "," + Asset("SHA256SUMS", rig.sums.size()) + "," + Asset("SHA256SUMS.sig", 3) + "]}]");
-  const JobRecord &record = rig.Install();
-  Check(record.changed && rig.signature.checked_sums == rig.sums && rig.store.placed == NewKernel(), kName,
-        "an extra signed boot archive leaves the kernel update readable");
+              (listed ? boot : "") + (duplicate ? boot : "") + Asset("SHA256SUMS", rig.sums.size()) + "," + Asset("SHA256SUMS.sig", 3) + "]}]");
+}
+
+/** @brief Stage from a genuinely streamed archive, including an independently verified kernel. */
+void TestBootUpdate() {
+  using namespace prvsly::admin;
+  const auto &archive = BootFixture();
+  Check(archive.size() > prvsly::fetch::kReceiveBytes, kName, "the release fixture crosses network reads");
+  Scratch stage;
+  Rig rig(&stage);
+  ServeBoot(rig, archive);
+  const auto before = rig.card.files;
+  const auto &job = rig.Install();
+  rig.update.Tick(1002.0);
+  Check(job.failure.reason == kReasonBootSwitchUnavailable && !job.changed && !job.running && rig.KernelStayed() && rig.card.files == before, kName,
+        "an isolated complete generation cannot switch or restart");
+  if (stage.folder.empty()) {
+    Check(false, kName, "the isolated generation exists");
+    return;
+  }
+  Check(prvsly::test::FileText((stage.folder / kKernelName).c_str()) == NewKernel() && stage.largest <= prvsly::fetch::kReceiveBytes, kName,
+        "the staged kernel reads back exactly with bounded writes");
+  for (const auto &entry : std::filesystem::recursive_directory_iterator(stage.folder)) {
+    if (entry.is_regular_file()) {
+      const auto name = entry.path().lexically_relative(stage.folder).string();
+      const auto bytes = prvsly::test::FileText(entry.path().c_str());
+      rig.card.Put("/" + name, bytes);
+    }
+  }
+  Check(rig.card.files.at("/config.txt") == before.at("/config.txt") && rig.card.files.at("/cmdline.txt") == before.at("/cmdline.txt") &&
+            rig.card.files.at("/overlays/bcm2712d0.dtbo").size() == 1000 * std::string_view{"overlays/bcm2712d0.dtbo"}.size(), kName,
+        "local boost, command line and overlay paths survive");
+  Rig same;
+  same.card.files = rig.card.files;
+  auto &config = same.card.files.at("/config.txt");
+  config.replace(config.find("#os_prefix=kernel"), 17, "os_prefix=kernel/");
+  ServeBoot(same, archive);
+  Check(same.Install().changed && same.signature.checked_sums == same.sums && same.store.placed == NewKernel(), kName,
+        "matching firmware with a local prefix and boost still takes the existing kernel path");
+  Rig stale;
+  stale.card.files = same.card.files;
+  stale.card.files.at("/kernel/bcm2712-rpi-500.dtb").front() ^= 1;
+  ServeBoot(stale, archive);
+  Check(stale.Install().failure.reason == kReasonBootSwitchUnavailable && stale.KernelStayed(), kName, "stale prefix tree prevents a kernel-only switch");
+  Scratch local;
+  Rig changed(&local);
+  changed.card.files = same.card.files;
+  changed.card.files.at("/config.txt") += "hdmi_safe=1\n";
+  ServeBoot(changed, archive);
+  Check(changed.Install().failure.reason == kReasonBootSwitchUnavailable && changed.KernelStayed(), kName, "unknown local settings never get overwritten");
+
+  Check(!local.folder.empty() && prvsly::test::FileText((local.folder / "local-config.txt").c_str()) == changed.card.files.at("/config.txt"), kName,
+        "an ambiguous configuration is retained byte for byte including the active prefix");
+
+  for (const auto stop : {0U, stage.writes / 2, stage.writes - 1}) {
+    Scratch target;
+    target.stop = stop;
+    Rig interrupted(&target);
+    ServeBoot(interrupted, archive);
+    const auto &failed = interrupted.Install();
+    Check(failed.undone && failed.failure.reason == kReasonCannotCopy && target.folder.empty() && interrupted.KernelStayed() &&
+              interrupted.card.files == before, kName, "a partial file write discards only the private generation");
+    target.stop.reset();
+    Check(interrupted.Install().failure.reason == kReasonBootSwitchUnavailable && !target.folder.empty(), kName, "a fresh job can stage after cleanup");
+  }
+  for (const auto damage : {"start4.elf", "kernel/bcm2712-rpi-500.dtb", "config.txt", "previously-pi5.img"}) {
+    Scratch target;
+    target.damage = damage;
+    Rig corrupt(&target);
+    ServeBoot(corrupt, archive);
+    Check(corrupt.Install().undone && corrupt.KernelStayed() && target.folder.empty(), kName, "independent disk readback catches damage");
+  }
+}
+
+/** @brief A missing or malformed asset cannot downgrade an update to the kernel-only path. */
+void TestBootFailures() {
+  using namespace prvsly::admin;
+  Scratch stage;
+  const auto &archive = BootFixture();
+  const auto reject = [&stage](Rig &rig) {
+    Check(!rig.Install().failure.reason.empty() && rig.KernelStayed() && rig.store.begins == 0 && stage.begins == 0, kName,
+          "invalid or unbound firmware fails before all writes");
+  };
+  const auto malformed = [&](std::string bytes) {
+    Rig rig(&stage);
+    ServeBoot(rig, bytes);
+    reject(rig);
+  };
+  // Each malformed archive has a matching entry in SHA256SUMS.
+  malformed(std::string{archive}.replace(0, 1, "/"));
+  malformed(std::string{archive}.replace(156, 1, "2"));
+  malformed(std::string{archive}.replace(148, 1, "8"));
+  malformed(std::string{archive}.replace(124, 1, "9"));
+  malformed(std::string{archive}.replace(archive.size() - 1, 1, "x"));
+  malformed(std::string{archive}.replace(512 + 1000 * std::string_view{"COPYING.linux"}.size(), 1, "x"));
+  malformed(std::string{archive}.replace(archive.find("arm_boost=1"), 1, "x"));
+  malformed(archive.substr(0, archive.size() / 2));
+  malformed({});
+  Rig missing(&stage);
+  ServeBoot(missing, archive, false);
+  reject(missing);
+  Rig unsigned_file(&stage);
+  ServeBoot(unsigned_file, archive, true, false);
+  reject(unsigned_file);
+  Rig duplicate(&stage);
+  ServeBoot(duplicate, archive, true, true, true);
+  reject(duplicate);
+  Rig signature(&stage);
+  ServeBoot(signature, archive);
+  signature.signature.verifies = false;
+  reject(signature);
+  const auto url = std::string{kFolder} + "previously-boot.tar";
+  auto tampered = archive;
+  tampered.at(512) ^= 1;
+  Rig altered(&stage);
+  ServeBoot(altered, archive);
+  altered.transport.answers[url] = OkResponse(tampered);
+  reject(altered);
+  Rig truncated(&stage);
+  ServeBoot(truncated, archive);
+  truncated.transport.answers[url] = OkResponse(archive.substr(0, 512));
+  reject(truncated);
+  for (const auto path : {"/config.txt", "/cmdline.txt"}) {
+    Rig missing_setting(&stage);
+    ServeBoot(missing_setting, archive);
+    missing_setting.card.files.erase(path);
+    reject(missing_setting);
+  }
+  Rig full(&stage);
+  stage.free_bytes = 1;
+  ServeBoot(full, archive);
+  const auto &failed = full.Install();
+  Check(failed.failure.reason == kReasonNoRoom && failed.failure.with_room && failed.failure.needed > archive.size() && stage.begins == 0 && full.KernelStayed(),
+        kName, "no room fails before the first write");
+  stage.free_bytes = 1024 * 1024;
+  Rig swapped(&stage);
+  ServeBoot(swapped, archive);
+  stage.on_begin = [&] { swapped.transport.answers[url] = OkResponse(tampered); };
+  Check(swapped.Install().undone && swapped.KernelStayed() && stage.folder.empty(), kName, "revalidate the second transfer against the first");
+  stage.on_begin = {};
+  Rig cut(&stage);
+  ServeBoot(cut, archive);
+  cut.transport.answers[std::string{kKernelStorage}] = OkResponse(NewKernel().substr(1));
+  Check(cut.Install().undone && cut.KernelStayed() && stage.folder.empty(), kName, "an incomplete kernel discards all staged firmware");
+  stage.refuse_cleanup = true;
+  const auto &dirty = cut.Install();
+  Check(!dirty.undone && dirty.failure.reason == "setup.boot-cleanup-failed" && cut.KernelStayed(), kName, "report failed cleanup without claiming rollback");
+  Check(cut.Install().failure.reason == kReasonCannotCopy && cut.KernelStayed(), kName, "a dirty generation cannot be reused");
 }
 
 /** @brief Checks a kernel whose digest is not the one the signed list names. */
@@ -355,7 +624,8 @@ void TestTheWatch() {
 int main() {
   TestAnInstallThatGoesThrough();
   TestNoRestartWithoutAStartableKernel();
-  TestSignedBootArchiveCompatibility();
+  TestBootUpdate();
+  TestBootFailures();
   TestABadDigest();
   TestABadSignature();
   TestAListWithoutThisKernel();

@@ -241,7 +241,18 @@ JobFailure ReleaseUpdate::ChooseRelease(ReleaseVersion &version, ReleaseAsset &k
     return FailureNaming(kReasonNotWhatWasExpected, kFailureKeyName, std::string{kReleaseSumsName});
   }
   digest = *listed;
-  return {};
+  const auto boot_digest = ListedDigest(sums_text, kBootArchiveName);
+  if (!newest.boot_listed && !boot_digest) {
+    return {};  // A legacy release has neither the asset nor a digest.
+  }
+  if (!newest.boot || !boot_digest) {
+    return FailureNaming(kReasonNotWhatWasExpected, kFailureKeyName, std::string{kBootArchiveName});
+  }
+  if (m_Updating.kernel != nullptr && m_Updating.kernel->Busy()) {
+    return JobFailure::Of(kReasonOneAtATime);
+  }
+  const BootRelease candidate{.archive = *newest.boot, .archive_digest = *boot_digest, .kernel = kernel, .kernel_digest = digest, .kernel_name = m_Updating.kernel_name};
+  return CheckBootUpdate(candidate, Transport(), m_Updating.card, m_Updating.isolated, m_Record);
 }
 
 JobFailure ReleaseUpdate::PlaceKernel(const ReleaseAsset &kernel, const crypto::Sha256Digest &digest) {
@@ -291,6 +302,9 @@ void ReleaseUpdate::Install() {
     line << failure.reason;
     if (!failure.value.empty()) {
       line << " (" << failure.value << ")";
+    }
+    if (failure.reason == kReasonBootSwitchUnavailable) {
+      line << " (firmware changed, no qualified switch)";
     }
     m_Record.Fail(failure, m_dNow);
     Log(line.View());

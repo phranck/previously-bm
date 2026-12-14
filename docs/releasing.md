@@ -19,7 +19,9 @@ A Pi installs a kernel only where `SHA256SUMS.sig` verifies with the public key 
 
 The archive contains the board-specific entries of `scripts/build/firmware.json` (the Pi 4's matched `start4.elf` and `fixup4.dat`, both families' device trees, overlays and notices), Circle's Pi 4 ARM stub, `LICENSE.txt` and the stock `config.txt`. See [acknowledgments](acknowledgments.md) for sources and licences. The Pi 5's EEPROM, Wi-Fi firmware, local settings, `cmdline.txt`, ROMs and disks are outside this update.
 
-The current admin still installs only the kernel. Keep releases compatible with the installed boot files until switching the complete set has passed the hardware checks. Never unpack the archive over a running card. Existing drafts made without the archive fail this script's exact asset check. Verify such drafts with the release tooling at their own commit.
+The admin accepts a legacy release when both the archive and its digest are absent. Otherwise it requires exactly one archive of at most 8 MiB and a digest in the same signed list as the kernel. It checks the complete stream before writing. Changes to the inventory or tar format need a matching change to the reader in `interface/admin-update/boot_update.cpp` and a migration plan for earlier readers.
+
+Only matching installed files allow the kernel update to proceed. A different boot set stops the update with `setup.boot-switch-unavailable`. Keep releases compatible with the installed boot files until switching the complete set has passed the [hardware checks](boot-update-validation.md). Never unpack the archive over a running card. Existing drafts made without the archive fail this script's exact asset check. Verify such drafts with the release tooling at their own commit.
 
 ## The card images on the mirror
 

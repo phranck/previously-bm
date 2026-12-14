@@ -66,6 +66,7 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
                {.transport = &m_UpdateTransport,
                 .runner = m_pUpdates,
                 .signature = &m_ReleaseSignature,
+                .card = &m_DiskStore,
                 .kernel = &m_KernelBlocks,
                 .start_check = &m_KernelStore,
                 .log = &m_Log,

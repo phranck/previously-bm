@@ -2,7 +2,7 @@
  * @file release_sums.hpp
  * @brief The digest a release's `SHA256SUMS` lists for one of its files.
  *
- * `SHA256SUMS` holds one line per kernel, its SHA-256 as 64 lowercase hex
+ * `SHA256SUMS` holds one line per signed asset, its SHA-256 as 64 lowercase hex
  * digits, two spaces and its name, as `sha256sum` writes it
  * (`docs/releasing.md`). It is read as strictly as `read_sums()` in
  * `scripts/build/release.py` reads it, which checks every release before it
@@ -30,7 +30,7 @@ inline constexpr std::string_view kReleaseSumsName = "SHA256SUMS";
 /// The name of the signature of that list: `"SHA256SUMS.sig"`, as `SIGNATURE_NAME` in `scripts/build/release.py`.
 inline constexpr std::string_view kReleaseSignatureName = "SHA256SUMS.sig";
 
-/// The most bytes a release's `SHA256SUMS` has: `4096`, many times the two lines of today.
+/// The most bytes a release's `SHA256SUMS` has: `4096`, room for both kernels and their boot archive.
 inline constexpr std::size_t kReleaseSumsBytesMax = 4096;
 
 /// The most bytes its signature has: `256`, more than the DER form of an ECDSA P-256 signature, which is at most 72.

@@ -43,12 +43,21 @@ float LaidOutWidth(std::span<const MenuEntry> entries) {
   return widest;
 }
 
-/** @brief The gap before a visible entry, measured from the preceding cell's foot. */
+/**
+ * @brief Measures the gap before a visible command.
+ * @param entries The visible commands in keyboard order.
+ * @param index The command's zero-based position in entries.
+ * @return The kit separator height at a group boundary, zero elsewhere.
+ */
 int GapBefore(std::span<const MenuEntry> entries, std::size_t index) {
   return index != 0 && At(entries, index).starts_group ? kit::kMenuSeparatorHeight : 0;
 }
 
-/** @brief Continue the raised cells' sides through the gap, clipping off both horizontal edges. */
+/**
+ * @brief Continues the raised cells' sides through the gap without horizontal edges.
+ * @param canvas The menu's drawing surface.
+ * @param gap The full-width strip between adjacent groups.
+ */
 void DrawSeparator(Canvas &canvas, const Rect &gap) {
   canvas.Fill(gap, Color565(kit::kMenuSeparatorFace));
   Canvas sides = canvas.Clipped(gap);

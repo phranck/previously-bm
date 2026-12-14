@@ -10,17 +10,8 @@ __pycache__/
 .pytest_cache/
 *.pyc
 
-# The venv is for developing on a Mac, where pip is blocked by PEP 668. On the
-# Pi everything comes from Debian packages, so nothing here is ever deployed.
+# Python environment for browser tests.
 admin/.venv/
-
-# What packaging/build.py lays out and writes. Built from the tree beside it,
-# so keeping it would be keeping a copy of the repository in the repository.
-admin/packaging/build/
-
-# The library display/Makefile builds, which belongs to the SDL it was built
-# against rather than to the source.
-admin/display/pixel-exact.so
 
 # An index one editing assistant keeps of this tree. It is rebuilt from the
 # source on demand and says nothing about the project.

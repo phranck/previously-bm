@@ -8,7 +8,7 @@ The interface runs in the user's browser. Its backend is C++ code in `interface/
 
 The interface, its kit and their tests are developed in [phranck/previously-admin](https://github.com/phranck/previously-admin), which this tree mounts as the submodule `previously-admin/` at its root, pinned to a tag. That repository builds the files a browser is given, checks them, and says in its README how each is made. `scripts/build/admin_files.py` converts the files in `previously-admin/web/` into a C++ source for the kernel build, and `docs/building-and-testing.md` says how the pin moves.
 
-`make -C admin browser PYTHON=.venv/bin/python3` runs the tests in `browser/` in headless WebKit, for what only a browser that lays the page out can show. `docs/building-and-testing.md` says what they need.
+`make -C admin browser PYTHON=.venv/bin/python3` uses the Python service from `../previously-linux` (override with `LINUX_ROOT`) as its test backend and runs the tests in `browser/` in headless WebKit, for what only a browser that lays the page out can show. `docs/building-and-testing.md` says what they need.
 
 ## Software
 
@@ -52,9 +52,5 @@ An unclaimed device shows an eight-digit claim code on its screen. That code is 
 State-changing requests require a matching origin and host. Downloads and uploads are limited to fixed entries and never accept arbitrary paths. Test endpoints that can control the emulator are excluded from release builds.
 
 Every page the admin serves carries a `Content-Security-Policy` that the browser enforces. The page loads only its own scripts, styles, pictures, fonts, sounds and requests, runs no inline script, submits no form, and cannot be shown inside a frame of another page. It is sent with `Referrer-Policy: no-referrer`, so no request carries the page's address elsewhere.
-
-## Files from the Linux-based sibling project
-
-`admin/previously/`, `admin/packaging/`, `admin/display/`, `admin/tests/`, `image/`, and the top-level `install.sh` belong to the separate Linux-based Previously project. They read the interface from `previously-admin/` as that project does. They are not part of the bare-metal product and must not be used as installation instructions for this repository.
 
 The authoritative build and usage documentation for this repository is in `docs/building-and-testing.md`, `docs/getting-started.md`, and `docs/guide.md`.

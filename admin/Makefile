@@ -1,39 +1,16 @@
-# One way to do each thing, so none of it lives in anybody's memory.
-#
-# The service itself uses the standard library and nothing else, so it starts
-# on a machine with no network and inside the package build. Checking it needs
-# what requirements-check.in names, which is not on the Pi: `make lock`
-# resolves it into requirements-check.txt with the hash of every file, `make
-# venv` installs exactly that into `.venv`, and `PYTHON=.venv/bin/python3`
-# points the checks at it.
-#
-# The interface the service serves is the submodule previously-admin at the
-# root of this repository, pinned to a tag. Its own repository builds it and
-# checks it, so nothing here does; tests/test_interface_contract.py holds the
-# tag to this service.
-
+# Tools for the headless WebKit checks of the pinned browser interface.
 PYTHON ?= python3
-# The Python the Pi runs, as ../.python-version names it for every machine
-# that checks this.
 PYTHON_VERSION := $(shell cat ../.python-version)
-# How pytest reports, `-q` by default. `PYTEST_FLAGS="-v --durations=5"` names
-# every test and times the five slowest.
-PYTEST_FLAGS ?= -q
-# PRVSLY_JOBS, one per core unless the command line says otherwise
-# (../scripts/build/jobs.mk), is how many processes pytest-xdist runs the
-# tests in at once.
-include ../scripts/build/jobs.mk
+# The test backend lives in the Raspberry Pi OS repository.
+LINUX_ROOT ?= ../../previously-linux
 
-.PHONY: help lock venv python-version run test browser lint check clean
+.PHONY: help lock venv python-version browser lint
 
 help:
-	@echo 'lock     resolve requirements-check.in into requirements-check.txt, with hashes'
-	@echo 'venv     make .venv from the Python the Pi runs, with what the checks need'
-	@echo 'run      start the service in the foreground'
-	@echo 'test     run the test suite'
-	@echo 'browser  run what only a browser can show, in headless WebKit'
-	@echo 'lint     flake8 on the service, its tests and the image tools'
-	@echo 'check    lint and test, which is what a commit needs'
+	@echo 'lock     refresh the browser test dependencies'
+	@echo 'venv     install the locked dependencies into .venv'
+	@echo 'browser  run the headless WebKit tests'
+	@echo 'lint     check the browser tests with flake8'
 
 # Every package the checks need, what each of them needs in turn, and the hash
 # of each of their files, for every platform the checks may run on and for the
@@ -49,34 +26,13 @@ venv:
 	python$(PYTHON_VERSION) -m venv --clear .venv
 	.venv/bin/pip install --quiet --require-hashes --no-deps -r requirements-check.txt
 
-# Code that needs a newer Python than the Pi's passes every check run under
-# that newer one and fails on the Pi, so the checks refuse to start under any
-# other.
 python-version:
 	@$(PYTHON) -c 'import sys; have = "%d.%d" % sys.version_info[:2]; sys.exit(have != "$(PYTHON_VERSION)" and "$(PYTHON) is Python " + have + ", and the checks need $(PYTHON_VERSION): make venv")'
 
-run:
-	$(PYTHON) -m previously
-
-test: python-version
-	$(PYTHON) -m pytest tests -n $(PRVSLY_JOBS) $(PYTEST_FLAGS)
-
-# What only a browser laying the page out can show, such as a scroller's knob
-# against what there is to scroll, and what a key pressed reaches. Playwright's
-# WebKit, the engine Safari uses, headless, so no window comes up, against the
-# real service in a temporary home. The first line fetches the WebKit build
-# the installed Playwright drives into Playwright's cache in the home
-# directory, and does nothing where it is there already. Not part of `check`,
-# because it drives a browser. Run it when the kit's behavior changes.
 browser: python-version
+	@test -f "$(LINUX_ROOT)/admin/previously/server.py" || { echo "Set LINUX_ROOT to the Raspberry Pi OS checkout"; exit 1; }
 	$(PYTHON) -m playwright install webkit
-	$(PYTHON) -m pytest browser -q
+	PYTHONPATH="$(LINUX_ROOT)/admin" $(PYTHON) -m pytest browser -q
 
 lint: python-version
-	$(PYTHON) -m flake8 previously tests browser measuring packaging/splashes.py ../image
-
-check: lint test
-
-clean:
-	find . -name __pycache__ -type d -prune -exec rm -rf {} +
-	rm -rf .pytest_cache
+	$(PYTHON) -m flake8 browser

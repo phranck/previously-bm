@@ -26,7 +26,7 @@ from previously import discs, systems
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
-#: This directory's parent, `admin/`, which the service is started in.
+#: This directory's parent, `admin/`, which holds the browser tests.
 ADMIN = pathlib.Path(__file__).resolve().parent.parent
 
 #: The size of the page each test sees, in CSS pixels. Large enough that the
@@ -178,12 +178,13 @@ def service(tmp_path_factory):
          "import pathlib, sys\n"
          "from previously import terminal\n"
          "from previously.password import Password\n"
-         "from previously.server import serve\n"
+         "from previously import server\n"
          "from previously.settings import Settings\n"
          "settings = Settings.load(pathlib.Path(sys.argv[1]))\n"
          "with terminal.Helper() as helper:\n"
-         "    serve(settings, Password(settings.password_file), helper)\n",
-         str(config)],
+         "    server.WEB_ROOT = pathlib.Path(sys.argv[2])\n"
+         "    server.serve(settings, Password(settings.password_file), helper)\n",
+         str(config), str(ADMIN.parent / "previously-admin" / "web")],
         cwd=ADMIN, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     address = "http://127.0.0.1:%d/" % port
     try:

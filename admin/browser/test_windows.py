@@ -74,11 +74,13 @@ CLOSE_LOOK = """() => {
   const scale = Number(getComputedStyle(document.body).zoom) || 1;
   const own = button.getBoundingClientRect();
   const strip = bar.getBoundingClientRect();
-  const face = strip.bottom - parseFloat(getComputedStyle(bar).paddingBottom) * scale;
+  const padding = getComputedStyle(bar);
+  const top = strip.top + parseFloat(padding.paddingTop) * scale;
+  const bottom = strip.bottom - parseFloat(padding.paddingBottom) * scale;
   return {
     style: style.outlineStyle, width: style.outlineWidth, color: style.outlineColor,
     ring: parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset),
-    above: (own.top - strip.top) / scale, under: (face - own.bottom) / scale,
+    above: (own.top - top) / scale, under: (bottom - own.bottom) / scale,
     border: style.borderTopWidth, name: button.getAttribute("aria-label"),
   };
 }"""

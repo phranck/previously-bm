@@ -15,6 +15,7 @@
 // This file is part of Previously. See LICENSE for licensing details.
 //
 
+#include "core/memory/span_at.hpp"
 #include "core/testing/check.hpp"
 #include "interface/nextstep/menu.hpp"
 #include "interface/nextstep/test_screen.hpp"
@@ -39,6 +40,7 @@ using prvsly::nextstep::EntryState;
 using prvsly::nextstep::EntryWidth;
 using prvsly::nextstep::kSides;
 using prvsly::nextstep::MenuEntry;
+using prvsly::nextstep::MenuEntryAt;
 using prvsly::nextstep::MenuHeight;
 using prvsly::nextstep::MenuWidth;
 using prvsly::test::Check;
@@ -177,6 +179,58 @@ void TestEntries() {
         kName, "the menu ends with its last entry's black row");
 }
 
+void TestGroups() {
+  constexpr std::array<MenuEntry, 3> kGroups{{{.text = "Info", .key = "i", .starts_group = true},
+                                              {.text = "Files", .key = "f", .starts_group = true},
+                                              {.text = "Quit", .key = "q", .starts_group = true}}};
+  const prvsly::nextstep::Rect menu{.left = kLeft, .top = kTop, .width = MenuWidth(kGroups), .height = MenuHeight(kGroups)};
+  Check(menu.width == MenuWidth(kWorkspace) && menu.height == MenuHeight(kWorkspace) + (2 * kit::kMenuSeparatorHeight), kName,
+        "only gaps between visible groups add height, without changing width");
+  const auto hit = [&](int column, int row) { return MenuEntryAt(menu, kGroups, {.column = column, .row = row}); };
+  const int first = kTop + kit::kMenuTitle;
+  const int right = kLeft + menu.width - 1;
+  Check(!hit(kLeft, first - 1) && !hit(kLeft - 1, first) && !hit(right + 1, first) && !hit(right, kTop + menu.height), kName,
+        "the title and pixels outside the menu have no entry");
+
+  // A hover, a held press and keyboard navigation all light the same entry.
+  // Compare every pixel of each cell with its ungrouped counterpart.
+  for (std::size_t selected = 0; selected < kGroups.size(); ++selected) {
+    auto entries = kGroups;
+    prvsly::At(std::span{entries}, selected).state = EntryState::Lit;
+    const Screen grouped{"Menu", entries};
+    for (MenuEntry &entry : entries) {
+      entry.starts_group = false;
+    }
+    const Screen plain{"Menu", entries};
+    bool cells = true;
+    bool gaps = true;
+    int top = first;
+    for (std::size_t index = 0; index < entries.size(); ++index) {
+      if (index != 0) {
+        for (int row = 0; row < kit::kMenuSeparatorHeight; ++row) {
+          for (int column = kLeft; column <= right; ++column) {
+            const auto face = column == kLeft    ? kit::kWhite
+                              : column == right ? kit::kBlack
+                              : column == right - 1 ? kit::kDark
+                                                    : kit::kMenuSeparatorFace;
+            gaps = gaps && !hit(column, top) && grouped.At(column, top) == Color565(face);
+          }
+          ++top;
+        }
+      }
+      const int original = first + (static_cast<int>(index) * kit::kRow);
+      for (int row = 0; row < kit::kRow; ++row) {
+        for (int column = kLeft; column <= right; ++column) {
+          cells = cells && hit(column, top + row) == index && grouped.At(column, top + row) == plain.At(column, original + row);
+        }
+      }
+      top += kit::kRow;
+    }
+    Check(gaps, kName, "a separator continues both sides, never lights and takes no press or hover");
+    Check(cells, kName, "entry indexes, shortcuts and selection survive both gaps, including the first and last hit pixels");
+  }
+}
+
 void TestText() {
   const Screen screen{"HIH", kWorkspace};
   const int inner = kLeft + kit::kEdgeBorder;
@@ -299,6 +353,7 @@ int main() {
   TestSize();
   TestTitleBar();
   TestEntries();
+  TestGroups();
   TestText();
   TestShortcutColumn();
   TestStates();

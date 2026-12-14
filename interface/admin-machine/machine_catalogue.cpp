@@ -118,7 +118,7 @@ SettledMachine Settle(const Machine &machine) {
   // without a turbo board included, as the admin would otherwise undo the
   // menu's choice with any other change. A turbo board at 40 MHz is still
   // what Previous takes for a Nitro.
-  if (!Holds(ClocksFor(settled.turbo), machine.mhz) && !next::IsCpuClockStep(machine.mhz)) {
+  if (!Holds(kBaseClocks, machine.mhz) && !next::IsCpuClockStep(machine.mhz)) {
     settled.mhz = DefaultClock(settled.turbo);
   }
   for (std::size_t board = 0; board < kDimensionBoards; ++board) {

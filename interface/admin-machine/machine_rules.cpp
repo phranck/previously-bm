@@ -110,8 +110,15 @@ Banks BanksFor(std::optional<std::int64_t> total, MachineType kind, bool turbo, 
   return fits->banks;
 }
 
-std::span<const std::int64_t> ClocksFor(bool turbo) {
-  return turbo ? std::span<const std::int64_t>{kClocks} : std::span{kClocks}.first(kClocksWithoutTurbo);
+std::span<const std::int64_t> ClocksFor(unsigned arm_megahertz) {
+  // The editor already includes both original speeds among its standard choices.
+  static constexpr auto clocks = [] {
+    std::array<std::int64_t, kBaseClocks.size() + next::kCpuClocks.size() - 1> values{};
+    const auto extra = std::ranges::copy(kBaseClocks, values.begin()).out;
+    std::ranges::transform(std::span{next::kCpuClocks}.subspan(1), extra, &next::CpuClock::megahertz);
+    return values;
+  }();
+  return std::span{clocks}.first(kBaseClocks.size() + next::CpuClocksFor(arm_megahertz) - 1);
 }
 
 std::int64_t DefaultClock(bool turbo) { return turbo ? kTurboMhz : kPlainMhz; }

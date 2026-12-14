@@ -4,7 +4,7 @@ MODULES += boards/desktop/admin
 boards/desktop/admin.desktop := 1
 boards/desktop/admin.interface := boards/desktop/admin/admin_server.hpp boards/desktop/admin/desktop_admin.hpp boards/desktop/admin/host_peer.hpp boards/desktop/admin/host_platform.hpp
 boards/desktop/admin.sources := boards/desktop/admin/admin_server.cpp boards/desktop/admin/desktop_admin.cpp boards/desktop/admin/host_peer.cpp boards/desktop/admin/host_platform.cpp
-boards/desktop/admin.depends := boards/desktop/network interface/admin-access interface/admin-board interface/admin-crypto interface/admin-disks interface/admin-emulator interface/admin-frame interface/admin-listed-files interface/admin-machine interface/admin-software interface/admin-update
+boards/desktop/admin.depends := boards/desktop/network host interface/admin-access interface/admin-board interface/admin-crypto interface/admin-disks interface/admin-emulator interface/admin-frame interface/admin-listed-files interface/admin-machine interface/admin-software interface/admin-update
 boards/desktop/admin.test_depends := core/testing
 boards/desktop/admin.tests := boards/desktop/admin/admin_server_test
 # Sorted, because sorting drops a file two of the sets share, such as the query's reader, which would otherwise be linked twice.

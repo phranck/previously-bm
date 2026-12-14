@@ -40,6 +40,7 @@
 #include "interface/f12/zone_map.hpp"
 
 #include "core/input/usages.h"
+#include "core/storage/boot_medium.hpp"
 #include "core/memory/span_at.hpp"
 #include "core/network/time_zone_table.hpp"
 #include "core/next/next_choices.hpp"
@@ -238,7 +239,7 @@ void TestMenu() {
   Press(input, PRVSLY_USAGE_DOWN);
   const Picture second = Draw(input, values);
   Check(DifferIn(info_lit, second, rows[0]) && DifferIn(info_lit, second, rows[1]) && !DifferIn(info_lit, second, rows[2]), kName,
-        "the down arrow moves the light from Info to Disks");
+        "the down arrow moves the light from Info to Administration");
   Press(input, PRVSLY_USAGE_UP);
   Press(input, PRVSLY_USAGE_RETURN);
   const Picture info = Draw(input, values);
@@ -262,6 +263,37 @@ void TestCooling() {
   Check(DifferIn(with, open, rows[kCooling]) && !DifferIn(with, open, rows[kCooling + 1]) &&
             DifferIn(with, open, f12::LayoutOf(f12::PanelId::Cooling).frame),
         kName, "Cooling lit in its row, and its panel open beside the menu");
+}
+
+void TestMenuSeparators() {
+  using prvsly::card::Device;
+  const auto saved = prvsly::card::mounted_device;
+  const auto boxes = f12::MenuEntryBoxes();
+  const auto frame = f12::Snapped(f12::MenuFrame());
+  for (const auto device : {Device::SdCard, Device::EmbeddedMmc}) {
+    prvsly::card::mounted_device = device;
+    for (const bool fan : {false, true}) {
+      f12::MenuValues values;
+      values.SetFanChoice(fan);
+      f12::MenuInput input(values);
+      input.Open();
+      const auto picture = Draw(input, values);
+      const int omitted = static_cast<int>(boxes.size() - f12::ShownEntriesOf(values).count) * kit::kRow;
+      const int bottom = frame.top + frame.height - omitted;
+      const int column = frame.left + frame.width / 2;
+      Check(PixelAt(picture, column, bottom - 1) == prvsly::nextstep::Color565(kit::kBlack) &&
+                PixelAt(picture, column, bottom) == prvsly::nextstep::Color565(kit::kDesktop),
+            kName, "the menu ends at the measured height minus the absent commands");
+      for (const int top : {f12::Snapped(boxes[kAdministration]).top, f12::Snapped(boxes[kRestartNext]).top - omitted}) {
+        bool gap = true;
+        for (int y = top - kit::kMenuSeparatorHeight; y < top; ++y) {
+          gap = gap && PixelAt(picture, column, y) == prvsly::nextstep::Color565(kit::kMenuSeparatorFace);
+        }
+        Check(gap, kName, "the kit separator stays with the start of its group");
+      }
+    }
+  }
+  prvsly::card::mounted_device = saved;
 }
 
 void TestRadios() {
@@ -1161,6 +1193,7 @@ int main() {
   TestRadios();
   TestShownControls();
   TestCooling();
+  TestMenuSeparators();
   TestEntries();
   TestAdminPasswordEntries();
   TestNetworks();

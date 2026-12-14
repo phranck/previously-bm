@@ -122,13 +122,15 @@ bool Store(CardDisk &d, unsigned at, const Sector &s) {
 }
 // An erased eMMC can read as FF. Refuse any other bytes, except exact
 // formatting sectors belonging to an explicitly confirmed interrupted job.
-bool Blank(CardDisk &d, const Plan &p, bool resume) {
+bool Blank(CardDisk &d, const Plan &p, bool resume, Progress progress) {
   constexpr unsigned batch = 256;
   std::vector<std::uint8_t> buffer(batch * kCardSectorBytes);
   const auto length = p.Partition().length;
   Sector erased{};
   erased.fill(255);
   for (unsigned pos = 0; pos < length;) {
+    if (progress && pos % (4 * unit) == 0 &&
+        !progress(false, static_cast<unsigned>(std::uint64_t{pos} * 100 / length))) return false;
     const unsigned count = std::min(batch, length - pos);
     auto bytes = std::span{buffer}.first(count * kCardSectorBytes);
     if (!d.Read(p.start + pos, bytes))
@@ -224,10 +226,10 @@ Layout Inspect(CardDisk &d) {
   return {State::Ready, p};
 }
 
-bool Apply(CardDisk &d, const Plan &p, unsigned occupied) {
+bool Apply(CardDisk &d, const Plan &p, unsigned occupied, Progress progress) {
   const auto l = Inspect(d);
   if (l.Offer(occupied, p.disk, Count(p.targets)) != p ||
-      !Blank(d, p, l.state == State::Interrupted))
+      !Blank(d, p, l.state == State::Interrupted, progress))
     return false;
   Sector m{};
   if (!d.Read(0, m) ||
@@ -239,6 +241,7 @@ bool Apply(CardDisk &d, const Plan &p, unsigned occupied) {
   if (!p.targets) {
     const unsigned end = reserved + 2 * FatLength(p) + cluster;
     for (unsigned i = 0; i < end; ++i) {
+      if (progress && i % 64 == 0 && !progress(true, i * 100 / end)) return false;
       if (i == 2 || i == 3)
         continue;
       Sector current{};
@@ -248,6 +251,7 @@ bool Apply(CardDisk &d, const Plan &p, unsigned occupied) {
         return false;
     }
   }
+  if (progress && !progress(true, 100)) return false;
   Publish(m, p);
   return Store(d, 0, m) && Inspect(d).state == State::Ready;
 }

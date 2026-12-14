@@ -53,8 +53,10 @@ struct Layout {
 /// Read only. Reject unknown partition tables, inconsistent BPBs and damaged
 /// descriptors.
 Layout Inspect(CardDisk &disk);
+/// Periodic UI yield. Returning false cancels before publication.
+using Progress = bool (*)(bool formatting, unsigned percent);
 /// Caller holds exclusive access after shutdown. Recheck the preview, verify
 /// writes, publish MBR last.
-bool Apply(CardDisk &disk, const Plan &plan, unsigned occupied);
+bool Apply(CardDisk &disk, const Plan &plan, unsigned occupied, Progress progress = nullptr);
 } // namespace prvsly::emmc
 #endif

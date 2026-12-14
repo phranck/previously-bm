@@ -26,6 +26,9 @@ namespace prvsly::card {
  */
 CardGrowthReport GrowPartition(CDevice &device);
 
+/// Bind the mounted eMMC for the lifetime of the kernel.
+void OpenEmmc(CDevice &device);
+
 }  // namespace prvsly::card
 
 #endif  // PRVSLY_BOARDS_RASPBERRY_PI_STORAGE_CARD_GROWTH_HPP_

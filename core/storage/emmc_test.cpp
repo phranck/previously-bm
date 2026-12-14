@@ -4,7 +4,7 @@
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
-#include "core/storage/emmc.hpp"
+#include "core/storage/emmc_runtime.hpp"
 #include "core/storage/little_endian.hpp"
 #include "core/storage/memory_card.hpp"
 #include "core/testing/check.hpp"
@@ -71,6 +71,21 @@ int main() {
             !Apply(d, p, 35),
         "refuse invalid or stale targets");
   Check(l.Offer(0, 0, 0)->Partition().length == 26240 * unit, "align down");
+  auto pair = Card(1025 * unit);
+  auto pair_plan = Inspect(pair).Offer(1, 512, 2).value();
+  Check(!Apply(pair, pair_plan, 1, [](bool, unsigned) { return false; }) &&
+            Inspect(pair).state == State::Available,
+        "scan cancellation");
+  Check(Apply(pair, pair_plan, 1), "create two raw disks");
+  medium.layout = Inspect(pair);
+  auto a = Native(1, paths.at(1)), b = Native(2, paths.at(2));
+  auto marker = pair.At(0);
+  Check(!Native(1, paths.at(2)).length && Write(pair, a, 0, marker) &&
+            Write(pair, a, a.length - 1, marker) &&
+            !Write(pair, a, a.length, marker) &&
+            pair.At(b.first) == decltype(marker){} &&
+            Read(pair, a, 0, marker) && marker == pair.At(0),
+        "guest LBA zero and last sector stay isolated");
   auto full = Card(0);
   Check(Inspect(full).state == State::Full, "no shrink");
   auto small = Card(512 * unit);

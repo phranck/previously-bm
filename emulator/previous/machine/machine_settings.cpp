@@ -23,6 +23,7 @@
 #include "core/settings/config_text.hpp"
 #include "core/settings/settings.h"
 #include "core/settings/settings_table.hpp"
+#include "core/storage/emmc_runtime.hpp"
 #include "core/storage/shared_files.hpp"
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
@@ -311,6 +312,18 @@ void SaveSettings() {
  *         Ethernet, and the `sound` setting, `true` without it. Each one it
  *         changes is noted (`Assign()`). */
 void ApplyStartChoices() {
+  // Native disks belong to the partition, not to an arbitrary file path.
+  // Never displace a device selected in the settings since allocation.
+  for (unsigned id = 0; id < prvsly::emmc::paths.size(); ++id) {
+    auto &target = std::span{ConfigureParams.SCSI.target}[id];
+    const auto *name = prvsly::emmc::paths.at(id);
+    if (target.nDeviceType == SD_NONE && !target.bDiskInserted && prvsly::emmc::Native(id, name).length) {
+      target.nDeviceType = SD_HARDDISK;
+      target.bDiskInserted = true;
+      target.bWriteProtected = false;
+      prvsly::CopyText(name, target.szImageName);
+    }
+  }
   // The menu is Previous's settings dialog, and the display the NeXT's alone.
   Assign(ConfigureParams.ConfigDialog.bShowConfigDialogAtStartup, false);
   Assign(ConfigureParams.Screen.bShowStatusbar, false);
@@ -408,6 +421,13 @@ const char *prvsly_next_card_root() { return s_CardRoot; }
 
 void prvsly_next_card_path(char *path, unsigned size, const char *folder, const char *name) {
   const std::span<char> out{path, size};
+  const std::string_view relative{name};
+  if (prvsly::emmc::medium.images && std::string_view{folder}.empty() && relative.starts_with("eMMC:/")) {
+    if (!prvsly::CardPath("SD2:/", "", relative.substr(6), out)) {
+      prvsly::CopyText("", out);
+    }
+    return;
+  }
   if (prvsly::CardPath(prvsly_next_card_root(), folder, name, out) == 0) {
     prvsly::CopyText("", out);
   }

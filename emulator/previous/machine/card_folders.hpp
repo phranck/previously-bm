@@ -77,6 +77,7 @@ public:
   bool Next(CardRow &row);
 
 private:
+  std::string_view m_Root{};  ///< Optional SD2 root of the eMMC image browser.
   std::array<char, FILENAME_MAX> m_Folder{};  ///< The folder from the card's root, with its NUL; empty at the start.
   DIR *m_pDirectory = nullptr;                ///< The folder open; none where it could not be opened.
 };

@@ -30,6 +30,7 @@
 #include "core/concurrency/mailbox.hpp"
 #include "core/next/next_choices.hpp"
 #include "core/next/next_shutdown.hpp"
+#include "core/storage/emmc_runtime.hpp"
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
 #include "emulator/previous/input/next_input.h"
@@ -603,12 +604,32 @@ void StartWithFileSettings() {
  * @param off `true` to switch off (`prvsly_power_off()`), `false` to restart
  *        (`prvsly_reboot()`).
  */
-void Power(bool off) {
+void Power(bool off, bool clean = true) {
+  auto &medium = prvsly::emmc::medium;
+  const auto confirmed = medium.confirmed;
+  medium.confirmed.reset();
   s_UnderWay.store(off ? PRVSLY_POWER_OFF : PRVSLY_POWER_RESTART, std::memory_order_release);
   if (!prvsly::machine::WriteFilesOut()) {
     s_UnderWay.store(PRVSLY_POWER_NONE, std::memory_order_release);
     prvsly_log("the Pi stays on because the NeXT's files could not be synchronized");
     return;
+  }
+  if (confirmed && clean && !off) {
+    unsigned used = 0;
+    for (const CNF_PARAMS *params : {&ConfigureParams, &prvsly::machine::NextStartSettings()}) {
+      unsigned bit = 1;
+      for (const auto &target : params->SCSI.target) {
+        if (target.nDeviceType != SD_NONE || target.bDiskInserted) {
+          used |= bit;
+        }
+        bit <<= 1;
+      }
+    }
+    if (!medium.allocate || !medium.allocate(*confirmed, used)) {
+      prvsly_log("eMMC allocation failed. Check the layout and unused space before retrying.");
+      s_UnderWay.store(PRVSLY_POWER_NONE, std::memory_order_release);
+      return;
+    }
   }
   if (prvsly_admin_reset_starts() == 0) {
     prvsly_log(kStartsKeptLine);
@@ -737,6 +758,7 @@ void HandleRequests() {
     prvsly_next_press_power_key();
   }
   if (const std::optional<prvsly::next::PiPower> lapsed = s_Shutdown.LapsedAt(prvsly_time())) {
+    prvsly::emmc::medium.confirmed.reset();
     prvsly_log(LapsedLine(*lapsed));
     if (*lapsed == prvsly::next::PiPower::Off) {
       // A request asked since then is under way in its own right, so only the switching off that lapsed is taken back.
@@ -751,7 +773,7 @@ void HandleRequests() {
   }
   if (power == kRestartAtOnce) {
     prvsly_log(kRestartAtOnceLine);
-    Power(false);
+    Power(false, false);
     return;
   }
   const bool off = power != PRVSLY_POWER_RESTART;

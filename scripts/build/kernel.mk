@@ -143,6 +143,9 @@ $(OBJS): | $(PRVSLY_KIT_HEADERS)
 
 # stat() of the card's root (boards/raspberry-pi/posix/posix.cpp).
 LDFLAGS += --wrap=stat
+# Serialize FatFs and native I/O at the physical device, below the volume locks.
+LDFLAGS += --wrap=disk_status --wrap=disk_initialize --wrap=disk_read --wrap=disk_write --wrap=disk_ioctl
+LDFLAGS += --wrap=File_MakeAbsoluteName
 # Previous's log lines from the NeXTdimension's spare core
 # (boards/raspberry-pi/posix/previous_log.cpp).
 LDFLAGS += --wrap=Log_PrintfInt

@@ -92,12 +92,9 @@ TEST_KERNEL_BYTES = 24
 # with (kReasonSavedNameTaken in interface/admin-frame/reasons.hpp).
 CONFLICT = 409
 REASON_CONFLICT = "saved.name-taken"
-# The Pi's admin listens on its port, and on its fallback where it cannot
-# (kAdminPort and kAdminFallbackPort in core/network/web_address.hpp, which
-# test_the_admin_ports_are_the_kernels compares them with).
+# The Web Admin listens only on this port.
 ADMIN_PORT = 8810
-ADMIN_FALLBACK_PORT = 8080
-# The header that defines the admin's ports for the kernel and the desktop
+# The header that defines the admin's port for the kernel and the desktop
 # simulator, relative to the repository's root.
 WEB_ADDRESS_HEADER = os.path.join("core", "network", "web_address.hpp")
 # How the header defines a port: `inline constexpr std::uint16_t NAME = PORT;`.
@@ -756,17 +753,14 @@ class AddressTest(Quick):
     def test_a_host_without_a_port_is_reached_at_the_admins_port(self):
         addresses = self.saved["addresses"]
         self.assertEqual(addresses("127.0.0.1"), [("127.0.0.1", ADMIN_PORT)])
-        self.assertEqual(addresses("127.0.0.1:%d" % ADMIN_FALLBACK_PORT), [("127.0.0.1", ADMIN_FALLBACK_PORT)])
+        self.assertEqual(addresses("127.0.0.1:%d" % ADMIN_PORT), [("127.0.0.1", ADMIN_PORT)])
 
-    def test_the_admin_ports_are_the_kernels(self):
-        """The ports this test reaches the admin at are those the kernel's
-        admin listens on, so testloop.py follows a change of the header."""
+    def test_the_admin_port_matches_the_kernel(self):
         with open(os.path.join(testloop.ROOT, WEB_ADDRESS_HEADER), encoding="utf-8") as header:
             text = header.read()
-        for name, port in (("kAdminPort", ADMIN_PORT), ("kAdminFallbackPort", ADMIN_FALLBACK_PORT)):
-            found = re.search(PORT_DEFINITION % name, text)
-            self.assertIsNotNone(found, "%s is defined in %s" % (name, WEB_ADDRESS_HEADER))
-            self.assertEqual(int(found.group(1)), port, name)
+        found = re.search(PORT_DEFINITION % "kAdminPort", text)
+        self.assertIsNotNone(found, WEB_ADDRESS_HEADER)
+        self.assertEqual(int(found.group(1)), ADMIN_PORT)
         self.assertEqual(testloop.DEFAULT_ADMIN_PORT, ADMIN_PORT)
 
 

@@ -193,7 +193,7 @@ On the test Pis, a Raspberry Pi 4 Model B and a Raspberry Pi 5, the NeXT reaches
 
 ## Networking and the web UI
 
-Previously can join your network over Ethernet or Wi-Fi. The admin then serves the web UI on port 8810, or on port 8080 where it cannot have 8810, so the Pi can be looked after from any browser on the same network.
+Previously can join your network over Ethernet or Wi-Fi. The admin then serves the web UI on port 8810, so the Pi can be looked after from any browser on the same network.
 
 Turn it on in the Cockpit's *Network* panel: *Connection* chooses *Off*, *Ethernet* or *Wi-Fi*, and Previously takes it up after it restarts (*Restart Previously*). For Wi-Fi, *Scan* lists the networks in reach, strongest first, each secure or open and strong, good or weak. Choosing one fills in *Name* and sets the connection to Wi-Fi, and the password the Wi-Fi file has for that network stays. Type the *Password* of a secure network, and set *Country* to your two letter country code; it decides which channels are allowed. A hidden network can be typed in under *Name* instead. The menu writes `wpa_supplicant.conf` and the connection as it closes, Wi-Fi only with a network the Pi can join, so a Pi reached over Ethernet stays reachable. The scan finds nothing while Wi-Fi isn't running: choose *Wi-Fi*, restart Previously, and scan then. Or, in `cmdline.txt` (on the same single line as the other options):
 
@@ -202,7 +202,7 @@ Turn it on in the Cockpit's *Network* panel: *Connection* chooses *Off*, *Ethern
 
 Wi-Fi needs the files in the `firmware` folder, which `make card` puts on the card.
 
-Once the Pi has an address and the admin listens, the web UI's notification shows the address at the top right of the NeXT's picture for 3 seconds (`http://192.168.1.50:8810/ opens it from any browser on the network.`, or `http://192.168.1.50:8080/` on port 8080), and the log says the port. Open that address in a browser.
+Once the Pi has an address and the admin listens, the web UI's notification shows the address at the top right of the NeXT's picture for 3 seconds (`http://192.168.1.50:8810/ opens it from any browser on the network.`), and the log says the port. Open that address in a browser.
 
 The Pi can also be reached by its name, whatever address it gets: `previously.local`, unless `hostname=` in `cmdline.txt` gives it another one. With `hostname=studio` it is `studio.local`. A card that holds no settings file yet takes, on its first start, the hostname set in Raspberry Pi Imager's customization and keeps it as `hostname=` in `previously.cfg`, unless `cmdline.txt` names one. A name has 2 to 30 letters, digits and hyphens, and it neither starts nor ends with a hyphen. A hostname of the Imager that is no such name is not taken, and the log says so. When another device on the network already answers to the name, the Pi takes `studio-2.local` instead. The log shows the name it answers to.
 

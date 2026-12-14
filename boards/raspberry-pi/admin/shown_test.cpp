@@ -11,12 +11,12 @@
 #include "boards/raspberry-pi/admin/shown_claim_code.hpp"
 #include "boards/raspberry-pi/admin/shown_port.hpp"
 
+#include "core/network/web_address.hpp"
 #include "core/testing/check.hpp"
 #include "interface/admin-access/claim_code.hpp"
 
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -35,8 +35,6 @@ constexpr std::string_view kLongCode = "1234567890";
 constexpr std::string_view kShortCode = "987";
 /// The room of a span too small for a whole code: `4` bytes.
 constexpr std::size_t kSmallRoom = 4;
-/// The admin's fallback port, as the task publishes it: `8080`.
-constexpr std::uint16_t kFallbackPort = 8080;
 
 /**
  * @brief The code the Pi shows, as a string.
@@ -68,8 +66,8 @@ void TestClaimCode() {
 /** @brief The Pi shows no port before the admin listens, then the port put, and none once it is taken away. */
 void TestPort() {
   Check(prvsly::PublishedAdminPort() == prvsly::kNoAdminPort, kName, "no port is shown before the admin listens");
-  prvsly::PublishAdminPort(kFallbackPort);
-  Check(prvsly::PublishedAdminPort() == kFallbackPort, kName, "the port put is shown");
+  prvsly::PublishAdminPort(prvsly::kAdminPort);
+  Check(prvsly::PublishedAdminPort() == prvsly::kAdminPort, kName, "the port put is shown");
   prvsly::PublishAdminPort(prvsly::kNoAdminPort);
   Check(prvsly::PublishedAdminPort() == prvsly::kNoAdminPort, kName, "no port is shown once it is taken away");
 }

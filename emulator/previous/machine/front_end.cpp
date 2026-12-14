@@ -478,9 +478,7 @@ void ShowFrame() {
  * @brief The address that opens the admin's web UI, once the network has an
  *        address and the admin listens.
  * @param out Where it goes.
- * @return `"http://"`, the network's address and `/`, with the port between
- *         where the admin listens on another than HTTP's own `80`, such as
- *         its fallback `8080` (`prvsly::WebAddress()`); a prefix of @p out.
+ * @return The web address with port `8810` (`prvsly::WebAddress()`), a prefix of @p out.
  *         Empty before the network has an address, while the admin does not
  *         listen (`prvsly_admin_port()`), and where it does not fit.
  */

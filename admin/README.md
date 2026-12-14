@@ -45,7 +45,7 @@ The bare-metal admin lives in `interface/admin-*`. Its main areas are:
 
 ## Network and security
 
-The admin uses plain HTTP on port 8810, with port 8080 as fallback. There is no TLS. Admin passwords and session cookies therefore cross the local network without encryption and must not be exposed to untrusted networks.
+The admin uses plain HTTP on port 8810. There is no TLS. Admin passwords and session cookies therefore cross the local network without encryption and must not be exposed to untrusted networks.
 
 An unclaimed device shows an eight-digit claim code on its screen. That code is required to choose the first password. A card that Raspberry Pi Imager wrote with a password for its user starts claimed with that password, because its first start keeps the hash the Imager made, yescrypt or sha256crypt. Later changes require a valid session. Passwords are stored only as hashes, and one chosen in the admin or the Cockpit as an scrypt hash. Sessions use random 256-bit identifiers, expire after 30 days, and are invalidated when the password changes. Cookies are `HttpOnly` and `SameSite=Strict`.
 

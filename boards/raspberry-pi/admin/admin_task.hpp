@@ -51,7 +51,7 @@ public:
   AdminTask(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound, unsigned starts_read, const admin::KeptSessions &kept);
 
   /**
-   * @brief The task's work: waits until the network has its address, makes the admin, listens on the first of `kAdminPorts` that takes it, and steps the admin for ever: every `kAdminStepMilliseconds`, or after a yield to the other tasks while the next piece of an answer waits (`PiAdmin::Sending()`) or a client's bytes arrive (`PiAdmin::Receiving()`).
+   * @brief The task's work: waits until the network has its address, makes the admin, listens on port 8810, and steps the admin for ever: every `kAdminStepMilliseconds`, or after a yield to the other tasks while the next piece of an answer waits (`PiAdmin::Sending()`) or a client's bytes arrive (`PiAdmin::Receiving()`).
    *
    * Once it listens, it takes the Cockpit's requests for a new password
    * (`admin::PublishPasswordRequestAvailability()`) and changes the password
@@ -64,8 +64,7 @@ public:
    * At every step it tells the admin's spans the time (`PiAdmin::ProofStep()`),
    * so the count of starts goes back to `admin::kStartsAfterProof` once the
    * admin has run `admin::kProofSeconds`, and again once its first request has
-   * (`admin::StartProof`). It returns, with the reason logged, if neither port
-   * can be listened on.
+   * (`admin::StartProof`). It returns, with the reason logged, if it cannot listen on port 8810.
    */
   void Run() override;
 

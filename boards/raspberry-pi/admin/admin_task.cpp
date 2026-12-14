@@ -7,7 +7,6 @@
 
 #include "boards/raspberry-pi/admin/admin_task.hpp"
 
-#include "boards/raspberry-pi/admin/admin_start.hpp"
 #include "boards/raspberry-pi/admin/log_source.hpp"
 #include "boards/raspberry-pi/admin/pi_admin.hpp"
 #include "boards/raspberry-pi/admin/shown_claim_code.hpp"
@@ -16,8 +15,8 @@
 #include "boards/raspberry-pi/circle/clock.hpp"
 #include "boards/raspberry-pi/circle/prompt_rounds.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
+#include "core/network/web_address.hpp"
 #include "interface/admin-access/password_request.hpp"
-#include "interface/admin-frame/listen_ports.hpp"
 #include "interface/admin-frame/start_guard.hpp"
 #include "prvsly_test_api.h"
 
@@ -27,10 +26,8 @@
 
 #include <circle/sched/scheduler.h>
 
-#include <cstdint>
 #include <memory>
 #include <new>
-#include <optional>
 #include <string_view>
 
 namespace prvsly {
@@ -74,14 +71,13 @@ void AdminTask::Run() {
     LogLine(kAdminLogSource, LogError) << "No memory for the HTTP admin";
     return;
   }
-  const std::optional<std::uint16_t> port = admin::ListenOnFirst(kAdminPorts, [&machine](std::uint16_t candidate) { return machine->Listen(candidate); });
-  if (!port) {
-    LogLine(kAdminLogSource, LogError) << "Cannot listen on port " << kAdminPort << " or " << kAdminFallbackPort;
+  if (!machine->Listen(kAdminPort)) {
+    LogLine(kAdminLogSource, LogError) << "Cannot listen on port " << kAdminPort;
     return;
   }
-  LogLine(kAdminLogSource, LogNotice) << "HTTP admin listening on port " << *port;
+  LogLine(kAdminLogSource, LogNotice) << "HTTP admin listening on port " << kAdminPort;
   machine->RestoreSessions(m_Kept, Seconds(ClockNow()));
-  PublishAdminPort(*port);
+  PublishAdminPort(kAdminPort);
   // The Cockpit's new passwords are taken from here on, and only here, since this task owns the password and the sessions.
   admin::ResetPasswordRequests();
   admin::PublishPasswordRequestAvailability(true);

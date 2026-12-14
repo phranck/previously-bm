@@ -333,8 +333,7 @@
  * reboot. */
 /** @{ */
 /** The key of the switch: `"admin"`, read by `prvsly_setting_on()`. On starts
- *  the admin on port `8810`, or `8080` where it cannot have `8810` (`kAdminPorts`
- *  in `boards/raspberry-pi/admin/admin_start.hpp`), once the network is up, as
+ *  the admin on port `8810` once the network is up, as
  *  long as the start counter allows it, and the emulator then shows its
  *  address once the network has one (`ShowAdmin` in
  *  `emulator/previous/machine/front_end.cpp`). Any value but an on word

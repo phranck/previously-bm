@@ -20,19 +20,12 @@
 #define PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_ADMIN_START_HPP_
 
 #include "boards/raspberry-pi/circle/pi_cores.hpp"
-#include "core/network/web_address.hpp"
-
-#include <array>
-#include <cstdint>
 
 class Pi4Sound;
 
 namespace prvsly {
 
 class CardSettings;
-
-/// The ports the admin tries, in this order (`admin::ListenOnFirst()` in `interface/admin-frame/listen_ports.hpp`): `kAdminPort`, `8810`, then `kAdminFallbackPort`, `8080`, both in `core/network/web_address.hpp`. The screen's address names the one it got (`WebAddress()`, through `prvsly_admin_port()`).
-inline constexpr std::array<std::uint16_t, 2> kAdminPorts = {kAdminPort, kAdminFallbackPort};
 
 /**
  * @brief Starts the admin as a task, if it is to run.
@@ -43,9 +36,8 @@ inline constexpr std::array<std::uint16_t, 2> kAdminPorts = {kAdminPort, kAdminF
  * and `utcp` are off, since the owner turned both off. It starts nothing and logs why when there is no network,
  * when the count is at the limit, and when the count cannot be written. Otherwise it
  * writes the count plus one to the card and starts the task, which waits for the
- * network's address, listens on the first of `kAdminPorts` it can and logs
- * `"HTTP admin listening on port "` and that port, and signs the kept sessions
- * in again.
+ * network's address, listens on port 8810 and restores the kept sessions.
+ * If listening fails, the task logs the error and returns.
  *
  * @param settings The settings: `admin` (`PRVSLY_SETTING_ADMIN`) and `utcp`
  *        (`PRVSLY_SETTING_UTCP`), either of which starts the server.

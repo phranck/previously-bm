@@ -14,7 +14,7 @@ check_card.py --release, and checks the card that way once more itself, so no re
 the NeXT agent of the test Pis (#587). It writes SHA256SUMS over the two kernels, signs it with the release key
 from the Mac's Keychain as SHA256SUMS.sig, makes the card's image for Raspberry Pi Imager once for each known system,
 each holding its system's disk, the ROMs and previous.cfg (card_image.py, with the archives kept in ARCHIVES_FOLDER),
-and the manifest that lists them (imager_manifest.py), copies the one-line install (INSTALL_SCRIPT) beside them,
+and the manifest that lists them (imager_manifest.py),
 puts the images on the mirror (card_mirror.upload(), which keeps the latest published release's images and removes
 older ones), and creates the draft release v<RELEASE> (version.py) on phranck/previously-bm at the checked-out
 commit, with the other files (ASSET_NAMES) and FILE as its body, followed by a table of the release's parts
@@ -72,17 +72,12 @@ SUMS_NAME = "SHA256SUMS"
 SIGNATURE_NAME = "SHA256SUMS.sig"
 # The kernels a release carries, by their names on the card (check_card.KERNELS).
 KERNEL_NAMES = sorted(check_card.KERNELS)
-# The script that opens Raspberry Pi Imager with the manifest and installs the Imager where it is missing (#824): its
-# path in the repository and its name in a release, whose latest one is the address the one-line install fetches.
-INSTALL_SCRIPT = os.path.join(check_card.ROOT, "scripts", "install", "install.sh")
-INSTALL_SCRIPT_NAME = "install.sh"
 # The card image per known system, which Raspberry Pi Imager writes a new card from (#558, #778, #832). They lie on
 # the mirror (card_mirror.py), never among a release's files.
 IMAGE_NAMES = [card_image.image_name(system) for system, _ in known_systems.systems()]
 # Every file a release carries, which nothing else may join: the kernels, SUMS_NAME and SIGNATURE_NAME, which a Pi
-# updates itself from (#648), the manifest that lists the images on the mirror, and INSTALL_SCRIPT_NAME, which opens
-# the Imager with that manifest.
-ASSET_NAMES = sorted(KERNEL_NAMES + [SUMS_NAME, SIGNATURE_NAME, imager_manifest.MANIFEST_NAME, INSTALL_SCRIPT_NAME])
+# updates itself from (#648), and the manifest that lists the images on the mirror.
+ASSET_NAMES = sorted(KERNEL_NAMES + [SUMS_NAME, SIGNATURE_NAME, imager_manifest.MANIFEST_NAME])
 # Every file a test prerelease carries: the kernels, SUMS_NAME and SIGNATURE_NAME, which a test Pi updates itself
 # from; no card image and no manifest, since a card never has a test build.
 PRERELEASE_ASSET_NAMES = sorted(KERNEL_NAMES + [SUMS_NAME, SIGNATURE_NAME])
@@ -447,10 +442,9 @@ def make_card():
 
 def stage(folder, images, private_der):
     """Puts the release's files into FOLDER: the card's kernels, SUMS_NAME over them, its signature SIGNATURE_NAME
-    by PRIVATE_DER, the Imager manifest and INSTALL_SCRIPT as INSTALL_SCRIPT_NAME; and the card's image for each
-    known system, which the manifest lists, into the folder IMAGES."""
-    copies = [(os.path.join(check_card.DEFAULT_FOLDER, name), name) for name in KERNEL_NAMES]
-    for source, name in copies + [(INSTALL_SCRIPT, INSTALL_SCRIPT_NAME)]:
+    by PRIVATE_DER and the Imager manifest. The card images listed in the manifest go into IMAGES."""
+    for name in KERNEL_NAMES:
+        source = os.path.join(check_card.DEFAULT_FOLDER, name)
         with open(source, "rb") as original, open(os.path.join(folder, name), "wb") as copy:
             copy.write(original.read())
     sums = os.path.join(folder, SUMS_NAME)

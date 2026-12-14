@@ -39,13 +39,7 @@ Not supported:
 
 ## Installing
 
-On a Mac or on Linux, run this line in a terminal:
-
-```bash
-curl -fsSL https://previous.li/install-bm.sh | bash
-```
-
-It installs [Raspberry Pi Imager](https://www.raspberrypi.com/software/) where it is missing and opens it with Previously on offer. Elsewhere, download [previously-bm.rpi-imager-manifest](https://github.com/phranck/previously-bm/releases/latest/download/previously-bm.rpi-imager-manifest) from the newest release and double-click it. The Imager offers Previously once for each NeXT system, and writes the one you choose onto a card of 4 GB or more. The card holds that system with its disk and ROMs, and the Pi starts it as a NeXTcube Turbo with no network needed. [Installing Previously](docs/getting-started.md) describes each step.
+Install [Raspberry Pi Imager](https://www.raspberrypi.com/software/) 2 or later. Download [previously-bm.rpi-imager-manifest](https://github.com/phranck/previously-bm/releases/latest/download/previously-bm.rpi-imager-manifest) and open it in Imager. Choose your Raspberry Pi, the NeXT system and a card of 4 GB or more. The card includes the disk and ROMs, so the Pi boots as a NeXTcube Turbo without a network connection. [Installing Previously](docs/getting-started.md) describes each step.
 
 ## ROMs and NeXTSTEP
 

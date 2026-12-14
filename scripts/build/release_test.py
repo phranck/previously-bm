@@ -9,10 +9,16 @@ import hashlib
 import lzma
 import os
 import subprocess
+import tarfile
 import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
+import boot_archive
 import card_image
+import check_card
+import fetch_firmware
 import imager_manifest
 import known_systems
 import release
@@ -105,10 +111,10 @@ class TagTest(unittest.TestCase):
         self.assertEqual(release.tag(), "v" + version.RELEASE)
         self.assertRegex(release.tag(), r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 
-    def test_a_release_carries_both_kernels_their_sums_the_manifest_and_no_other_files(self):
+    def test_a_release_carries_both_kernels_boot_archive_their_sums_the_manifest_and_no_other_files(self):
         self.assertEqual(release.ASSET_NAMES,
                          ["SHA256SUMS", "SHA256SUMS.sig", "previously-bm.rpi-imager-manifest",
-                          "previously-pi4.img", "previously-pi5.img"])
+                          "previously-boot.tar", "previously-pi4.img", "previously-pi5.img"])
 
     def test_the_mirror_holds_a_card_image_per_system(self):
         self.assertEqual(sorted(release.IMAGE_NAMES),
@@ -118,8 +124,8 @@ class TagTest(unittest.TestCase):
 
 
 class PrereleaseTest(unittest.TestCase):
-    def test_a_prerelease_carries_the_kernels_and_their_signed_sums_alone(self):
-        self.assertEqual(release.PRERELEASE_ASSET_NAMES, ["SHA256SUMS", "SHA256SUMS.sig", "previously-pi4.img", "previously-pi5.img"])
+    def test_a_prerelease_carries_the_signed_update_alone(self):
+        self.assertEqual(release.PRERELEASE_ASSET_NAMES, ["SHA256SUMS", "SHA256SUMS.sig", "previously-boot.tar", "previously-pi4.img", "previously-pi5.img"])
 
     def test_a_prerelease_version_has_a_suffix(self):
         for text in ["0.2.1-test", "1.0.0-rc.1", "10.20.30-a-b"]:
@@ -176,12 +182,102 @@ class SumsTest(ReleaseFolder):
             release.read_sums(line + line)
 
 
+class BootArchiveTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        root = Path(scratch.name)
+        self.card = root / "staged"
+        self.build = root / "build"
+        self.folder = root / "release"
+        self.folder.mkdir()
+        self.private = release.new_private_key()
+        self.public = release.public_key_of(self.private)
+        self.enterContext(patch.object(check_card, "ROOT", str(root)))
+        self.enterContext(patch.object(release, "BUILD_FOLDER", str(self.build)))
+        manifest = fetch_firmware.read_manifest()
+        self.enterContext(patch.object(fetch_firmware, "read_manifest", return_value=manifest))
+        self.enterContext(patch.object(fetch_firmware, "cached", side_effect=lambda _, entry, cache: self.card / entry["card"]))
+        self.expected = {}
+        for entry in manifest["files"]:
+            if entry.get("boards"):
+                name = entry["card"]
+                data = name.encode() * 100
+                entry["sha256"] = hashlib.sha256(data).hexdigest()
+                self.expected[name] = data
+        for name, source in {**boot_archive.SOURCES, "armstub8-rpi4.bin": "build/pi4/circle-stdlib/libs/circle/boot/armstub8-rpi4.bin"}.items():
+            self.expected[name] = name.encode()
+            (root / source).parent.mkdir(parents=True, exist_ok=True)
+            (root / source).write_bytes(self.expected[name])
+        for name, data in KERNELS.items():
+            board = self.build / check_card.KERNELS[name]
+            board.mkdir(exist_ok=True)
+            (board / name).write_bytes(data)
+        for name, data in {**self.expected, **KERNELS, "cmdline.txt": b"private", "roms/private": b"private",
+                           "firmware/wifi": b"private", "kernel/stale.dtb": b"stale"}.items():
+            (self.card / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.card / name).write_bytes(data)
+
+    def verify(self, folder):
+        self.assertEqual(release.folder_problems(folder, self.public, release.PRERELEASE_ASSET_NAMES), [])
+
+    def test_release_and_test_build_sign_the_same_boot_files(self):
+        release.stage_update(self.folder, self.private, self.card)
+        self.verify(self.folder)
+        archive = self.folder / boot_archive.NAME
+        with tarfile.open(archive, "r:") as bundle:
+            self.assertEqual(bundle.getnames(), sorted(self.expected))
+            for member in bundle:
+                self.assertTrue(member.isfile())
+                self.assertEqual(bundle.extractfile(member).read(), self.expected[member.name])
+            for name in ("config.txt", "armstub8-rpi4.bin", "start4.elf", "fixup4.dat", "overlays/bcm2712d0.dtbo",
+                         "bcm2712-rpi-500.dtb", "LICENCE.broadcom", "COPYING.linux", "LICENSE.txt"):
+                self.assertIn(name, bundle.getnames())
+        test = self.build / "test"
+        test.mkdir()
+        release.stage_update(test, self.private)
+        self.verify(test)
+        self.assertEqual(archive.read_bytes(), (test / boot_archive.NAME).read_bytes())
+        sums = (test / release.SUMS_NAME).read_bytes()
+        self.assertLessEqual(len(sums), 4096)
+        self.assertEqual(sums, (self.folder / release.SUMS_NAME).read_bytes())
+
+    def test_interrupted_or_changed_download_fails_readback(self):
+        release.stage_update(self.folder, self.private, self.card)
+        archive = self.folder / boot_archive.NAME
+        original = archive.read_bytes()
+        for data in (b"", original[:512], original[:-1], original[:-1] + b"x"):
+            archive.write_bytes(data)
+            self.assertEqual(release.folder_problems(self.folder, self.public, release.PRERELEASE_ASSET_NAMES),
+                             ["previously-boot.tar is not the file SHA256SUMS lists"])
+        archive.unlink()
+        self.assertTrue(release.folder_problems(self.folder, self.public, release.PRERELEASE_ASSET_NAMES))
+
+    def test_staging_damage_is_detected_before_signing(self):
+        read = Path.read_bytes
+        with patch.object(Path, "read_bytes", lambda path: b"damaged" if path.name == boot_archive.NAME else read(path)):
+            with self.assertRaisesRegex(boot_archive.BootError, "changed during staging"):
+                release.stage_update(self.folder, self.private, self.card)
+        self.assertFalse((self.folder / release.SIGNATURE_NAME).exists())
+
+    def test_invalid_card_input_is_never_signed(self):
+        for name in self.expected:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as folder:
+                path = self.card / name
+                path.write_bytes(b"changed")
+                with self.assertRaises(boot_archive.BootError):
+                    release.stage_update(folder, self.private, self.card)
+                self.assertFalse((Path(folder) / release.SIGNATURE_NAME).exists())
+                path.write_bytes(self.expected[name])
+
+
 class SignatureTest(ReleaseFolder):
     def setUp(self):
         super().setUp()
         self.private_der = release.new_private_key()
         self.public_der = release.public_key_of(self.private_der)
-        self.write(release.SUMS_NAME, release.sums_text(self.folder, release.KERNEL_NAMES).encode())
+        self.write(boot_archive.NAME, b"boot files")
+        self.write(release.SUMS_NAME, release.sums_text(self.folder, release.SIGNED_NAMES).encode())
         self.sums = os.path.join(self.folder, release.SUMS_NAME)
         self.signature = self.write(release.SIGNATURE_NAME, release.sign(self.sums, self.private_der))
         self.write_image()
@@ -202,7 +298,7 @@ class SignatureTest(ReleaseFolder):
 
     def test_a_sums_listing_another_kernel_fails_the_signature(self):
         self.write("previously-pi4.img", b"another kernel\n")
-        self.write(release.SUMS_NAME, release.sums_text(self.folder, release.KERNEL_NAMES).encode())
+        self.write(release.SUMS_NAME, release.sums_text(self.folder, release.SIGNED_NAMES).encode())
         self.assertFalse(release.verifies(self.sums, self.signature, self.public_der))
         self.assertIn("SHA256SUMS.sig is no signature of SHA256SUMS by kReleaseKey (interface/admin-kernel/release_key.hpp)",
                       release.folder_problems(self.folder, self.public_der, images=self.images))

@@ -12,6 +12,7 @@
 namespace prvsly::emmc {
 /// Only the board with a mounted eMMC installs an allocator.
 struct Runtime {
+  void (*finished)(bool) = nullptr; ///< Release the progress display.
   Progress progress = nullptr; ///< Emulator-thread display callback.
   Layout layout{};     ///< Immutable until reboot.
   bool images = false; ///< The separate FAT32 file system mounted successfully.

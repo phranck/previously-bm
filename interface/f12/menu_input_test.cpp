@@ -24,6 +24,7 @@
 //
 
 #include "interface/f12/menu_input.hpp"
+#include "core/storage/boot_medium.hpp"
 
 #include "core/input/usages.h"
 #include "core/network/time_zone_table.hpp"
@@ -50,18 +51,18 @@ using prvsly::test::Check;
 
 constexpr const char *kName = "cockpit input";
 /// The entries' places, as `f12::Entries()` lists them.
-constexpr int kDisks = 1;
-constexpr int kMachine = 2;          ///< As `kDisks`.
-constexpr int kStartup = 3;          ///< As `kDisks`.
+constexpr int kDisks = 3;
+constexpr int kMachine = 7;          ///< As `kDisks`.
+constexpr int kStartup = 10;          ///< As `kDisks`.
 constexpr int kDisplay = 4;          ///< As `kDisks`.
 constexpr int kKeyboardMouse = 6;    ///< As `kDisks`.
-constexpr int kNetwork = 7;          ///< As `kDisks`.
-constexpr int kAdministration = 8;   ///< As `kDisks`.
-constexpr int kCooling = 9;          ///< As `kDisks`, shown only on a board with a fan connector.
-constexpr int kRestartNext = 10;     ///< As `kDisks`.
-constexpr int kRestartPreviously = 11;  ///< As `kDisks`.
-constexpr int kPowerOff = 12;        ///< As `kDisks`.
-constexpr int kHide = 13;            ///< As `kDisks`.
+constexpr int kNetwork = 8;          ///< As `kDisks`.
+constexpr int kAdministration = 1;   ///< As `kDisks`.
+constexpr int kCooling = 2;          ///< As `kDisks`, shown only on a board with a fan connector.
+constexpr int kRestartNext = 11;     ///< As `kDisks`.
+constexpr int kRestartPreviously = 12;  ///< As `kDisks`.
+constexpr int kPowerOff = 13;        ///< As `kDisks`.
+constexpr int kHide = 14;            ///< As `kDisks`.
 /// A character UTF-8 writes in its widest form, four bytes: U+1F600.
 constexpr char32_t kWidest = U'\U0001F600';
 /// The first optical drive's row in the Disks panel's list.
@@ -105,7 +106,7 @@ f12::Outcome Press(f12::MenuInput &input, unsigned usage) { return input.Key({.u
  * @return What Return did.
  */
 f12::Outcome OpenEntry(f12::MenuInput &input, int entry) {
-  while (input.Lit() != entry) {
+  for (std::size_t n = 0; n < f12::kEntryCount && input.Lit() != entry; ++n) {
     Press(input, PRVSLY_USAGE_DOWN);
   }
   return Press(input, PRVSLY_USAGE_RETURN);
@@ -370,7 +371,7 @@ void TestAdministrationPanel() {
   input.Open();
   Check(OpenEntry(input, kAdministration).kind == f12::Outcome::Kind::Moved && input.KeyPanel() == f12::PanelId::Administration &&
             input.Lit() == kAdministration,
-        kName, "Administration..., between Network... and Restart NeXT, opens its panel");
+        kName, "Administration..., after Info..., opens its panel");
   const bool web_ui = values.On(f12::Setting::WebUi);
   Check(input.Focused()->setting == f12::Setting::WebUi && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::WebUi) &&
             values.On(f12::Setting::WebUi) != web_ui,
@@ -414,7 +415,7 @@ void TestCoolingPanel() {
   OpenEntry(input, kAdministration);
   Press(input, PRVSLY_USAGE_ESCAPE);
   Press(input, PRVSLY_USAGE_DOWN);
-  Check(input.Lit() == kRestartNext, kName, "without a fan connector the down arrow goes from Administration... to Restart NeXT");
+  Check(input.Lit() == kDisks, kName, "without a fan connector the down arrow goes from Administration... to Disks...");
   input.Show(f12::PanelId::Cooling);
   Check(!input.KeyPanel() && input.Where() == f12::Place::Menu, kName, "and the Cooling panel opens for nothing");
   Check(input.Click({.kind = f12::Target::Kind::Entry, .entry = kCooling}).kind == f12::Outcome::Kind::None && !input.KeyPanel(), kName,
@@ -425,7 +426,7 @@ void TestCoolingPanel() {
   Check(input.Lit() == kHide, kName, "with one the up arrow from the top still lights Hide, the last");
   Check(OpenEntry(input, kCooling).kind == f12::Outcome::Kind::Moved && input.KeyPanel() == f12::PanelId::Cooling &&
             input.Lit() == kCooling,
-        kName, "Cooling..., between Administration... and Restart NeXT, opens its panel");
+        kName, "Cooling..., between Administration... and Disks..., opens its panel");
   Check(input.Focused()->setting == f12::Setting::Fan && values.Choice(f12::Setting::Fan) == 0, kName,
         "it focuses the fan's mode first, Hold Temperature");
   Press(input, PRVSLY_USAGE_TAB);
@@ -489,6 +490,37 @@ void TestText() {
   values.ClearText(f12::Setting::AdminPassword);
   Check(values.Text(f12::Setting::AdminPassword).empty() && std::ranges::all_of(held, [](char byte) { return byte == 0; }), kName,
         "clearing an entry overwrites every byte it held");
+}
+
+void TestEmmc() {
+  using namespace prvsly::card;
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  constexpr int entry = 5;
+  for (auto device : {Device::SdCard, Device::UsbDrive}) {
+    mounted_device = device;
+    Check(!f12::ShownEntriesOf(values).RowOf(entry), kName, "no allocation on SD or USB");
+  }
+  mounted_device = Device::EmbeddedMmc;
+  values.SetFanChoice(true);
+  Check(f12::ShownEntriesOf(values).RowOf(entry) == entry, kName, "Cooling and eMMC-Memory can appear together");
+  OpenEntry(input, entry);
+  const f12::Target apply{.kind = f12::Target::Kind::Control,
+                          .control = f12::ButtonOf(f12::PanelId::Emmc, f12::Action::ApplyEmmc)};
+  Check(input.KeyPanel() == f12::PanelId::Emmc && input.Click(apply).kind == f12::Outcome::Kind::None, kName,
+        "a full eMMC cannot be allocated");
+  values.SetOn(f12::Setting::EmmcMode, true);
+  values.SetOn(f12::Setting::EmmcUsed, true);
+  input.Click(apply);
+  Check(input.Asking() == f12::Action::ApplyEmmc && !input.ActingFocused() &&
+            Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None, kName, "Create needs explicit consent");
+  Press(input, PRVSLY_USAGE_SPACE);
+  Check(!input.Asking() && input.KeyPanel() == f12::PanelId::Emmc, kName, "Cancel returns to the preview");
+  input.Click(apply);
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(ActOf(Press(input, PRVSLY_USAGE_SPACE), f12::Action::ApplyEmmc), kName, "explicit Create requests allocation");
+  mounted_device.reset();
 }
 
 void TestQuestions() {
@@ -783,13 +815,17 @@ void TestMenuFocusKey() {
             input.KeyPanel() == f12::PanelId::Startup && input.Lit() == kStartup && input.Focused() == startup_focus,
         kName, "F10 in the menu gives them back to the key window, at the control it had");
   Press(input, PRVSLY_USAGE_F10);
-  Press(input, PRVSLY_USAGE_DOWN);
+  for (int step = 0; step < 5; ++step) {
+    Press(input, PRVSLY_USAGE_UP);
+  }
   Check(input.Lit() == kDisplay && Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::Moved &&
             input.Where() == f12::Place::Panel && input.KeyPanel() == f12::PanelId::Display && input.Lit() == kDisplay &&
             input.Windows().FrontToBack().size() == 2,
         kName, "in the menu the arrows and Return open a second panel in front as the key window, by the keyboard alone");
   Press(input, PRVSLY_USAGE_F10);
-  Press(input, PRVSLY_USAGE_UP);
+  for (int step = 0; step < 5; ++step) {
+    Press(input, PRVSLY_USAGE_DOWN);
+  }
   Check(Press(input, PRVSLY_USAGE_RIGHT).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel &&
             input.KeyPanel() == f12::PanelId::Startup && input.Focused() == startup_focus && input.Windows().FrontToBack().size() == 2,
         kName, "and Right brings an open panel to the front as the key window, its focus where it was");
@@ -1264,6 +1300,7 @@ int main() {
   TestAdministrationPanel();
   TestCoolingPanel();
   TestText();
+  TestEmmc();
   TestQuestions();
   TestEject();
   TestDisabledButtons();

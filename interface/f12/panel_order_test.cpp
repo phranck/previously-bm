@@ -82,7 +82,7 @@ void TestEveryPanel() {
   for (std::size_t index = 0; index < f12::kPanelCount; ++index) {
     order.Raise(static_cast<f12::PanelId>(index));
   }
-  Check(order.FrontToBack().size() == f12::kPanelCount && order.Key() == f12::PanelId::Cooling, kName, "every panel can be open at once");
+  Check(order.FrontToBack().size() == f12::kPanelCount && order.Key() == f12::PanelId::Emmc, kName, "every panel can be open at once");
 }
 
 void TestEntries() {

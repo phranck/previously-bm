@@ -625,7 +625,9 @@ void Power(bool off, bool clean = true) {
         bit <<= 1;
       }
     }
-    if (!medium.allocate || !medium.allocate(*confirmed, used)) {
+    const bool created = medium.allocate && medium.allocate(*confirmed, used);
+    if (medium.finished) medium.finished(created);
+    if (!created) {
       prvsly_log("eMMC allocation failed. Check the layout and unused space before retrying.");
       s_UnderWay.store(PRVSLY_POWER_NONE, std::memory_order_release);
       return;

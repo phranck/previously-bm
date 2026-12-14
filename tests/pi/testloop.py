@@ -146,26 +146,24 @@ SYMBOL_KEYS = (("-", "_", 0x2D), ("=", "+", 0x2E), ("[", "{", 0x2F), ("]", "}", 
 # (fan_connector()), so the entries after it stand one row higher on any
 # other board.
 ENTRY_INFO = 0
-ENTRY_DISKS = 1
-ENTRY_MACHINE = 2
-ENTRY_STARTUP = 3
+ENTRY_ADMINISTRATION = 1
+ENTRY_COOLING = 2
+ENTRY_DISKS = 3
 ENTRY_DISPLAY = 4
-ENTRY_SOUND = 5
+ENTRY_EMMC = 5
 ENTRY_KEYBOARD_MOUSE = 6
-ENTRY_NETWORK = 7
-ENTRY_ADMINISTRATION = 8
-ENTRY_COOLING = 9
-ENTRY_RESTART_NEXT = 10
-ENTRY_RESTART_PREVIOUSLY = 11
-ENTRY_POWER_OFF = 12
-ENTRY_HIDE = 13
-# The Ups that light ENTRY_COOLING in a menu opened with no entry lit on a
-# board with a fan connector: the first Up lights the last row, Hide, and the
-# next ones Power Off, Restart Previously, Restart NeXT and Cooling..., `5`
-# (MenuInput::MenuKey() in interface/f12/menu_input.cpp, kEntries in
-# interface/f12/menu_structure.cpp). On a board without one the same Ups light
-# Administration..., as Cooling... does not show there.
-UPS_TO_COOLING = 5
+ENTRY_MACHINE = 7
+ENTRY_NETWORK = 8
+ENTRY_SOUND = 9
+ENTRY_STARTUP = 10
+ENTRY_RESTART_NEXT = 11
+ENTRY_RESTART_PREVIOUSLY = 12
+ENTRY_POWER_OFF = 13
+ENTRY_HIDE = 14
+# The desktop has neither optional row. Pi checks set these from the
+# current boot's test status before generating keys or click positions.
+menu_fan = False
+menu_emmc = False
 # The models /api/status names that have a fan connector, exactly as it names
 # them: the Pi 5 and the Compute Module 5 (prvsly_fan_connector() in
 # boards/raspberry-pi/kernel/host_entry.cpp, ShownBoardName() in
@@ -1066,7 +1064,11 @@ def request(host, path, data=None, method="GET", timeout=None, repeatable=None, 
 
 def status(host):
     """The admin's /api/status as a dict (STATUS_ROUTE)."""
-    return json.loads(request(host, STATUS_ROUTE))
+    global menu_fan, menu_emmc
+    facts = json.loads(request(host, STATUS_ROUTE))
+    menu_fan = fan_connector(facts.get("model"))
+    menu_emmc = facts.get("emmc_mounted") is True
+    return facts
 
 
 def status_once(host):
@@ -1192,18 +1194,18 @@ def wait_for_screen(host, name, seconds):
     raise TestLoopError("%s did not show %s within %d s" % (host, name, seconds))
 
 
-def downs_to(entry, fan_connector=False):
+def downs_to(entry, fan_connector=None, emmc=None):
     """The Down presses that light the Cockpit's entry ENTRY (ENTRY_DISKS
     and the like) in a menu opened with no entry lit (MenuInput::Open() in
     interface/f12/menu_input.cpp): one more than its row, as the first
-    lights Info (MenuInput::MenuKey() there). FAN_CONNECTOR says whether the
-    board has a fan connector (fan_connector()), False by default as on the
-    desktop: without one ENTRY_COOLING does not show, so an entry after it
-    stands one row higher. Raises TestLoopError for ENTRY_COOLING without a
-    fan connector."""
-    if entry == ENTRY_COOLING and not fan_connector:
-        raise TestLoopError("the Cockpit shows no Cooling... without a fan connector")
-    return entry + 1 - (1 if entry > ENTRY_COOLING and not fan_connector else 0)
+    lights Info (MenuInput::MenuKey() there). Skip the optional rows
+    absent from this boot and refuse to address a hidden panel."""
+    fan = menu_fan if fan_connector is None else fan_connector
+    embedded = menu_emmc if emmc is None else emmc
+    hidden = [row for row, shown in ((ENTRY_COOLING, fan), (ENTRY_EMMC, embedded)) if not shown]
+    if entry in hidden:
+        raise TestLoopError("the Cockpit does not show entry %d on this boot" % entry)
+    return entry + 1 - sum(row < entry for row in hidden)
 
 
 def fan_connector(model):
@@ -1212,7 +1214,7 @@ def fan_connector(model):
     return model in FAN_CONNECTOR_MODELS
 
 
-def keys_to_open(entry, fan_connector=False):
+def keys_to_open(entry, fan_connector=None, emmc=None):
     """The keys, as USB HID usages in the order they are pressed, that open
     the Cockpit's entry ENTRY (ENTRY_DISKS and the like) in a menu opened
     with no entry lit: the Downs that light it (downs_to(), with
@@ -1220,7 +1222,7 @@ def keys_to_open(entry, fan_connector=False):
     focus on its first control (MenuInput::OpenLit() in
     interface/f12/menu_input.cpp), asks the question of an entry that
     restarts or powers off, and closes the menu for Hide."""
-    return [USAGE_DOWN] * downs_to(entry, fan_connector) + [USAGE_RETURN]
+    return [USAGE_DOWN] * downs_to(entry, fan_connector, emmc) + [USAGE_RETURN]
 
 
 def typed_keys(text):

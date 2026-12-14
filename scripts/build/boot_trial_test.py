@@ -1,6 +1,8 @@
 """Simulate inactive-slot writes on new private FAT images only."""
 
+import os
 import shutil
+import subprocess
 import struct
 import unittest
 
@@ -32,6 +34,12 @@ class BootTrialTest(unittest.TestCase):
                 self.assertEqual(trial.START[medium.inactive], trial.FIRST + (candidate - 1) * trial.SECTORS)
                 self.assertNotEqual(medium.expected, medium.hashes[medium.inactive])
                 medium.stage()
+                binary = os.environ.get("PRVSLY_TRIAL_TEST", "build/host/tests/circle/fatfs_card_partition_test")
+                identity = os.fstat(medium.disk.fileno())
+                with open(medium.disk.name, "rb") as source:
+                    subprocess.run([binary, "--trial", str(identity.st_dev), str(identity.st_ino), str(default)],
+                                   stdin=source, check=True)
+                medium.verify(staged=True)
                 with self.assertRaisesRegex(trial.InvalidTrial, "Incomplete"):
                     medium.verify(staged=False)
 

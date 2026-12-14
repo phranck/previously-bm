@@ -3,10 +3,10 @@
 MODULES += tests/circle
 tests/circle.interface :=
 tests/circle.sources :=
-tests/circle.depends :=
+tests/circle.depends := core/storage
 # The checks of core/testing, which the tests report through, and core/storage's card partition and card in memory,
 # which the card partition test mounts.
-tests/circle.test_depends := core/storage core/testing
+tests/circle.test_depends := core/testing
 tests/circle.tests :=
 
 # The tests build Circle's include/, lib/, addon/fatfs/ and addon/wlan/ from the pinned
@@ -186,10 +186,16 @@ $(CIRCLE_FATFS_TESTS): $(OUT)/tests/circle/%: tests/circle/%.cpp $(CIRCLE_FATFS_
 # card_partition.cpp and mounts it with Circle's real FatFs, through the disk
 # layer the test defines itself, so it links neither the FAT16 volume nor
 # Circle's diskio.cpp.
+# The Python fixture supplies a fresh, verified trial image on read-only stdin.
+python/scripts/build/boot_trial_test.py: $(OUT)/tests/circle/fatfs_card_partition_test
+python/scripts/build/boot_trial_test.py: export PRVSLY_TRIAL_TEST := $(OUT)/tests/circle/fatfs_card_partition_test
+
 CIRCLE_CARD_PARTITION_SOURCES := core/storage/emmc.cpp core/storage/card_partition.cpp core/storage/memory_card.cpp
 
 $(OUT)/tests/circle/fatfs_card_partition_test: tests/circle/fatfs_card_partition_test.cpp $(CIRCLE_CARD_PARTITION_SOURCES) \
-                                               $(CIRCLE_FATFS_OBJECTS) core/storage/card_partition.hpp \
+                                               $(CIRCLE_FATFS_OBJECTS) tests/circle/boot_trial_mapping.hpp \
+                                               core/storage/emmc_runtime.hpp core/storage/emmc.hpp \
+                                               core/storage/little_endian.hpp core/storage/card_partition.hpp \
                                                core/storage/memory_card.hpp core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_CARD_PARTITION_SOURCES) \

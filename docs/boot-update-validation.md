@@ -32,6 +32,14 @@ The fixture checks the exact MBR, FAT geometry, paths and bytes. It transfers a 
 
 **Kernel constraint.** `card::Mount` in `boards/raspberry-pi/storage/card.cpp` mounts by device. With `FF_MULTI_PARTITION=0`, Circle FatFs scans for the first FAT volume. On this fixture it opens the selector at sector 8192. The current kernel therefore cannot use this layout for a device trial. Explicit boot and data volume binding, independent of the existing eMMC disk mapping, must precede any such test.
 
+### Host mount qualification
+
+The same make target passes the verified image on read-only standard input to `fatfs_card_partition_test --trial`. The test matches the file system device and inode against the creator's open handle before copying into `MemoryCard`. It reproduces the first-volume mount, then uses `tests/circle/boot_trial_mapping.hpp` with the pinned Circle FatFs. It supplies simulated bootloader partition and trial observations for both normal and trial starts in both directions. The selector is read through an explicit read-only extent. The reported partition must match its corresponding selection.
+
+Only inside this host process, `SD:` exposes the selected boot slot read-only and `USB:` exposes the data partition. These names are FatFs drive indices. No USB device is accessed. `SD2:` stays unavailable. The test reuses the bounded sector transfers from `core/storage/emmc_runtime.hpp`. Only the memory copy of the data partition becomes writable after checking geometry, identity, both volume roles and generation markers. A remount checks a written file and compares all preceding sectors with the snapshot.
+
+The file identity and simulated observations qualify the host experiment only. A future device trial must independently identify the physical medium, obtain the actual bootloader properties and bind an exclusive device for the mount lifetime. The production mount and eMMC mappings remain unchanged.
+
 ## Measurement candidate
 
 Use the [documented partition trial](https://www.raspberrypi.com/documentation/computers/config_txt.html#autoboot-txt) on disposable media first. Keep a separate initial FAT partition with the selector, two independent FAT boot partitions A and B, and shared disposable application data. Map data and boot volumes explicitly. Verify the device identity, geometry, non-overlap, actual boot partition and trial state before any write. Never target a fallback mount. This is a new test layout. A migration for existing single-partition cards is unresolved.

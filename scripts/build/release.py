@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Cuts a release of Previously on GitHub: both kernels, their digests, the digests' signature, the Imager manifest
-that lists a card image per known system and the script that opens the Imager with it. The images themselves go to
+"""Cuts a release of Previously on GitHub: both kernels, boot files, their digests, the digests' signature, the Imager manifest
+that lists a card image per known system. The images themselves go to
 the own mirror on previous.li (card_mirror.py), since they hold NeXT software and ROMs.
 
     python3 scripts/build/release.py --notes-file FILE
@@ -11,7 +11,7 @@ the own mirror on previous.li (card_mirror.py), since they hold NeXT software an
 
 With --notes-file it makes the card with "make card", which runs every test and ends with
 check_card.py --release, and checks the card that way once more itself, so no release carries a test build or
-the NeXT agent of the test Pis (#587). It writes SHA256SUMS over the two kernels, signs it with the release key
+the NeXT agent of the test Pis (#587). It writes SHA256SUMS over the two kernels and boot archive, signs it with the release key
 from the Mac's Keychain as SHA256SUMS.sig, makes the card's image for Raspberry Pi Imager once for each known system,
 each holding its system's disk, the ROMs and previous.cfg (card_image.py, with the archives kept in ARCHIVES_FOLDER),
 and the manifest that lists them (imager_manifest.py),
@@ -20,7 +20,7 @@ older ones), and creates the draft release v<RELEASE> (version.py) on phranck/pr
 commit, with the other files (ASSET_NAMES) and FILE as its body, followed by a table of the release's parts
 (parts_table()): the product, the Cockpit and the Web Admin, each with its number and whether it changed since the
 release before. It refuses a commit whose Web Admin pin is not the commit of the tag of the Web Admin's number
-(pin_problem()). It then downloads them again, and the images from the mirror, compares the kernels with
+(pin_problem()). It then downloads them again, and the images from the mirror, compares the kernels and boot archive with
 SHA256SUMS, checks the signature with the public key in the kernel's source (RELEASE_KEY_SOURCE), and checks that
 the manifest names each image on the mirror with its sizes and digest. The release stays a draft. PRVSLY_ROMS and
 PRVSLY_DISK must be set, so make card leaves none of the desktop simulator's tests out.
@@ -31,7 +31,7 @@ check passes and its commit is on main. Nothing else publishes a release.
 --prerelease VERSION publishes the test release vVERSION as a prerelease, which only a Pi running a test build
 reads (#648): VERSION is a release number with a suffix, such as 0.2.1-test, so it never takes the tag of a
 release. It builds both kernels as test builds that report VERSION (make pi4 pi5 PRVSLY_TEST_API=1
-PRVSLY_VERSION=VERSION), signs SHA256SUMS over them with the release key, and publishes them with FILE as the body
+PRVSLY_VERSION=VERSION), signs SHA256SUMS over them and the boot archive with the release key, and publishes them with FILE as the body
 (PRERELEASE_ASSET_NAMES; no card image, since a card never has a test build). It then downloads them again and
 checks them as a draft is checked. --delete-prerelease VERSION deletes that prerelease and its tag; it refuses a
 VERSION without a suffix, so it never deletes a release.
@@ -52,9 +52,11 @@ import subprocess
 import sys
 import tempfile
 
+import boot_archive
 import card_image
 import card_mirror
 import check_card
+import fetch_firmware
 import imager_manifest
 import known_systems
 import version
@@ -66,7 +68,7 @@ REPOSITORY = "phranck/previously-bm"
 TAG_PREFIX = "v"
 # A release's title, with the release number: "Previously 0.2.0", as phranck/previously's releases are titled.
 TITLE = "Previously %s"
-# The file of the kernels' digests, one line a kernel, which the Pi reads (#648).
+# The signed digests, one line per update file, which the Pi reads (#648).
 SUMS_NAME = "SHA256SUMS"
 # The file of SUMS_NAME's signature: ECDSA over SHA-256 of SUMS_NAME's bytes, DER-encoded as mbed TLS reads it.
 SIGNATURE_NAME = "SHA256SUMS.sig"
@@ -75,12 +77,10 @@ KERNEL_NAMES = sorted(check_card.KERNELS)
 # The card image per known system, which Raspberry Pi Imager writes a new card from (#558, #778, #832). They lie on
 # the mirror (card_mirror.py), never among a release's files.
 IMAGE_NAMES = [card_image.image_name(system) for system, _ in known_systems.systems()]
-# Every file a release carries, which nothing else may join: the kernels, SUMS_NAME and SIGNATURE_NAME, which a Pi
-# updates itself from (#648), and the manifest that lists the images on the mirror.
-ASSET_NAMES = sorted(KERNEL_NAMES + [SUMS_NAME, SIGNATURE_NAME, imager_manifest.MANIFEST_NAME])
-# Every file a test prerelease carries: the kernels, SUMS_NAME and SIGNATURE_NAME, which a test Pi updates itself
-# from; no card image and no manifest, since a card never has a test build.
-PRERELEASE_ASSET_NAMES = sorted(KERNEL_NAMES + [SUMS_NAME, SIGNATURE_NAME])
+# Both release kinds carry exactly the same signed update. Only a release has card images on the mirror.
+SIGNED_NAMES = KERNEL_NAMES + [boot_archive.NAME]
+PRERELEASE_ASSET_NAMES = sorted(SIGNED_NAMES + [SUMS_NAME, SIGNATURE_NAME])
+ASSET_NAMES = sorted(PRERELEASE_ASSET_NAMES + [imager_manifest.MANIFEST_NAME])
 # A test prerelease's version: a release number and a suffix of 1 to 32 letters, digits, dots or hyphens, such as
 # 0.2.1-test, as the kernel reads a version (interface/admin-update/release_version.hpp), so it never names a release.
 PRERELEASE_VERSION_PATTERN = re.compile(r"^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})-[A-Za-z0-9.-]{1,32}$")
@@ -440,25 +440,30 @@ def make_card():
         raise ReleaseError("The card is no release:\n" + "\n".join(problems))
 
 
-def stage(folder, images, private_der):
-    """Puts the release's files into FOLDER: the card's kernels, SUMS_NAME over them, its signature SIGNATURE_NAME
-    by PRIVATE_DER and the Imager manifest. The card images listed in the manifest go into IMAGES."""
+def stage_update(folder, private_der, card=None):
+    """Sign both kernels and their boot archive together, from CARD or a prerelease build."""
     for name in KERNEL_NAMES:
-        source = os.path.join(check_card.DEFAULT_FOLDER, name)
-        with open(source, "rb") as original, open(os.path.join(folder, name), "wb") as copy:
+        source = os.path.join(card or os.path.join(BUILD_FOLDER, check_card.KERNELS[name]), name)
+        with open(source, "rb") as original, open(os.path.join(folder, name), "xb") as copy:
             copy.write(original.read())
+    boot_archive.write(folder, card)
     sums = os.path.join(folder, SUMS_NAME)
-    with open(sums, "w", encoding="ascii", newline="") as file:
-        file.write(sums_text(folder, KERNEL_NAMES))
-    with open(os.path.join(folder, SIGNATURE_NAME), "wb") as file:
+    with open(sums, "x", encoding="ascii", newline="") as file:
+        file.write(sums_text(folder, SIGNED_NAMES))
+    with open(os.path.join(folder, SIGNATURE_NAME), "xb") as file:
         file.write(sign(sums, private_der))
+
+
+def stage(folder, images, private_der):
+    """Stage the signed update and Imager manifest in FOLDER and the card images in IMAGES."""
+    stage_update(folder, private_der, check_card.DEFAULT_FOLDER)
     os.makedirs(ARCHIVES_FOLDER, exist_ok=True)
     card_image.make_images(check_card.DEFAULT_FOLDER, images, ARCHIVES_FOLDER)
     imager_manifest.write_manifest(images, os.path.join(folder, imager_manifest.MANIFEST_NAME))
 
 
 def folder_problems(folder, public_der, names=ASSET_NAMES, images=None):
-    """Every way the release's files in FOLDER fail: SUMS_NAME not matching the kernels, a signature that
+    """Every way the release's files in FOLDER fail: SUMS_NAME not matching the update, a signature that
     PUBLIC_DER doesn't verify, a manifest that doesn't name the images in the folder IMAGES as they are, or a file
     missing or added. NAMES are the files the release carries: ASSET_NAMES, or PRERELEASE_ASSET_NAMES, which has no
     manifest and so needs no IMAGES."""
@@ -467,7 +472,7 @@ def folder_problems(folder, public_der, names=ASSET_NAMES, images=None):
         return ["The release carries %s, not %s" % (", ".join(present), ", ".join(names))]
     sums = os.path.join(folder, SUMS_NAME)
     with open(sums, encoding="ascii") as file:
-        problems = sums_problems(folder, file.read(), KERNEL_NAMES)
+        problems = sums_problems(folder, file.read(), SIGNED_NAMES)
     if not verifies(sums, os.path.join(folder, SIGNATURE_NAME), public_der):
         problems.append("%s is no signature of %s by kReleaseKey (%s)"
                         % (SIGNATURE_NAME, SUMS_NAME, os.path.relpath(RELEASE_KEY_SOURCE, check_card.ROOT)))
@@ -551,7 +556,7 @@ def signing_key():
 
 
 def prerelease(release, notes_file):
-    """Builds both kernels as test builds reporting RELEASE, a test prerelease's version, signs their digests,
+    """Builds both kernels as test builds reporting RELEASE, a test prerelease's version, signs the update,
     publishes them as the prerelease tag(RELEASE) with NOTES_FILE as its body, and checks they read back. Returns
     its address."""
     name = tag(prerelease_version(release))
@@ -565,15 +570,7 @@ def prerelease(release, notes_file):
         raise ReleaseError("make %s failed" % " ".join(boards))
     commit = run(["git", "-C", check_card.ROOT, "rev-parse", "HEAD"]).strip()
     with tempfile.TemporaryDirectory() as folder:
-        for kernel in KERNEL_NAMES:
-            with open(os.path.join(BUILD_FOLDER, check_card.KERNELS[kernel], kernel), "rb") as source, \
-                    open(os.path.join(folder, kernel), "wb") as copy:
-                copy.write(source.read())
-        sums = os.path.join(folder, SUMS_NAME)
-        with open(sums, "w", encoding="ascii", newline="") as file:
-            file.write(sums_text(folder, KERNEL_NAMES))
-        with open(os.path.join(folder, SIGNATURE_NAME), "wb") as file:
-            file.write(sign(sums, private_der))
+        stage_update(folder, private_der)
         problems = folder_problems(folder, kernel_source_key(), PRERELEASE_ASSET_NAMES)
         if problems:
             raise ReleaseError("The staged prerelease fails its own check:\n" + "\n".join(problems))
@@ -627,7 +624,7 @@ def main(arguments):
         else:
             print(__doc__.strip(), file=sys.stderr)
             return 2
-    except (ReleaseError, card_image.ImageError, card_mirror.MirrorError) as error:
+    except (ReleaseError, OSError, boot_archive.BootError, fetch_firmware.FirmwareError, card_image.ImageError, card_mirror.MirrorError) as error:
         print(error, file=sys.stderr)
         return 1
     return 0

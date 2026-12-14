@@ -141,14 +141,11 @@ constexpr std::string_view kScreenPrefix = "Previously: ";
 constexpr unsigned kDisplayOwnSize = 0;
 
 /**
- * @brief The medium the Pi started from, as the bootloader put it into the
- *        device tree it hands the kernel.
- * @return `boot-mode` of `/chosen/bootloader`, a `BOOT_ORDER` value such as
- *         `card::kBootModeSdCard` or `card::kBootModeUsbMsd`; `std::nullopt`
- *         without a device tree, without the node or the property, or with
- *         a property that is not one 32-bit word.
+ * @brief Reads one word reported by the bootloader before any card is mounted.
+ * @param name The property under `/chosen/bootloader`.
+ * @return Its value or `std::nullopt` if absent or of the wrong length.
  */
-std::optional<std::uint32_t> BootMode() {
+std::optional<std::uint32_t> BootloaderWord(const char *name) {
   const CDeviceTreeBlob *tree = CMachineInfo::Get()->GetDTB();
   if (tree == nullptr) {
     return std::nullopt;
@@ -157,7 +154,7 @@ std::optional<std::uint32_t> BootMode() {
   if (node == nullptr) {
     return std::nullopt;
   }
-  const TDeviceTreeProperty *property = tree->FindProperty(node, kBootModeProperty);
+  const TDeviceTreeProperty *property = tree->FindProperty(node, name);
   if (property == nullptr || tree->GetPropertyValueLength(property) != sizeof(std::uint32_t)) {
     return std::nullopt;
   }
@@ -423,7 +420,17 @@ void Kernel::GrowPartition(card::Device device) {
 }
 
 bool Kernel::StartCard() {
-  const std::optional<std::uint32_t> boot_mode = BootMode();
+  const std::optional<std::uint32_t> boot_mode = BootloaderWord(kBootModeProperty);
+#if PRVSLY_TEST_API
+  // Capture the firmware's choice over UART even if mounting the card fails.
+  for (const char *name : {"partition", "tryboot"}) {
+    if (const auto value = BootloaderWord(name)) {
+      LogLine(kKernelLogSource, LogNotice) << "Bootloader " << name << "=" << *value;
+    } else {
+      LogLine(kKernelLogSource, LogNotice) << "Bootloader " << name << " unavailable";
+    }
+  }
+#endif
   if (boot_mode.has_value()) {
     LogLine(kKernelLogSource, LogNotice) << "Boot mode " << *boot_mode;
   } else {

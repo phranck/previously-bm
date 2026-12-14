@@ -1,0 +1,29 @@
+# Qualifying boot firmware updates
+
+The signed payload is described in [Releasing](releasing.md). The admin still installs only the kernel. No device has qualified a firmware switch in this work.
+
+## Why the kernel switch is insufficient
+
+- `interface/admin-update/release_update.cpp` verifies the signed list and streams one kernel into `KernelBlocks`. `CardKernelStore::Commit` hands it to `PutKernelInPlace` in `interface/admin-kernel/kernel_place.cpp`. That switches the prefix and removes the previous kernel. The device tree check in `boards/raspberry-pi/admin/card_kernel_store.cpp` looks for matching names. It cannot certify a matching firmware generation.
+- `card/config.txt` has one shared prefix line and a root command line. The [Raspberry Pi boot options](https://www.raspberrypi.com/documentation/computers/config_txt.html#start_file-fixup_file) require a matched Pi 4 firmware pair. The EEPROM bootloader ignores those options in included files. Pi 5 and 500 ignore the pair entirely. A change to the kernel prefix alone gives no evidence about the pair, ARM stub or overlays.
+- `scripts/build/card_image.py` creates one FAT32 partition. `OnePartition` in `core/storage/card_partition.cpp` rejects a second partition for growth. An existing card may already fill its medium. Never shrink it, assume space after it, or modify its MBR during an update.
+- `Kernel::StartCard` in `boards/raspberry-pi/kernel/pi_kernel.cpp` chooses a device using boot mode and may fall back to another device. `card::Mount` selects a volume by device. At the pinned Circle revision, `addon/fatfs/ffconf.h` disables multi-partition selection and `diskio.cpp` maps SD2 to emmc2. Selecting SD2 does not open partition 2 of emmc1. The normal reboot in Circle's `lib/sysinit.cpp` requests a reset without selecting a trial.
+
+## Measurement candidate
+
+Use the [documented partition trial](https://www.raspberrypi.com/documentation/computers/config_txt.html#autoboot-txt) on disposable media first. Keep a separate initial FAT partition with the selector, two independent FAT boot partitions A and B, and shared disposable application data. Map data and boot volumes explicitly. Verify the device identity, geometry, non-overlap, actual boot partition and trial state before any write. Never target a fallback mount. This is a new test layout. A migration for existing single-partition cards is unresolved.
+
+Stage a full generation only on the inactive partition. Verify the signature before trusting any digest, bind kernel and archive to that same list, require the exact regular-file inventory and reject duplicate or redirected paths. Preserve local settings including arm boost and command line. Rebuild any required prefix tree copies from that generation. Close, flush, remount and hash every staged file. Reject an unknown layout or ambiguous local edits. Leave the old generation intact throughout.
+
+Trial B once with A still the default. Confirm the actual partition and trial flag from the device tree, the expected firmware, kernel banner, mounted data, admin and Workspace. Require a second normal cold start back on A before testing promotion. Repeat in reverse. A successful trial does not qualify a permanent switch. An interrupted rewrite of the sole selector can still break both slots. Reject any design that cannot recover from a torn selector independently of the running kernel. In particular, a FAT rename or a single-sector edit alone is insufficient evidence.
+
+## Physical acceptance
+
+1. Coordinate through Control. Reserve the named board through `tests/pi/pilock.py` for every operation. Use only a verified disposable medium, disconnect every user and rescue medium and keep an independent restore image. Confirm the fixture can recover a board that never reaches networking. Record board revision, EEPROM version, boot order, power controller, medium ID and image hashes.
+2. Use independently powered serial capture and independently switched board power without backfeeding. Record the power rail and write activity on a common time base. Capture the kernel UART on GPIO14/15 at 115200 baud. With `PRVSLY_TEST_API=1`, look for `Bootloader partition=` and `Bootloader tryboot=` before the mount. An unavailable property cannot confirm the selected slot. Record the bootloader trace or other independent evidence of which firmware files were loaded as well.
+3. On next4 and next5 interrupt power during data, FAT and directory writes, flush, trial preparation, the trial itself, promotion and cleanup. Cover both directions. Count a mid-write cut only with a trace showing overlap. Include a bad candidate and a failed health check. After each cut restore power without a repair or alternate boot medium. Record the boot ID, selected slot, hashes of both sets, settings, admin status and Workspace. Require the previous set on failure and only a complete verified set after promotion.
+4. Repeat the functional update, rollback and cold start checks on next4, next5 and next500. Stop on any mixed set, missing evidence, unexpected device or offline board. Keep external logs with the run record.
+
+## Isolated checks
+
+Run `make -f scripts/build/host_tests.mk python/scripts/build/release_test.py run/build/host/interface/admin-update/release_update_test run/build/host/tests/circle/fatfs_card_partition_test`. The latter runs Circle FatFs against sparse memory only. It stops accepting writes at each disk call boundary, discards the mount and checks every original file on a fresh mount. Direct replacement loses the old set at some boundaries. Separate staging preserves it in this model. The model excludes torn sectors, flash translation, write reordering, physical power loss and bootloader selection.

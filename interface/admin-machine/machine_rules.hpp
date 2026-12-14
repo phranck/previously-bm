@@ -111,12 +111,11 @@ struct MemoryTotals {
 [[nodiscard]] Banks BanksFor(std::optional<std::int64_t> total, MachineType kind, bool turbo, bool colour);
 
 /**
- * @brief Which clocks a machine can run at.
- * @param turbo Whether a turbo board is seated, as `Settle()` leaves it.
- * @return The first `kClocksWithoutTurbo` of `kClocks` without a turbo board,
- *         all of them with one; slowest first.
+ * @brief Clock choices for the Config Editor, independent of the Turbo board.
+ * @param arm_megahertz Highest ARM clock in MHz, zero when unknown.
+ * @return The standard choices followed by the Cockpit steps this host supports.
  */
-[[nodiscard]] std::span<const std::int64_t> ClocksFor(bool turbo);
+[[nodiscard]] std::span<const std::int64_t> ClocksFor(unsigned arm_megahertz);
 
 /**
  * @brief What a machine runs at when its clock is not one it can have.

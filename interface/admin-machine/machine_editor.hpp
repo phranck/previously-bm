@@ -97,15 +97,16 @@ struct Offers {
  *
  * A turbo board on every type but the 1988 machine, color on the station
  * alone, a NeXTdimension in slots `2`, `4` and `6` on every type but the
- * station; the clocks, totals and bank sizes that machine's boards take;
+ * station; the clocks the host supports, totals and bank sizes the boards take;
  * every DSP, and its memories where there is one; the drives the machine can
  * have; the network and the printer port always; and the sockets the machine
  * has while it is on the network.
  *
  * @param machine A settled machine.
+ * @param arm_megahertz Highest ARM clock in MHz, or zero when unknown.
  * @return Its offers; every view is of a constant.
  */
-[[nodiscard]] Offers OffersOf(const SettledMachine &machine);
+[[nodiscard]] Offers OffersOf(const SettledMachine &machine, unsigned arm_megahertz = 0);
 
 }  // namespace prvsly::admin
 

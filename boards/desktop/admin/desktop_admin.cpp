@@ -7,6 +7,7 @@
 
 #include "boards/desktop/admin/desktop_admin.hpp"
 
+#include "host/system.h"
 #include "interface/admin-crypto/scrypt.hpp"
 
 #include <utility>
@@ -20,7 +21,7 @@ DesktopAdmin::DesktopAdmin(std::string config_path, admin::LogSink &log, admin::
       m_FolderParts{&m_Disks},
       m_Software(m_SoftwareStore, m_DiscStore, &m_Disks, {.log = &log}),
       m_AfterParts{&m_Software},
-      m_Configuration(m_MachineStore, m_FolderParts, &m_Disks, m_AfterParts, &m_Emulator),
+      m_Configuration(m_MachineStore, m_FolderParts, &m_Disks, m_AfterParts, &m_Emulator, PRVSLY_DESKTOP_ARM_MEGAHERTZ),
       m_StatusParts{&m_EmulatorRoutes, &m_Configuration, &m_Capabilities},
       m_Machine(m_Platform, m_StatusParts),
       m_EmulatorRoutes(m_Emulator, m_Pictures, m_Machine, nullptr),

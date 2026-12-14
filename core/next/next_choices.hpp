@@ -165,8 +165,7 @@ inline constexpr int kOriginalMegahertz = 0;
 
 /// A Nitro's clock in megahertz, `40`: a Turbo at it is a Nitro, as Previous
 /// maps the Nitro's cache controller for it (`memory.c`). It is the slowest
-/// step of `kCpuClocks` above Original, and the admin's fastest clock
-/// (`admin::kNitroMhz`).
+/// step of `kCpuClocks` above Original.
 inline constexpr int kNitroMegahertz = 40;
 
 /** @brief One of the processor clocks the menu offers. */

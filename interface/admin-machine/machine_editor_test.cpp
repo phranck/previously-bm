@@ -132,14 +132,13 @@ void TestOffers() {
   Check(station.colour && station.dimension_slots.empty() && !cube.colour && List(cube.dimension_slots) == std::vector<std::int64_t>{2, 4, 6},
         kName, "only a station offers color and only a cube a NeXTdimension");
   Check(List(cube.dimension_memory) == std::vector<std::int64_t>{4, 16, 32, 64}, kName, "a board's memory is offered in four sizes");
-  Check(List(cube.clocks) == std::vector<std::int64_t>{16, 20, 25, 33} && List(OffersOf("next-computer").clocks) == std::vector<std::int64_t>{16, 20, 25, 33} &&
-            List(OffersOf("nextcube-turbo").clocks) == std::vector<std::int64_t>{16, 20, 25, 33, 40},
-        kName, "a clock is offered only where there is a turbo board");
+  Check(List(cube.clocks) == List(OffersOf("nextcube-turbo").clocks), kName, "a Turbo board does not change the clock choices");
   bool dsps = true;
   bool kinds = true;
   bool held = true;
   for (const admin::CatalogueMachine &entry : admin::kCatalogue) {
-    const admin::Offers offered = admin::OffersOf(admin::Settle(entry.machine));
+    const admin::Offers offered = admin::OffersOf(admin::Settle(entry.machine), 2400);
+    Check(List(offered.clocks) == std::vector<std::int64_t>{16, 20, 25, 33, 40, 50, 60, 80}, kName, "every model offers all steps on a Pi 5");
     dsps = dsps && List(offered.dsps) == std::vector<admin::Dsp>{admin::Dsp::kNone, admin::Dsp::kPlain, admin::Dsp::kWithRom};
     kinds = kinds && offered.kinds.at(0).kind == admin::MachineType::kNextComputer && offered.kinds.at(0).model == "NeXT Computer" &&
             offered.kinds.at(1).kind == admin::MachineType::kNextCube && offered.kinds.at(1).model == "NeXTcube" &&

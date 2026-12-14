@@ -11,13 +11,7 @@
 
 Previously comes as a card image that [Raspberry Pi Imager](https://www.raspberrypi.com/software/) writes, version 2 or later.
 
-1. On a Mac or on Linux, run this line in a terminal:
-
-   ```bash
-   curl -fsSL https://previous.li/install-bm.sh | bash
-   ```
-
-   It installs the Imager where it is missing: on a Mac with [Homebrew](https://brew.sh) where Homebrew is there, and otherwise from raspberrypi.com, and on Linux with apt. It then opens the Imager with Previously on offer once for each NeXT system: NeXTSTEP 2.2, 3.0, 3.2 and 3.3, and OPENSTEP 4.0 and 4.2. *Previously with NeXTSTEP 3.3* comes first. On a Linux system whose apt has no package for the Imager, and on Windows, install the Imager from its page, download [previously-bm.rpi-imager-manifest](https://github.com/phranck/previously-bm/releases/latest/download/previously-bm.rpi-imager-manifest) from the newest release and double-click it.
+1. Install Imager, then download [previously-bm.rpi-imager-manifest](https://github.com/phranck/previously-bm/releases/latest/download/previously-bm.rpi-imager-manifest) and double-click it. Imager offers NeXTSTEP 2.2, 3.0, 3.2 and 3.3, and OPENSTEP 4.0 and 4.2.
 2. Choose your Raspberry Pi, then the system you want, then the card. The card image holds that system, its disk and its ROMs, so the Pi needs no network to start it.
 3. To use Wi-Fi, give the Imager the network's name and password when it offers to customize the card. Previously reads the Wi-Fi settings, the hostname, the keyboard layout and the user's password. Without Wi-Fi settings Previously uses Ethernet once you turn networking on. The password you give the user there becomes the password of the web admin, which then asks for it from the first visit (see [Networking and the web UI](guide.md#networking-and-the-web-ui)). The user's name is not read. Without a user, the admin shows a claim code on the Pi's screen for its first visit. With a hostname set there, the Pi answers to that name on the network, such as `studio.local`, and without one to `previously.local`. A name has 2 to 30 letters, digits and hyphens, and any other is not taken. The Cockpit types with the keyboard layout chosen there, where it is U.S., U.K., German, Swiss German, French, Italian, Spanish or Swedish, and with U.S. otherwise (the Keyboard & Mouse panel's *Layout* changes it).
 4. Let the Imager write the card. It downloads the image, writes it and checks what it wrote against the image's SHA-256.

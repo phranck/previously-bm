@@ -9,9 +9,12 @@ than its band leaves a pixel of overflow that nothing on the screen shows.
 #: Each module's picture against the room inside its cell, in the desk's own
 #: pixels: where the picture is drawn, which is centered in its box at its own
 #: size, and where the cell's edge leaves off. The sizes are read off the
-#: pictures themselves rather than written here.
+#: pictures themselves rather than written here. Every cell is shown first,
+#: the ones this backend does not offer included, so the row measured is the
+#: fullest any backend shows.
 CELLS = """async () => {
   const window_ = document.querySelector("nx-window[name=preferences]");
+  for (const cell of window_.querySelectorAll(".module")) cell.hidden = false;
   const zoom = Number(getComputedStyle(document.body).zoom) || 1;
   const band = window_.querySelector("nx-scroller.modules").view;
   const cells = await Promise.all([...window_.querySelectorAll(".module")].map(async (cell) => {

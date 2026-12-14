@@ -1072,19 +1072,26 @@ void DrawPanel(nextstep::Canvas &canvas, const Scene &scene) {
 
 }  // namespace
 
+std::array<nextstep::MenuEntry, kEntryCount> MenuRows(const ShownEntries &shown, int lit) {
+  std::array<nextstep::MenuEntry, kEntryCount> entries{};
+  const auto boxes = MenuEntryBoxes();
+  for (std::size_t row = 0; row < shown.count; ++row) {
+    const std::size_t index = At(std::span{shown.indexes}, row);
+    // Read each boundary in the full mockup before collapsing optional rows.
+    // A missing Cooling or eMMC command cannot move the gap to another command.
+    const bool group = index != 0 && At(boxes, index).top > At(boxes, index - 1).top + At(boxes, index - 1).height;
+    At(std::span{entries}, row) = {.text = At(Entries(), index).label,
+                                   .state = static_cast<int>(index) == lit ? nextstep::EntryState::Lit : nextstep::EntryState::Plain,
+                                   .starts_group = group};
+  }
+  return entries;
+}
+
 void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const MenuValues &values, const MenuTexts &texts) {
   canvas.Fill({.left = 0, .top = 0, .width = canvas.Width(), .height = canvas.Height()}, Color565(kit::kDesktop));
 
-  // Only the entries there now, one row each, so the menu's window is as
-  // tall as they need and an entry left out takes no room.
-  std::array<nextstep::MenuEntry, kEntryCount> entries{};
   const ShownEntries shown = ShownEntriesOf(values);
-  for (std::size_t row = 0; row < shown.count; row++) {
-    const std::size_t index = At(std::span{shown.indexes}, row);
-    At(std::span{entries}, row) = {.text = At(Entries(), index).label,
-                                   .state = static_cast<int>(index) == input.Lit() ? nextstep::EntryState::Lit
-                                                                                   : nextstep::EntryState::Plain};
-  }
+  const auto entries = MenuRows(shown, input.Lit());
   nextstep::DrawMenu(canvas, TopLeft(MenuFrame()), kProductName, std::span{entries}.first(shown.count));
 
   // Back to front, so the key window covers the others where they overlap.

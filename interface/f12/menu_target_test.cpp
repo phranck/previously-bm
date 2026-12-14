@@ -26,6 +26,8 @@
 #include "interface/f12/panel_place.hpp"
 #include "interface/f12/test_layout.hpp"
 
+#include "core/input/usages.h"
+#include "core/storage/boot_medium.hpp"
 #include "core/network/time_zone_table.hpp"
 #include "core/testing/check.hpp"
 #include "interface/nextstep/browser.hpp"
@@ -89,7 +91,11 @@ prvsly::nextstep::Point MovedIn(prvsly::nextstep::Point pixel, f12::MenuSize are
  * @return The middle of its row's box in the mockup's picture.
  */
 prvsly::nextstep::Point EntryMiddle(const f12::MenuValues &values, int entry) {
-  return Middle(f12::MenuEntryBoxes()[*f12::ShownEntriesOf(values).RowOf(entry)]);
+  const auto index = static_cast<std::size_t>(entry);
+  const auto omitted = index - *f12::ShownEntriesOf(values).RowOf(entry);
+  auto middle = Middle(f12::MenuEntryBoxes()[index]);
+  middle.row -= static_cast<int>(omitted) * kit::kRow;
+  return middle;
 }
 
 /**
@@ -117,6 +123,42 @@ void TestEntries() {
   Check(f12::TargetAt(input, values, kMockup, cooling_row).entry == kCooling &&
             f12::TargetAt(input, values, kMockup, EntryMiddle(values, kRestartNext)).entry == kRestartNext,
         kName, "with one it is Cooling's, and Restart NeXT remains reachable");
+}
+
+void TestMenuGroups() {
+  using prvsly::card::Device;
+  const auto saved = prvsly::card::mounted_device;
+  for (const auto device : {Device::SdCard, Device::EmbeddedMmc}) {
+    prvsly::card::mounted_device = device;
+    for (const bool fan : {false, true}) {
+      f12::MenuValues values;
+      values.SetFanChoice(fan);
+      f12::MenuInput input(values);
+      input.Open();
+      const auto shown = f12::ShownEntriesOf(values);
+      bool aligned = true;
+      for (std::size_t row = 0; row < shown.count; ++row) {
+        const auto entry = static_cast<int>(shown.indexes.at(row));
+        input.Key({.usage = PRVSLY_USAGE_DOWN});
+        const auto middle = EntryMiddle(values, entry);
+        const int top = middle.row - kit::kRow / 2;
+        const auto target = [&](int y) {
+          return f12::TargetAt(input, values, kMockup, {.column = middle.column, .row = y});
+        };
+        aligned = aligned && input.Lit() == entry && target(top).entry == entry && target(top + kit::kRow - 1).entry == entry;
+        if (entry == kAdministration || entry == kRestartNext) {
+          for (int y = top - kit::kMenuSeparatorHeight; y < top; ++y) {
+            const auto gap = target(y);
+            aligned = aligned && gap.kind == f12::Target::Kind::None && input.Click(gap).kind == f12::Outcome::Kind::None &&
+                      input.Lit() == entry && !input.KeyPanel() && !input.Asking();
+          }
+        }
+      }
+      input.Key({.usage = PRVSLY_USAGE_DOWN});
+      Check(aligned && input.Lit() == 0, kName, "keyboard and pointer agree across both gaps for every fan and eMMC combination");
+    }
+  }
+  prvsly::card::mounted_device = saved;
 }
 
 void TestControls() {
@@ -554,6 +596,7 @@ void TestNewBlankDisk() {
 
 int main() {
   TestEntries();
+  TestMenuGroups();
   TestControls();
   TestMoreControls();
   TestShown();

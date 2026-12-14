@@ -142,9 +142,8 @@ SYMBOL_KEYS = (("-", "_", 0x2D), ("=", "+", 0x2E), ("[", "{", 0x2F), ("]", "}", 
 # interface/f12/menu_structure.cpp, which test_the_entries_are_the_menus in
 # testloop_test.py compares them with). A menu opened with no entry lit
 # lights Info at the first Down (downs_to()), and Return opens the entry lit
-# (keys_to_open()). ENTRY_COOLING shows only on a board with a fan connector
-# (fan_connector()), so the entries after it stand one row higher on any
-# other board.
+# (keys_to_open()). Cooling and eMMC-Memory are optional. A separator
+# adds pixels to the mockup but never takes a key press.
 ENTRY_INFO = 0
 ENTRY_ADMINISTRATION = 1
 ENTRY_COOLING = 2
@@ -1206,6 +1205,12 @@ def downs_to(entry, fan_connector=None, emmc=None):
     if entry in hidden:
         raise TestLoopError("the Cockpit does not show entry %d on this boot" % entry)
     return entry + 1 - sum(row < entry for row in hidden)
+
+
+def menu_entry_middle(entry, fan_connector=None, emmc=None):
+    """The center of a visible command, preserving the mockup's gaps between groups."""
+    row = downs_to(entry, fan_connector, emmc) - 1
+    return screens.menu_entry_middle(entry, omitted=entry - row)
 
 
 def fan_connector(model):

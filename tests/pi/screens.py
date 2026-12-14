@@ -153,11 +153,11 @@ def kit_pixels(name):
         return {found: int(value) for found, value in KIT_TOKEN.findall(tokens.read())}[name]
 
 
-def menu_entry_middle(entry):
-    """The middle of the Cockpit's entry ENTRY, its row in LAYOUT_FILE, as (x, y) in the menu's picture, where the menu
-    stands at every size of the picture. An entry above Cooling... stands in that row on every board."""
+def menu_entry_middle(entry, omitted=0):
+    """The center of ENTRY in the full mockup, moved up by OMITTED hidden commands.
+    Group separators stay with their commands, even when earlier commands disappear."""
     left, top, width, height = layout_menu()["entries"][entry]
-    return layout_pixel(left + width / 2), layout_pixel(top + height / 2)
+    return layout_pixel(left + width / 2), layout_pixel(top - omitted * height + height / 2)
 
 
 def shows(ppm, name):

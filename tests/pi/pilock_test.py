@@ -175,6 +175,14 @@ class PiLockTest(unittest.TestCase):
         self.assertEqual(pilock.pi_name("next5.fritz.box"), "next5")
         self.assertIsNone(pilock.pi_name("next50.fritz.box"))
 
+    def test_the_cm4_cannot_take_a_second_slot_while_next4_is_held(self):
+        self.assertEqual(self.acquire(HOLDER, host="next4"), "next4")
+        for host in ("nextcm4.local", "nextcm4.fritz.box"):
+            self.assertEqual(pilock.holder(self.root, host), HOLDER)
+            with self.assertRaises(ValueError):
+                pilock.try_acquire_lease(self.root, "other", host, LONG_LEASE_MINUTES)
+            self.assertIsNone(pilock.read_owner(self.root, host))
+
     def test_a_session_holds_one_pi_at_most(self):
         self.assertIsNotNone(self.acquire("greedy"))
         self.assertIsNone(self.acquire("greedy", wait=SHORT_WAIT_SECONDS))

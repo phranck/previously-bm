@@ -1098,13 +1098,16 @@ class BoardTest(unittest.TestCase):
 
     def test_each_test_pi_gets_its_boards_kernel(self):
         for model, expected in ((MODEL_PI4, ("4", "previously-pi4.img")), (MODEL_PI5, ("5", "previously-pi5.img")),
-                                (MODEL_PI500, ("5", "previously-pi5.img"))):
+                                (MODEL_PI500, ("5", "previously-pi5.img")),
+                                ("Raspberry Pi CM4", ("4", "previously-pi4.img")),
+                                ("Compute Module 4", ("4", "previously-pi4.img"))):
             with self.subTest(model=model):
                 self.assertEqual(testloop.board(model), expected)
 
     def test_a_model_without_a_kernel_is_refused(self):
-        with self.assertRaises(testloop.TestLoopError):
-            testloop.board(MODEL_WITHOUT_KERNEL)
+        for model in (MODEL_WITHOUT_KERNEL, "Raspberry Pi CM4S", "Compute Module 40", "Raspberry Pi CM5"):
+            with self.subTest(model=model), self.assertRaises(testloop.TestLoopError):
+                testloop.board(model)
 
 
 class DeployTest(Quick):
@@ -1326,6 +1329,41 @@ class CardTest(Leased):
 class LeaseTest(Leased):
     """Every command that reaches a Pi, status aside, runs only for the
     session that holds the Pi's lease with time left."""
+
+    def test_only_the_two_cm4_names_share_next4_and_never_a_parallel_lease(self):
+        self.hold(SESSION)
+        _, other_token = pilock.try_acquire_lease(pilock.LOCK_ROOT, OTHER_SESSION, "next5", LONG_LEASE_MINUTES)
+        for host in ("nextcm4.local", "nextcm4.fritz.box:8810"):
+            testloop.require_lease(host, SESSION)
+            with unittest.mock.patch.dict(os.environ, {pilock.TOKEN_VARIABLE: other_token}):
+                testloop.require_lease("next5", OTHER_SESSION)
+                for who in (SESSION, OTHER_SESSION):
+                    with self.assertRaises(testloop.NoLease):
+                        testloop.require_lease(host, who)
+        for host in ("nextcm4", "nextcm4.local.evil", "nextcm4.fritz.box.", "nextcm40.local", "nextcm4.example",
+                     "imager-nextcm4.fritz.box", PI_ADDRESS, "next5", "next500"):
+            with self.subTest(host=host), self.assertRaises(testloop.NoLease):
+                testloop.require_lease(host, SESSION)
+
+    def test_cm4_rechecks_next4_before_retry_and_cached_connections(self):
+        self.hold(SESSION)
+        host = "nextcm4.local"
+        testloop.LEASES[host] = SESSION
+
+        def disconnect(request, timeout):
+            self.assertEqual(request.host, "nextcm4.local:8810")
+            pilock.release(pilock.LOCK_ROOT, LEASED_PI, SESSION, os.environ[pilock.TOKEN_VARIABLE])
+            raise OSError("connection lost")
+
+        with unittest.mock.patch.dict(testloop.ANSWERING, {host: (host, 8810)}), \
+                unittest.mock.patch.object(testloop, "addresses", side_effect=AssertionError), \
+                unittest.mock.patch.object(testloop.urllib.request, "urlopen", side_effect=disconnect) as send:
+            with self.assertRaises(testloop.NoLease):
+                testloop.exchange(host, testloop.STATUS_ROUTE)
+            send.assert_called_once()
+            testloop.ANSWERING[host] = (host, 8810)
+            with self.assertRaises(testloop.NoLease):
+                testloop.answering_address(host)
 
     def test_a_command_without_who_is_refused_and_sends_nothing(self):
         sent = self.stand_in_pi()

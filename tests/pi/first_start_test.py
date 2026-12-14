@@ -793,6 +793,15 @@ class CardPiTest(unittest.TestCase):
                          (OWN_NAME, TEST_NAME, TEST_HOST, ADDRESS_LABEL))
         self.assertEqual(self.pi.current, ADDRESS_LABEL)
 
+    def test_the_cm4_uses_its_own_name_on_the_card_and_next4_only_for_the_lease(self):
+        pi = first_start.CardPi("nextcm4.fritz.box", self.restarted.append)
+        self.assertEqual((pi.own_name, pi.test_host), ("nextcm4", "imager-nextcm4.fritz.box"))
+        self.patch("answering_address", return_value=KEPT_ADDRESS)
+        with pi:
+            for host in (pi.address_host, pi.test_host):
+                self.assertEqual(testloop.leased_host(host), pi.own_host)
+                self.assertEqual(pilock.pi_name(testloop.leased_host(host)), "next4")
+
     def test_a_host_the_check_cannot_use_is_refused_when_the_pi_is_made(self):
         for host in ("next4", "next4.local", "192.168.178.44", "other.fritz.box"):
             with self.subTest(host=host):

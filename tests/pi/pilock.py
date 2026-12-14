@@ -62,6 +62,8 @@ OWNER_FILE = "owner"
 # attached). pi_name() compares the whole label, so `next500` never stands
 # for `next5`. A session that asks for ANY_HOST may get any of them.
 HOSTS = ("next4", "next5", "next500")
+# The CM4 shares next4's reservation. Never offer it as another slot to "any".
+CM4_HOSTS = ("nextcm4.local", "nextcm4.fritz.box")
 ANY_HOST = "any"
 # The environment variable through which "run" gives its command its lease token.
 TOKEN_VARIABLE = "PILOCK_TOKEN"
@@ -203,7 +205,9 @@ def pi_name(host):
     """The name of the test Pi HOST names, as HOSTS gives it, or None where it
     names none. HOST is that name or a longer one whose first label it is,
     such as `next4.fritz.box`, which is how a router names the Pi; an address
-    names no test Pi."""
+    names no test Pi. Only the exact CM4_HOSTS share next4's lease."""
+    if host in CM4_HOSTS:
+        return "next4"
     name = host.partition(".")[0]
     return name if name in HOSTS else None
 
@@ -274,6 +278,9 @@ def try_acquire_lease(root, who, host, lease_minutes):
     """Gives WHO a Pi if one is free and no earlier ticket wants it. Returns
     (host, lease token), or None. WHO keeps its ticket until it gets one and
     gets none while it already holds one."""
+    # Direct callers must use the same lock names as the CLI, including for the CM4.
+    if host != ANY_HOST and host not in HOSTS:
+        raise ValueError("not a lease slot: %r" % host)
     wanted = HOSTS if host == ANY_HOST else (host,)
     with Mutex(root):
         free_hosts(root, HOSTS)

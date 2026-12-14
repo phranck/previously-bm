@@ -121,6 +121,7 @@ struct Menu {
   machine::Drives drives{};
   /// Only a plan actually presented in the confirmation can be accepted.
   std::optional<emmc::Plan> displayed;
+  bool progress_shown = false; ///< Whether the allocator owns the display.
   /// The ROM Choose ROM... chose for the machine the Machine panel has
   /// chosen, its path from the card's root, which the menu writes back with
   /// the NeXT's settings as it closes; empty, none, at the start, as the menu
@@ -443,16 +444,21 @@ Next PollAdminPassword() {
   return Next::Draw;
 }
 
-bool progress_shown = false;
+
 
 /// Keep the display, mouse and Escape responsive while the guest is off.
 /// Do not re-enter the machine request loop during a storage transaction.
+/// @param formatting True during FAT preparation, false for the blank scan.
+/// @param percent Completion of this phase.
+/// @return Whether to keep going.
 bool EmmcProgress(bool formatting, unsigned percent) {
   auto &picture = ThePicture();
   static double next = 0;
+  constexpr double refresh = 0.1;
+  constexpr unsigned complete = 100;
 
   const double now = prvsly_time();
-  if (!formatting && percent == 0 && !progress_shown) {
+  if (!formatting && percent == 0 && !s_Menu.progress_shown) {
     next = 0;
   }
   int usage = 0;
@@ -462,10 +468,10 @@ bool EmmcProgress(bool formatting, unsigned percent) {
       return false;
     }
   }
-  if (now < next && percent != 100) {
+  if (now < next && percent != complete) {
     return true;
   }
-  next = now + 0.1;
+  next = now + refresh;
   TextLine progress;
   progress << (formatting ? "Preparing storage " : "Checking unallocated space ") << percent << "%";
   const auto &layout = QuestionLayout(Action::RestartPreviously);
@@ -473,9 +479,9 @@ bool EmmcProgress(bool formatting, unsigned percent) {
       .name = "eMMC-Memory", .text = progress.View(), .warning = "Press Escape to cancel.", .confirm = "Cancel", .safe = {}};
   auto canvas = picture.Canvas();
   DrawMessagePicture(canvas, layout, question, true);
-  if (!progress_shown) {
+  if (!s_Menu.progress_shown) {
     picture.Show();
-    progress_shown = true;
+    s_Menu.progress_shown = true;
   }
   const auto click = picture.TakeClick();
   picture.DrawPointer();
@@ -488,8 +494,10 @@ bool EmmcProgress(bool formatting, unsigned percent) {
   return true;
 }
 
+/// Release the display after reporting any failure.
+/// @param success Whether the partition was published.
 void EmmcFinished(bool success) {
-  progress_shown = false;
+  s_Menu.progress_shown = false;
   auto &picture = ThePicture();
   if (!success) {
     auto canvas = picture.Canvas();

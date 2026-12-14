@@ -803,6 +803,7 @@ void DrawPart(Canvas &canvas, const Scene &scene, const Part &part) {
  * @param question What it asks or says.
  * @param acting_focused Whether the acting button has the focus rather than
  *        the safe one.
+ * @param subtitle Confirmed storage type or SCSI IDs, empty for standard questions.
  */
 void DrawQuestion(Canvas &canvas, const PanelLayout &layout, const Question &question, bool acting_focused, std::string_view subtitle = {}) {
   nextstep::DrawAttentionPanel(canvas, Snapped(layout.frame));

@@ -16,6 +16,7 @@
 
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -34,7 +35,7 @@ constexpr char kHidden = '.';
 CardRows::CardRows(std::string_view folder) {
   std::array<char, FILENAME_MAX> folder_path{};
   if (emmc::medium.images && (folder == "eMMC:" || folder.starts_with("eMMC:/"))) {
-    folder.remove_prefix(folder.size() == 5 ? 5 : 6);
+    folder.remove_prefix(std::min(folder.size(), std::string_view{"eMMC:/"}.size()));
     m_Root = "SD2:/";
   }
   if (folder.size() >= m_Folder.size() || CardPath(m_Root.empty() ? prvsly_next_card_root() : m_Root, folder, "", folder_path) == 0) {

@@ -481,6 +481,34 @@ std::string TailOf(bool configured) {
          (configured ? "true" : "false") + R"(,"set_up":false}})";
 }
 
+void TestSavedClocks() {
+  for (const int mhz : {40, 50, 60, 80}) {
+    for (const bool turbo : {false, true}) {
+      for (const bool variable : {false, true}) {
+        Rig rig{.arm_megahertz = 2400};
+        const std::string speed = variable ? "bRealtime = TRUE\n" : "bRealtime = FALSE\n";
+        rig.store.Put(StoredFile::kEmulatorConfig, "[System]\nnCpuFreq = 25\n" + speed);
+        const std::string clock = std::to_string(mhz);
+        const std::string draft = std::string(R"({"name":"Clock","configuration":{"kind":1,"turbo":)") +
+                                  (turbo ? "true" : "false") + R"(,"mhz":)" + clock + "}}";
+        Served saved;
+        Post(rig, "/api/machine/save", draft, saved);
+        Check(saved.answer.Status() == 200, kName, "the faster clock can be saved");
+        Served loaded;
+        Post(rig, "/api/machine", R"({"machine":"Clock"})", loaded);
+        const auto text = rig.store.Text(StoredFile::kEmulatorConfig);
+        Check(loaded.answer.Status() == 200 && text && text->find("nCpuFreq = " + clock + "\n") != std::string::npos &&
+                  text->find(speed) != std::string::npos,
+              kName, "loading a saved machine writes its clock and preserves Variable Speed");
+        const std::string status = StatusOf(rig.routes);
+        Check(status.find(R"("mhz":)" + clock + ",") != std::string::npos &&
+                  status.find(turbo && mhz == 40 ? R"("nitro":true)" : R"("nitro":false)") != std::string::npos,
+              kName, "reading previous.cfg recovers the clock and identifies only a Turbo at 40 MHz as Nitro");
+      }
+    }
+  }
+}
+
 void TestTheStatus() {
   Rig rig;
   Check(StatusOf(rig.routes) == R"({"configuration":null,"error":"no such file")" + TailOf(false), kName, "a previous.cfg that is not there is no configuration, and said so");
@@ -547,6 +575,7 @@ int main() {
   TestChoosingAMachine();
   TestChoosingAMachineWhileTheEmulatorSaves();
   TestChoosingAMachineThatCannotBe();
+  TestSavedClocks();
   TestTheStatus();
   TestTheStatusSaysWhatTheFileIsAndWhetherTheMachineIsSetUp();
   return prvsly::test::Finish();

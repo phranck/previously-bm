@@ -27,6 +27,7 @@ namespace prvsly::card {
 CardGrowthReport GrowPartition(CDevice &device);
 
 /// Bind the mounted eMMC for the lifetime of the kernel.
+/// @param device Circle device that supplied the mounted start volume.
 void OpenEmmc(CDevice &device);
 
 }  // namespace prvsly::card

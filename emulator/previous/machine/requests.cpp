@@ -601,6 +601,7 @@ void StartWithFileSettings() {
  * `kStartsKeptLine` when the reset is refused, and how many sessions a restart
  * keeps or `kSessionsLostLine` when the card refuses them.
  *
+ * @param clean Whether the guest completed shutdown before this request.
  * @param off `true` to switch off (`prvsly_power_off()`), `false` to restart
  *        (`prvsly_reboot()`).
  */
@@ -622,7 +623,7 @@ void Power(bool off, bool clean = true) {
         if (target.nDeviceType != SD_NONE || target.bDiskInserted) {
           used |= bit;
         }
-        bit <<= 1;
+        bit <<= 1U;
       }
     }
     const bool created = medium.allocate && medium.allocate(*confirmed, used);

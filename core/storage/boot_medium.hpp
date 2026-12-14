@@ -27,7 +27,7 @@ enum class Device {
 };
 
 /// Empty on desktop and until a mount succeeds. SD and eMMC share a volume name.
-inline std::optional<Device> mounted_device;
+inline std::optional<Device> mounted_device;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): boot-only publication before secondary cores start
 
 }  // namespace prvsly::card
 

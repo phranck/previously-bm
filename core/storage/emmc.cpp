@@ -167,6 +167,12 @@ std::optional<Plan> Layout::Offer(unsigned occupied, unsigned mib,
   if ((state != State::Available && state != State::Interrupted) ||
       (!mib) != (count == 0))
     return {};
+  if (state == State::Interrupted) {
+    if (plan.disk != mib || Count(plan.targets) != count || (plan.targets & occupied) || !Valid(plan)) {
+      return {};
+    }
+    return plan;
+  }
   Plan p{plan.capacity, plan.start, mib, 0};
   for (unsigned id = 0; id < 7 && count; ++id) {
     if (!(occupied & (1U << id))) {
@@ -174,7 +180,7 @@ std::optional<Plan> Layout::Offer(unsigned occupied, unsigned mib,
       --count;
     }
   }
-  if (count || !Valid(p) || (state == State::Interrupted && plan != p))
+  if (count || !Valid(p))
     return {};
   return p;
 }

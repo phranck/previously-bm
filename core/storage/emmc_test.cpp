@@ -70,6 +70,9 @@ int main() {
   Check(!l.Offer(33, 2047, 6) && !l.Offer(0, 2048, 1) && !l.Offer(0, 0, 1) &&
             !Apply(d, p, 35),
         "refuse invalid or stale targets");
+  const Layout retry{State::Interrupted, p};
+  Check(retry.Offer(0, 2047, 4) == p && !retry.Offer(2, 2047, 4),
+        "recovery retains IDs when a lower ID becomes free and rejects a new collision");
   Check(l.Offer(0, 0, 0)->Partition().length == 26240 * unit, "align down");
   auto large = Card(4096 * unit);
   const auto images = Inspect(large).Offer(0, 0, 0).value();

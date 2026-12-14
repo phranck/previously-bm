@@ -44,6 +44,9 @@ pilock.py run holds the lease for one command and gives it PILOCK_TOKEN:
 
     pilock.py run --who NAME --host next4 -- tests/pi/testloop.py run next4 --who NAME
 
+For the CM4 use --host next4 with pilock.py and nextcm4.local or
+nextcm4.fritz.box with the command. Only the lease is shared.
+
 claim gives a Pi that has no password the admin password, with the claim
 code a test build answers for its screen. A Pi that has a password and refuses
 the admin password is taken over where it signs in with the password of the
@@ -781,7 +784,11 @@ def require_lease(host, who):
 def answering_address(host):
     """HOST as the (address, port) of its first address that takes a
     connection within CONNECT_PROBE_SECONDS, looked up once and kept in
-    ANSWERING. Raises OSError if none does."""
+    ANSWERING. Check a command's lease even on a cache hit, including for
+    streams opened outside exchange(). Raises OSError if no address answers."""
+    owner = leased_host(host)
+    if owner in LEASES:
+        require_lease(host, LEASES[owner])
     if host not in ANSWERING:
         for address, port in addresses(host):
             try:
@@ -834,8 +841,6 @@ def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None,
     deadline = time.monotonic() + RETRY_SECONDS
     pause = RETRY_PAUSE_FIRST_SECONDS
     while True:
-        if leased_host(host) in LEASES:
-            require_lease(host, LEASES[leased_host(host)])
         answer_deadline = time.monotonic() + answer_seconds
         attempt = RECORDS[host].begin(method, path) if host in RECORDS else AnswerAttempt(method, path)
         try:
@@ -1482,6 +1487,9 @@ def shutdown(host):
 
 def board(model):
     """RASPPI and the kernel file name of the Pi called MODEL in /api/status."""
+    # Current and older CM4 status names. Match exactly to exclude the CM4S.
+    if model in ("Raspberry Pi CM4", "Compute Module 4"):
+        return BOARDS["Raspberry Pi 4"]
     for name, value in BOARDS.items():
         if model.startswith(name):
             return value

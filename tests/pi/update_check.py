@@ -29,6 +29,7 @@ import subprocess
 import sys
 import time
 
+import pilock
 import testloop
 
 # The admin's update: the installed release, the newest published one, whether it is newer, and the install's record.
@@ -130,7 +131,10 @@ def require_quiet(host):
 def extend_lease(host, who):
     """Gives WHO's lease of HOST LEASE_MINUTES more from now, with the token pilock.py run passed in PILOCK_TOKEN."""
     token = os.environ.get("PILOCK_TOKEN", "")
-    renewed = subprocess.run([sys.executable, PILOCK, "extend", host, "--who", who, "--token", token, "--lease", LEASE_MINUTES],
+    slot = pilock.pi_name(testloop.split_port(host)[0])
+    if slot is None:
+        raise UpdateCheckError("%s names no test Pi" % host)
+    renewed = subprocess.run([sys.executable, PILOCK, "extend", slot, "--who", who, "--token", token, "--lease", LEASE_MINUTES],
                              capture_output=True, text=True, check=False)
     if renewed.returncode != 0:
         raise UpdateCheckError("the lease of %s could not be extended: %s" % (host, renewed.stderr.strip()))

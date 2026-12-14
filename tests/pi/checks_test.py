@@ -4592,6 +4592,12 @@ class AliasLeaseTest(unittest.TestCase):
             checks.extend_lease(self.ALIAS_HOST, SESSION)
         self.assertEqual(extend.call_args.args[1], PI)
 
+    def test_cm4_renews_next4_under_both_names(self):
+        for host in ("nextcm4.local", "nextcm4.fritz.box"):
+            with unittest.mock.patch.object(pilock, "extend", return_value=True) as extend:
+                checks.extend_lease(host, SESSION)
+                self.assertEqual(extend.call_args.args[1], "next4")
+
     def test_a_host_that_stands_for_no_pi_extends_no_lease(self):
         with unittest.mock.patch.object(pilock, "extend", return_value=True) as extend, \
                 self.assertRaises(testloop.NoLease):

@@ -49,10 +49,11 @@ class HelpersTest(unittest.TestCase):
         opened, its keys pressed and the menu closed, each key a menu's step
         after the one before."""
         step = run.MENU_KEY_FRAMES
+        # Desktop shows Info, Administration, then Disks. Cooling and eMMC-Memory are hidden.
         self.assertEqual(run.menu_keys(100, run.ENTRY_DISKS, [run.USAGE_TAB]),
                          run.keys([(run.USAGE_F12, 100), (USAGE_DOWN, 100 + step), (USAGE_DOWN, 100 + 2 * step),
-                                   (run.USAGE_RETURN, 100 + 3 * step), (run.USAGE_TAB, 100 + 4 * step),
-                                   (run.USAGE_F12, 100 + 5 * step)]))
+                                   (USAGE_DOWN, 100 + 3 * step), (run.USAGE_RETURN, 100 + 4 * step),
+                                   (run.USAGE_TAB, 100 + 5 * step), (run.USAGE_F12, 100 + 6 * step)]))
         self.assertEqual(run.menu_keys(100, 0, [], close=False),
                          run.keys([(run.USAGE_F12, 100), (USAGE_DOWN, 100 + step), (run.USAGE_RETURN, 100 + 2 * step)]))
 

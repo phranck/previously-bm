@@ -1,6 +1,8 @@
 # Qualifying boot firmware updates
 
-The [release archive](releasing.md) and this board's kernel share a signed list. The one-shot SD path is implemented. Its hardware acceptance is open. No physical power-loss guarantee is made.
+The [release archive](releasing.md) and this board's kernel share a signed list. On Raspberry Pi 4 Model B, Pi 5 and Pi 500, SD tests at `3eacdfe30` started from the classic layout. Each board rejected a signed trial with a version mismatch before guest startup, automatically returned to the original kernel, then accepted the next signed update and restarted normally. Subsequent kernel uploads switched from slot A to B and back to A. Each board returned to the Workspace with its settings unchanged.
+
+The tests changed `boot_delay`. The original and staged firmware binaries and device trees were byte-identical. No independent bootloader trace established which firmware or device tree paths were read. The tests did not interrupt power and give no guarantee of recovery after physical power loss.
 
 ## Existing cards
 

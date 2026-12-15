@@ -38,6 +38,13 @@ public:
    * @return `true` only where mbed TLS verifies @p signature over the SHA-256 of @p sums with the release key; `false` otherwise.
    */
   [[nodiscard]] bool Verifies(std::span<const std::uint8_t> sums, std::span<const std::uint8_t> signature) override;
+
+  /** @brief Verify a manifest against the caller's pinned SubjectPublicKeyInfo.
+   * @param sums Exact manifest bytes.
+   * @param signature DER signature.
+   * @param der Trusted P-256 public key.
+   * @return True only on complete verification. */
+  [[nodiscard]] static bool VerifyWith(std::span<const std::uint8_t> sums, std::span<const std::uint8_t> signature, std::span<const std::uint8_t> der);
 };
 
 }  // namespace prvsly

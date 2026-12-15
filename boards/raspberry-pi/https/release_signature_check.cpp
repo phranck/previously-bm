@@ -44,11 +44,16 @@ private:
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the signature is admin::ReleaseSignature::Verifies()'s.
 bool ReleaseSignatureCheck::Verifies(std::span<const std::uint8_t> sums, std::span<const std::uint8_t> signature) {
+  return VerifyWith(sums, signature, admin::kReleaseKey);
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): manifest, signature and key are distinct byte sequences.
+bool ReleaseSignatureCheck::VerifyWith(std::span<const std::uint8_t> sums, std::span<const std::uint8_t> signature, std::span<const std::uint8_t> der) {
   crypto::Sha256 hash;
   hash.Update(sums);
   const crypto::Sha256Digest digest = hash.Finish();
   PkContext key;
-  return mbedtls_pk_parse_public_key(key.Get(), admin::kReleaseKey.data(), admin::kReleaseKey.size()) == 0 &&
+  return mbedtls_pk_parse_public_key(key.Get(), der.data(), der.size()) == 0 &&
          mbedtls_pk_verify(key.Get(), MBEDTLS_MD_SHA256, digest.data(), digest.size(), signature.data(), signature.size()) == 0;
 }
 

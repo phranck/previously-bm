@@ -21,7 +21,7 @@ The archive contains the board-specific entries of `scripts/build/firmware.json`
 
 The admin accepts a legacy release when both the archive and its digest are absent. Otherwise it requires exactly one archive of at most 8 MiB and a digest in the same signed list as the kernel. It checks the complete stream before writing. Changes to the inventory or tar format need a matching change to the reader in `interface/admin-update/boot_update.cpp` and a migration plan for earlier readers.
 
-Only matching installed files allow the kernel update to proceed. A different boot set stops the update with `setup.boot-switch-unavailable`. Keep releases compatible with the installed boot files until switching the complete set has passed the [hardware checks](boot-update-validation.md). Never unpack the archive over a running card. Existing drafts made without the archive fail this script's exact asset check. Verify such drafts with the release tooling at their own commit.
+Matching installed files keep the kernel-only switch. Changed files require a supported SD installation and a successful [one-shot firmware trial](boot-update-validation.md). Publish a compatible kernel with trial support before releasing changed boot files. Earlier clients can only install the kernel. Keep boot files compatible until the device checks pass. Never unpack the archive over a running card. Existing drafts made without the archive fail this script's exact asset check. Verify such drafts with the release tooling at their own commit.
 
 ## The card images on the mirror
 

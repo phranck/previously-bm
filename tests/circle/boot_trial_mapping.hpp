@@ -19,27 +19,31 @@ namespace prvsly::trial {
 
 /// Fixed geometry of this experiment only. No eMMC allocation and no free MBR entry.
 constexpr unsigned kFirst = 8192;
-constexpr unsigned kLength = 81920;
-constexpr unsigned kCapacity = kFirst + 4 * kLength;
+constexpr unsigned kLength = 81920;  ///< Sector count of each FAT32 partition.
+constexpr unsigned kCapacity = kFirst + 4 * kLength;  ///< Total fixture sectors, including the space before the selector.
 constexpr unsigned kBoot = 0;  ///< Host FatFs SD.
 constexpr unsigned kData = 2;  ///< Host FatFs USB. Leave SD2 unassigned.
+/// One complete sector of the host image.
 using Sector = std::array<std::uint8_t, kCardSectorBytes>;
 
 /// On the host, the expected device and inode come from the creator's still-open file.
 struct Identity {
-  std::uint64_t device{};
-  std::uint64_t instance{};
+  std::uint64_t device{};  ///< Host file system device identifier.
+  std::uint64_t instance{};  ///< Inode of the open image on that device.
+  /// @brief Compare both file identifiers. @return True only for the same device and inode.
   bool operator==(const Identity &) const = default;
 };
 
 /// Observations must be independent of the requested default. Missing differs from zero.
 struct BootReport {
-  Identity medium{};
-  std::optional<std::uint32_t> partition{};
-  std::optional<std::uint32_t> tryboot{};
+  Identity medium{};  ///< Image from which the boot observation was made.
+  std::optional<std::uint32_t> partition{};  ///< One-based boot slot partition number, 2 or 3.
+  std::optional<std::uint32_t> tryboot{};  ///< Observed bootloader flag, 0 for normal or 1 for trial.
 };
 
-/// Check the exact partition map and both FAT boot records before exposing any volume.
+/// @brief Check the MBR and every primary and backup FAT boot record.
+/// @param disk Snapshot of the four-partition experiment.
+/// @return True only for the complete expected layout.
 inline bool Geometry(CardDisk &disk) {
   Sector mbr{};
   if (disk.Sectors() != kCapacity || !disk.Read(0, mbr) || GetLittleEndian<unsigned>(mbr, 440) != 0x41425453U ||
@@ -73,10 +77,18 @@ inline bool Geometry(CardDisk &disk) {
 /// Every failed bind revokes the old mapping. Only the data volume can accept writes.
 class Volumes {
 public:
+  /// @brief Start with no mappings. @param disk Snapshot kept alive by the caller.
   explicit Volumes(CardDisk &disk) : m_disk(disk) {}
 
-  /// The first callback reads the selector through its bounded read-only window.
-  /// The second mounts both selected volumes read-only and verifies their roles.
+  /// @brief Revoke the old mapping and qualify the observed boot before allowing data writes.
+  /// @tparam Selector Callable returning the selector contents.
+  /// @tparam Probe Callable checking both volume roles.
+  /// @param expected Identity held by the image creator.
+  /// @param report Observed medium, boot partition and trial flag.
+  /// @param normal Partition configured as the normal boot slot.
+  /// @param read_selector Read the bounded selector partition through the boot drive.
+  /// @param probe Mount both mapped volumes read-only and check their contents.
+  /// @return True only after validating identity, layout, selector and volume roles.
   template <typename Selector, typename Probe>
   bool Bind(Identity expected, const BootReport &report, unsigned normal, Selector read_selector, Probe probe) {
     m_boot = {};
@@ -105,34 +117,54 @@ public:
     return true;
   }
 
+  /// @brief Check the write permission of a mapped drive.
+  /// @param drive Host FatFs drive index.
+  /// @return True only for the data drive after successful binding.
   [[nodiscard]] bool Writable(unsigned drive) const { return m_ready && drive == kData; }
 
+  /// @brief Look up a sector window.
+  /// @param drive Host FatFs drive index.
+  /// @return The current extent or an empty region for an unmapped drive.
   [[nodiscard]] emmc::Region Region(unsigned drive) const {
     return drive == kBoot ? m_boot : drive == kData ? m_data : emmc::Region{};
   }
 
-  /// Refuse invalid counts before multiplying or constructing a span over a FatFs buffer.
+  /// @brief Validate the transfer before sizing the FatFs buffer.
+  /// @param drive Host FatFs drive index.
+  /// @param sector First sector relative to the mapped volume.
+  /// @param count Number of sectors requested.
+  /// @return True if the byte count is representable and the whole transfer fits.
   [[nodiscard]] bool Fits(unsigned drive, std::uint64_t sector, std::uint64_t count) const {
     const auto area = Region(drive);
     return count <= std::numeric_limits<std::size_t>::max() / kCardSectorBytes &&
            area.Contains(sector, static_cast<std::size_t>(count) * kCardSectorBytes);
   }
 
+  /// @brief Read from the current extent.
+  /// @param drive Host FatFs drive index.
+  /// @param sector First sector relative to the mapped volume.
+  /// @param bytes Destination buffer.
+  /// @return True if the complete bounded read succeeds.
   bool Read(unsigned drive, std::uint64_t sector, std::span<std::uint8_t> bytes) {
     const auto area = Region(drive);
     return area.Contains(sector, bytes.size()) && emmc::Read(m_disk, area, static_cast<unsigned>(sector), bytes);
   }
 
+  /// @brief Write only within the qualified data volume.
+  /// @param drive Host FatFs drive index.
+  /// @param sector First sector relative to the data partition.
+  /// @param bytes Source buffer.
+  /// @return True if the write is permitted and completes.
   bool Write(unsigned drive, std::uint64_t sector, std::span<const std::uint8_t> bytes) {
     return Writable(drive) && m_data.Contains(sector, bytes.size()) &&
            emmc::Write(m_disk, m_data, static_cast<unsigned>(sector), bytes);
   }
 
 private:
-  CardDisk &m_disk;
-  emmc::Region m_boot{};
-  emmc::Region m_data{};
-  bool m_ready = false;
+  CardDisk &m_disk;  ///< Exclusively held snapshot supplied by the owner.
+  emmc::Region m_boot{};  ///< Selector during binding, then the selected boot slot.
+  emmc::Region m_data{};  ///< Fourth partition during probing and after a successful bind.
+  bool m_ready = false;  ///< True only after both read-only probes succeed.
 };
 
 }  // namespace prvsly::trial

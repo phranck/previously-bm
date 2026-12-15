@@ -15,6 +15,7 @@
 #include "core/settings/settings.h"
 #include "core/settings/utcp_open.hpp"
 #include "core/testing/check.hpp"
+#include "emulator/previous/machine/cockpit.hpp"
 #include "emulator/previous/machine/next_machine.h"
 #include "emulator/previous/machine/next_settings.hpp"
 #include "host/settings.h"
@@ -92,6 +93,7 @@ enum class Owner : std::uint8_t {
   kFrame,      ///< The frame itself.
   kMachine,    ///< `MachineRoutes`.
   kEmulator,   ///< `EmulatorRoutes`.
+  kCatalog,    ///< Cockpit operations served alongside discovery.
   kSystem,     ///< `SystemRoutes`, which dispatches the structured operations.
   kTest,       ///< `TestRoutes`, which only a test build has.
   kElsewhere,  ///< A set this test does not build, for which `StandInRoutes` stands in; the default.
@@ -108,7 +110,7 @@ struct ExpectedTool {
 };
 
 /// Every approved read, native control and existing power operation, of both builds.
-constexpr std::array<ExpectedTool, 38> kExpected{{
+constexpr std::array<ExpectedTool, 40> kExpected{{
     {"get_health", Method::kGet, "/api/health", RouteAccess::kPublic, Owner::kFrame},
     {"get_status", Method::kGet, "/api/status", RouteAccess::kSession, Owner::kMachine},
     {"get_session", Method::kGet, "/api/session", RouteAccess::kPublic, Owner::kFrame},
@@ -134,6 +136,8 @@ constexpr std::array<ExpectedTool, 38> kExpected{{
     {"hold_card", Method::kPost, "/api/test/card-hold", RouteAccess::kSession, Owner::kTest},
     {"hold_log", Method::kPost, "/api/test/log-hold", RouteAccess::kSession, Owner::kTest},
     {"hold_admin", Method::kPost, "/api/test/admin-hold", RouteAccess::kSession, Owner::kTest},
+    {"get_cockpit", Method::kGet, "/api/cockpit", RouteAccess::kSession, Owner::kCatalog},
+    {"operate_cockpit", Method::kPost, "/api/cockpit/action", RouteAccess::kSession, Owner::kCatalog},
     {"get_system_state", Method::kGet, "/api/test/system-state", RouteAccess::kSession, Owner::kSystem},
     {"watch_state", Method::kGet, "/api/test/events", RouteAccess::kSession, Owner::kSystem, "state"},
     {"start_from_disk", Method::kPost, "/api/test/start-from-disk", RouteAccess::kSession, Owner::kSystem},
@@ -447,6 +451,8 @@ struct CatalogRig {
         return &rig.machine;
       case Owner::kEmulator:
         return &emulator_routes;
+      case Owner::kCatalog:
+        return &catalog;
       case Owner::kSystem:
         return &system;
       case Owner::kTest:
@@ -508,6 +514,39 @@ void CheckNoExcludedContent(const std::string &body, const std::string &session)
     Check(body.find(excluded) == std::string::npos, kName, "discovery excludes secrets and non-tool resources");
   }
   Check(body.find(kSessionPlaceholder) != std::string::npos, kName, "only the session placeholder appears");
+}
+
+/** @brief Exercise production authorization, validation and conditional dispatch. */
+void TestCockpit() {
+  CatalogRig rig(Build::kRelease);
+  constexpr auto path = "/api/cockpit";
+  constexpr auto post = "/api/cockpit/action";
+  auto &channel = prvsly::cockpit::channel;
+  channel.Publish();
+  const auto revision = channel.Read().revision;
+  const auto body = R"({"action":"open","revision":)" + std::to_string(revision) + "}";
+  auto request = RigPost(post, body, rig.session);
+  auto foreign = request;
+  foreign.origin = "http://attacker.example";
+  Check(rig.Send(foreign).reply.status == 403 && rig.Send(RigGet(path)).reply.status == 403 &&
+        rig.Send(RigPost(post, body, {})).reply.status == 403, kName, "session and Origin enforced");
+  prvsly::SetUtcpOpen(false);
+  Check(rig.Get(path).reply.status == 403 && rig.Send(request).reply.status == 403, kName, "switch protects both routes");
+  prvsly::SetUtcpOpen(true);
+  for (const auto invalid : {R"({"action":"create","revision":2})", R"({"action":"open","password":"secret","revision":2})",
+                             R"({"action":"key","revision":2})", R"({"action":"open","revision":-1})",
+                             R"({"action":"open","revision":2,"revision":2})", R"({"action":"open"})"}) {
+    Check(rig.Send(RigPost(post, invalid, rig.session)).reply.status == 400, kName, "unrecognized or sensitive input rejected");
+  }
+  Check(rig.Send(request).reply.status == 200 && rig.Send(request).reply.status == 409, kName, "pending operation reserved");
+  Check(channel.Take() == prvsly::cockpit::Action::Open, kName, "real emulator mailbox");
+  channel.Publish({.open = true, .panel = "eMMC-Memory", .focus = "cancel", .dialog = "emmc"});
+  const auto state = rig.Get(path);
+  CheckJsonHeaders(state);
+  Check(prvsly::admin::TextOf(state.reply.body, "focus") == "cancel" &&
+        prvsly::admin::TextOf(state.reply.body, "panel") == "eMMC-Memory" && rig.Send(request).reply.status == 409,
+        kName, "published state and stale replay");
+  channel.Publish();
 }
 
 /** @brief Session, transport and availability boundaries fail closed. */
@@ -918,6 +957,7 @@ extern "C" int prvsly_next_pending_requests() { return 0; }
  * @return The check framework's result.
  */
 int main() {
+  TestCockpit();
   TestAccessAndAvailability();
   TestUtcpCatalog();
   TestDiscoveryMatchesTheBuild();

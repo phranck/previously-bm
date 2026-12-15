@@ -41,6 +41,7 @@
 #include "host/system.h"
 #include "interface/boot/boot_settings.hpp"
 #include "interface/f12/front/front_picture.hpp"
+#include "interface/f12/front/cockpit_control.hpp"
 #include "interface/f12/front/emmc_panel.hpp"
 #include "interface/admin-board/live_readings.hpp"
 #include "interface/f12/admin_password.hpp"
@@ -102,6 +103,7 @@ struct Menu {
   /// What the controls show, kept from one opening to the next; the
   /// defaults at the start.
   MenuValues values;
+  cockpit::View frame{}; ///< Static labels and readings from the most recent draw.
   /// The focus, kept from one opening to the next, so the menu opens on the
   /// entry lit when it closed; Info at the start. Insert Disk...'s browser
   /// reads the card's folders, and Choose ROM... the card's ROMs.
@@ -349,6 +351,7 @@ void Draw(std::string_view writing = {}) {
   texts.board = prvsly_which_board();
   nextstep::Canvas canvas = picture.Canvas();
   DrawMenuPicture(canvas, s_Menu.input, s_Menu.values, texts);
+  s_Menu.frame = CockpitView(s_Menu.input, s_Menu.values, preview);
   picture.DrawPointer();
 }
 
@@ -993,6 +996,7 @@ void Finish() {
 void RunMenu(std::optional<PanelId> panel) {
   FrontPicture &picture = ThePicture();
   if (picture.Pixels().empty()) {
+    cockpit::channel.Publish({.storage = cockpit::MountedStorage()}, true);
     return;
   }
   // Before a panel is shown, which shows Cooling only with its entry.
@@ -1029,6 +1033,8 @@ void RunMenu(std::optional<PanelId> panel) {
   Draw();
   picture.Show();
   machine::SetMenuShown(true);
+  cockpit::channel.Publish(s_Menu.frame);
+  bool remote_close = false;
   for (;;) {
     // Before the idle round, which keeps the output half full with silence and would put it between the tone's pieces.
     static_cast<void>(prvsly_next_sound_test_tone_step());
@@ -1036,10 +1042,21 @@ void RunMenu(std::optional<PanelId> panel) {
     if (prvsly_next_pending_requests() != 0) {
       break;
     }
-    Next next = std::max(PollAdminPassword(), TakeKeys());
+    const Next password = PollAdminPassword();
+    Next next = TakeKeys();
     if (next != Next::Close) {
       next = std::max(next, TakeMouse());
     }
+    const bool local = next != Next::Stay;
+    bool operated = false;
+    if (!local) {
+      if (const auto command = cockpit::channel.Take()) {
+        next = NextOf(Operate(*command, s_Menu.input, s_Menu.values));
+        remote_close = next == Next::Close;
+        operated = true;
+      }
+    }
+    next = std::max(next, password);
     // The readings keep their interval (`kLiveReadingSeconds`) here too while
     // the machine's own tick is paused for the menu. Only a changed text causes
     // a redraw.
@@ -1055,14 +1072,18 @@ void RunMenu(std::optional<PanelId> panel) {
     if (next == Next::Close) {
       break;
     }
-    if (next == Next::Draw) {
+    if (next == Next::Draw || operated) {
       Draw();
+      if (local || operated) {
+        cockpit::channel.Publish(s_Menu.frame, local);
+      }
     }
     FrontPicture::Present();
   }
   picture.Hide();
   machine::SetMenuShown(false);
   Finish();
+  cockpit::channel.Publish({.storage = cockpit::MountedStorage()}, !remote_close);
 }
 
 }  // namespace prvsly::f12

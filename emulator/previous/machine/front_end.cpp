@@ -46,6 +46,7 @@
 #include "core/text/text_line.hpp"
 #include "emulator/previous/host/prefix.h"
 #include "emulator/previous/input/next_input.h"
+#include "emulator/previous/machine/cockpit.hpp"
 #include "emulator/previous/machine/disk_tally.hpp"
 #include "emulator/previous/machine/front_calls.h"
 #include "emulator/previous/machine/gap_tally.hpp"
@@ -817,7 +818,7 @@ void Tick() {
   prvsly_next_network_poll();
   prvsly_profile_add(PRVSLY_PROFILE_NETWORK, prvsly_time() - now);
   ShowDueFrame(now);
-  if (prvsly_next_menu_requested() != 0) {
+  if (prvsly_next_menu_requested() != 0 || cockpit::channel.Take() == cockpit::Action::Open) {
     prvsly_next_release_keys();
     Main_PauseEmulation(false);
     prvsly_front_menu();
@@ -963,6 +964,7 @@ void prvsly_next_main() {
   s_Front.screen_looked = now;
   s_Front.speed_since = now;
   s_Front.reported = prvsly::machine::ReadSpeed();
+  prvsly::cockpit::channel.Publish({.storage = prvsly::cockpit::MountedStorage()});
   Stopped(prvsly::machine::RunPrevious(s_Front.config.data()));
 }
 

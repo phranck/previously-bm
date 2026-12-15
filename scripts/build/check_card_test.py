@@ -45,6 +45,25 @@ def dirty_commit():
 
 
 class CardCheckTest(unittest.TestCase):
+    def test_only_cm4_enables_the_internal_usb_host(self):
+        """Both CM4 carriers share the Pi 4 image and the same firmware configuration."""
+        with open(os.path.join(ROOT, "card", "config.txt"), encoding="utf-8") as source:
+            config = source.read()
+        section = "[all]"
+        settings = []
+        for line in config.splitlines():
+            if line.startswith("["):
+                section = line
+            elif line.startswith(("otg_mode=", "kernel=", "cmdline=")):
+                settings.append((section, line))
+        self.assertEqual(settings, [("[pi4]", "kernel=previously-pi4.img"), ("[cm4]", "otg_mode=1"),
+                                    ("[pi5]", "kernel=previously-pi5.img"), ("[all]", "cmdline=/cmdline.txt")])
+        # The updater switches a single line in place within one sector.
+        marker = b"#os_prefix=kernel"
+        data = config.encode()
+        self.assertEqual(data.count(marker), 1)
+        self.assertLessEqual(data.index(marker) % 512 + len(marker), 512)
+
     def test_make_card_refuses_a_kernel_of_uncommitted_changes(self):
         """make card-check refuses each kernel whose banner names a build of
         uncommitted changes, though the tree it checks has the same

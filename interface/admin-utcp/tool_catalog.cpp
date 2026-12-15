@@ -11,6 +11,7 @@
 #include "interface/admin-utcp/state_stream.hpp"
 
 #include <array>
+#include <limits>
 #include <string_view>
 
 namespace prvsly::admin {
@@ -74,6 +75,15 @@ constexpr std::array<InputSpec, 14> kSettledInputs{{
     {.name = "printer", .description = "Whether the printer port is in use.", .choices = kFlagChoices, .max_length = 1},
 }};
 
+/// A pattern keeps the nested UTCP body within the reader's JSON depth limit.
+constexpr std::array<InputSpec, 2> kCockpitInputs{{
+    {.name = "revision", .description = "Current revision returned by get_cockpit.", .type = SchemaType::kInteger,
+     .required = true, .minimum = 1, .maximum = std::numeric_limits<unsigned>::max()},
+    {.name = "action", .description = "One operation listed in actions. Confirm opens a panel. Only cancel can answer a preview.",
+     .required = true, .max_length = 16,
+     .pattern = "^(open|close|menu|next|previous|confirm|cancel|emmc|images|single|multiple|smaller|larger|fewer|more|preview)$"},
+}};
+
 /// The properties accepted by the native drive-change request body.
 constexpr std::array<InputSpec, 4> kDriveInputs{{
     {.name = "slot", .description = "The SCSI target.", .type = SchemaType::kInteger, .required = true, .minimum = 0, .maximum = 6},
@@ -127,7 +137,7 @@ constexpr std::array<InputSpec, 1> kAdminHoldInputs{{
 }};
 
 /// Every approved operation of every build, with no raw screenshots or credential-bearing files; the documents list the ones the frame serves, so those of `TestRoutes` only in a test build. The one stream is the NeXT's run state; Activity Monitor's is left out.
-constexpr std::array<ToolSpec, 38> kTools{{
+constexpr std::array<ToolSpec, 40> kTools{{
     {.name = "get_health", .description = "Read the admin installation and configuration health.", .path = "/api/health", .access = RouteAccess::kPublic},
     {.name = "get_status", .description = "Read the machine, build, emulator and configuration status.", .path = "/api/status"},
     {.name = "get_session", .description = "Read whether the current caller has an admin session.", .path = "/api/session", .access = RouteAccess::kPublic},
@@ -153,6 +163,8 @@ constexpr std::array<ToolSpec, 38> kTools{{
     {.name = "hold_card", .description = "Have the test machine's emulator core hold the card for a while from the NeXT's next tick on, as a long read of a disk image holds it, so a check can measure whether the network keeps answering meanwhile.", .method = http::Method::kPost, .path = "/api/test/card-hold", .input_location = InputLocation::kQuery, .inputs = kCardHoldInputs},
     {.name = "hold_log", .description = "Have the test machine's log writer wait a while before its next piece of the log file, as a slow card makes it wait, so a check can measure whether the emulator's frames go on meanwhile.", .method = http::Method::kPost, .path = "/api/test/log-hold", .input_location = InputLocation::kQuery, .inputs = kLogHoldInputs},
     {.name = "hold_admin", .description = "Have the test machine's admin hold its own task for a while before it answers, as a long request holds it, so a check can measure whether the admin takes connections again afterwards.", .method = http::Method::kPost, .path = "/api/test/admin-hold", .input_location = InputLocation::kQuery, .inputs = kAdminHoldInputs},
+    {.name = "get_cockpit", .description = "Read F12 panels, focus, actions, revision and eMMC preview without entry contents.", .path = "/api/cockpit"},
+    {.name = "operate_cockpit", .description = "Queue one safe F12 action. Poll get_cockpit until applied equals the submitted revision. Local input takes priority.", .method = http::Method::kPost, .path = "/api/cockpit/action", .input_location = InputLocation::kJsonBody, .inputs = kCockpitInputs},
     {.name = "get_system_state", .description = "Read structured kernel, Previous, NeXTdimension i860, display, speed counter, NeXT network, Cockpit, start-device and drive state without a screenshot. The kernel's state names the HDMI ports a display is plugged into, Previous's state names its dialog and whether NeXTSTEP shows its Workspace or its Power panel, and the network's state counts the frames between the NeXT's Ethernet chip and SLiRP and gives the chip's registers.", .path = "/api/test/system-state"},
     {.name = "watch_state", .description = "Stream the NeXT's run state, with the HDMI ports a display is plugged into, its dialog, whether NeXTSTEP shows its Workspace or its Power panel, and the NeXTdimension i860's halt and faults, as events, one at once and one whenever it changes.", .path = "/api/test/events", .event_kind = kEventState},
     {.name = "start_from_disk", .description = "Queue a start from the recovery image in the first SCSI target.", .method = http::Method::kPost, .path = "/api/test/start-from-disk"},

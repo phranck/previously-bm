@@ -62,7 +62,8 @@ CUSTOM_TESTS += tests/circle/timer_counter_wrap_test tests/circle/heap_large_blo
 # (lib/usb/usbstandardhub.cpp, #687).
 # The storage test checks direct and buffered USB reads and writes at the kernel boundary.
 CIRCLE_UNITTESTS := $(CIRCLE_SOURCES)/unittest/usb-hub-port-errors/run.py \
-                    $(CIRCLE_SOURCES)/unittest/usb-mass-dma/run.py
+                    $(CIRCLE_SOURCES)/unittest/usb-mass-dma/run.py \
+                    $(CIRCLE_SOURCES)/unittest/xhci-cm4/run.py
 
 # The counter tests use Circle's real timer.h, not the monotonic timer stub
 # used by the TCP tests. The other stand-ins provide only what timer.cpp needs

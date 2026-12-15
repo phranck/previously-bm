@@ -154,7 +154,7 @@ $(OBJECTS)/emulator/dimension/i860_test/emulator/dimension/i860.o: $(MAME_I860_S
 # The tests of the test loops, the gates and the build, and the host tests of
 # Circle's own unittest/ that the integration carries (CIRCLE_UNITTESTS in
 # tests/circle/module.mk), each a Python script run from the tree's root.
-PYTHON_TESTS := tests/pi/testloop_test.py tests/pi/pilock_test.py tests/pi/dialogwatch_test.py tests/pi/events_test.py tests/pi/display_plug_test.py \
+PYTHON_TESTS := tests/pi/cockpit_previews_test.py tests/pi/testloop_test.py tests/pi/pilock_test.py tests/pi/dialogwatch_test.py tests/pi/events_test.py tests/pi/display_plug_test.py \
 	tests/pi/reboot_response_test.py tests/pi/screens_test.py tests/pi/checks_test.py tests/pi/first_start_test.py tests/pi/first_start_password_test.py tests/pi/profiler_recording_test.py \
 	tests/pi/profiler_symbols_test.py tests/pi/profiler_stacks_test.py tests/pi/perfetto_trace_test.py \
 	tests/pi/profiler_trace_test.py tests/pi/profiler_steps_test.py tests/pi/profiler_summary_test.py tests/pi/profiler_test.py \

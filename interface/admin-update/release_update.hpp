@@ -49,6 +49,7 @@
 #include "interface/admin-frame/platform.hpp"
 #include "interface/admin-frame/start_check.hpp"
 #include "interface/admin-kernel/kernel_blocks.hpp"
+#include "interface/admin-update/boot_trial.hpp"
 #include "interface/admin-update/boot_update.hpp"
 #include "interface/admin-update/release_list.hpp"
 #include "interface/admin-update/release_signature.hpp"
@@ -148,6 +149,9 @@ public:
    * @return `true` once the install is asked for, with its record running at its first step; `false` while one is asked for or runs already.
    */
   [[nodiscard]] bool AskToInstall(double now);
+
+  /// @brief Publish the startup result to the polling Cockpit. @param result Trial outcome. @param now Current seconds.
+  void ReportTrial(TrialResult result, double now);
 
   /**
    * @brief Starts a job asked for where the runner is free, or runs it without one, and restarts the machine once a new kernel is in place.

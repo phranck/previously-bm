@@ -123,6 +123,22 @@ bool ReleaseUpdate::AskToInstall(double now) {
   return true;
 }
 
+void ReleaseUpdate::ReportTrial(TrialResult result, double now) {
+  if (result == TrialResult::Ordinary) {
+    return;
+  }
+  m_Record = JobRecord::Begun(kJobUpdateTool, nullptr, kStepNewestTool, m_Starts.Next(now));
+  m_Record.step_number = kUpdateSteps;
+  m_Record.step_count = kUpdateSteps;
+  if (result == TrialResult::Promoted) {
+    m_Record.changed = true;
+    m_Record.Succeed(now);
+    return;
+  }
+  m_Record.undone = result == TrialResult::Reverted;
+  m_Record.Fail(JobFailure::Of(m_Record.undone ? "setup.boot-reverted" : "setup.boot-repair"), now);
+}
+
 void ReleaseUpdate::Tick(double now) {
   m_dNow = now;
   // The restart comes a tick after the install that set it, so the page's poll in between still reads the record.
@@ -157,7 +173,7 @@ void ReleaseUpdate::Restart(double now) {
     if (m_Updating.kernel != nullptr) {
       m_Updating.kernel->HoldTrial(false);
     }
-    m_Record.Fail(JobFailure::Of(m_Record.undone ? kReasonBootSwitchUnavailable : "setup.boot-cleanup-failed"), now);
+    m_Record.Fail(JobFailure::OfValue(m_Record.undone ? kReasonBootSwitchUnavailable : "setup.boot-cleanup-failed", kFailureKeyName, kBootArchiveName), now);
     return;
   }
   Log("Release install: restarting into the new kernel");

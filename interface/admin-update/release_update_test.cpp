@@ -492,10 +492,25 @@ void TestProductionTrial() {
       after.fail_restore = true;
     }
     const auto result = after.Confirm(fault == "token" ? "wrong" : token, fault == "version" ? "old" : "1.3.0", fault != "reset");
+    Rig status;
+    status.update.ReportTrial(result, 1);
+    const auto *outcome = status.update.Record();
+    if (result == TrialResult::Ordinary) {
+      Check(outcome == nullptr, kName, "ordinary boot does not invent an install");
+    } else {
+      Check(outcome && !outcome->running && outcome->ok == (result == TrialResult::Promoted) &&
+            outcome->changed == outcome->ok && outcome->undone == (result == TrialResult::Reverted), kName, "Cockpit receives the verified result");
+    }
     if (fault == "restore") {
+      Check(outcome && outcome->failure.reason == "setup.boot-repair", kName, "the Cockpit distinguishes an uncertain restore");
       Check(result == TrialResult::Repair && files.at(root + "previous.txt") == before.at("/config.txt") && files.contains("/config.txt"), kName,
             "a persistent restore failure keeps the backup and reports repair without unlinking the selector");
       continue;
+    }
+    if (fault == "token" || fault == "new") {
+      TrialCard fallback(rig.card);
+      Check(fallback.Confirm("", "1.2.3", false) == TrialResult::Reverted && !files.contains("/tryboot.txt"), kName,
+            "fallback reports a rejected trial after orderly restart");
     }
     if (fault == "reset") {
       Rig retry(nullptr, true);

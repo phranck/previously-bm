@@ -128,7 +128,7 @@ bool CardBootTrial::RequestTrial() {
   return true;
 }
 
-void CardBootTrial::Started(admin::Platform &platform) {
+admin::TrialResult CardBootTrial::Started(admin::Platform &platform) {
   const std::string_view token{CKernelOptions::Get()->GetAppOptionString("pvtrial", "")};
   const bool trial = card::BootloaderWord("tryboot") == 1;
   const auto result = Confirm(token, platform.Version(), trial);
@@ -138,10 +138,11 @@ void CardBootTrial::Started(admin::Platform &platform) {
     LogLine(kAdminLogSource, LogError) << "Firmware trial failed to restore config.txt. Keep power on and recover previous.txt";
   } else if (result == admin::TrialResult::Reverted || !token.empty()) {
     LogLine(kAdminLogSource, LogWarning) << "Firmware trial not confirmed. Keeping the previous boot set";
-    if (trial && !token.empty()) {
+    if (trial && (result == admin::TrialResult::Reverted || !token.empty())) {
       platform.Power(admin::PowerAction::kRestart);
     }
   }
+  return result;
 }
 
 }  // namespace prvsly

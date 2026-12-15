@@ -110,7 +110,7 @@ bool PiAdmin::Listen(std::uint16_t port) {
   if (!m_Listener.Listen(port)) {
     return false;
   }
-  m_Trial.Started(m_Platform);
+  m_Update.ReportTrial(m_Trial.Started(m_Platform), SteadySeconds());
   return true;
 }
 

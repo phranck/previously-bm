@@ -714,8 +714,13 @@ TrialResult BootTrial::Confirm(std::string_view token, std::string_view version,
     return TrialResult::Ordinary;
   }
   const bool valid = trial && !version.empty() && Settings(m_card, m_root + "version.txt") == version && Valid(token) && FirmwareMatches();
-  if (!Move(kTrialPath, m_root + "tried.txt") || !valid || Settings(m_card, m_root + "previous.txt") != original ||
-      selector.size() != original.size()) {
+  // An unsuccessful one-shot boot leaves its receipt for the fallback kernel to report.
+  if (!trial) {
+    static_cast<void>(Move(kTrialPath, m_root + "tried.txt"));
+    return TrialResult::Reverted;
+  }
+  if (!valid || Settings(m_card, m_root + "previous.txt") != original || selector.size() != original.size() ||
+      !Move(kTrialPath, m_root + "tried.txt")) {
     return TrialResult::Reverted;
   }
   if (Select(selector) && Settings(m_card, kConfigPath) == selector) {
@@ -724,7 +729,11 @@ TrialResult BootTrial::Confirm(std::string_view token, std::string_view version,
   if (Settings(m_card, kConfigPath) != original) {
     static_cast<void>(Select(original));
   }
-  return Settings(m_card, kConfigPath) == original ? TrialResult::Reverted : TrialResult::Repair;
+  if (Settings(m_card, kConfigPath) != original) {
+    return TrialResult::Repair;
+  }
+  static_cast<void>(Move(m_root + "tried.txt", kTrialPath));
+  return TrialResult::Reverted;
 }
 
 }  // namespace prvsly::admin

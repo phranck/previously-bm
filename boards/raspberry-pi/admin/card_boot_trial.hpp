@@ -22,7 +22,8 @@ public:
   using BootTrial::BootTrial;
 
   /// @brief Check the trial before accepting HTTP traffic. @param platform Version and orderly restart.
-  void Started(admin::Platform &platform);
+  /// @return The result for the update route.
+  [[nodiscard]] admin::TrialResult Started(admin::Platform &platform);
   bool Write(std::span<const char> bytes) override;
 
 private:

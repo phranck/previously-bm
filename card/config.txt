@@ -2,7 +2,7 @@
 # starts the kernel. Previously's own settings live in cmdline.txt and in
 # previously.cfg.
 
-# The Pi 4 B and the Pi 400 read the [pi4] section. Their firmware starts
+# The Pi 4 B, Pi 400 and CM4 read the [pi4] section. Their firmware starts
 # the 64-bit kernel at address 0x80000 through Circle's ARM stub.
 [pi4]
 arm_64bit=1
@@ -22,6 +22,11 @@ hdmi_mode:1=16
 # because the kernel moves it onto the port the display came into.
 hdmi_force_hotplug=1
 hdmi_force_hotplug:1=1
+
+# Enable the internal USB 2.0 host on both CM4 carriers. The kernel uses
+# the PCIe VL805 when present. Keep this section before [pi5].
+[cm4]
+otg_mode=1
 
 # The Pi 5, Pi 500 and Pi 500+ read the [pi5] section. They need no ARM
 # stub, and their firmware takes the framebuffer's 32 bits per pixel from

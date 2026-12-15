@@ -19,5 +19,7 @@
 # while it is written.
 #
 
-PRVSLY_CIRCLE_OPTIONS := ARM_ALLOW_MULTI_CORE NO_SCREEN_DMA_BURST_LENGTH FF_USE_FASTSEEK=1 FATFS_READ_AHEAD \
+# On a CM4 only, probe PCIe before selecting the USB host. The internal
+# controller needs the matching [cm4] section in card/config.txt.
+PRVSLY_CIRCLE_OPTIONS := USE_XHCI_CM4_AUTO ARM_ALLOW_MULTI_CORE NO_SCREEN_DMA_BURST_LENGTH FF_USE_FASTSEEK=1 FATFS_READ_AHEAD \
                          FF_FS_LOCK=64 FF_FS_LOCK_SHARED_OPENS=1

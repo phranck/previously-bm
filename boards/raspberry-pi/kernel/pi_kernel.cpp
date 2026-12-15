@@ -482,6 +482,9 @@ void Kernel::AttachUsbDevices() {
 void Kernel::Run() {
   AttachUsbDevices();
   m_Log.Flush();
+  if (!AwaitFirmwareTrial()) {
+    Reboot();
+  }
   m_bStarting.store(false, std::memory_order_release);
   m_Cores.Launch();
   m_bCardCoreOpen.store(true, std::memory_order_release);

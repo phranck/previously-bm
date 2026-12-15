@@ -16,12 +16,16 @@ namespace prvsly {
 /// @brief Check whether the orderly restart needs the firmware notification. @return True after a trial request.
 [[nodiscard]] bool FirmwareTrialRequested();
 
+/// @brief Resolve a managed one-shot boot before launching the emulator on core 1.
+/// @return False to restart through the previous selector without starting a guest.
+[[nodiscard]] bool AwaitFirmwareTrial();
+
 /** @brief A trial on the already mounted FAT, with no raw storage access. */
 class CardBootTrial final : public admin::BootTrial {
 public:
   using BootTrial::BootTrial;
 
-  /// @brief Check the trial before accepting HTTP traffic. @param platform Version and orderly restart.
+  /// @brief Check the trial before accepting HTTP traffic. @param platform Running version.
   /// @return The result for the update route.
   [[nodiscard]] admin::TrialResult Started(admin::Platform &platform);
   bool Write(std::span<const char> bytes) override;

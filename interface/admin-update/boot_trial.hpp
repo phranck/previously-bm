@@ -14,6 +14,9 @@
 
 namespace prvsly::admin {
 
+/// Last line of the private one-shot selector, also recognizable if its command line was lost.
+inline constexpr std::string_view kTrialMarker = "# Previously firmware trial\n";
+
 /// What happened when the admin started listening after a restart.
 enum class TrialResult {
   Ordinary,   ///< No Previously trial.

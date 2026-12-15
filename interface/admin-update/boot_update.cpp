@@ -481,7 +481,6 @@ namespace {
 constexpr std::string_view kTrialPath = "/tryboot.txt";  ///< One-shot Raspberry Pi selector.
 constexpr std::string_view kCommand = "/cmdline.txt";    ///< Shared local settings.
 constexpr std::string_view kTrialKey = "pvtrial=";       ///< Present only in the candidate's command line.
-constexpr std::string_view kMarker = "# Previously firmware trial\n";  ///< Identify our own trial selector.
 constexpr std::string_view kOverlay = "overlays/bcm2712d0.dtbo";  ///< The overlay paired with both kernels.
 constexpr std::string_view kReadme = "Previously boot overlays\n"; ///< Enables prefixed overlay lookup.
 
@@ -499,7 +498,7 @@ std::string TrialSelector(std::string config, const std::string &root) {
     return {};
   }
   config.replace(pos, std::string_view{"cmdline=/cmdline.txt"}.size(), "cmdline=" + root + "trial.txt");
-  return config + "\n" + std::string{kMarker};
+  return config + "\n" + std::string{kTrialMarker};
 }
 }  // namespace
 
@@ -704,7 +703,7 @@ bool BootTrial::Arm() {
 TrialResult BootTrial::Confirm(std::string_view token, std::string_view version, bool trial) {
   const auto alternate = Settings(m_card, kTrialPath);
   const auto folder = BootFolder(alternate);
-  if (folder.empty() || !alternate.ends_with(kMarker) || !Supported()) {
+  if (folder.empty() || !alternate.ends_with(kTrialMarker) || !Supported()) {
     return TrialResult::Ordinary;
   }
   m_root = "/" + std::string{folder};

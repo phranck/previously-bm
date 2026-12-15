@@ -47,6 +47,7 @@
 #include "boards/raspberry-pi/admin-machine/card_machine_store.hpp"
 #include "boards/raspberry-pi/admin-software/card_disc_store.hpp"
 #include "boards/raspberry-pi/admin-software/card_software_store.hpp"
+#include "boards/raspberry-pi/admin/card_boot_trial.hpp"
 #include "boards/raspberry-pi/admin/card_kernel_store.hpp"
 #include "boards/raspberry-pi/admin/card_listed_file_store.hpp"
 #include "boards/raspberry-pi/admin/card_password_file.hpp"
@@ -127,7 +128,7 @@ public:
    * @param port The port.
    * @return `false` if the port cannot be bound or the socket put to listen.
    */
-  [[nodiscard]] bool Listen(std::uint16_t port) { return m_Listener.Listen(port); }
+  [[nodiscard]] bool Listen(std::uint16_t port);
 
   /**
    * @brief Signs the browsers in again that the last restart kept (`TakeKeptSessions()`), before the first step.
@@ -247,6 +248,7 @@ private:
   admin::ListedFileRoutes m_Listed;            ///< The download and the upload of the files of the list.
   admin::JsonBodies m_RomBodies;                      ///< The NeXTdimension ROM's metadata responses.
   admin::DimensionRomRoutes m_DimensionRom;    ///< The NeXTdimension ROM's provenance and installation.
+  CardBootTrial m_Trial{m_DiskStore, kBoardKernelName};  ///< One-shot release trial on the mounted boot volume.
   CardKernelStore m_KernelStore;               ///< This board's kernel on the card, `kBoardKernelName` in the root and in `kKernelPrefixFolder`; the frame asks it before a restart whether the next start finds a kernel.
   admin::KernelBlocks m_KernelBlocks{m_KernelStore};  ///< The one kernel on its way to `m_KernelStore`, which the upload and a release's download share, so one is written at a time.
   admin::KernelRoutes m_Kernel;                ///< The route that installs a new kernel.

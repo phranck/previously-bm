@@ -68,6 +68,7 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
                 .runner = m_pUpdates,
                 .signature = &m_ReleaseSignature,
                 .card = &m_DiskStore,
+                .isolated = &m_Trial,
                 .kernel = &m_KernelBlocks,
                 .start_check = &m_KernelStore,
                 .log = &m_Log,
@@ -103,6 +104,14 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
   if (m_pSystemFetches == nullptr) {
     LogLine(kAdminLogSource, LogWarning) << "No memory for the task of the system fetches: a fetch holds every other request until its archive is on the card";
   }
+}
+
+bool PiAdmin::Listen(std::uint16_t port) {
+  if (!m_Listener.Listen(port)) {
+    return false;
+  }
+  m_Trial.Started(m_Platform);
+  return true;
 }
 
 void PiAdmin::RestoreSessions(const admin::KeptSessions &kept, double now) { m_Sessions.Restore(kept, now); }

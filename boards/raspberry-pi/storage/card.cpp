@@ -9,7 +9,9 @@
 
 #include "boards/raspberry-pi/circle/card_core_call.hpp"
 
+#include <circle/devicetreeblob.h>
 #include <circle/logger.h>
+#include <circle/machineinfo.h>
 
 // `PRVSLY_TEST_API`, which `scripts/build/kernel.mk` writes into `build/<board>/prvsly_test_api.h`: `1` defines the
 // hold of the card (`card_hold.hpp`) at the end of this file, `0` leaves it out.
@@ -32,6 +34,10 @@ namespace prvsly::card {
 
 namespace {
 
+/// The device tree's node where the bootloader says how the Pi started:
+/// `"/chosen/bootloader"` (Raspberry Pi documentation, "Device Trees,
+/// overlays, and parameters", `/chosen/bootloader`).
+constexpr const char *kBootloaderNode = "/chosen/bootloader";
 /// `f_mount()`'s option to mount the volume now rather than on first use:
 /// `1`, so `Mount()` reports a card FatFs can't read as the Pi starts.
 /// `0` would mount it at the first file opened.
@@ -91,6 +97,8 @@ Hold &TheHold() {
  */
 BYTE OpenMode(Mode mode) {
   switch (mode) {
+  case Mode::Create:
+    return static_cast<BYTE>(static_cast<unsigned>(FA_WRITE) | static_cast<unsigned>(FA_CREATE_NEW));
   case Mode::Write:
     return static_cast<BYTE>(static_cast<unsigned>(FA_WRITE) | static_cast<unsigned>(FA_CREATE_ALWAYS));
   case Mode::Append:
@@ -305,13 +313,34 @@ Result Remove(std::string_view path) {
   return ResultOf(result);
 }
 
+std::optional<std::uint32_t> BootloaderWord(const char *name) {
+  const CDeviceTreeBlob *tree = CMachineInfo::Get()->GetDTB();
+  if (tree == nullptr) {
+    return std::nullopt;
+  }
+  const TDeviceTreeNode *node = tree->FindNode(kBootloaderNode);
+  if (node == nullptr) {
+    return std::nullopt;
+  }
+  const TDeviceTreeProperty *property = tree->FindProperty(node, name);
+  if (property == nullptr || tree->GetPropertyValueLength(property) != sizeof(std::uint32_t)) {
+    return std::nullopt;
+  }
+  return tree->GetPropertyValueWord(property, 0);
+}
+
 Result MakeFolder(std::string_view path) {
+  const auto result = CreateFolder(path);
+  return result == Result::Exists ? Result::Ok : result;
+}
+
+Result CreateFolder(std::string_view path) {
   const FatPath fat_path{path};
   if (!fat_path.Fits()) {
     return Result::Invalid;
   }
   const FRESULT result = OnCardCore([&] { return f_mkdir(fat_path.CString()); });
-  return result == FR_EXIST ? Result::Ok : ResultOf(result);
+  return ResultOf(result);
 }
 
 Result List(std::string_view path, ListVisitor &visitor) {

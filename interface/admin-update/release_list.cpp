@@ -92,6 +92,9 @@ void ReadAssets(const Value &assets, std::string_view kernel_name, Release &rele
     }
     if (!kernel_name.empty() && *name == kernel_name) {
       release.kernel = CheckedAsset(*asset, kKernelBytesMax);
+    } else if (*name == kBootArchiveName) {
+      release.boot = release.boot_listed ? std::nullopt : CheckedAsset(*asset, kBootArchiveBytesMax);
+      release.boot_listed = true;
     } else if (*name == kReleaseSumsName) {
       release.sums = CheckedAsset(*asset, kReleaseSumsBytesMax);
     } else if (*name == kReleaseSignatureName) {

@@ -44,6 +44,7 @@ boards/raspberry-pi/admin-test/pi_test_routes.cpp       pi   workspace   the tes
 boards/raspberry-pi/admin/admin_start.cpp               pi   deploy      the admin started as a Circle task
 boards/raspberry-pi/admin/admin_task.cpp                pi   deploy      the admin's Circle task
 boards/raspberry-pi/admin/arm_boost_host.cpp            pi4  arm-boost   config.txt's boost line for the Cockpit through Circle's FatFs, which only tests/pi/checks.py arm-boost runs, and which writes no artifact
+boards/raspberry-pi/admin/card_boot_trial.cpp           pi   deploy      trial detection at admin startup via the bootloader device tree and Circle FatFs. Firmware selection needs separate device qualification
 boards/raspberry-pi/admin/card_config_files.cpp         pi4  arm-boost   the card's config.txt as its switches turn it, through Circle's FatFs, which only tests/pi/checks.py arm-boost runs, and which writes no artifact
 boards/raspberry-pi/admin-software/card_disc_store.cpp pi software-download the CD images the admin downloads into the card's Discs folder, through Circle's FatFs, which only tests/pi/checks.py software-download runs, and which writes no artifact
 boards/raspberry-pi/https/pi_transport.cpp           pi   software-download the admin's HTTPS requests to archive.org over Circle's network, which only tests/pi/checks.py software-download runs, and which writes no artifact

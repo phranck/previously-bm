@@ -123,6 +123,22 @@ bool ReleaseUpdate::AskToInstall(double now) {
   return true;
 }
 
+void ReleaseUpdate::ReportTrial(TrialResult result, double now) {
+  if (result == TrialResult::Ordinary) {
+    return;
+  }
+  m_Record = JobRecord::Begun(kJobUpdateTool, nullptr, kStepNewestTool, m_Starts.Next(now));
+  m_Record.step_number = kUpdateSteps;
+  m_Record.step_count = kUpdateSteps;
+  if (result == TrialResult::Promoted) {
+    m_Record.changed = true;
+    m_Record.Succeed(now);
+    return;
+  }
+  m_Record.undone = result == TrialResult::Reverted;
+  m_Record.Fail(JobFailure::Of(m_Record.undone ? "setup.boot-reverted" : "setup.boot-repair"), now);
+}
+
 void ReleaseUpdate::Tick(double now) {
   m_dNow = now;
   // The restart comes a tick after the install that set it, so the page's poll in between still reads the record.
@@ -140,8 +156,24 @@ void ReleaseUpdate::Tick(double now) {
 void ReleaseUpdate::Restart(double now) {
   m_bRestartDue = false;
   if (m_Updating.start_check != nullptr && !m_Updating.start_check->KernelStartable()) {
+    if (m_Updating.isolated != nullptr && m_Updating.isolated->Pending()) {
+      m_Record.changed = false;
+      m_Record.undone = m_Updating.isolated->Discard();
+    }
+    if (m_Updating.kernel != nullptr) {
+      m_Updating.kernel->HoldTrial(false);
+    }
     m_Record.Fail(JobFailure::Of(kReasonKernelNotStartable), now);
     Log("Release install: the new kernel is in place, but the place config.txt names holds no kernel that starts, so the machine is not restarted");
+    return;
+  }
+  if (m_Updating.isolated != nullptr && m_Updating.isolated->Pending() && !m_Updating.isolated->Arm()) {
+    m_Record.changed = false;
+    m_Record.undone = m_Updating.isolated->Discard();
+    if (m_Updating.kernel != nullptr) {
+      m_Updating.kernel->HoldTrial(false);
+    }
+    m_Record.Fail(JobFailure::OfValue(m_Record.undone ? kReasonBootSwitchUnavailable : "setup.boot-cleanup-failed", kFailureKeyName, kBootArchiveName), now);
     return;
   }
   Log("Release install: restarting into the new kernel");
@@ -241,7 +273,27 @@ JobFailure ReleaseUpdate::ChooseRelease(ReleaseVersion &version, ReleaseAsset &k
     return FailureNaming(kReasonNotWhatWasExpected, kFailureKeyName, std::string{kReleaseSumsName});
   }
   digest = *listed;
-  return {};
+  const auto boot_digest = ListedDigest(sums_text, kBootArchiveName);
+  if (!newest.boot_listed && !boot_digest) {
+    return {};  // A legacy release has neither the asset nor a digest.
+  }
+  if (!newest.boot || !boot_digest) {
+    return FailureNaming(kReasonNotWhatWasExpected, kFailureKeyName, std::string{kBootArchiveName});
+  }
+  if (m_Updating.kernel != nullptr && m_Updating.kernel->Busy()) {
+    return JobFailure::Of(kReasonOneAtATime);
+  }
+  const auto expected = VersionText(version);
+  const BootRelease candidate{.version = expected, .archive = *newest.boot, .archive_digest = *boot_digest, .kernel = kernel, .kernel_digest = digest, .kernel_name = m_Updating.kernel_name};
+  auto *const blocks = m_Updating.kernel;
+  if (blocks != nullptr) {
+    blocks->HoldTrial(true);
+  }
+  const auto result = CheckBootUpdate(candidate, Transport(), m_Updating.card, m_Updating.isolated, m_Record);
+  if (blocks != nullptr && (m_Updating.isolated == nullptr || !m_Updating.isolated->Pending())) {
+    blocks->HoldTrial(false);
+  }
+  return result;
 }
 
 JobFailure ReleaseUpdate::PlaceKernel(const ReleaseAsset &kernel, const crypto::Sha256Digest &digest) {
@@ -283,7 +335,15 @@ void ReleaseUpdate::Install() {
   crypto::Sha256Digest digest{};
   JobFailure failure = ChooseRelease(version, kernel, digest);
   if (failure.reason.empty()) {
-    failure = PlaceKernel(kernel, digest);
+    if (m_Updating.isolated != nullptr && m_Updating.isolated->Pending()) {
+      m_Record.step = kStepNewestTool;
+      m_Record.step_number = m_Record.step_count;
+      m_Record.doing = kDoingInstalling;
+      m_Record.part_done = kernel.size;
+      m_Record.part_of = kernel.size;
+    } else {
+      failure = PlaceKernel(kernel, digest);
+    }
   }
   TextLine line;
   line << "Release install of " << (kernel.address.empty() ? std::string{"no release"} : VersionText(version)) << ": ";
@@ -291,6 +351,9 @@ void ReleaseUpdate::Install() {
     line << failure.reason;
     if (!failure.value.empty()) {
       line << " (" << failure.value << ")";
+    }
+    if (failure.reason == kReasonBootSwitchUnavailable) {
+      line << " (firmware trial unavailable)";
     }
     m_Record.Fail(failure, m_dNow);
     Log(line.View());

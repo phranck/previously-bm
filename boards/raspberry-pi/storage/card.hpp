@@ -30,6 +30,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -68,6 +69,8 @@ enum class Result {
 
 /** @brief How `File::Open()` opens a file. */
 enum class Mode {
+  /// Only a new file, never truncate a name already in use.
+  Create,
   /// An existing file, for reading: `FA_READ`. The settings are read this
   /// way.
   Read,
@@ -265,6 +268,16 @@ Result Remove(std::string_view path);
  * @return `Result::Ok` if it was made or already exists, or why not.
  */
 Result MakeFolder(std::string_view path);
+
+/// @brief Create a directory exclusively. @param path Card path. @return Exists for a collision.
+Result CreateFolder(std::string_view path);
+
+/**
+ * @brief Reads one word reported by the bootloader before any card is mounted.
+ * @param name The property under `/chosen/bootloader`.
+ * @return Its value or `std::nullopt` if absent or of the wrong length.
+ */
+std::optional<std::uint32_t> BootloaderWord(const char *name);
 
 /** @brief Receives each entry `List()` finds. */
 class ListVisitor {

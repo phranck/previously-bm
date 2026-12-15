@@ -132,6 +132,9 @@ $(OUT)/third_party/%.o: third_party/%.c
 	@$(CC) -O1 -g $(LZMA_SDK_CFLAGS) $(VENDORED_CFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $<
 $(OUT)/third_party/circle-stdlib/libs/mbedtls/%.o: VENDORED_CFLAGS = $(PRVSLY_MBEDTLS_VERIFY_FLAGS)
 
+# The threading options change the layout of mbed TLS contexts.
+$(call c_objects,boards/raspberry-pi/https/release_signature_check_test): boards/raspberry-pi/https/host/prvsly_mbedtls_verify_config.h
+
 # Openwall's yescrypt, each source from this build's copy where
 # patches/yescrypt/ changes it (prvsly_yescrypt_source,
 # scripts/build/yescrypt.mk), compiled as the vendored sources above are.
@@ -162,7 +165,7 @@ PYTHON_TESTS := tests/pi/cockpit_previews_test.py tests/pi/testloop_test.py test
 	scripts/build/docs_fonts_test.py scripts/build/docs_test.py scripts/build/docs_html_test.py \
 	scripts/build/previous_sources_test.py scripts/build/previous_patches_test.py scripts/build/kit_tokens_test.py \
 	scripts/build/screen_parts_test.py scripts/build/kit_edges_test.py scripts/build/kit_pictures_test.py scripts/build/world_map_test.py \
-	scripts/build/boot_photos_test.py scripts/build/svg_pictures_test.py scripts/build/kit_faces_test.py scripts/build/kit_meters_test.py \
+	scripts/build/boot_photos_test.py scripts/build/boot_trial_test.py scripts/build/svg_pictures_test.py scripts/build/kit_faces_test.py scripts/build/kit_meters_test.py \
 	scripts/build/admin_files_test.py scripts/build/dimension_rom_test.py scripts/build/version_test.py \
 	scripts/build/release_inputs_test.py scripts/build/check_card_test.py scripts/build/release_test.py scripts/build/card_image_test.py scripts/build/card_mirror_test.py scripts/build/secrets_file_test.py \
 	scripts/build/imager_manifest_test.py scripts/build/known_systems_test.py \

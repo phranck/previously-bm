@@ -88,6 +88,9 @@ public:
    */
   void Tick(double now) override;
 
+  /// @brief Record the outcome before the first request. @param result Trial outcome. @param now Server time.
+  void ReportTrial(TrialResult result, double now) { m_Update.ReportTrial(result, now); }
+
 private:
   /**
    * @brief Whether the machine looks on its own.

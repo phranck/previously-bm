@@ -15,6 +15,8 @@
  * downloads the release's `SHA256SUMS` and `SHA256SUMS.sig`, and goes no
  * further where the signature does not verify with the release key
  * (`ReleaseSignature`) or the list names no digest for this board's kernel.
+ * If a signed boot archive is present, its complete inventory and the installed
+ * files are checked first. Only unchanged firmware permits a kernel-only install.
  * It then downloads the kernel into the slot that does not start, through
  * the kernel on its way to the card (`KernelBlocks`), which an upload through
  * `POST /api/kernel` shares, so only one kernel is written at a time.
@@ -47,6 +49,8 @@
 #include "interface/admin-frame/platform.hpp"
 #include "interface/admin-frame/start_check.hpp"
 #include "interface/admin-kernel/kernel_blocks.hpp"
+#include "interface/admin-update/boot_trial.hpp"
+#include "interface/admin-update/boot_update.hpp"
 #include "interface/admin-update/release_list.hpp"
 #include "interface/admin-update/release_signature.hpp"
 #include "interface/admin-update/release_version.hpp"
@@ -109,6 +113,8 @@ struct ReleaseUpdating {
   fetch::Transport *transport = nullptr;  ///< The DNS and TLS of the fetches; `nullptr` by default, a transport that is never ready, so a lookup learns nothing and an install ends `setup.cannot-ask-about-releases`.
   JobRunner *runner = nullptr;            ///< Where a lookup and an install wait on the network; `nullptr` by default, the next `Tick()`.
   ReleaseSignature *signature = nullptr;  ///< The check of a release's signature; `nullptr` by default, which verifies nothing, so every install ends `setup.not-what-was-expected`.
+  DiskStore *card = nullptr;              ///< Read-only boot inventory through FileBytes and ReadAt.
+  BootStage *isolated = nullptr;          ///< Exclusive generation for a one-shot firmware trial.
   KernelBlocks *kernel = nullptr;         ///< The kernel on its way to the card, which the upload shares; `nullptr` by default, where no kernel can be written, so an install ends `setup.cannot-fetch`.
   StartCheck *start_check = nullptr;      ///< Asked before the restart into the new kernel; `nullptr` by default, which asks nothing.
   LogSink *log = nullptr;                 ///< Where a line about each lookup and install goes; `nullptr` by default, nowhere.
@@ -143,6 +149,9 @@ public:
    * @return `true` once the install is asked for, with its record running at its first step; `false` while one is asked for or runs already.
    */
   [[nodiscard]] bool AskToInstall(double now);
+
+  /// @brief Publish the startup result to the polling Cockpit. @param result Trial outcome. @param now Current seconds.
+  void ReportTrial(TrialResult result, double now);
 
   /**
    * @brief Starts a job asked for where the runner is free, or runs it without one, and restarts the machine once a new kernel is in place.

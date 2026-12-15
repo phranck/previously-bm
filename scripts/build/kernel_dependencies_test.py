@@ -228,6 +228,32 @@ class KernelDependenciesTest(unittest.TestCase):
         self.assertEqual(changed[1:], original[1:])
         self.assertGreater(int(stats()['cache_miss']), int(warm['cache_miss']))
 
+    def test_boot_fixture_pin_cannot_leak_into_the_next_build(self):
+        pin = 'ab' * 32
+        option = 'PRVSLY_BOOT_PIN=' + pin
+        stamp = self.folder / 'build/pi4/prvsly_boot_fixture.h'
+        self.write('probe.cpp', '#include "prvsly_boot_fixture.h"\n'
+                                '#ifndef PRVSLY_BOOT_PIN\n#define PRVSLY_BOOT_PIN "ordinary"\n#endif\n'
+                                'const char *probe() { return PRVSLY_BOOT_PIN; }\n')
+        obj = self.folder / self.objects[0]
+        self.build('PRVSLY_TEST_API=0', option, succeeds=False)
+        self.build('PRVSLY_TEST_API=1', 'PRVSLY_BOOT_PIN=invalid', succeeds=False)
+        self.environment['PRVSLY_BOOT_PIN'] = pin
+        self.build('PRVSLY_TEST_API=1', succeeds=False)
+        del self.environment['PRVSLY_BOOT_PIN']
+        self.assertFalse(stamp.exists())
+        for ordinary in ('1', '0'):
+            self.build('PRVSLY_TEST_API=1', option)
+            self.assertIn(pin.encode(), obj.read_bytes())
+            self.build('-n', 'PRVSLY_TEST_API=0')
+            self.assertIn(pin, stamp.read_text())
+            self.earlier()
+            self.build('PRVSLY_TEST_API=' + ordinary)
+            self.assertNotIn(pin.encode(), obj.read_bytes())
+            self.assertIn(b'ordinary', obj.read_bytes())
+            self.assertFalse(stamp.read_text().strip())
+            self.earlier()
+
     def test_previous_flags_follow_test_api(self):
         self.build()
         flags = self.folder / 'build/pi4/previous_flags'

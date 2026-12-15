@@ -9,6 +9,8 @@
 #include "core/testing/check.hpp"
 #include "core/testing/file_text.hpp"
 
+#include <mbedtls/threading.h>
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -47,7 +49,13 @@ void TestReleaseFiles() {
   const std::vector<std::uint8_t> sums = Bytes("boards/raspberry-pi/https/testdata/SHA256SUMS");
   const std::vector<std::uint8_t> signature = Bytes("boards/raspberry-pi/https/testdata/SHA256SUMS.sig");
   Check(sums.size() == 170 && signature.size() == 71, kName, "release 0.2.0's files are there, of the sizes GitHub states");
+  const auto uninitialized = mbedtls_mutex_lock;
   Check(Verifies(sums, signature), kName, "release 0.2.0's signature verifies with the release key");
+
+  const auto installed = mbedtls_mutex_lock;
+  prvsly::EnsureTlsThreading();
+  Check(installed != uninitialized && installed == mbedtls_mutex_lock && Verifies(sums, signature), kName,
+        "offline verification installs the mutex callbacks shared with subsequent TLS users");
 
   std::vector<std::uint8_t> other_sums = sums;
   other_sums.at(0) = static_cast<std::uint8_t>(other_sums.at(0) ^ 1U);

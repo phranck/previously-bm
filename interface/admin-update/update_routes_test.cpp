@@ -237,5 +237,15 @@ int main() {
   TestTheLookups();
   TestTheInstall();
   TestTheNotes();
+  using prvsly::admin::TrialResult;
+  for (const auto outcome : {TrialResult::Ordinary, TrialResult::Promoted, TrialResult::Reverted, TrialResult::Repair}) {
+    Routes set;
+    set.routes.ReportTrial(outcome, 1.0);
+    const auto reply = Ask(set.routes, "GET", "/api/update", 2.0);
+    const auto expected = outcome == TrialResult::Ordinary ? R"("progress":null)" : outcome == TrialResult::Promoted ? R"("ok":true)" :
+                          outcome == TrialResult::Reverted ? R"("reason":"setup.boot-reverted")" : R"("reason":"setup.boot-repair")";
+    Check(reply.status == 200 && reply.body.find(expected) != std::string::npos && set.transport.asked.empty(), kName,
+          "the startup result reaches the Cockpit before any release lookup");
+  }
   return prvsly::test::Finish();
 }

@@ -83,7 +83,14 @@ struct ConfigEdit {
  */
 [[nodiscard]] std::optional<ConfigEdit> PrefixLineEdit(std::string_view config, bool named);
 
-/// The bytes the card writes at once: `512`, one FAT sector. FatFs writes a change within one sector with one write, so a power cut leaves that sector old or new.
+/**
+ * @brief Recognize only the private firmware layout with both matching firmware selectors.
+ * @param config The complete boot configuration.
+ * @return The generation folder including its trailing slash, or empty for a classic or unknown card.
+ */
+[[nodiscard]] std::string_view BootFolder(std::string_view config);
+
+/// The bytes the card writes at once: `512`, one FAT sector. The switch must fit in one write.
 inline constexpr std::size_t kCardSectorBytes = 512;
 
 /**
@@ -107,8 +114,7 @@ inline constexpr std::size_t kCardSectorBytes = 512;
  * A line turned in place across two sectors takes two writes, and a power cut
  * between them leaves it half old and half new: `os_prefix=kernel` with the
  * old line's `l` after it names a folder `kernell` that does not exist, and
- * the firmware starts nothing. Within one sector every cut leaves the old
- * line or the new one. `card/config.txt` puts its prefix line within one.
+ * the firmware starts nothing. Physical power loss remains unqualified. `card/config.txt` puts its prefix line within one.
  *
  * @param edit The edit.
  * @return `true` if its first and last byte are in the same `kCardSectorBytes` of the file, also for no bytes; `false` otherwise.

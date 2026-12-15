@@ -38,6 +38,7 @@
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace prvsly {
@@ -119,6 +120,9 @@ public:
   [[nodiscard]] bool UnnamePrefix() override;
 
 private:
+  friend class CardKernelStore;
+  std::string m_Base{"/"};             ///< The selected generation's first kernel directory.
+  std::string m_Alternate{"/kernel/"};  ///< The matching second kernel directory.
   admin::PrefixSwitch m_Switch{*this};  ///< `config.txt`'s switch over this card.
 };
 
@@ -173,6 +177,9 @@ private:
    * @return `root_incoming` or `preferred_incoming` of `m_Paths`, as `m_Target` says.
    */
   [[nodiscard]] std::string_view Incoming() const;
+
+  /// @brief Resolve both kernel paths from the current selector. @return False on a read error.
+  [[nodiscard]] bool Resolve();
 
   std::array<char, card::kPathBytes> m_Root{};               ///< The root's kernel, `/` and `kBoardKernelName`.
   std::array<char, card::kPathBytes> m_RootIncoming{};       ///< Its incoming name, with `card::kNewSuffix`.

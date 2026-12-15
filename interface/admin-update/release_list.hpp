@@ -58,6 +58,11 @@ inline constexpr std::size_t kReleaseListStringBytesMax = std::size_t{512} * 102
 /// The most bytes of a release's notes that are kept: `65536`, as the Python admin's `LONGEST_NOTES`. Longer notes are cut at a character's start.
 inline constexpr std::size_t kReleaseNotesBytesMax = std::size_t{64} * 1024;
 
+/// The signed archive made by scripts/build/boot_archive.py.
+inline constexpr std::string_view kBootArchiveName = "previously-boot.tar";
+/// Limit transfer time and the work of checking a boot archive to 8 MiB.
+inline constexpr std::uint64_t kBootArchiveBytesMax = std::uint64_t{8} * 1024 * 1024;
+
 /** @brief One file of a release, where it is checked. */
 struct ReleaseAsset {
   std::string address{};   ///< Where it is downloaded from: an https address on `kReleaseHosts`; empty by default.
@@ -70,6 +75,8 @@ struct Release {
   std::string notes{};                     ///< Its notes as Markdown, at most `kReleaseNotesBytesMax` bytes; empty by default and where it has none.
   bool prerelease = false;                 ///< Whether GitHub marks it as a prerelease; `false` by default.
   std::optional<ReleaseAsset> kernel{};    ///< This board's kernel; none by default and where it is missing or fails its check.
+  bool boot_listed = false;                ///< Distinguishes a legacy update from a malformed or duplicate archive.
+  std::optional<ReleaseAsset> boot{};      ///< Present only for one acceptable archive.
   std::optional<ReleaseAsset> sums{};      ///< Its `SHA256SUMS`; none by default and where it is missing or fails its check.
   std::optional<ReleaseAsset> signature{}; ///< Its `SHA256SUMS.sig`; none by default and where it is missing or fails its check.
 };

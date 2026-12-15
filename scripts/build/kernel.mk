@@ -75,6 +75,19 @@ $(error PRVSLY_TEST_API is set in the environment; give it on make's command lin
 endif
 PRVSLY_TEST_API ?= 0
 
+# Only the offline acceptance kit supplies a pin. Never inherit it from a shell.
+ifneq ($(origin PRVSLY_BOOT_PIN),undefined)
+ifneq ($(origin PRVSLY_BOOT_PIN):$(PRVSLY_TEST_API),command line:1)
+$(error PRVSLY_BOOT_PIN requires an explicit test build)
+endif
+ifneq ($(shell printf '%s' '$(subst ','"'"',$(PRVSLY_BOOT_PIN))' | grep -Ex '[0-9a-f]{64}'),$(PRVSLY_BOOT_PIN))
+$(error Invalid PRVSLY_BOOT_PIN)
+endif
+ifeq ($(strip $(PRVSLY_BOOT_PIN)),)
+$(error Missing PRVSLY_BOOT_PIN)
+endif
+endif
+
 include scripts/gates/bar.mk
 # Circle's Rules.mk takes C++17 unless told otherwise.
 STANDARD := $(PRVSLY_CXX_STANDARD)
@@ -136,6 +149,8 @@ print-bar-files:
 
 include scripts/build/stamp.mk
 $(call prvsly_write_if_changed,$(B)/prvsly_test_api.h,$(prvsly_hash)define PRVSLY_TEST_API $(PRVSLY_TEST_API))
+
+$(call prvsly_write_if_changed,$(B)/prvsly_boot_fixture.h,$(if $(PRVSLY_BOOT_PIN),$(prvsly_hash)define PRVSLY_BOOT_PIN "$(PRVSLY_BOOT_PIN)"))
 
 # The kit's headers are made before compilation, so the dependency file
 # records the generated headers as the compiler includes them.

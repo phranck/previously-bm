@@ -8,6 +8,7 @@
 #include "boards/raspberry-pi/kernel/pi_kernel.hpp"
 
 #include "boards/raspberry-pi/admin/admin_start.hpp"
+#include "boards/raspberry-pi/admin/card_boot_trial.hpp"
 #include "boards/raspberry-pi/admin/first_start_card.hpp"
 #include "boards/raspberry-pi/circle/card_core_call.hpp"
 #include "boards/raspberry-pi/circle/clock.hpp"
@@ -33,8 +34,6 @@
 
 #include <circle/bcmpropertytags.h>
 #include <circle/bcmwatchdog.h>
-#include <circle/devicetreeblob.h>
-#include <circle/machineinfo.h>
 #include <circle/screen.h>
 #include <circle/startup.h>
 #include <circle/synchronize.h>
@@ -102,10 +101,6 @@ constexpr const char *kUsbDriveName = "USB drive";
 /// `"umsd1"` (`lib/usb/usbmassdevice.cpp`), the device Circle's
 /// `addon/fatfs/diskio.cpp` reads for the volume `card::kUsbVolume`.
 constexpr const char *kUsbDriveDevice = "umsd1";
-/// The device tree's node where the bootloader says how the Pi started:
-/// `"/chosen/bootloader"` (Raspberry Pi documentation, "Device Trees,
-/// overlays, and parameters", `/chosen/bootloader`).
-constexpr const char *kBootloaderNode = "/chosen/bootloader";
 /// Its property for the medium the Pi started from: `"boot-mode"`, one
 /// 32-bit word holding a `BOOT_ORDER` value, such as `card::kBootModeUsbMsd`.
 constexpr const char *kBootModeProperty = "boot-mode";
@@ -139,30 +134,6 @@ constexpr std::string_view kScreenPrefix = "Previously: ";
 /// The screen's size for Circle's text output: `0` by `0`, the display's own
 /// (`CScreenDevice`).
 constexpr unsigned kDisplayOwnSize = 0;
-
-/**
- * @brief The medium the Pi started from, as the bootloader put it into the
- *        device tree it hands the kernel.
- * @return `boot-mode` of `/chosen/bootloader`, a `BOOT_ORDER` value such as
- *         `card::kBootModeSdCard` or `card::kBootModeUsbMsd`; `std::nullopt`
- *         without a device tree, without the node or the property, or with
- *         a property that is not one 32-bit word.
- */
-std::optional<std::uint32_t> BootMode() {
-  const CDeviceTreeBlob *tree = CMachineInfo::Get()->GetDTB();
-  if (tree == nullptr) {
-    return std::nullopt;
-  }
-  const TDeviceTreeNode *node = tree->FindNode(kBootloaderNode);
-  if (node == nullptr) {
-    return std::nullopt;
-  }
-  const TDeviceTreeProperty *property = tree->FindProperty(node, kBootModeProperty);
-  if (property == nullptr || tree->GetPropertyValueLength(property) != sizeof(std::uint32_t)) {
-    return std::nullopt;
-  }
-  return tree->GetPropertyValueWord(property, 0);
-}
 
 /**
  * @brief The log's name for a storage of the card.
@@ -427,7 +398,17 @@ void Kernel::GrowPartition(card::Device device) {
 }
 
 bool Kernel::StartCard() {
-  const std::optional<std::uint32_t> boot_mode = BootMode();
+  const std::optional<std::uint32_t> boot_mode = card::BootloaderWord(kBootModeProperty);
+#if PRVSLY_TEST_API
+  // Capture the firmware's choice over UART even if mounting the card fails.
+  for (const char *name : {"partition", "tryboot"}) {
+    if (const auto value = card::BootloaderWord(name)) {
+      LogLine(kKernelLogSource, LogNotice) << "Bootloader " << name << "=" << *value;
+    } else {
+      LogLine(kKernelLogSource, LogNotice) << "Bootloader " << name << " unavailable";
+    }
+  }
+#endif
   if (boot_mode.has_value()) {
     LogLine(kKernelLogSource, LogNotice) << "Boot mode " << *boot_mode;
   } else {
@@ -501,6 +482,9 @@ void Kernel::AttachUsbDevices() {
 void Kernel::Run() {
   AttachUsbDevices();
   m_Log.Flush();
+  if (!AwaitFirmwareTrial()) {
+    Reboot();
+  }
   m_bStarting.store(false, std::memory_order_release);
   m_Cores.Launch();
   m_bCardCoreOpen.store(true, std::memory_order_release);
@@ -603,6 +587,11 @@ void Kernel::Reboot() {
   LogLine(kKernelLogSource, LogNotice) << "Rebooting";
   m_Log.Close();
   DrainSerial();
+  if (FirmwareTrialRequested()) {
+    CBcmPropertyTags tags;
+    TPropertyTagSimple tag{};
+    tags.GetTag(kTagNotifyReboot, &tag, sizeof tag, 0);
+  }
   reboot();
 }
 

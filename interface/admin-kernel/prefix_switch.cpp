@@ -20,6 +20,9 @@ PrefixState PrefixSwitch::State() {
   if (!prefix) {
     return PrefixState::kNone;
   }
+  if (!BootFolder(*config).empty()) {
+    return prefix->ends_with("b/") ? PrefixState::kKernelFolder : PrefixState::kNone;
+  }
   return *prefix == kPrefixFolder ? PrefixState::kKernelFolder : PrefixState::kOther;
 }
 
@@ -35,7 +38,7 @@ bool PrefixSwitch::Name() {
   if (!config) {
     return false;
   }
-  if (OsPrefixOf(*config) == kPrefixFolder) {
+  if (OsPrefixOf(*config) == kPrefixFolder || (!BootFolder(*config).empty() && OsPrefixOf(*config).value_or("").ends_with("b/"))) {
     return true;
   }
   const std::optional<ConfigEdit> edit = PrefixLineEdit(*config, true);
@@ -47,7 +50,7 @@ bool PrefixSwitch::Unname() {
   if (!config) {
     return false;
   }
-  if (!OsPrefixOf(*config).has_value()) {
+  if (!OsPrefixOf(*config).has_value() || (!BootFolder(*config).empty() && OsPrefixOf(*config).value_or("").ends_with("a/"))) {
     return true;
   }
   const std::optional<ConfigEdit> edit = PrefixLineEdit(*config, false);

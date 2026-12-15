@@ -29,7 +29,33 @@ std::optional<std::string_view> OsPrefixOf(std::string_view config) {
   return named;
 }
 
+std::string_view BootFolder(std::string_view config) {
+  constexpr std::string_view start = "start_file=";
+  constexpr std::string_view pair = "start4.elf\nfixup_file=";
+  constexpr std::size_t length = 9;  // pv, six decimal digits and a slash
+  const auto prefix = OsPrefixOf(config).value_or("");
+  if (prefix.size() != length + 2 || !prefix.starts_with("pv") || (!prefix.ends_with("/a/") && !prefix.ends_with("/b/")) ||
+      prefix.substr(2, length - 3).find_first_not_of("0123456789") != std::string_view::npos) {
+    return {};
+  }
+  const auto folder = prefix.substr(0, length);
+  for (const auto part : {start, folder, pair, folder, std::string_view{"fixup4.dat\n"}}) {
+    if (!config.starts_with(part)) {
+      return {};
+    }
+    config.remove_prefix(part.size());
+  }
+  return folder;
+}
+
 std::optional<ConfigEdit> PrefixLineEdit(std::string_view config, bool named) {
+  if (const auto folder = BootFolder(config); !folder.empty()) {
+    const auto prefix = OsPrefixOf(config).value_or("");
+    if (prefix.ends_with("b/") == named) {
+      return std::nullopt;
+    }
+    return ConfigEdit{.offset = static_cast<std::size_t>(prefix.data() - config.data()) + folder.size(), .bytes = named ? "b" : "a"};
+  }
   const std::string_view from = named ? kPrefixLineOff : kPrefixLineOn;
   const std::string_view to = named ? kPrefixLineOn : kPrefixLineOff;
   std::optional<ConfigEdit> edit;
@@ -45,11 +71,12 @@ std::optional<ConfigEdit> PrefixLineEdit(std::string_view config, bool named) {
 bool CardConfigReady(std::string_view config) {
   std::size_t prefix_lines = 0;
   bool ours = false;
+  const bool generation = !BootFolder(config).empty();
   EachConfigLine(config, [&](ConfigLine line) {
     const std::string_view setting = line.text.starts_with(kComment) ? line.text.substr(1) : line.text;
     if (setting.starts_with(kOsPrefixKey)) {
       ++prefix_lines;
-      ours = (line.text == kPrefixLineOn || line.text == kPrefixLineOff) && EditInOneSector({.offset = line.start, .bytes = line.text});
+      ours = generation || ((line.text == kPrefixLineOn || line.text == kPrefixLineOff) && EditInOneSector({.offset = line.start, .bytes = line.text}));
     }
     return false;
   });

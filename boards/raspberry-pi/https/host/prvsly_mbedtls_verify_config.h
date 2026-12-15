@@ -45,6 +45,10 @@
 #define MBEDTLS_SHA256_C
 /// HMAC_DRBG, which the curve's arithmetic draws its blinding from where the caller gives no random generator, as `mbedtls_pk_verify()` gives none; the Pi's configuration has it, and `ecp.c` takes it before CTR_DRBG.
 #define MBEDTLS_HMAC_DRBG_C
+/// Require the same mutex callbacks for HMAC_DRBG as the Pi.
+#define MBEDTLS_THREADING_C
+/// Use Circle's threading module even when no HTTPS connection exists.
+#define MBEDTLS_THREADING_ALT
 /// The key layer.
 #define MBEDTLS_PK_C
 /// Reading a public key.

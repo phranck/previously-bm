@@ -47,6 +47,7 @@
 #include "boards/raspberry-pi/admin-machine/card_machine_store.hpp"
 #include "boards/raspberry-pi/admin-software/card_disc_store.hpp"
 #include "boards/raspberry-pi/admin-software/card_software_store.hpp"
+#include "boards/raspberry-pi/admin/card_boot_trial.hpp"
 #include "boards/raspberry-pi/admin/card_kernel_store.hpp"
 #include "boards/raspberry-pi/admin/card_listed_file_store.hpp"
 #include "boards/raspberry-pi/admin/card_password_file.hpp"
@@ -63,6 +64,12 @@
 #include "boards/raspberry-pi/https/pi_transport.hpp"
 #include "boards/raspberry-pi/https/release_signature_check.hpp"
 #include "prvsly_test_api.h"
+#if PRVSLY_TEST_API
+#include "prvsly_boot_fixture.h"
+#ifdef PRVSLY_BOOT_PIN
+#include "boards/raspberry-pi/admin/fixture_transport.hpp"
+#endif
+#endif
 #include "interface/admin-access/attempts.hpp"
 #include "interface/admin-access/password.hpp"
 #include "interface/admin-access/sessions.hpp"
@@ -127,7 +134,7 @@ public:
    * @param port The port.
    * @return `false` if the port cannot be bound or the socket put to listen.
    */
-  [[nodiscard]] bool Listen(std::uint16_t port) { return m_Listener.Listen(port); }
+  [[nodiscard]] bool Listen(std::uint16_t port);
 
   /**
    * @brief Signs the browsers in again that the last restart kept (`TakeKeptSessions()`), before the first step.
@@ -247,13 +254,19 @@ private:
   admin::ListedFileRoutes m_Listed;            ///< The download and the upload of the files of the list.
   admin::JsonBodies m_RomBodies;                      ///< The NeXTdimension ROM's metadata responses.
   admin::DimensionRomRoutes m_DimensionRom;    ///< The NeXTdimension ROM's provenance and installation.
+  CardBootTrial m_Trial{m_DiskStore, kBoardKernelName};  ///< One-shot release trial on the mounted boot volume.
   CardKernelStore m_KernelStore;               ///< This board's kernel on the card, `kBoardKernelName` in the root and in `kKernelPrefixFolder`; the frame asks it before a restart whether the next start finds a kernel.
   admin::KernelBlocks m_KernelBlocks{m_KernelStore};  ///< The one kernel on its way to `m_KernelStore`, which the upload and a release's download share, so one is written at a time.
   admin::KernelRoutes m_Kernel;                ///< The route that installs a new kernel.
+#if PRVSLY_TEST_API && defined(PRVSLY_BOOT_PIN)
+  FixtureTransport m_UpdateTransport{m_DiskStore, PRVSLY_BOOT_PIN};  ///< Offline release on this fixture alone.
+  admin::ReleaseSignature &m_ReleaseSignature = m_UpdateTransport;   ///< The fixture's pinned public key.
+#else
+  ReleaseSignatureCheck m_ReleaseSignature;    ///< The release key.
   PiTransport m_UpdateTransport;               ///< The connection a release's list and files are fetched over, one of its own.
+#endif
   /// The task the lookups and installs of a release run in, which the scheduler owns from its constructor on; `nullptr` if the heap had no room for it, and then each runs in the admin's next step.
   JobTask *m_pUpdates = nullptr;
-  ReleaseSignatureCheck m_ReleaseSignature;    ///< The check of a release's signature with the release key.
   CardUpdateChoice m_UpdateChoice;             ///< Whether the Pi looks for releases on its own, kept on the card.
   admin::UpdateRoutes m_Update;                ///< The release that runs, the newer ones on GitHub, their notes, the hourly lookup while `m_UpdateChoice` says to look, and the install of the newest into `m_KernelBlocks`.
   admin::CatalogRoutes m_Catalog;              ///< The OpenAPI and UTCP discovery documents, in every build, which list what `m_Frame` serves, so a release lists none of the test loop's operations.

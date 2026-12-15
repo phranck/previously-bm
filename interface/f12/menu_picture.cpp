@@ -741,12 +741,20 @@ void DrawPart(Canvas &canvas, const Scene &scene, const Part &part) {
     case PartKind::List:
       DrawListPart(canvas, scene, part);
       break;
-    case PartKind::Reading:
-      DrawReading(canvas, part.box, ReadingOf(scene, part));
+    case PartKind::Reading: {
+      const std::string_view text = ReadingOf(scene, part);
+      if ((part.setting == Setting::Version || part.setting == Setting::CockpitVersion) && !text.starts_with('v')) {
+        TextLine version;
+        version << 'v' << text;
+        DrawReading(canvas, part.box, version.View());
+      } else {
+        DrawReading(canvas, part.box, text);
+      }
       if (HasFocus(scene, part)) {
         nextstep::DrawFocusRing(canvas, Snapped(part.box));
       }
       break;
+    }
     case PartKind::RowLabel: {
       // In the middle of its box, as a name stands beside a row of lamps
       // taller than a line, or beside a chart.

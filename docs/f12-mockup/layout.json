@@ -107,7 +107,7 @@
       88,
       16
      ],
-     "text": "Version"
+     "text": "Previously"
     },
     {
      "kind": "reading",
@@ -118,7 +118,7 @@
       16
      ],
      "key": "Version",
-     "text": "0.2.1"
+     "text": "v0.4.1"
     },
     {
      "kind": "row-label",
@@ -202,7 +202,7 @@
       16
      ],
      "key": "CockpitVersion",
-     "text": "1.0.0"
+     "text": "v1.1.1"
     },
     {
      "kind": "group",

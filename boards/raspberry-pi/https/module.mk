@@ -8,6 +8,6 @@ boards/raspberry-pi/https.test_depends := core/testing
 boards/raspberry-pi/https.tests := boards/raspberry-pi/https/release_signature_check_test
 # The check with mbed TLS's own files, built for the host with only what verifying a signature reaches (host/prvsly_mbedtls_verify_config.h).
 boards/raspberry-pi/https/mbedtls_library := third_party/circle-stdlib/libs/mbedtls/library
-boards/raspberry-pi/https/release_signature_check_test.sources := boards/raspberry-pi/https/release_signature_check_test.cpp boards/raspberry-pi/https/release_signature_check.cpp interface/admin-crypto/sha256.cpp
+boards/raspberry-pi/https/release_signature_check_test.sources := boards/raspberry-pi/https/release_signature_check_test.cpp boards/raspberry-pi/https/release_signature_check.cpp third_party/circle-stdlib/src/circle-mbedtls/threadingmodule.cpp interface/admin-crypto/sha256.cpp
 boards/raspberry-pi/https/release_signature_check_test.flags := $(PRVSLY_MBEDTLS_VERIFY_FLAGS)
-boards/raspberry-pi/https/release_signature_check_test.c_sources := $(addprefix $(boards/raspberry-pi/https/mbedtls_library)/,pk.c pk_wrap.c pkparse.c ecdsa.c ecp.c ecp_curves.c bignum.c asn1parse.c asn1write.c oid.c md.c sha256.c hmac_drbg.c platform_util.c constant_time.c)
+boards/raspberry-pi/https/release_signature_check_test.c_sources := $(addprefix $(boards/raspberry-pi/https/mbedtls_library)/,pk.c pk_wrap.c pkparse.c ecdsa.c ecp.c ecp_curves.c bignum.c asn1parse.c asn1write.c oid.c md.c sha256.c hmac_drbg.c platform_util.c constant_time.c threading.c)

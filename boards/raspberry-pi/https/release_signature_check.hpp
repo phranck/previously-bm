@@ -9,7 +9,7 @@
  * with `openssl dgst -sha256 -sign`. Only a return of `0` counts: a signature
  * that does not verify, one followed by further bytes
  * (`MBEDTLS_ERR_PK_SIG_LEN_MISMATCH`), and a key that does not parse all
- * refuse. Each check parses the key afresh, so nothing of mbed TLS is kept
+ * refuse. Each check parses the key afresh, so no key context is kept
  * between two installs.
  *
  * Source: mbed TLS 2.28, `include/mbedtls/pk.h` (`mbedtls_pk_parse_public_key()`,
@@ -27,6 +27,9 @@
 #include <span>
 
 namespace prvsly {
+
+/** @brief Install Circle's mbed TLS mutexes once, before either HTTPS or offline signature verification creates its first context. */
+void EnsureTlsThreading();
 
 /** @brief A release's signature, checked with the release key through mbed TLS. */
 class ReleaseSignatureCheck final : public admin::ReleaseSignature {

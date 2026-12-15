@@ -18,12 +18,12 @@
 #include "boards/raspberry-pi/circle/clock.hpp"
 #include "boards/raspberry-pi/https/ca_bundle.hpp"
 #include "boards/raspberry-pi/https/log_source.hpp"
+#include "boards/raspberry-pi/https/release_signature_check.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/network/clock.hpp"
 #include "boards/raspberry-pi/network/link.hpp"
 
 #include <circle-mbedtls/entropymodule.h>
-#include <circle-mbedtls/threadingmodule.h>
 #include <circle/net/in.h>
 #include <circle/sched/scheduler.h>
 #include <mbedtls/ctr_drbg.h>
@@ -46,7 +46,7 @@ constexpr unsigned kMillisecondsPerSecond = 1000;
 /// What seeds the random generator besides the hardware's entropy, as mbed TLS asks of each user: the project's name.
 constexpr std::string_view kRandomPersonalization = "Previously";
 
-/** @brief The state every connection shares: mbed TLS's threading and entropy on Circle, the random generator, and the trusted roots. */
+/** @brief The state every connection shares: mbed TLS's entropy on Circle, the random generator, and the trusted roots. */
 struct Trust {
   /** @brief Sets mbed TLS up on Circle, seeds the generator and reads the roots; `loaded` says whether all of it worked. */
   Trust() {
@@ -78,7 +78,6 @@ struct Trust {
   Trust(Trust &&) = delete;
   Trust &operator=(Trust &&) = delete;
 
-  CircleMbedTLS::CThreadingModule threading{};  ///< mbed TLS's mutexes as Circle's, set before any other context exists; built first.
   CircleMbedTLS::CEntropyModule hardware{};     ///< The hardware random generator as mbed TLS's entropy source.
   mbedtls_entropy_context entropy{};            ///< The entropy pool, fed by the hardware alone.
   mbedtls_ctr_drbg_context random{};            ///< The random generator every session draws from.
@@ -91,6 +90,7 @@ struct Trust {
  * @return It; it lives as long as the kernel.
  */
 Trust &SharedTrust() {
+  EnsureTlsThreading();
   static Trust trust;
   return trust;
 }

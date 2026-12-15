@@ -10,10 +10,16 @@
 #include "interface/admin-crypto/sha256.hpp"
 #include "interface/admin-kernel/release_key.hpp"
 
+#include <circle-mbedtls/threadingmodule.h>
 #include <mbedtls/md.h>
 #include <mbedtls/pk.h>
 
 namespace prvsly {
+
+void EnsureTlsThreading() {
+  // Construct before SharedTrust and outlive every key, including offline ECDSA's blinding generator.
+  static CircleMbedTLS::CThreadingModule threading;
+}
 
 namespace {
 
@@ -49,6 +55,7 @@ bool ReleaseSignatureCheck::Verifies(std::span<const std::uint8_t> sums, std::sp
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): manifest, signature and key are distinct byte sequences.
 bool ReleaseSignatureCheck::VerifyWith(std::span<const std::uint8_t> sums, std::span<const std::uint8_t> signature, std::span<const std::uint8_t> der) {
+  EnsureTlsThreading();
   crypto::Sha256 hash;
   hash.Update(sums);
   const crypto::Sha256Digest digest = hash.Finish();

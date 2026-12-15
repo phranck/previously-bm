@@ -132,6 +132,9 @@ $(OUT)/third_party/%.o: third_party/%.c
 	@$(CC) -O1 -g $(LZMA_SDK_CFLAGS) $(VENDORED_CFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $<
 $(OUT)/third_party/circle-stdlib/libs/mbedtls/%.o: VENDORED_CFLAGS = $(PRVSLY_MBEDTLS_VERIFY_FLAGS)
 
+# The threading options change the layout of mbed TLS contexts.
+$(call c_objects,boards/raspberry-pi/https/release_signature_check_test): boards/raspberry-pi/https/host/prvsly_mbedtls_verify_config.h
+
 # Openwall's yescrypt, each source from this build's copy where
 # patches/yescrypt/ changes it (prvsly_yescrypt_source,
 # scripts/build/yescrypt.mk), compiled as the vendored sources above are.

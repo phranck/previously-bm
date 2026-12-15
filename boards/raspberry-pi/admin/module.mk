@@ -10,6 +10,6 @@ boards/raspberry-pi/admin/password_host_test.sources := boards/raspberry-pi/admi
 boards/raspberry-pi/admin/shown_test.sources := boards/raspberry-pi/admin/shown_test.cpp boards/raspberry-pi/admin/shown_claim_code.cpp boards/raspberry-pi/admin/shown_port.cpp
 boards/raspberry-pi/admin/shown_threads_test.sources := boards/raspberry-pi/admin/shown_threads_test.cpp boards/raspberry-pi/admin/shown_claim_code.cpp boards/raspberry-pi/admin/shown_port.cpp
 boards/raspberry-pi/admin/shown_threads_test.sanitizers := thread
-boards/raspberry-pi/admin/fixture_transport_test.sources := boards/raspberry-pi/admin/fixture_transport_test.cpp boards/raspberry-pi/https/release_signature_check.cpp interface/admin-crypto/sha256.cpp core/text/hex_text.cpp core/text/any_case.cpp core/next/next_folder.cpp core/next/next_images.cpp core/next/next_ufs.cpp
+boards/raspberry-pi/admin/fixture_transport_test.sources := boards/raspberry-pi/admin/fixture_transport_test.cpp boards/raspberry-pi/https/release_signature_check.cpp third_party/circle-stdlib/src/circle-mbedtls/threadingmodule.cpp interface/admin-crypto/sha256.cpp core/text/hex_text.cpp core/text/any_case.cpp core/next/next_folder.cpp core/next/next_images.cpp core/next/next_ufs.cpp
 boards/raspberry-pi/admin/fixture_transport_test.flags := $(PRVSLY_MBEDTLS_VERIFY_FLAGS)
 boards/raspberry-pi/admin/fixture_transport_test.c_sources = $(boards/raspberry-pi/https/release_signature_check_test.c_sources)

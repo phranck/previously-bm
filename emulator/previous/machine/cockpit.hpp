@@ -10,6 +10,9 @@
 #include "core/concurrency/turn.hpp"
 #include "core/settings/utcp_open.hpp"
 
+#include "core/storage/boot_medium.hpp"
+#include "core/storage/emmc_runtime.hpp"
+
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -49,6 +52,29 @@ struct Storage {
   unsigned allocated = 0; ///< Published target mask.
   bool confirmed = false; ///< A local allocation awaits shutdown.
 };
+
+/// Mounted layout, as distinct from the pending preview.
+/// @return Storage figures in the same whole MiB as the panel.
+inline Storage MountedStorage() {
+  if (card::mounted_device != card::Device::EmbeddedMmc) {
+    return {};
+  }
+  const auto &layout = emmc::medium.layout;
+  constexpr std::array<std::string_view, 5> states{"unsafe", "available", "full", "interrupted", "ready"};
+  Storage storage{.state = states.at(static_cast<unsigned>(layout.state))};
+  if (layout.state != emmc::State::Unsafe) {
+    const auto &plan = layout.plan;
+    storage.capacity = plan.capacity / emmc::unit;
+    storage.boot = plan.start / emmc::unit;
+    storage.free = (plan.capacity - plan.start) / emmc::unit;
+    if (layout.state == emmc::State::Ready) {
+      storage.free -= plan.Partition().length / emmc::unit;
+      storage.allocated = plan.targets;
+    }
+  }
+  storage.confirmed = emmc::medium.confirmed.has_value();
+  return storage;
+}
 
 /// Maximum enabled controls in a panel.
 inline constexpr std::size_t kControls = 16;
@@ -104,17 +130,22 @@ public:
     }
     m_State.pending = true;
     m_Action = action;
+    m_Waiting.store(true, std::memory_order_release);
     return true;
   }
 
   /// Consume once and retain the reservation through redraw.
   /// @return A semantic operation if still enabled.
   std::optional<Action> Take() {
+    if (!m_Waiting.load(std::memory_order_acquire)) {
+      return {};
+    }
     const auto turn = Turn::Take(m_Busy);
     if (!m_Action) {
       return {};
     }
     const auto action = m_Action;
+    m_Waiting.store(false, std::memory_order_relaxed);
     m_Action.reset();
     if (!UtcpOpen()) {
       m_State.pending = false;
@@ -133,6 +164,7 @@ public:
     if (m_State.pending && !m_Action && !local) {
       m_State.applied = m_State.revision;
     }
+    m_Waiting.store(false, std::memory_order_relaxed);
     m_Action.reset();
     m_State.pending = false;
     m_State.remote = m_State.remote && view.open && !local;
@@ -147,6 +179,7 @@ public:
   }
 
 private:
+  std::atomic<bool> m_Waiting{false}; ///< Keep idle ticks read-only.
   std::atomic_flag m_Busy{}; ///< Guards only bounded copies.
   Snapshot m_State{}; ///< No actions until the front is ready.
   std::optional<Action> m_Action{}; ///< Unconsumed request.

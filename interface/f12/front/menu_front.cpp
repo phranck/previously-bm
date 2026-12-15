@@ -996,7 +996,7 @@ void Finish() {
 void RunMenu(std::optional<PanelId> panel) {
   FrontPicture &picture = ThePicture();
   if (picture.Pixels().empty()) {
-    cockpit::channel.Publish({}, true);
+    cockpit::channel.Publish({.storage = cockpit::MountedStorage()}, true);
     return;
   }
   // Before a panel is shown, which shows Cooling only with its entry.
@@ -1042,6 +1042,7 @@ void RunMenu(std::optional<PanelId> panel) {
     if (prvsly_next_pending_requests() != 0) {
       break;
     }
+    const Next password = PollAdminPassword();
     Next next = TakeKeys();
     if (next != Next::Close) {
       next = std::max(next, TakeMouse());
@@ -1055,7 +1056,7 @@ void RunMenu(std::optional<PanelId> panel) {
         operated = true;
       }
     }
-    next = std::max(next, PollAdminPassword());
+    next = std::max(next, password);
     // The readings keep their interval (`kLiveReadingSeconds`) here too while
     // the machine's own tick is paused for the menu. Only a changed text causes
     // a redraw.
@@ -1082,7 +1083,7 @@ void RunMenu(std::optional<PanelId> panel) {
   picture.Hide();
   machine::SetMenuShown(false);
   Finish();
-  cockpit::channel.Publish({.storage = MountedStorage()}, !remote_close);
+  cockpit::channel.Publish({.storage = cockpit::MountedStorage()}, !remote_close);
 }
 
 }  // namespace prvsly::f12

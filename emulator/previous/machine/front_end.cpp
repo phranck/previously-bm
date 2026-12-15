@@ -964,7 +964,7 @@ void prvsly_next_main() {
   s_Front.screen_looked = now;
   s_Front.speed_since = now;
   s_Front.reported = prvsly::machine::ReadSpeed();
-  prvsly::cockpit::channel.Publish();
+  prvsly::cockpit::channel.Publish({.storage = prvsly::cockpit::MountedStorage()});
   Stopped(prvsly::machine::RunPrevious(s_Front.config.data()));
 }
 

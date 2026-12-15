@@ -23,7 +23,8 @@ int main() {
   values.SetChoice(Setting::EmmcSize, 2);
   values.SetChoice(Setting::EmmcCount, 2);
   cockpit::Channel channel;
-  channel.Publish();
+  channel.Publish({.storage = cockpit::MountedStorage()});
+  Check(!channel.Take() && channel.Read().view.storage.free == 26240, name, "mounted geometry before first open");
   const auto draw = [&](bool local = false) {
     MenuTexts texts;
     EmmcPreview preview;
@@ -95,5 +96,15 @@ int main() {
   Check(channel.Post(channel.Read().revision, Command::Open), name, "queued while enabled");
   SetUtcpOpen(false);
   Check(!channel.Take() && !channel.Read().pending, name, "disabled before dispatch");
+  const emmc::Plan exact{4097 * emmc::unit, 3584 * emmc::unit, 512, 2};
+  for (const auto state : {emmc::State::Ready, emmc::State::Interrupted}) {
+    emmc::medium.layout = {state, exact};
+    MenuTexts texts;
+    EmmcPreview preview;
+    preview.Show(values, drives, texts);
+    const auto view = CockpitView(input, values, preview);
+    Check(view.storage.free == view.used && view.used == (state == emmc::State::Ready ? 0U : 513U) &&
+          !view.actions.at(static_cast<unsigned>(Command::Preview)), name, "exact fit has zero remaining and no remote recovery");
+  }
   return test::Finish();
 }

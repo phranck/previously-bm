@@ -15,29 +15,6 @@
 #include "interface/f12/menu_input.hpp"
 
 namespace prvsly::f12 {
-/// Mounted layout, as distinct from the pending preview.
-/// @return Storage figures in the same whole MiB as the panel.
-inline cockpit::Storage MountedStorage() {
-  if (card::mounted_device != card::Device::EmbeddedMmc) {
-    return {};
-  }
-  const auto &layout = emmc::medium.layout;
-  constexpr std::array<std::string_view, 5> states{"unsafe", "available", "full", "interrupted", "ready"};
-  cockpit::Storage storage{.state = states.at(static_cast<unsigned>(layout.state))};
-  if (layout.state != emmc::State::Unsafe) {
-    const auto &plan = layout.plan;
-    storage.capacity = plan.capacity / emmc::unit;
-    storage.boot = plan.start / emmc::unit;
-    storage.free = (plan.capacity - plan.start) / emmc::unit;
-    if (layout.state == emmc::State::Ready) {
-      storage.free -= plan.Partition().length / emmc::unit;
-      storage.allocated = plan.targets;
-    }
-  }
-  storage.confirmed = emmc::medium.confirmed.has_value();
-  return storage;
-}
-
 /// Describe the exact proposal used to draw the panel.
 /// @param view Destination.
 /// @param values Choices after validation.
@@ -79,7 +56,7 @@ inline void DescribeOffer(cockpit::View &view, const MenuValues &values, const E
 /// @return A copy safe for the admin core.
 inline cockpit::View CockpitView(const MenuInput &input, const MenuValues &values, const EmmcPreview &preview) {
   using Command = cockpit::Action;
-  cockpit::View view{.open = true, .storage = MountedStorage()};
+  cockpit::View view{.open = true, .storage = cockpit::MountedStorage()};
   const auto panel = input.KeyPanel();
   if (panel) {
     view.panel = PanelOf(*panel).title;

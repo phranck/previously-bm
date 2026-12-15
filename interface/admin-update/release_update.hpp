@@ -113,7 +113,7 @@ struct ReleaseUpdating {
   JobRunner *runner = nullptr;            ///< Where a lookup and an install wait on the network; `nullptr` by default, the next `Tick()`.
   ReleaseSignature *signature = nullptr;  ///< The check of a release's signature; `nullptr` by default, which verifies nothing, so every install ends `setup.not-what-was-expected`.
   DiskStore *card = nullptr;              ///< Read-only boot inventory through FileBytes and ReadAt.
-  BootStage *isolated = nullptr;          ///< An exclusive disposable target. No production device provides one.
+  BootStage *isolated = nullptr;          ///< Exclusive generation for a one-shot firmware trial.
   KernelBlocks *kernel = nullptr;         ///< The kernel on its way to the card, which the upload shares; `nullptr` by default, where no kernel can be written, so an install ends `setup.cannot-fetch`.
   StartCheck *start_check = nullptr;      ///< Asked before the restart into the new kernel; `nullptr` by default, which asks nothing.
   LogSink *log = nullptr;                 ///< Where a line about each lookup and install goes; `nullptr` by default, nowhere.

@@ -18,6 +18,8 @@ def fixture():
         names.update(check_card.boot_files(manifest, board))
     for name in sorted(names):
         data = (Path(check_card.ROOT) / "card/config.txt").read_bytes() if name == "config.txt" else name.encode() * 1000
+        if name == "start4.elf":
+            data += b"VC_BUILD_ID_VERSION: " + b"ab" * 20 + b" (clean)\0"
         yield name, data
 
 

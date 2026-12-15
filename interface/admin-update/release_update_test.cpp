@@ -16,6 +16,7 @@
 #include "interface/admin-frame/reasons.hpp"
 #include "interface/admin-kernel/kernel_blocks.hpp"
 #include "interface/admin-kernel/memory_kernel_store.hpp"
+#include "interface/admin-update/boot_trial.hpp"
 #include "interface/admin-update/release_update.hpp"
 
 #include <array>
@@ -142,6 +143,66 @@ public:
   bool Begin(Job & /*job*/) override { return false; }
 };
 
+class TrialCard final : public prvsly::admin::BootTrial {
+public:
+  explicit TrialCard(prvsly::admin::MemoryDiskStore &card, std::string_view kernel = kKernelName) : BootTrial(card, kernel), disk(card) { disk.free_bytes = 100000000; }
+  std::string active_hash;
+  std::string FirmwareHash() override { return active_hash; }
+  bool Supported() override { return supported; }
+  std::optional<bool> Missing(std::string_view path) override {
+    ++probes;
+    if (path == fail_stat) {
+      return std::nullopt;
+    }
+    return !disk.files.contains(path);
+  }
+  bool Select(std::string_view text) override {
+    auto &config = disk.files.at("/config.txt");
+    if (fail_select || fail_restore) {
+      config.replace(0, text.size() / 2, text.substr(0, text.size() / 2));
+      if (fail_restore && !fail_select) {
+        config.front() ^= 1;
+      }
+      fail_select = false;
+      return false;
+    }
+    config = text;
+    return true;
+  }
+  bool fail_select = false;
+  bool fail_restore = false;
+  std::string fail_stat;
+  unsigned probes = 0;
+  bool Create(std::string_view path, bool directory) override {
+    if (path == fail_create || !disk.files.emplace(path, "").second) {
+      return false;
+    }
+    if (!directory) {
+      current = path;
+    }
+    return true;
+  }
+  bool Write(std::span<const char> bytes) override {
+    disk.files.at(current).append(bytes.data(), bytes.size());
+    return current != fail_write;
+  }
+  bool Close() override { current.clear(); return true; }
+  bool Move(std::string_view from, std::string_view to) override {
+    if (from == fail_move || Missing(to) != true || Missing(from) != false) {
+      return false;
+    }
+    disk.files.emplace(to, disk.files.at(std::string{from}));
+    return disk.files.erase(std::string{from}) == 1;
+  }
+  bool Remove(std::string_view path) override { return disk.files.erase(std::string{path}) == 1; }
+  bool RequestTrial() override { armed = allow_arm; return armed; }
+  prvsly::admin::MemoryDiskStore &disk;
+  std::string current, fail_move, fail_create, fail_write;
+  bool armed = false;
+  bool supported = true;
+  bool allow_arm = true;
+};
+
 /** @brief Everything an update stands on, with a GitHub that holds release 1.3.0, whole and signed. */
 struct Rig {
   FixedPlatform platform{};                    ///< The machine, at `1.2.3-test`, a test build.
@@ -152,11 +213,12 @@ struct Rig {
   FakeStartCheck start_check{};                ///< The check before the restart; passes by default.
   std::string sums = HexDigest(NewKernel()) + "  " + std::string{kKernelName} + "\n";  ///< The release's `SHA256SUMS`, naming the new kernel's digest.
   prvsly::admin::MemoryDiskStore card{};  ///< Read-only installed files.
+  TrialCard trial{card};
   ReleaseUpdate update;                   ///< The update under test.
 
   /** @brief GitHub with release 1.3.0, whose kernel is redirected to GitHub's storage, and the older 1.2.0. */
-  explicit Rig(prvsly::admin::BootStage *stage = nullptr)
-      : update(platform, ReleaseUpdating{.transport = &transport, .signature = &signature, .card = &card, .isolated = stage, .kernel = &blocks,
+  explicit Rig(prvsly::admin::BootStage *stage = nullptr, bool production = false)
+      : update(platform, ReleaseUpdating{.transport = &transport, .signature = &signature, .card = &card, .isolated = production ? &trial : stage, .kernel = &blocks,
                                          .start_check = &start_check, .kernel_name = kKernelName}) {
     std::string config = prvsly::test::FileText("card/config.txt");
     config.replace(config.find("arm_boost=1"), 11, "arm_boost=0");
@@ -342,6 +404,128 @@ void ServeBoot(Rig &rig, const std::string &bytes, bool listed = true, bool sign
 }
 
 /** @brief Stage from a genuinely streamed archive, including an independently verified kernel. */
+void TestPi4Firmware() {
+  using namespace prvsly::admin;
+  constexpr std::string_view pi4 = "previously-pi4.img";
+  for (const bool matched : {false, true}) {
+    Rig rig;
+    TrialCard trial(rig.card, pi4);
+    ServeBoot(rig, BootFixture());
+    rig.transport.answers[std::string{kFolder} + std::string{pi4}] = OkResponse("pi4");
+    ReleaseUpdate update(rig.platform, ReleaseUpdating{.transport = &rig.transport, .signature = &rig.signature, .card = &rig.card,
+                                                       .isolated = &trial, .kernel = &rig.blocks, .start_check = &rig.start_check, .kernel_name = pi4});
+    Check(update.AskToInstall(1), kName, "Pi 4 accepts the release");
+    update.Tick(2);
+    update.Tick(3);
+    TrialCard running(rig.card, pi4);
+    running.active_hash = matched ? "abababababababababababababababababababab" : std::string(40, 'b');
+    Check(trial.armed && running.Confirm(rig.card.files.at("/pv000001/trial.txt").substr(8, 64), "1.3.0", true) ==
+          (matched ? TrialResult::Promoted : TrialResult::Reverted), kName, "Pi 4 checks the running VideoCore hash before promotion");
+  }
+}
+
+void TestProductionTrial() {
+  using namespace prvsly::admin;
+  for (const auto *failure : {"", "reset", "token", "version", "tree", "kernel", "selector", "old", "new", "arm", "changed", "unsupported", "collision", "write", "mkdir", "fallback", "stat", "restore", "exhausted", "custom", "unrecognized"}) {
+    const std::string fault{failure};
+    Rig rig(nullptr, true);
+    auto &files = rig.card.files;
+    files["/previously-pi5.img"] = "previous kernel";
+    files["/start4.elf"] = "previous firmware";
+    files["/pv000001"] = "user";
+    if (fault == "collision") {
+      files["/tryboot.txt"] = "user";
+    }
+    if (fault == "exhausted") {
+      for (int i = 1; i <= 64; ++i) {
+        files["/pv" + std::to_string(1000000 + i).substr(1)] = "user";
+      }
+    }
+    if (fault == "custom") {
+      files.at("/config.txt") += "hdmi_safe=1\n";
+    }
+    if (fault == "unrecognized") {
+      files.at("/config.txt") += "include local.txt\n";
+    }
+    if (fault == "stat") {
+      rig.trial.fail_stat = "/pv000001";
+    }
+    const auto before = files;
+    const std::string root = "/pv000002/";
+    rig.trial.supported = fault != "unsupported";
+    rig.trial.allow_arm = fault != "arm";
+    rig.start_check.startable = fault != "fallback";
+    if (fault == "write") {
+      rig.trial.fail_write = root + "b/overlays/bcm2712d0.dtbo";
+    }
+    if (fault == "mkdir") {
+      rig.trial.fail_create = root + "b";
+    }
+    ServeBoot(rig, BootFixture());
+    const auto &job = rig.Install();
+    if (fault == "changed") {
+      files.at(root + "start4.elf").front() ^= 1;
+    }
+    rig.update.Tick(1002.0);
+    if (fault == "arm" || fault == "changed" || fault == "unsupported" || fault == "collision" || fault == "write" || fault == "mkdir" || fault == "fallback" ||
+        fault == "stat" || fault == "exhausted" || fault == "unrecognized") {
+      Check(rig.trial.probes <= (fault == "stat" ? 5U : 68U), kName, "directory collisions are bounded and probe errors stop immediately");
+      Check(!job.changed && !job.running && !rig.trial.armed && rig.KernelStayed() && files == before, kName, "failure before restart preserves the entire existing card");
+      continue;
+    }
+    Check(job.running && job.changed && rig.trial.armed && rig.store.placed.empty() && rig.platform.Powered() == std::vector<PowerAction>{PowerAction::kRestart} &&
+              files.at("/config.txt") == before.at("/config.txt") && files.at(root + "a/previously-pi5.img") == NewKernel(), kName, "trial restart leaves the old default");
+    TrialCard after(rig.card);
+    const auto token = files.at(root + "trial.txt").substr(8, 64);
+    if (fault == "tree") {
+      files.at(root + "b/bcm2712-rpi-500.dtb").front() ^= 1;
+    } else if (fault == "kernel") {
+      files.at(root + "a/previously-pi5.img").front() ^= 1;
+    } else if (fault == "selector") {
+      files.at("/tryboot.txt").front() ^= 1;
+    } else if (fault == "old") {
+      after.fail_move = "/tryboot.txt";
+    } else if (fault == "new") {
+      after.fail_select = true;
+    } else if (fault == "restore") {
+      after.fail_select = true;
+      after.fail_restore = true;
+    }
+    const auto result = after.Confirm(fault == "token" ? "wrong" : token, fault == "version" ? "old" : "1.3.0", fault != "reset");
+    if (fault == "restore") {
+      Check(result == TrialResult::Repair && files.at(root + "previous.txt") == before.at("/config.txt") && files.contains("/config.txt"), kName,
+            "a persistent restore failure keeps the backup and reports repair without unlinking the selector");
+      continue;
+    }
+    if (fault == "reset") {
+      Rig retry(nullptr, true);
+      retry.card.files = files;
+      ServeBoot(retry, BootFixture());
+      Check(!files.contains("/tryboot.txt") && retry.Install().changed && retry.card.files.contains("/pv000003/next.txt"), kName,
+            "a failed start never reaching confirmation is retired on the fallback boot and another update succeeds");
+    }
+    if (fault.empty() || fault == "custom") {
+      const auto &config = files.at("/config.txt");
+      Check(result == TrialResult::Promoted && config.starts_with("start_file=pv000002/start4.elf\nfixup_file=pv000002/fixup4.dat\n") &&
+                config.find("armstub=pv000002/armstub8-rpi4.bin") != std::string::npos && config.find("os_prefix=pv000002/a/") != std::string::npos &&
+                config.find("cmdline=/cmdline.txt") != std::string::npos && files.at(root + "previous.txt") == before.at("/config.txt") &&
+                !files.contains("/tryboot.txt") && after.Confirm("", "1.3.0", false) == TrialResult::Ordinary, kName, "only a proven trial promotes with backup");
+      Check(fault != "custom" || config.find("hdmi_safe=1") != std::string::npos, kName, "display customizations stay active");
+      Rig newer(nullptr, true);
+      newer.card.files = files;
+      ServeBoot(newer, BootFixture());
+      Check(newer.Install().changed && newer.store.placed == NewKernel() && newer.card.files == files, kName, "same firmware after promotion returns to the ordinary kernel slots");
+    } else {
+      Check(result != TrialResult::Promoted && result != TrialResult::Repair && files.at("/config.txt") == before.at("/config.txt"), kName, "failed trial preserves the default");
+    }
+    for (const auto &[name, value] : before) {
+      if (name != "/config.txt") {
+        Check(files.at(name) == value, kName, "all other running files are retained");
+      }
+    }
+  }
+}
+
 void TestBootUpdate() {
   using namespace prvsly::admin;
   const auto &archive = BootFixture();
@@ -647,6 +831,8 @@ int main() {
   TestAnInstallThatGoesThrough();
   TestNoRestartWithoutAStartableKernel();
   TestBootUpdate();
+  TestProductionTrial();
+  TestPi4Firmware();
   TestBootFailures();
   TestABadDigest();
   TestABadSignature();

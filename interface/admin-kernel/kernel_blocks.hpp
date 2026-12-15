@@ -46,7 +46,10 @@ public:
    * @brief Whether a kernel is begun and not finished yet.
    * @return `true` from `Begin()` until `Finish()` or `Abandon()`; `false` by default.
    */
-  [[nodiscard]] bool Busy() const { return m_bBusy; }
+  [[nodiscard]] bool Busy() const { return m_bBusy || m_trial; }
+
+  /// @brief Reserve the shared upload slot while a complete boot set is staged. @param active Whether reserved.
+  void HoldTrial(bool active) { m_trial = active; }
 
   /**
    * @brief Begins a kernel, which the bytes `Take()` is given make up.
@@ -79,6 +82,7 @@ private:
   KernelStore *m_pStore;                          ///< Where the kernel is kept; never null.
   std::array<char, kKernelBlockBytes> m_Block{};  ///< The bytes gathered for the next block; zeros at the start.
   std::size_t m_nBlock = 0;                       ///< How many of them there are, from `0` to `kKernelBlockBytes`; `0` by default.
+  bool m_trial = false;  ///< A firmware trial owns the upload slot through restart.
   bool m_bBusy = false;                           ///< What `Busy()` answers; `false` by default.
   bool m_bFailed = false;                         ///< Whether the store could not keep a block of the kernel begun; `false` by default.
 };

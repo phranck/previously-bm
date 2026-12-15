@@ -54,11 +54,11 @@ public:
   /// @brief Whether this target is for boot. @return False for inspection only.
   [[nodiscard]] virtual bool Activates() const { return false; }
   /// @brief Publish a verified candidate for one trial. @param settings Card settings. @return False for scratch targets.
-  virtual bool Publish(const BootSettings &settings) { static_cast<void>(settings); return false; }
+  virtual bool Publish(const BootSettings &settings) = 0;
   /// @brief Whether an install has a trial waiting. @return True only for a complete trial.
   [[nodiscard]] virtual bool Pending() const { return false; }
   /// @brief Verify and arm a pending trial. @return Whether to restart.
-  virtual bool Arm() { return false; }
+  virtual bool Arm() = 0;
 
   /// @brief Available bytes before creating a generation. @return None on error.
   [[nodiscard]] virtual std::optional<std::uint64_t> FreeBytes() = 0;

@@ -52,7 +52,7 @@ protected:
   /// @brief Check the mounted medium and bootloader capability. @return Whether supported.
   virtual bool Supported() = 0;
   /// @brief Active Pi 4 firmware build ID. @return Hexadecimal hash or empty if unavailable.
-  virtual std::string FirmwareHash() { return {}; }
+  virtual std::string FirmwareHash() = 0;
   /// @brief Require absence, distinguishing errors. @param path Absolute path. @return True only if absent.
   virtual std::optional<bool> Missing(std::string_view path) = 0;
   /// @brief Overwrite the existing selector without unlinking or truncating. @param text Equal-length selector. @return Write outcome.

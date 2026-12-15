@@ -293,6 +293,15 @@ const std::string &BootFixture() {
 /// An independent on-disk generation under an exclusively created directory.
 class Scratch final : public prvsly::admin::BootStage {
 public:
+  bool Publish(const prvsly::admin::BootSettings &) override {
+    Check(false, kName, "a scratch target must never publish");
+    return false;
+  }
+  bool Arm() override {
+    Check(false, kName, "a scratch target must never set reboot flags");
+    return false;
+  }
+
   ~Scratch() override {
     refuse_cleanup = false;
     static_cast<void>(Discard());

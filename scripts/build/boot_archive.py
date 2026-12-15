@@ -52,9 +52,14 @@ def files(card=None):
 
 def write(folder, card=None):
     """Write regular files only, with fixed headers independent of build host and checkout times."""
+    write_members(folder, files(card))
+
+
+def write_members(folder, members):
+    """Use the same archive encoding for the release and the offline trial."""
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w", format=tarfile.USTAR_FORMAT) as archive:
-        for name, data in files(card):
+        for name, data in members:
             info = tarfile.TarInfo(name)
             info.size = len(data)
             archive.addfile(info, io.BytesIO(data))

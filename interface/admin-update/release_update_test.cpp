@@ -433,6 +433,127 @@ void TestPi4Firmware() {
   }
 }
 
+/** @brief Exercise both shipped single-partition selectors regardless of which one the checkout supplies. */
+void TestStockProfiles() {
+  using namespace prvsly::admin;
+  const auto source = prvsly::test::FileText("card/config.txt");
+  constexpr std::string_view cm4 = "[cm4]\notg_mode=1\n";
+  auto classic = source;
+  if (const auto pos = classic.find(cm4); pos != std::string::npos) {
+    classic.erase(pos, cm4.size());
+  }
+  auto current = classic;
+  current.insert(current.find("[pi5]\n"), cm4);
+  // Keep the USTAR member size and header. Trade one comment for space for either profile.
+  const auto archive = [&](std::string config) {
+    config.erase(0, config.find('\n') + 1);
+    config.resize(source.size(), '\n');
+    auto bytes = BootFixture();
+    bytes.replace(bytes.find(source), source.size(), config);
+    return bytes;
+  };
+  auto changed = current;
+  changed.at(changed.find("boot_delay=0") + 11) = '1';
+  const auto candidate = archive(changed);
+  // A change outside the display merge must use the exact stock profile.
+  auto memory = current;
+  memory.replace(memory.find("gpu_mem=64"), 10, "gpu_mem=80");
+  for (const auto &profile : {classic, current}) {
+    Rig stock(nullptr, true);
+    stock.card.files.at("/config.txt") = profile;
+    ServeBoot(stock, archive(memory));
+    Check(stock.Install().changed && stock.card.files.at("/pv000001/config.txt").find("gpu_mem=80") != std::string::npos, kName,
+          "both official profiles accept a signed non-display change");
+    for (const bool custom : {false, true}) {
+      Rig rig(nullptr, true);
+      auto &files = rig.card.files;
+      auto &local = files.at("/config.txt");
+      local = profile;
+      local.replace(local.find("arm_boost=1"), 11, "arm_boost=0");
+      local.replace(local.find("#os_prefix=kernel"), 17, "os_prefix=kernel/");
+      if (custom) {
+        local += "# keep this display setting\nhdmi_safe=1\n";
+      }
+      files["/start4.elf"] = "previous firmware";
+      const auto before = files;
+      ServeBoot(rig, candidate);
+      const auto &job = rig.Install();
+      rig.update.Tick(1002.0);
+      Check(job.changed && rig.trial.armed && local == before.at("/config.txt"), kName, "both stock profiles stage the new CM4 release without switching");
+      if (!rig.trial.armed) {
+        continue;
+      }
+      TrialCard after(rig.card);
+      Check(after.Confirm(files.at("/pv000001/trial.txt").substr(8, 64), "1.3.0", true) == TrialResult::Promoted &&
+                local.find(cm4) != std::string::npos && local.find("boot_delay=1") != std::string::npos && local.find("arm_boost=0") != std::string::npos &&
+                (!custom || local.find("hdmi_safe=1") != std::string::npos) && files.at("/cmdline.txt") == before.at("/cmdline.txt") &&
+                files.at("/pv000001/previous.txt") == before.at("/config.txt") && files.at("/start4.elf") == before.at("/start4.elf") &&
+                files.at("/pv000001/start4.elf") != before.at("/start4.elf"), kName, "promotion keeps local settings, original selector and previous firmware");
+      if (custom) {
+        Check(files.at("/pv000001/config.txt").find("# keep this display setting\nhdmi_safe=1\n") != std::string::npos, kName,
+              "the staged configuration keeps the display comment");
+        Rig follow(nullptr, true);
+        follow.card.files = files;
+        ServeBoot(follow, archive(current));
+        Check(follow.Install().changed && follow.card.files.at("/pv000002/config.txt").find("# keep this display setting\nhdmi_safe=1\n") != std::string::npos &&
+                  follow.card.files.at("/pv000002/config.txt").find("boot_delay=0") != std::string::npos, kName,
+              "a follow-up release can restore the managed boot delay without losing display edits");
+      }
+    }
+  }
+
+  Rig first(nullptr, true);
+  auto &config = first.card.files.at("/config.txt");
+  config = current;
+  config.insert(config.find("otg_mode=1"), "# custom CM4 display\nhdmi_safe=1\n");
+  ServeBoot(first, archive(current));
+  static_cast<void>(first.Install());
+  first.update.Tick(1002.0);
+  TrialCard running(first.card);
+  const auto &active = first.card.files;
+  const bool promoted = first.trial.armed && running.Confirm(active.at("/pv000001/trial.txt").substr(8, 64), "1.3.0", true) == TrialResult::Promoted;
+  Check(promoted && active.at("/pv000001/config.txt").find("# custom CM4 display\nhdmi_safe=1\n") != std::string::npos, kName,
+        "display-only edits retain comments inside the CM4 section");
+  if (promoted) {
+    Rig downgrade(nullptr, true);
+    downgrade.card.files = active;
+    ServeBoot(downgrade, archive(classic));
+    Check(downgrade.Install().failure.reason == kReasonBootSwitchUnavailable && downgrade.trial.probes == 0 && downgrade.card.files == active, kName,
+          "a managed CM4 section with display edits cannot lose its USB host setting");
+    Rig next(nullptr, true);
+    next.card.files = active;
+    auto firmware = candidate;
+    firmware.at(firmware.find("boot_delay=1") + 11) = '3';
+    firmware.at(firmware.find("start4.elfstart4.elf")) ^= 1;
+    ServeBoot(next, firmware);
+    static_cast<void>(next.Install());
+    next.update.Tick(1002.0);
+    TrialCard reboot(next.card);
+    const auto &updated = next.card.files;
+    Check(next.trial.armed && reboot.Confirm(updated.at("/pv000002/trial.txt").substr(8, 64), "1.3.0", true) == TrialResult::Promoted &&
+              updated.at("/config.txt").find("boot_delay=3") != std::string::npos && updated.at("/pv000002/previous.txt") == config && updated.at("/pv000002/start4.elf") != active.at("/pv000001/start4.elf") &&
+              updated.at("/pv000002/config.txt").find("# custom CM4 display\nhdmi_safe=1\n") != std::string::npos &&
+              updated.at("/config.txt").find("[cm4]\nhdmi_safe=1\notg_mode=1\n[pi5]") != std::string::npos, kName,
+          "a subsequent firmware trial keeps the managed CM4 display settings and previous selector");
+  }
+  const auto reject = [&](const std::string &local, const std::string &bytes) {
+    Rig rig(nullptr, true);
+    rig.card.files.at("/config.txt") = local;
+    const auto before = rig.card.files;
+    ServeBoot(rig, bytes);
+    Check(rig.Install().failure.reason == kReasonBootSwitchUnavailable && rig.trial.probes == 0 && rig.KernelStayed() && rig.card.files == before, kName,
+          "an ambiguous selector or a CM4 downgrade fails before staging");
+  };
+  reject(current, archive(classic));
+  auto local_delay = current;
+  local_delay.at(local_delay.find("boot_delay=0") + 11) = '7';
+  reject(local_delay, candidate);
+  reject(current + "include local.txt\n", candidate);
+  reject(current + "otg_mode=0\n", candidate);
+  reject(classic + std::string{cm4}, candidate);
+  reject(current + std::string{cm4}, candidate);
+}
+
 void TestProductionTrial() {
   using namespace prvsly::admin;
   for (const auto *failure : {"", "reset", "token", "version", "tree", "kernel", "selector", "old", "new", "arm", "changed", "unsupported", "collision", "write", "mkdir", "fallback", "stat", "restore", "exhausted", "custom", "unrecognized"}) {
@@ -855,6 +976,7 @@ int main() {
   TestAnInstallThatGoesThrough();
   TestNoRestartWithoutAStartableKernel();
   TestBootUpdate();
+  TestStockProfiles();
   TestProductionTrial();
   TestPi4Firmware();
   TestBootFailures();

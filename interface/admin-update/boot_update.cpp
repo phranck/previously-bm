@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace prvsly::admin {
@@ -306,17 +307,69 @@ std::string WithoutDisplay(std::string_view config) {
   return result;
 }
 
-/** @brief Recognize the original single-partition card's stock directives, independent of comments and boost.
- * @param config Prefix-normalized configuration. @return True only for the historical template. */
+/** @brief Recognize the two shipped single-partition profiles, independent of comments and boost.
+ * @param config Prefix-normalized configuration. @return True only for the original or CM4-enabled template. */
 bool ClassicStock(std::string config) {
   if (const auto edit = ArmBoostLineEdit(config, true)) {
     config.replace(edit->offset, edit->bytes.size(), edit->bytes);
   }
   constexpr std::string_view stock = "3c6c3be43a565a732f185537b040a42c5a0d37d902dee1d8445c2ee1dd30a55d";
+  constexpr std::string_view cm4 = "20675e61cd305185d4e280c9513e4b503643fb2c4f91e1308cd4315a7582786f";
   crypto::Sha256 hash;
   Hash(hash, BootDirectives(config));
   std::string hex(stock.size(), '0');
-  return WriteHex(hash.Finish(), hex) && hex == stock;
+  return WriteHex(hash.Finish(), hex) && (hex == stock || hex == cm4);
+}
+
+/// The CM4 USB host setting ends at the Pi 5 section. Never remove it during an update.
+constexpr std::string_view kCm4Host = "\n[cm4]\notg_mode=1\n[pi5]\n";
+
+/** @brief Locate a numeric boot delay. @param config Full selector or directives.
+ * @return Position and digits, or an empty line if absent. */
+ConfigLine BootDelay(std::string_view config) {
+  constexpr std::string_view key = "boot_delay=";
+  ConfigLine result;
+  EachConfigLine(config, [&](ConfigLine line) {
+    if (!line.text.starts_with(key)) {
+      return false;
+    }
+    const auto digits = line.text.substr(key.size());
+    if (digits.find_first_not_of("0123456789") == std::string_view::npos) {
+      result = {.start = line.start + key.size(), .text = digits};
+    }
+    return true;
+  });
+  return result;
+}
+
+/** @brief Carry numeric display edits across the CM4 addition and a signed change of boot delay.
+ * @param local Prefix-normalized file including the user's comments and settings.
+ * @param target Release directives without display settings and with the installed ARM boost.
+ * @param managed Whether the installed directives still match the saved generation.
+ * @return Updated file only if every other non-display line matches in order and section. */
+std::optional<std::string> WithLocalDisplay(std::string local, std::string_view target, bool managed) {
+  if (target.find(kCm4Host) != std::string_view::npos && BootDirectives(local).find("\n[cm4]\n") == std::string::npos) {
+    std::size_t section = std::string::npos;
+    EachConfigLine(local, [&](ConfigLine line) {
+      if (line.text != "[pi5]") {
+        return false;
+      }
+      section = line.start;
+      return true;
+    });
+    if (section != std::string::npos) {
+      local.insert(section, "[cm4]\notg_mode=1\n");
+    }
+  }
+  const auto original = BootDelay(local);
+  const auto next = BootDelay(target);
+  if (!original.text.empty() && (managed || original.text == "0") && !next.text.empty()) {
+    local.replace(original.start, original.text.size(), next.text);
+  }
+  if (WithoutDisplay(BootDirectives(local)) != target) {
+    return std::nullopt;
+  }
+  return local;
 }
 
 /** @brief Whether both kernel slots need a copy. @param name Inventory name. @return True for trees and overlays. */
@@ -408,15 +461,24 @@ JobFailure CheckBootUpdate(const BootRelease &release, fetch::Transport &transpo
     local.replace(where, line.size(), kPrefixLineOff);
     local.erase(stub + std::string_view{"armstub="}.size(), folder.size());
   }
-  if (isolated != nullptr && isolated->Activates() && BootDirectives(local) != BootDirectives(files.config)) {
-    const auto prior = folder.empty() ? std::string{} : Settings(*card, "/" + folder + "config.txt");
-    if (WithoutDisplay(BootDirectives(local)) == WithoutDisplay(BootDirectives(files.config)) && !ClassicStock(local)) {
-      files.config = local;
-    } else if (folder.empty() ? !ClassicStock(local) : BootDirectives(local) != BootDirectives(prior)) {
+  const auto installed = BootDirectives(local);
+  const auto target = BootDirectives(files.config);
+  if (isolated != nullptr && isolated->Activates() && installed != target) {
+    const auto required = WithoutDisplay(target);
+    if (WithoutDisplay(installed).find(kCm4Host) != std::string::npos && required.find(kCm4Host) == std::string::npos) {
       return Failed(kReasonBootSwitchUnavailable, kConfig);
     }
+    if (!ClassicStock(local)) {
+      const auto prior = folder.empty() ? std::string{} : Settings(*card, "/" + folder + "config.txt");
+      const bool managed = prior.find('\0') == std::string::npos && installed == BootDirectives(prior);
+      if (auto merged = WithLocalDisplay(managed ? prior : local, required, managed)) {
+        files.config = std::move(*merged);
+      } else if (!managed) {
+        return Failed(kReasonBootSwitchUnavailable, kConfig);
+      }
+    }
   }
-  if (BootDirectives(local) == BootDirectives(files.config) && Unchanged(*card, files, "/" + folder)) {
+  if (installed == BootDirectives(files.config) && Unchanged(*card, files, "/" + folder)) {
     return {};
   }
   if (isolated == nullptr) {

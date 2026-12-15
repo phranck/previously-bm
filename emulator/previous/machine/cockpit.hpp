@@ -18,7 +18,22 @@
 namespace prvsly::cockpit {
 /// Only semantic actions. Confirm opens a panel, never answers a question.
 enum class Action : std::uint8_t {
-  Open, Close, Menu, Next, Previous, Confirm, Cancel, Emmc, Images, Single, Multiple, Smaller, Larger, Fewer, More, Preview
+  Open, ///< Request F12.
+  Close, ///< Hide the Cockpit.
+  Menu, ///< Focus the menu.
+  Next, ///< Move forward.
+  Previous, ///< Move backward.
+  Confirm, ///< Open the lit panel.
+  Cancel, ///< Dismiss without accepting.
+  Emmc, ///< Raise eMMC-Memory.
+  Images, ///< Choose FAT32.
+  Single, ///< Choose one disk.
+  Multiple, ///< Choose several disks.
+  Smaller, ///< Reduce disk size.
+  Larger, ///< Increase disk size.
+  Fewer, ///< Reduce disk count.
+  More, ///< Increase disk count.
+  Preview, ///< Ask with Cancel focused.
 };
 /// Wire names in Action order.
 inline constexpr std::array<std::string_view, static_cast<unsigned>(Action::Preview) + 1> names{
@@ -35,6 +50,9 @@ struct Storage {
   bool confirmed = false; ///< A local allocation awaits shutdown.
 };
 
+/// Maximum enabled controls in a panel.
+inline constexpr std::size_t kControls = 16;
+
 /// One bounded view. All strings refer to static labels, never typed text.
 struct View {
   bool open = false; ///< Whether the Cockpit is shown.
@@ -42,7 +60,7 @@ struct View {
   std::string_view selection{}; ///< Lit menu entry.
   std::string_view focus{}; ///< Active control or button.
   std::string_view dialog{}; ///< Modal interaction.
-  std::array<std::string_view, 16> controls{}; ///< Enabled panel controls.
+  std::array<std::string_view, kControls> controls{}; ///< Enabled panel controls.
   std::array<bool, names.size()> actions{}; ///< Remote operations allowed now.
   Storage storage{}; ///< Mounted layout.
   std::string_view mode{}; ///< Selected allocation mode.

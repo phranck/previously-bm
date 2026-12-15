@@ -1,6 +1,6 @@
 /**
  * @file catalog_routes.hpp
- * @brief Session-protected OpenAPI and UTCP discovery from the shared tool catalog.
+ * @brief Session-protected OpenAPI and UTCP discovery and Cockpit operations.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -24,16 +24,16 @@ public:
   explicit CatalogRoutes(const Frame &frame) : m_pFrame(&frame) {}
 
   /**
-   * @brief Names the discovery documents.
+   * @brief Names the discovery documents and Cockpit operations.
    * @param method The request's method.
    * @param path The request's path without its query.
-   * @return `kSession` for `/utcp` and `/openapi.json`, `kNone` otherwise.
+   * @return `kSession` for discovery and Cockpit routes, `kNone` otherwise.
    */
   [[nodiscard]] RouteAccess AccessOf(http::Method method, std::string_view path) const override;
 
   /**
-   * @brief Writes one discovery document from the shared catalog.
-   * @param request The request, which must have no query or body.
+   * @brief Dispatches discovery and conditional Cockpit operations.
+   * @param request The request, with a JSON body only for a Cockpit action.
    * @param answer The JSON response or refusal.
    */
   void Handle(const Request &request, Answer &answer) override;

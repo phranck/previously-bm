@@ -33,6 +33,7 @@
 
 #include "emulator/previous/machine/front_calls.h"
 
+#include "emulator/previous/machine/cockpit.hpp"
 #include "emulator/previous/machine/next_machine.h"
 #include "host/input.h"
 #include "interface/f12/front/front_picture.hpp"
@@ -173,6 +174,9 @@ Reply RunMessage(const Message &message) {
         const Reply reply = input.Click(picture.Area(), *tip);
         round = Stronger(round, {.next = Answer(reply, message), .reply = reply});
       }
+    }
+    if (round.next == Next::Stay && cockpit::channel.Take() == cockpit::Action::Open) {
+      round = {.next = Answer(Reply::Menu, message), .reply = Reply::Menu};
     }
     if (round.next == Next::Done) {
       ended = round.reply;

@@ -7,7 +7,9 @@
 
 #include "interface/admin-utcp/catalog_routes.hpp"
 
+#include "interface/admin-frame/origin.hpp"
 #include "interface/admin-frame/reasons.hpp"
+#include "interface/admin-utcp/cockpit_http.hpp"
 #include "interface/admin-utcp/json_response.hpp"
 #include "interface/admin-utcp/tool_catalog.hpp"
 
@@ -26,15 +28,31 @@ constexpr std::string_view kOpenApiPath = "/openapi.json";
 
 RouteAccess CatalogRoutes::AccessOf(http::Method method, std::string_view path) const {
   const bool discovery = method == http::Method::kGet && (path == kUtcpPath || path == kOpenApiPath);
-  return discovery ? RouteAccess::kSession : RouteAccess::kNone;
+  const bool cockpit_route = (method == http::Method::kGet && path == kCockpitPath) ||
+                             (method == http::Method::kPost && path == kCockpitAction);
+  return discovery || cockpit_route ? RouteAccess::kSession : RouteAccess::kNone;
 }
 
 void CatalogRoutes::Handle(const Request &request, Answer &answer) {
   if (!UtcpAdmits(answer)) {
     return;
   }
+  if (request.head->path == kCockpitAction) {
+    PostCockpit(request, answer);
+    return;
+  }
   if (!NoInput(request)) {
     answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  if (request.head->path == kCockpitPath) {
+    const auto origin = request.head->Header(kHeaderOrigin);
+    if (origin && !FromThisPage(*origin, request.head->host)) {
+      answer.Refuse(http::kStatusForbidden, kReasonAnotherOrigin);
+      return;
+    }
+    const auto state = cockpit::channel.Read();
+    SendJson(answer, m_Bodies, [&state](json::Writer &body) { WriteCockpit(body, state); });
     return;
   }
   const Frame &frame = *m_pFrame;

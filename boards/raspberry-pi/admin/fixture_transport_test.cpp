@@ -27,6 +27,17 @@ bool Request(prvsly::FixtureTransport &wire, std::string_view path) {
   const std::vector<std::uint8_t> bytes(request.begin(), request.end());
   return address && wire.Open(*address, host, 443, 1) && wire.Send(bytes);
 }
+std::string Response(prvsly::FixtureTransport &wire) {
+  std::array<std::uint8_t, 3> buffer{};
+  std::string answer;
+  while (const auto count = wire.Receive(buffer)) {
+    if (*count == 0 || answer.size() > 256) {
+      break;
+    }
+    answer.append(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(*count));
+  }
+  return answer;
+}
 }  // namespace
 
 int main() {
@@ -46,13 +57,7 @@ int main() {
   Check(!wire.Verifies(sums, signature), kName, "changed signature refused");
   std::array<std::uint8_t, 3> buffer{};
   Check(Request(wire, "SHA256SUMS"), kName, "fixed URL");
-  std::string answer;
-  while (const auto count = wire.Receive(buffer)) {
-    if (*count == 0 || answer.size() > 100) {
-      break;
-    }
-    answer.append(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(*count));
-  }
+  const auto answer = Response(wire);
   Check(answer == "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nSUMS", kName, "bounded fragments");
   wire.Close();
   Check(Request(wire, "../config.txt") && !wire.Receive(buffer), kName, "no other paths");
@@ -68,6 +73,17 @@ int main() {
   Check(wire.Open(*addr, "api.github.com", 443, 1) && !wire.Receive(buffer), kName, "empty request refused");
   const std::vector<std::uint8_t> oversized(4097);
   Check(!wire.Send(oversized), kName, "bounded request");
+  card.files["/pvtest/releases.json"] = "reject";
+  card.files["/pvtest/after.json"] = "promote";
+  const auto read_list = [&]() {
+    Check(wire.Open(*addr, "api.github.com", 443, 1) && wire.Send(request), kName, "list request");
+    return Response(wire);
+  };
+  Check(read_list().ends_with("reject") && read_list().ends_with("reject"), kName, "repeated lookups keep the first list");
+  wire.AfterRollback();
+  Check(read_list().ends_with("promote") && read_list().ends_with("promote"), kName, "only reported rollback selects the second list");
+  card.files.erase("/pvtest/after.json");
+  Check(read_list().empty(), kName, "missing second list never retries the rejected version");
   card.declared_bytes["/config.txt"] = 8193;
   Check(!wire.Ready(), kName, "oversized settings");
   card.declared_bytes["/config.txt"] = 100;

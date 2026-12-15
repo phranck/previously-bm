@@ -110,6 +110,9 @@ public:
     return count;
   }
 
+  /** @brief Offer the matching tag for this fallback boot only. No file or setting changes. */
+  void AfterRollback() { m_Reverted = true; }
+
   /** @brief Discard the selected file. */
   void Close() override { m_Path.clear(); }
 
@@ -128,7 +131,7 @@ private:
     }
     const auto url = m_Origin + m_Request.substr(get.size(), end - get.size());
     if (url == admin::kReleaseListAddress) {
-      m_Path = "/pvtest/releases.json";
+      m_Path = m_Reverted ? "/pvtest/after.json" : "/pvtest/releases.json";
       return true;
     }
     for (const auto *name : {"previously-pi4.img", "previously-pi5.img", "previously-boot.tar", "SHA256SUMS", "SHA256SUMS.sig"}) {
@@ -141,6 +144,7 @@ private:
   }
 
   admin::DiskStore &m_Card;       ///< Test medium.
+  bool m_Reverted = false;        ///< The startup check reported a fallback.
   std::string m_Pin;              ///< Compiled pin.
   std::array<char, 91> m_Key{};   ///< P-256 SubjectPublicKeyInfo.
   std::string m_Origin;           ///< Synthetic HTTPS origin.

@@ -38,7 +38,7 @@ def manifest(files):
 
 
 def generate(board):
-    """Create independent promotion and rejection media and their off-card baselines."""
+    """Create a two-step trial and a promotion-only control with off-card baselines."""
     revision = build_version.commit()
     if revision == build_version.UNKNOWN_COMMIT or revision.endswith(build_version.DIRTY_SUFFIX):
         raise ValueError("Commit tracked changes before building a device fixture")
@@ -81,6 +81,7 @@ def generate(board):
         files.update({"pvtest/" + path: data for path, data in assets.items()})
         files["pvtest/public.der"] = der
         files["pvtest/releases.json"] = json.dumps([{"tag_name": tag, "assets": entries}]).encode()
+        files["pvtest/after.json"] = json.dumps([{"tag_name": "v9.0.1", "assets": entries}]).encode()
         for path, data in files.items():
             dest = output / case / path
             dest.parent.mkdir(parents=True, exist_ok=True)

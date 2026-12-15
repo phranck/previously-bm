@@ -110,7 +110,13 @@ bool PiAdmin::Listen(std::uint16_t port) {
   if (!m_Listener.Listen(port)) {
     return false;
   }
-  m_Update.ReportTrial(m_Trial.Started(m_Platform), SteadySeconds());
+  const auto outcome = m_Trial.Started(m_Platform);
+#if PRVSLY_TEST_API && defined(PRVSLY_BOOT_PIN)
+  if (outcome == admin::TrialResult::Reverted) {
+    m_UpdateTransport.AfterRollback();
+  }
+#endif
+  m_Update.ReportTrial(outcome, SteadySeconds());
   return true;
 }
 

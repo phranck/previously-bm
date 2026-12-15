@@ -885,6 +885,12 @@ void TestVersions() {
   const f12::Box caption = PartOf(layout, f12::PartKind::Portrait, f12::Action::None).caption;
   const f12::Box release = reading(f12::Setting::Version);
   const f12::Box cockpit = reading(f12::Setting::CockpitVersion);
+  const Picture builds = info("Previously BM", "0.4.1-rc.2", "1.1.1+build.7");
+  Check(builds == info("Previously BM", "v0.4.1-rc.2", "v1.1.1+build.7"), kName,
+        "both versions show a single v whether the build supplies it or not");
+  Check(DifferIn(builds, info("Previously BM", "0.4.1-rc.3", "1.1.1+build.7"), release) &&
+            DifferIn(builds, info("Previously BM", "0.4.1-rc.2", "1.1.1+build.8"), cockpit),
+        kName, "both readings keep their build suffixes");
   const Picture shown = info("Previously BM", "0.2.1", "1.0.0");
   const Picture other_product = info("Previously", "0.2.1", "1.0.0");
   const Picture other_release = info("Previously BM", "0.2.2", "1.0.0");

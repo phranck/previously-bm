@@ -58,7 +58,7 @@ constexpr std::array kInfoNow{
     Control{.kind = Kind::Reading, .label = "Machine", .setting = Setting::Machine},
     Control{.kind = Kind::Reading, .label = "ROM", .setting = Setting::Rom},
     Control{.kind = Kind::Reading, .label = "Speed", .setting = Setting::Speed},
-    Control{.kind = Kind::Reading, .label = "Version", .setting = Setting::Version},
+    Control{.kind = Kind::Reading, .label = "Previously", .setting = Setting::Version},
 };
 /// Its readings of what the NeXT runs on and of the Cockpit: display,
 /// network, board and the Cockpit's own release.

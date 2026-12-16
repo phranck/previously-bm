@@ -2,10 +2,16 @@
 
 ## What you need
 
-- A Raspberry Pi 4 Model B, a Raspberry Pi 5 or a Pi 500. Emulating the NeXT's 68030 and 68040 with their MMUs needs the speed of one of these boards. A Pi 400 or a Pi 500+ starts the same kernels, but neither has run Previously yet.
-- A microSD card of 4 GB or more. The card image holds Previously and the NeXT system you choose, which takes about 2 GB.
+- For microSD, a Raspberry Pi 4 Model B, Pi 5 or Pi 500 and a card of at least 4 GB. The Pi 400 and Pi 500+ remain untested.
+- For eMMC, a [Compute Module 4](#compute-module-4) on a Waveshare CM4-IO-BASE-B Rev4 or CM4-DUAL-ETH-BASE.
 - An HDMI display. Previously runs it in its own preferred mode and fits the NeXT's 1120x832 picture to it.
 - A USB keyboard and a USB mouse.
+
+## Compute Module 4
+
+For a new eMMC installation, choose **Raspberry Pi 4** in Imager and use the full image from [Previously 0.5.0](https://github.com/phranck/previously-bm/releases/tag/v0.5.0) or later. The updater in 0.4.1 and earlier installs only the kernel and leaves out the USB host setting needed for the keyboard and mouse.
+
+Back up the eMMC before writing. Follow your carrier’s instructions to expose the eMMC to your computer, select it as the target in Imager, then return the carrier to normal boot mode after writing. See [eMMC storage](emmc.md) for ways to use the remaining space.
 
 ## Writing the card
 

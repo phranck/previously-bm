@@ -14,40 +14,26 @@
 
 # Previously
 
-Previously emulates NeXT's computers, the NeXT Computer, the NeXTcube and the NeXTstation, directly on a Raspberry Pi 4 or 5, with no operating system underneath. The NeXT inside is [Previous](https://previous.nextcommunity.net/), the NeXT emulator by Andreas Grabher, Simon Schubiger and Gilles Fétis.
-
-Previously on bare metal is inspired by [BMNeXT](https://github.com/jhonnaker1/bmnext) by Jamie Honnaker, which runs Previous on the Raspberry Pi without an operating system. Thank you, Jamie, for the inspiration.
+Previously runs NeXTSTEP and OPENSTEP directly on a Raspberry Pi, without a host operating system. It emulates the NeXT Computer, NeXTcube and NeXTstation using [Previous](https://previous.nextcommunity.net/) by Andreas Grabher, Simon Schubiger and Gilles Fétis. Jamie Honnaker’s [BMNeXT](https://github.com/jhonnaker1/bmnext) inspired this bare-metal port.
 
 ## Hardware
 
-Tested:
+- **microSD** · [Tested on Raspberry Pi 4 Model B, Pi 5 and Pi 500](https://github.com/phranck/previously-bm/issues/797).
+- **eMMC** · A Compute Module 4 [reached the NeXTSTEP Workspace](https://github.com/phranck/previously-bm/issues/880) on both the Waveshare CM4-IO-BASE-B Rev4 and CM4-DUAL-ETH-BASE.
 
-- Raspberry Pi 4 Model B
-- Raspberry Pi 5
-- Raspberry Pi 500
+The Pi 400 and Pi 500+ remain untested. The Pi 3 and earlier models are unsupported.
 
-Still to be tested:
+## First boot from microSD
 
-- Raspberry Pi 400
-- Raspberry Pi 500+
-- Waveshare CM4-IO-BASE-B with a Raspberry Pi Compute Module 4
-- Waveshare CM4-DUAL-ETH-BASE with a Raspberry Pi Compute Module 4
-
-Not supported:
-
-- Raspberry Pi 3 and older. They are far too slow for the NeXT's 68030 and 68040 with their MMUs.
-
-## Installing
-
-Install [Raspberry Pi Imager](https://www.raspberrypi.com/software/) 2 or later. Download [previously-bm.rpi-imager-manifest](https://github.com/phranck/previously-bm/releases/latest/download/previously-bm.rpi-imager-manifest) and open it in Imager. Choose your Raspberry Pi, the NeXT system and a card of 4 GB or more. The card includes the disk and ROMs, so the Pi boots as a NeXTcube Turbo without a network connection. [Installing Previously](docs/getting-started.md) describes each step.
-
-## ROMs and NeXTSTEP
-
-Your own ROMs and disk images can go onto the card as well. [card/roms.txt](card/roms.txt) says which ROM fits which machine.
+1. Install [Raspberry Pi Imager](https://www.raspberrypi.com/software/) 2 or later and open the [Previously manifest](https://github.com/phranck/previously-bm/releases/latest/download/previously-bm.rpi-imager-manifest).
+2. Choose your Pi and a NeXTSTEP or OPENSTEP version. Write the image to a spare microSD card of at least 4 GB. **This erases the card.**
+3. Insert the card, connect an HDMI display, USB keyboard and mouse, and power on. The default NeXTcube Turbo boots offline. Press **F12** to open the Cockpit.
 
 ## Documentation
 
-The [guide](docs/guide.md) describes everything Previously does, from the Cockpit to the network. [docs/index.md](docs/index.md) lists every document, among them [building and testing](docs/building-and-testing.md), the [desktop simulator](docs/desktop-simulator.md) and the [acknowledgments](docs/acknowledgments.md) of the projects Previously holds code from or learned from.
+- [Installation and upgrades](docs/getting-started.md) · [Compute Module 4 setup](docs/getting-started.md#compute-module-4)
+- [User guide](docs/guide.md) · [ROMs and disk images](card/roms.txt)
+- [Building and testing](docs/building-and-testing.md) · [Desktop simulator](docs/desktop-simulator.md) · [Documentation index](docs/index.md)
 
 ## License
 

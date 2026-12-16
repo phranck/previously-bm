@@ -5,6 +5,7 @@
 | Document | What it covers |
 |---|---|
 | [getting-started.md](getting-started.md) | What you need, writing the card with Raspberry Pi Imager, first start |
+| [emmc.md](emmc.md) | Using free eMMC space on a Compute Module for disk images or native NeXT disks |
 | [guide.md](guide.md) | ROMs, disks and the SCSI activity LED, the Cockpit with its messages and notifications, keyboard and mouse, startup, machines and speed, the display and the boot screen, networking and the web UI, all `cmdline.txt` options, logging, troubleshooting |
 | [card/roms.txt](../card/roms.txt) | The NeXT ROMs Previously needs (your own) |
 | [raspberry-pi-4.md](raspberry-pi-4.md) | The Raspberry Pi 4 B and Pi 400 |
